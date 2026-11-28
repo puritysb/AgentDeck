@@ -137,19 +137,28 @@ only supports reading the selected request, end that cut on the request and
 its context. Capture a supported response using its own verified app/host
 combination for the web and community cuts.
 
-| Time in web cut | Shot | Result to show |
-| --- | --- | --- |
-| 00–04 | Mac Dashboard with three running or idle sessions. One enters a real input wait. | State label and amber attention are legible with sound muted. |
-| 04–13 | Open that session in Dashboard with the pointer visible. | The original request and owning session are readable without switching terminals. |
-| 13–23 | Select the agent's actual offered choice or explicitly grant a one-time permission in the verified controller. | Show the exact input and any confirmation the user sees. |
-| 23–30 | Follow the same session after input. | Show that work resumed or the actual result appeared. Keep the request and result correlated. |
-| 30–43 | Show the same kind of attention from a second verified view. Use a short Vobot hardware cut here if its displayed behavior is verified. | Clarify where the state is shown and any connection prerequisite. |
-| 43–52 | Return to the Dashboard result, then show the site action. | Invite the viewer to try the live preview or choose a setup. |
+The November 29 web draft uses a Mac Dashboard capture with a connected
+local Node daemon and a disposable OpenCode session named `Local Demo`. It
+labels the example sessions throughout.
 
-The 52-second web cut occupies the first introduction slot on the
-[product page](https://puritysb.github.io/AgentDeck/). Keep the existing 2:24
-product tour available for detail and place device and marketplace links in
-setup.
+| Time in web cut | Shot | On-screen evidence |
+| --- | --- | --- |
+| 00–04 | Show three example sessions in the Mac Dashboard. | `Local Demo` changes to `APPROVE`. |
+| 04–13 | Open `Local Demo` from the Dashboard. | The session name and its `node --test` request appear in Work. |
+| 13–23 | Click `Allow once` in the Mac Work tab. | The approval buttons disappear and the session starts working. |
+| 23–30 | Follow `Local Demo` back to the Dashboard Timeline. | The same session reports `One test passed`. |
+| 30–43 | Keep the Mac Work tab footage. Show where pending requests appear and where to find the session after approval, then return to Dashboard. | Work shows `Local Demo` before and after approval. |
+| 43–52 | Show the Dashboard result again, then the live preview call to action. | The Timeline retains the result and the closing caption points to the live preview. |
+
+This release omits the Vobot hardware shot. The 52-second draft is a
+1920 × 1080 H.264 MP4 at 30 fps with no audio track. The muted review at
+430 px confirmed that the approval state is visible within three seconds
+and that the request, one-time approval and test result are readable.
+
+When the web cut is published, place it in the first introduction slot on
+the [product page](https://puritysb.github.io/AgentDeck/). Keep the existing
+2:24 product tour available for detail and place device and marketplace
+links in setup.
 
 | Cut | Timing and edit |
 | --- | --- |
@@ -158,12 +167,12 @@ setup.
 
 Use platform-specific app captures for the Store cut. Export Mac at
 1920 × 1080 landscape and each iPhone/iPad cut at the accepted size for its
-target display. Use the Vobot hardware shot in the web cut.
+target display.
 
-Check the first cut at mobile size and muted. The wait should be legible
-within three seconds and the action understandable within ten. Keep captions
-clear of controls, remove private session details from capture, and verify
-the poster and captions for each release locale. See the
+For future edits, recheck the cut at mobile size with sound muted. The wait
+should be legible within three seconds and the action understandable within
+ten seconds. Keep captions clear of controls, remove private session details
+from capture, and verify the poster and captions for each release locale. See the
 [feature matrix](docs/appstore-feature-matrix.md) and
 [Apple preview specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/app-preview-specifications/).
 App upload and public deployment remain on hold.
