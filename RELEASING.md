@@ -111,6 +111,63 @@ above and PR review own that judgment. After delivery, update the
 [README release table](README.md#releases) and the per-channel receipt from
 observed portal/artifact state; do not present a candidate as public.
 
+### Next release scope and introduction storyboard (2026-11-28 draft)
+
+Public versions verified on November 28 are npm 2.1.5, macOS 2.2.3 (13001)
+and iOS/iPadOS 2.2.0 (12101). This draft records scope. Confirm the portal
+version and build floor before selecting a candidate number.
+
+| Channel | Candidate scope | Evidence before delivery |
+| --- | --- | --- |
+| macOS / Mac App Store | Permission-wait sound when enabled, Dashboard and Work polish, clearer CI waits and readable Codex answers in Timeline. | Verify a normally launched Claude Code permission wait with the option on and off. Check the release archive, localized notes and preview against the exact signed candidate. |
+| iOS/iPadOS + embedded watchOS | Carry forward the iPhone Duo layout from TestFlight and include #845 Watch UI, complication links, Smart Stack and paired iPhone snapshot forwarding. | Recheck Duo on hardware and exercise the Watch on a paired iPhone with the same iCloud account. Cover foreground sync, offline recovery, complication links and Smart Stack. Verify platform version support in the App Store Connect delivery tool. |
+| npm / CLI and Node daemon | Terminal dashboard attention ordering and navigation, and applicable CI wait, Timeline, activity and Node-driven pixel display fixes. | Verify the packed npm candidate, including the waiting-session navigation and reconnect against the actual daemon. |
+| Android | Candidate for the CI wait display fix where applicable. | Verify the Android release build and the display on a device before deciding whether to cut it. |
+| ESP32 firmware | Candidate for TRMNL, TTGO, 4.2-inch e-ink and applicable pixel-display changes. T-Embed knob and T-Display-S3-Pro strip remain experimental. | Flash and exercise the affected boards before promoting them. Simulator footage is evidence for rendering. |
+| Stream Deck, Ulanzi and Vobot | Candidate scope depends on a channel-specific artifact diff and hardware verification. | Check each affected adapter or marketplace artifact for a user-visible change before cutting a release. |
+
+#### Introduction video storyboard
+
+Use the November 28 App Motion Kit scene fields (`source`, `start`, `sec`,
+`title`, `tag` and optional web `crop`) with fresh AgentDeck captures and
+AgentDeck branding. Record original-speed takes with a fictional workspace;
+label the example sessions. Capture an actual supported request and response
+and retain the on-screen result from the same session. If the Store candidate
+only supports reading the selected request, end that cut on the request and
+its context. Capture a supported response using its own verified app/host
+combination for the web and community cuts.
+
+| Time in web cut | Shot | Result to show |
+| --- | --- | --- |
+| 00–04 | Mac Dashboard with three running or idle sessions. One enters a real input wait. | State label and amber attention are legible with sound muted. |
+| 04–13 | Open that session in Dashboard with the pointer visible. | The original request and owning session are readable without switching terminals. |
+| 13–23 | Select the agent's actual offered choice or explicitly grant a one-time permission in the verified controller. | Show the exact input and any confirmation the user sees. |
+| 23–30 | Follow the same session after input. | Show that work resumed or the actual result appeared. Keep the request and result correlated. |
+| 30–43 | Show the same kind of attention from a second verified view. Use a short Vobot hardware cut here if its displayed behavior is verified. | Clarify where the state is shown and any connection prerequisite. |
+| 43–52 | Return to the Dashboard result, then show the site action. | Invite the viewer to try the live preview or choose a setup. |
+
+The 52-second web cut occupies the first introduction slot on the
+[product page](https://puritysb.github.io/AgentDeck/). Keep the existing 2:24
+product tour available for detail and place device and marketplace links in
+setup.
+
+| Cut | Timing and edit |
+| --- | --- |
+| Community, 35 s | 00–04 wait appears, 04–12 read the request, 12–22 respond, 22–31 show the result, 31–35 close on the original question of how to notice a waiting session. |
+| App Store, 28 s | 00–04 wait appears, 04–12 open the request, 12–22 show the supported action or request context, 22–28 show the corresponding result or stay on the readable request. Use the waiting session as the poster frame. |
+
+Use platform-specific app captures for the Store cut. Export Mac at
+1920 × 1080 landscape and each iPhone/iPad cut at the accepted size for its
+target display. Use the Vobot hardware shot in the web cut.
+
+Check the first cut at mobile size and muted. The wait should be legible
+within three seconds and the action understandable within ten. Keep captions
+clear of controls, remove private session details from capture, and verify
+the poster and captions for each release locale. See the
+[feature matrix](docs/appstore-feature-matrix.md) and
+[Apple preview specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/app-preview-specifications/).
+App upload and public deployment remain on hold.
+
 ### npm 2.1.5 and macOS 2.2.3 release decision (2026-11-25)
 
 | Target / routes | Last verified public version | Proposed version | Class and user-visible reason |

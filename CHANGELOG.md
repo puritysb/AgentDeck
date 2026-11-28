@@ -45,6 +45,13 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## Unreleased
 
+- **Apple Watch (included with the iPhone app).** Attention at a glance is
+  clearer in the app, complications and Smart Stack. Complications show when
+  data is unavailable and can reuse a saved snapshot offline. A paired iPhone
+  can forward an already verified update to its Watch, and complications can
+  open the matching view. Remote monitoring stays read-only.
+  [#845](https://github.com/puritysb/AgentDeck/pull/845)
+
 - **macOS permission sound.** Turn on **Play a separate sound for permission
   requests** in Settings to hear the Mac's alert sound when AgentDeck sees a
   new permission wait. This also works for normally launched Claude Code
