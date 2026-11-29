@@ -380,6 +380,11 @@ final class DaemonService: ObservableObject {
                         guard let daemon else { return }
                         await self?.publishDashboardReady(daemon, generation: generation)
                     }
+                } catch DaemonError.startupStopped {
+                    // A committed stand-down can stop startup before its
+                    // MainActor callback runs. Leave ownership to that callback
+                    // so it can tear down and attach to the incoming daemon.
+                    return
                 } catch {
                     // A stop/restart owns cleanup after cancellation. The old
                     // task must finish without clearing or stopping its successor.

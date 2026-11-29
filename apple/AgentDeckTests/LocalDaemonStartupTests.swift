@@ -317,6 +317,33 @@ final class LocalDaemonStartupTests: XCTestCase {
     }
 
     @MainActor
+    func testCommittedStandDownRetainsOwnerUntilItsCallbackDuringStartup() async {
+        let old = await StartupRuntime(name: "starting", port: 49_150, suspendStart: true)
+        let fixture = LocalStartupFixture(daemons: [old])
+        fixture.externalHealth = ["mode": "daemon", "isSwift": false]
+        fixture.monitorPortStatus = .listening
+        let service = fixture.makeService()
+        service.start()
+        await fulfillment(of: [old.startEntered], timeout: 2)
+
+        // Deliver the server's startup stop before its queued stand-down
+        // callback, the ordering seen when Node arrives just after bind.
+        await old.finishStart(throwing: DaemonError.startupStopped)
+        await fulfillment(of: [old.startReturned], timeout: 2)
+        await settleCallbacks()
+        XCTAssertTrue(service.isSelfDaemon)
+        XCTAssertEqual(fixture.externalProbes, 0, "a committed stand-down is not a listener failure")
+
+        await old.emitRetiredStandDown()
+        await fulfillment(of: [fixture.ready], timeout: 2)
+        XCTAssertTrue(service.isUsingExternalDaemon)
+        XCTAssertEqual(fixture.requests.count, 1)
+        let counts = await old.counts
+        XCTAssertEqual(counts.shutdowns, 1)
+        await fixture.cleanUp(service)
+    }
+
+    @MainActor
     func testStopCancelsDelayedStandDownWithoutAttachingAfterShutdown() async {
         let old = await StartupRuntime(name: "old", port: 49_150, suspendShutdown: true)
         let fixture = LocalStartupFixture(daemons: [old])

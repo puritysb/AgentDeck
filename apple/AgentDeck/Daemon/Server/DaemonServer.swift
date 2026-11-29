@@ -2076,7 +2076,7 @@ final class DaemonServer {
 
     private func checkStartupActive() throws {
         try Task.checkCancellation()
-        guard !startupStopped else { throw CancellationError() }
+        guard !startupStopped else { throw DaemonError.startupStopped }
     }
 
     func startServices(onDashboardReady: (@Sendable () async -> Void)? = nil) async throws {
@@ -15004,6 +15004,7 @@ struct ChatTurnAnchorTracker: Equatable, Sendable {
 enum DaemonError: Error {
     case alreadyRunning(port: Int)
     case noPortAvailable
+    case startupStopped
 }
 
 struct SendableDict: @unchecked Sendable {

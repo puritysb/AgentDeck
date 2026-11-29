@@ -114,6 +114,60 @@ final class ListenerLeakTests: XCTestCase {
         XCTAssertTrue(stopped)
     }
 
+    /// A network device can ask to close and then stop responding. The
+    /// WebSocket reply should still be offered, followed by a reset instead
+    /// of letting the peer control the lifetime of the TCP close handshake.
+    func testWebSocketCloseReplyIsFollowedByBoundedTCPReset() async throws {
+        let (port, _) = try freePorts()
+        let server = WebSocketServer()
+        try await server.start(port: port, loopbackOnly: true)
+        defer { Task { await server.stop() } }
+
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { return XCTFail("could not create test socket") }
+        defer { close(fd) }
+        var timeout = timeval(tv_sec: 4, tv_usec: 0)
+        XCTAssertEqual(setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size)), 0)
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = port.bigEndian
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        let connected = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard connected == 0 else { return XCTFail("could not connect to test listener") }
+        let upgrade = Data((
+            "GET / HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nUpgrade: websocket\r\n" +
+            "Connection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+        ).utf8)
+        XCTAssertEqual(upgrade.withUnsafeBytes { send(fd, $0.baseAddress, $0.count, 0) }, upgrade.count)
+        var response = Data(), buffer = [UInt8](repeating: 0, count: 512)
+        let end = Data("\r\n\r\n".utf8)
+        while response.range(of: end) == nil {
+            let count = recv(fd, &buffer, buffer.count, 0)
+            guard count > 0 else { return XCTFail("WebSocket upgrade did not complete") }
+            response.append(contentsOf: buffer.prefix(count))
+        }
+        XCTAssertTrue(String(decoding: response, as: UTF8.self).hasPrefix("HTTP/1.1 101 "))
+        let closeFrame: [UInt8] = [0x88, 0x80, 1, 2, 3, 4]
+        XCTAssertEqual(closeFrame.withUnsafeBytes { send(fd, $0.baseAddress, $0.count, 0) }, closeFrame.count)
+        var reply: [UInt8] = []
+        while reply.count < 2 {
+            let count = recv(fd, &buffer, buffer.count, 0)
+            guard count > 0 else { return XCTFail("WebSocket close reply did not arrive") }
+            reply.append(contentsOf: buffer.prefix(count))
+        }
+        XCTAssertEqual(reply, [0x88, 0])
+        // Leave the peer open without initiating the TCP close.
+        let received = recv(fd, &buffer, buffer.count, 0)
+        let error = errno
+        XCTAssertEqual(received, -1, "server sent a FIN instead of resetting the transport")
+        XCTAssertEqual(error, ECONNRESET)
+    }
+
     func testAFailedStartLeavesNothingBoundAndNothingAssigned() async throws {
         let (port, _) = try freePorts()
         let holder = WebSocketServer()
