@@ -3,6 +3,10 @@
 Prerequisites, manual build steps, and uninstall. Most people want the
 one-command path in [README → Start here](../README.md#start-here) instead.
 
+For the released Mac dashboard, install [AgentDeck 2.2.4 from the Mac App Store](https://apps.apple.com/app/id6784822497).
+For the CLI and daemon on macOS, Windows, or Linux, run `npx @agentdeck/setup@2.1.6`.
+[See what changed](../CHANGELOG.md).
+
 ## Prerequisites
 
 | Item | Required | Install |

@@ -36,7 +36,7 @@ Use your Mac or terminal on its own, then add the displays that fit your desk.
 [Watch the hardware desk tour](https://youtu.be/s-f8ICBcC4o)
 
 <p align="center">
-  <a href="https://puritysb.github.io/AgentDeck/#product-tour"><strong>▶ Watch the AgentDeck product tour</strong></a>
+  <a href="https://puritysb.github.io/AgentDeck/#mac-intro"><strong>▶ Watch the 52-second Mac introduction</strong></a>
   &nbsp;·&nbsp;
   <a href="https://puritysb.github.io/AgentDeck/"><strong>🌊 Project website</strong></a>
   &nbsp;·&nbsp;
@@ -60,7 +60,7 @@ Actual Mac/iPad UI and production renderers use fictional activity; the phone
 control chapter uses a real local OpenCode execution. Static captures and older
 hardware photographs are labeled in the video. It was recorded on
 2.0 builds, with English, Korean and Japanese captions; released downloads retain
-their channel versions. CloudKit/Watch remains a separate development experiment.
+their channel versions.
 
 [Watch the captioned product tour](https://puritysb.github.io/AgentDeck/#product-tour) ·
 [Choice and approval detail](https://puritysb.github.io/AgentDeck/#controller-workflow) ·
@@ -213,9 +213,9 @@ and pending review, with the date each was checked.
 
 | Product | Install / update | Release tag |
 |---|---|---|
-| Mac · iPhone · iPad · Apple Watch | [App Store](https://apps.apple.com/app/id6784822497?pt=128040795&ct=github-readme-202610&mt=8) | `apple-v*` |
+| Mac **2.2.4** · iPhone · iPad · Apple Watch | [App Store](https://apps.apple.com/app/id6784822497?pt=128040795&ct=github-readme-202610&mt=8) | `apple-v*` |
 | Android tablets and e-ink | [Google Play](https://play.google.com/store/apps/details?id=dev.agentdeck) · [signed GitHub APK](https://github.com/puritysb/AgentDeck/releases?q=android-v&expanded=true) | `android-v*` |
-| CLI + daemon | [`npx @agentdeck/setup`](https://www.npmjs.com/package/@agentdeck/setup) | `npm-v*` |
+| CLI + daemon **2.1.6** | [`npx @agentdeck/setup`](https://www.npmjs.com/package/@agentdeck/setup) | `npm-v*` |
 | Stream Deck / Mini / XL / Plus / + XL | [Elgato Marketplace](https://marketplace.elgato.com/product/agentdeck-dce3806b-176e-40f2-be7d-e029bec0f464) | `streamdeck-v*` |
 | Ulanzi D200H / D200X LCD keys | [Ulanzi Marketplace](https://ugc.ulanzistudio.com/contentView/1239890184745660416); D200X encoders are not supported | `ulanzi-v*` |
 | Vobot Mini Dock | [Wi-Fi pairing](integrations/vobot/README.md#pair-over-wi-fi) on stock firmware 1.2.6 or later | [Gallery 0.3.0 approved](integrations/vobot/README.md#gallery-release) |
