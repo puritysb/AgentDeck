@@ -191,8 +191,12 @@ actor WebSocketServer {
                         }
                     }
 
-                    listener.newConnectionHandler = { [weak self] nwConn in
-                        Task { await self?.handleNewConnection(nwConn) }
+                    listener.newConnectionHandler = { [weak self, weak listener] nwConn in
+                        guard let self, let listener else {
+                            nwConn.forceCancel()
+                            return
+                        }
+                        Task { await self.handleNewConnection(nwConn, from: listener) }
                     }
 
                     gate.armDeadline(deadline)
@@ -224,16 +228,12 @@ actor WebSocketServer {
     }
 
     func stop() {
+        let listener = self.listener
+        self.listener = nil
         listener?.cancel()
-        for conn in connections {
-            // force: this is teardown, and the port must not be hostage to a
-            // device that has stopped reading (see `close(force:)`).
-            conn.close(force: true)
-        }
         connections.removeAll()
-        // Then every socket that never became a WebSocket. Cancelling the
-        // listener stops new accepts; it does nothing to sockets already
-        // accepted, and each of those keeps the local port bound.
+        // Covers upgraded WebSockets and all HTTP/SSE sockets, including
+        // connections already closing that are no longer in the broadcast set.
         for conn in acceptedConnections.values { conn.forceCancel() }
         acceptedConnections.removeAll()
     }
@@ -276,7 +276,11 @@ actor WebSocketServer {
 
     // MARK: - Connection Detection
 
-    private func handleNewConnection(_ nwConn: NWConnection) {
+    private func handleNewConnection(_ nwConn: NWConnection, from listener: NWListener) {
+        guard self.listener === listener else {
+            nwConn.forceCancel()
+            return
+        }
         trackAccepted(nwConn)
         nwConn.start(queue: Self.ioQueue)
 
@@ -295,15 +299,17 @@ actor WebSocketServer {
                     nwConn.cancel()
                     return
                 }
-                Task {
-                    guard let self else { return }
-                    if Self.isWebSocketUpgrade(requestData) {
-                        await self.handleWebSocketUpgrade(nwConn, requestData: requestData)
-                    } else {
-                        await self.handleHTTPRequest(nwConn, data: requestData)
-                    }
-                }
+                Task { await self?.handleAcceptedRequest(nwConn, data: requestData) }
             }
+        }
+    }
+
+    private func handleAcceptedRequest(_ connection: NWConnection, data: Data) async {
+        guard acceptedConnections[ObjectIdentifier(connection)] != nil else { return }
+        if Self.isWebSocketUpgrade(data) {
+            handleWebSocketUpgrade(connection, requestData: data)
+        } else {
+            await handleHTTPRequest(connection, data: data)
         }
     }
 
@@ -465,6 +471,7 @@ actor WebSocketServer {
     }
 
     private func setupWebSocketConnection(_ nwConn: NWConnection, isEsp32: Bool, credentialGeneration: String?) {
+        guard acceptedConnections[ObjectIdentifier(nwConn)] != nil else { return }
         let conn = WebSocketConnection(connection: nwConn, isEsp32: isEsp32, authorityIsCurrent: { AuthManager.shared.credentialGeneration == credentialGeneration })
         connections.insert(conn)
         let remote = Self.describeRemote(nwConn.endpoint)
@@ -624,10 +631,15 @@ final class WebSocketConnection: Hashable, Sendable {
         return _disconnected
     }
 
-    func markDisconnected() {
-        disconnectedLock.lock()
-        defer { disconnectedLock.unlock() }
-        _disconnected = true
+    @discardableResult
+    private func notifyDisconnected() -> Bool {
+        let wasConnected = disconnectedLock.withLock {
+            let wasConnected = !_disconnected
+            _disconnected = true
+            return wasConnected
+        }
+        if wasConnected { onClose?() }
+        return wasConnected
     }
 
     init(connection: NWConnection, isEsp32: Bool = false, authorityIsCurrent: @escaping @Sendable () -> Bool = { true }) {
@@ -651,8 +663,7 @@ final class WebSocketConnection: Hashable, Sendable {
                 // that arrived with the same packet) sees the closed
                 // state when it eventually runs on MainActor — even if
                 // Swift schedules the disconnect Task after it.
-                self.markDisconnected()
-                self.onClose?()
+                self.close(force: true)
                 return
             }
 
@@ -663,12 +674,7 @@ final class WebSocketConnection: Hashable, Sendable {
                     case 0x1, 0x2: // text, binary
                         self.onMessage?(payload)
                     case 0x8: // close
-                        let closeFrame = Self.buildFrame(opcode: 0x8, payload: payload.prefix(2))
-                        self.connection.send(content: closeFrame, completion: .contentProcessed({ _ in
-                            self.connection.cancel()
-                        }))
-                        self.markDisconnected()
-                        self.onClose?()
+                        self.close(payload: Data(payload.prefix(2)))
                         return
                     case 0x9: // ping → pong
                         let pongFrame = Self.buildFrame(opcode: 0xA, payload: payload)
@@ -687,14 +693,13 @@ final class WebSocketConnection: Hashable, Sendable {
             // TTL. Checked AFTER frame processing so a final FIN
             // bundled with data (Network.framework can present both in
             // one callback) doesn't drop the trailing payload, and
-            // markDisconnected runs BEFORE firing onClose so a
+            // the disconnected flag is set BEFORE firing onClose so a
             // `client_register` Task queued earlier in this same
             // callback observes the closed state when it lands on
             // MainActor.
             if isComplete {
                 DaemonLogger.shared.debug("WS", "Receive: peer FIN (no close frame)")
-                self.markDisconnected()
-                self.onClose?()
+                self.close(force: true)
                 return
             }
 
@@ -704,6 +709,7 @@ final class WebSocketConnection: Hashable, Sendable {
 
     func send(_ data: Data) {
         guard authorityIsCurrent() else { close(force: true); return }
+        guard !isDisconnected else { return }
         sendLock.lock()
         if _inFlightSends >= Self.maxInFlightSends {
             let now = Date()
@@ -711,10 +717,8 @@ final class WebSocketConnection: Hashable, Sendable {
             _saturatedSince = since
             sendLock.unlock()
             if now.timeIntervalSince(since) > Self.saturationEvictAfterSec {
-                // Cancel only — the receive loop surfaces the close through the
-                // normal error path, so onClose/cleanup still fires exactly once.
                 DaemonLogger.shared.info("WS: Client \(id) saturated for >\(Int(Self.saturationEvictAfterSec))s — evicting")
-                connection.cancel()
+                close(force: true)
             } else {
                 DaemonLogger.shared.debug("WS", "Send queue saturated (\(Self.maxInFlightSends) in flight) — dropping frame for slow client \(id)")
             }
@@ -736,45 +740,30 @@ final class WebSocketConnection: Hashable, Sendable {
             self.sendLock.unlock()
             if let error = error {
                 DaemonLogger.shared.debug("WS", "Send error: \(error)")
-                self.markDisconnected()
-                self.onClose?()
+                self.close(force: true)
             }
         }))
     }
 
-    /// Close the socket.
-    ///
-    /// `force` decides whether the PORT's release is allowed to depend on the
-    /// peer. Normally the cancel rides the close frame's send completion, which
-    /// is the polite ordering. On shutdown that ordering is a trap: half this
-    /// daemon's clients are ESP32 boards that may be asleep or radio-parked, and
-    /// a peer that never drains the frame never fires `contentProcessed` — so
-    /// the connection is never cancelled, its TCP socket stays open, and the
-    /// listening port stays bound with it. Measured 2026-08-06: ~11.5s after
-    /// "Daemon stopped", long enough that `agentdeck daemon start` gave up
-    /// waiting and the app took its own port back.
-    ///
-    /// A forced close therefore skips the handshake entirely and RSTs the
-    /// socket. Sending the close frame first would not help: `cancel()` is a
-    /// GRACEFUL close, so a board that is asleep with bytes still queued to it
-    /// leaves the socket in FIN_WAIT_1 / CLOSING / LAST_ACK until TCP gives up
-    /// retransmitting — observed 2026-08-06 on three boards at once, holding
-    /// port 9120 long past any handover budget. A RST leaves no such state.
-    ///
-    /// Nothing user-visible is lost: the device farewell SCENES (Pixoo/D200H
-    /// OFFLINE) are pushed earlier in `ModuleManager.stopAll()`, and a client
-    /// that misses a protocol close frame notices via its own keepalive and
-    /// reconnects — which is exactly what it must do after a daemon handover
-    /// anyway.
-    func close(force: Bool = false) {
-        guard !force else {
+    /// Offer a WebSocket close frame, then reset the TCP socket after a short
+    /// grace period. A graceful NWConnection.cancel() can leave queued bytes
+    /// and an unacknowledged FIN in the kernel even after the connection is
+    /// removed from the listener's tracking. A sleeping peer then prevents
+    /// rebinding the daemon port. Stand-down and failed links reset immediately.
+    func close(force: Bool = false, payload: Data = Data()) {
+        if force {
+            notifyDisconnected()
             connection.forceCancel()
             return
         }
-        let closeFrame = Self.buildFrame(opcode: 0x8, payload: Data())
-        connection.send(content: closeFrame, completion: .contentProcessed({ [weak self] _ in
-            self?.connection.cancel()
-        }))
+        guard notifyDisconnected() else { return }
+        let closeFrame = Self.buildFrame(opcode: 0x8, payload: payload)
+        connection.send(content: closeFrame, isComplete: false, completion: .contentProcessed { _ in })
+        // Sending can stall before contentProcessed. Arm the deadline
+        // independently and leave the connection tracked until cancellation.
+        DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(1)) { [connection] in
+            connection.forceCancel()
+        }
     }
 
     // MARK: - Frame Building (server → client: no mask)

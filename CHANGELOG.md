@@ -92,6 +92,9 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 - **More reliable OpenClaw health.** AgentDeck reads health from the connected
   Gateway and retains its last confirmed status if a reply does not establish
   the current state. [#839](https://github.com/puritysb/AgentDeck/pull/839)
+- **More reliable daemon handover.** The Mac app releases port 9120 when
+  the CLI daemon takes over, even if a device stops responding while its
+  WebSocket is closing. [#848](https://github.com/puritysb/AgentDeck/pull/848)
 
 ## 2026-11-29 — npm 2.1.6
 
