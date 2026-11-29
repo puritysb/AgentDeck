@@ -111,20 +111,33 @@ above and PR review own that judgment. After delivery, update the
 [README release table](README.md#releases) and the per-channel receipt from
 observed portal/artifact state; do not present a candidate as public.
 
-### Next release scope and introduction storyboard (2026-11-28 draft)
+### Next release scope and introduction storyboard (2026-11-29 draft)
 
-Public versions verified on November 28 are npm 2.1.5, macOS 2.2.3 (13001)
-and iOS/iPadOS 2.2.0 (12101). This draft records scope. Confirm the portal
-version and build floor before selecting a candidate number.
+Compare each channel with its last delivered artifact. The
+[November 29 App Store Connect readback](https://github.com/puritysb/AgentDeck/actions/runs/46208106460)
+shows macOS 2.2.3 and iOS 2.2.0 ready for sale. The latest valid builds
+observed for their respective trains are macOS 13001 and iOS 2.2.1 TestFlight
+12601. The four public npm packages report 2.1.5 as `latest`, with 2.1.6 unused
+at the November 29 registry readback.
 
-| Channel | Candidate scope | Evidence before delivery |
+| Channel | Candidate decision | Evidence before delivery |
 | --- | --- | --- |
-| macOS / Mac App Store | Permission-wait sound when enabled, Dashboard and Work polish, clearer CI waits and readable Codex answers in Timeline. | Verify a normally launched Claude Code permission wait with the option on and off. Check the release archive, localized notes and preview against the exact signed candidate. |
-| iOS/iPadOS + embedded watchOS | Carry forward the iPhone Duo layout from TestFlight and include #845 Watch UI, complication links, Smart Stack and paired iPhone snapshot forwarding. | Recheck Duo on hardware and exercise the Watch on a paired iPhone with the same iCloud account. Cover foreground sync, offline recovery, complication links and Smart Stack. Verify platform version support in the App Store Connect delivery tool. |
-| npm / CLI and Node daemon | Terminal dashboard attention ordering and navigation, and applicable CI wait, Timeline, activity and Node-driven pixel display fixes. | Verify the packed npm candidate, including the waiting-session navigation and reconnect against the actual daemon. |
-| Android | Candidate for the CI wait display fix where applicable. | Verify the Android release build and the display on a device before deciding whether to cut it. |
-| ESP32 firmware | Candidate for TRMNL, TTGO, 4.2-inch e-ink and applicable pixel-display changes. T-Embed knob and T-Display-S3-Pro strip remain experimental. | Flash and exercise the affected boards before promoting them. Simulator footage is evidence for rendering. |
-| Stream Deck, Ulanzi and Vobot | Candidate scope depends on a channel-specific artifact diff and hardware verification. | Check each affected adapter or marketplace artifact for a user-visible change before cutting a release. |
+| macOS / Mac App Store | **2.2.4 patch**, after public 2.2.3 build 13001 from `45bac7eca`. Adds the optional permission-wait sound and improves OpenClaw health and Antigravity state reporting. | Export and check the exact Xcode 27 Release candidate. Exercise the sound setting on and off with normally launched Claude Code. Check the localized notes and inherited media against that Store build. |
+| npm / CLI and Node daemon | **2.1.6 patch**, after npm 2.1.5 from `45bac7eca`. Improves OpenClaw health and Antigravity state reporting and updates the native SQLite dependency. | Pack all four packages. Check clean installation and native Node compatibility, then run the three-mode daemon soak with the installed candidate and a real agent turn. |
+| iOS/iPadOS + embedded watchOS | Prepare separately after public iOS 2.2.0 and TestFlight 2.2.1. The scope is the iPhone Duo fold layout and #845 Watch changes. Choose the Store version after device verification and a fresh App Store Connect readback. | On iPhone Duo, verify book and tabletop layouts. Test paired iPhone-to-Watch updates, foreground sync, offline recovery, complication links and Smart Stack on a paired Watch. |
+| Android | Defer the CI wait display patch until a signed candidate shows the corrected state on hardware. | Verify the release APK/AAB, the aquarium's WAIT label and the passage out of waiting when CI finishes. |
+| ESP32 firmware | Defer the display changes while physical tests are pending. The T-Embed knob and T-Display-S3-Pro strip remain experimental. | Check TRMNL, TTGO, 4.2-inch e-ink and the TC001 glyph on the affected boards. Verify the release matrix and artifact manifest when cutting firmware. |
+| Stream Deck / Ulanzi / Vobot | Compare against the delivered package for each channel before proposing a version. | Verify a user-visible package delta, then exercise the DRM-processed Stream Deck dials, Ulanzi Studio LCD keys, or Vobot Mini Dock attention and recovery as applicable. |
+
+The npm and macOS baselines already contain the changes to the terminal
+Dashboard, CI wait verdicts, command activity text, macOS Work layout and
+Codex answers in Timeline where those changes apply. The Node pixel glyph
+fix is also in the npm 2.1.5 source. The Android wait display and the TC001
+firmware still have their own delivery gates.
+
+The dated npm and macOS changelog entries are candidate copy. Confirm the
+delivery date, exact build and runtime evidence before tagging or submitting.
+App uploads, tags, public package publication and the web video remain on hold.
 
 #### Introduction video storyboard
 

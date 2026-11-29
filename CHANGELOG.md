@@ -45,25 +45,16 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## Unreleased
 
-- **Apple Watch (included with the iPhone app).** Attention at a glance is
-  clearer in the app, complications and Smart Stack. Complications show when
-  data is unavailable and can reuse a saved snapshot offline. A paired iPhone
-  can forward an already verified update to its Watch, and complications can
-  open the matching view. Remote monitoring stays read-only.
-  [#845](https://github.com/puritysb/AgentDeck/pull/845)
-
-- **macOS permission sound.** Turn on **Play a separate sound for permission
-  requests** in Settings to hear the Mac's alert sound when AgentDeck sees a
-  new permission wait. This also works for normally launched Claude Code
-  sessions when Claude reports that a permission prompt is waiting. [#841](https://github.com/puritysb/AgentDeck/issues/841)
-
-- **Terminal dashboard.** The session list now leads with sessions that need
-  you, then working, then idle, with a caption per group, as the Work screen
-  does. It opens on the first request, and `n` jumps to the next one with its
-  detail open. Cards show model, activity and context whenever the column has
-  room, and a waiting session always shows its question. A task title and its
-  identical first prompt no longer appear as two activity rows. Hotkeys `1-9`
-  keep their numbers.
+- **iPhone Duo.** In book and tabletop positions, the Dashboard follows
+  the fold and keeps the attention card clear of the crease. [#800](https://github.com/puritysb/AgentDeck/pull/800)
+- **Apple Watch (included with the iPhone app).** See which sessions need
+  attention in the Watch app, complications and Smart Stack. Complications
+  can open the matching view and can show a saved snapshot while offline.
+  A paired iPhone can forward an update it has verified. Remote monitoring
+  stays read-only. [#845](https://github.com/puritysb/AgentDeck/pull/845)
+- **Android aquarium.** A session waiting for a CI result shows `WAIT`
+  without a question mark. A CI wait is distinct from a request that
+  needs your answer.
 
 - **TRMNL 7.5-inch e-ink.** When one waiting session takes the whole panel,
   its ASCII question is set in 12 pt bold on up to six lines. Shorter cards
@@ -73,32 +64,8 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
   `N NEED YOU` while a session waits for an answer. The page showed nothing
   for a waiting session before.
 
-- **Pixel displays (iDotMatrix, Pixoo, TC001).** The 3×5 `W` now has one low
-  bar. With two filled rows it read as `H`, so captions showed `HORK` and
-  `HAIT`.
-
-- **Session activity.** A command run from a path under a session-id directory
-  no longer shows as `Running` followed by a fragment of that id. The line
-  reads `Running`, or names the script when the path is complete. Node daemon;
-  the Mac daemon never included the path.
-
-- **macOS Dashboard.** Keep confirmed message deliveries in Work detail and
-  remove the separate message history, graph and aquarium message currents.
-  Dashboard and Work use the shared AgentDeck wordmark and header rule.
-
-- **CI wait.** A pull request whose checks include a skipped or neutral run
-  no longer stays at an unread CI state for as long as the agent watches it.
-  Those runs are left out of the verdict and the passed/total count, as
-  `gh pr checks` does; a cancelled run still withholds a verdict. The Node
-  daemon also reads a full page of checks, so commits with more than 30 are
-  covered. An unread wait now says WAIT in the aquarium as it does on deck
-  keys, without a question mark. Applies to the Node and Mac daemons, and to
-  the Mac and Android aquariums.
-
-- **Timeline.** An answer typed into a Codex question no longer appears as
-  its transport envelope with an internal call id and the question's JSON. The
-  row shows what the user typed. Applies to the Node and Mac daemons; rows
-  already stored keep their old text.
+- **TC001 firmware.** A corrected 3×5 `W` makes `WORK` and `WAIT`
+  readable on the LED matrix.
 
 - **T-Embed knob (experimental).** The knob now rests on a pager home instead
   of one session's card: a large `N NEED YOU`, `N WORKING` or `ALL CLEAR`, the
@@ -112,6 +79,32 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
   longer lose their last letter. Rendered in the simulator; not yet flashed.
 - **4.2-inch e-ink.** A waiting session's question wraps to as many lines as
   fit instead of being cut to one.
+
+## 2026-11-29 — Apple 2.2.4 (macOS)
+
+- **Hear when an agent needs permission.** In Settings, turn on **Play a
+  separate sound for permission requests** to hear the Mac alert when a new
+  request appears. This includes normally launched Claude Code sessions
+  when Claude reports a permission prompt. [#841](https://github.com/puritysb/AgentDeck/issues/841)
+- **Clearer Antigravity states.** Pending work shows as working, an
+  approval wait appears as needing input, and cancelled or failed steps
+  stop showing as active work. [#840](https://github.com/puritysb/AgentDeck/pull/840)
+- **More reliable OpenClaw health.** AgentDeck reads health from the connected
+  Gateway and retains its last confirmed status if a reply does not establish
+  the current state. [#839](https://github.com/puritysb/AgentDeck/pull/839)
+
+## 2026-11-29 — npm 2.1.6
+
+- **Clearer Antigravity states.** Pending work shows as working, an approval
+  wait appears as needing input, and cancelled or failed steps stop showing as
+  active work. [#840](https://github.com/puritysb/AgentDeck/pull/840)
+- **Faster OpenClaw health checks.** The daemon checks the connected Gateway
+  directly. If the Gateway does not support that request or there is no live
+  connection, the fallback queries `openclaw health --json`. When the health
+  check cannot establish the current state, AgentDeck retains its last
+  confirmed status. [#839](https://github.com/puritysb/AgentDeck/pull/839)
+- Updated the native SQLite dependency used by the daemon.
+  [#828](https://github.com/puritysb/AgentDeck/pull/828)
 
 ## 2026-11-25 — npm 2.1.5, Apple 2.2.3 (macOS)
 

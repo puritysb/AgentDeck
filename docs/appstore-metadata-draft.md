@@ -12,6 +12,61 @@ Copy-ready text for the App Store Connect submission form. Each field respects A
 **Content Rating**: 4+ (no user-generated content, no ads, no external links to age-restricted sites)
 **Price**: Free
 
+## Prepared macOS 2.2.4 update text
+
+Candidate copy for the Mac App Store. Verify the signed build and inherited
+media before delivery.
+
+### English — macOS What's New
+
+```text
+• Hear when an agent needs permission. Enable the separate permission-request sound in Settings. This includes Claude Code sessions you start yourself when Claude reports a permission prompt.
+• Antigravity now distinguishes work in progress from requests waiting for your input. Cancelled or failed steps stop showing as active.
+• OpenClaw health comes directly from the connected Gateway. If the latest response cannot confirm its health, AgentDeck keeps the last confirmed state.
+```
+
+### Korean — macOS 새로운 기능
+
+```text
+• 에이전트가 권한 승인을 기다릴 때 소리로 알 수 있습니다. 설정에서 권한 요청 전용 알림음을 켜세요. 직접 실행한 Claude Code 세션도 Claude가 권한 요청을 알리면 소리가 납니다.
+• Antigravity에서 작업 중인 세션과 입력을 기다리는 세션을 구분해 표시합니다. 취소되거나 실패한 단계는 진행 중 표시를 해제합니다.
+• 연결된 OpenClaw Gateway에서 상태를 직접 확인합니다. 새 응답으로 상태를 확인할 수 없으면 마지막으로 확인된 상태를 유지합니다.
+```
+
+### Japanese — macOS このバージョンの新機能
+
+```text
+• エージェントが権限の承認を待っているときに、音で知らせます。設定で権限リクエスト用の通知音を有効にしてください。自分で起動した Claude Code のセッションでも、Claude が権限リクエストを報告すると通知音が鳴ります。
+• Antigravity で作業中のセッションと入力待ちのセッションを区別して表示します。キャンセルまたは失敗した処理は作業中の表示から外れます。
+• 接続中の OpenClaw Gateway から状態を直接取得します。最新の応答で状態を確認できない場合は、最後に確認できた状態を表示します。
+```
+
+## Draft iOS, iPadOS and watchOS update text
+
+Review this copy after the iPhone Duo and Watch hardware checks and before
+assigning the App Store version.
+
+### English — iOS What's New
+
+```text
+• On iPhone Duo, the Dashboard adjusts to book and tabletop positions to keep attention cards clear of the fold.
+• On Apple Watch, see sessions that need your input in the app, complications and Smart Stack. Tap a complication to open the matching view. Offline, the Watch can show the last saved update.
+```
+
+### Korean — iOS 새로운 기능
+
+```text
+• iPhone Duo를 책처럼 펼치거나 반쯤 접어 세워 두면 대시보드가 화면 접힘에 맞춰 배치됩니다. 입력을 기다리는 세션 카드가 접히는 부분을 피해서 표시됩니다.
+• Apple Watch 앱, 컴플리케이션, 스마트 스택에서 입력 대기 세션을 확인할 수 있습니다. 컴플리케이션을 탭하면 해당 화면이 열립니다. 오프라인에서는 마지막으로 저장한 업데이트를 볼 수 있습니다.
+```
+
+### Japanese — iOS このバージョンの新機能
+
+```text
+• iPhone Duo をブックスタイルや卓上スタイルで使うと、ダッシュボードが折り目に合わせてレイアウトを調整し、入力待ちのカードが折り目に重ならないように表示します。
+• Apple Watch のアプリ、コンプリケーション、スマートスタックで入力待ちのセッションを確認できます。コンプリケーションをタップすると対応する画面が開きます。オフライン時は最後に保存した更新を表示できます。
+```
+
 ## Prepared macOS 2.2.3 update text
 
 For the Mac App Store update after public macOS 2.2.2. The version reuses the

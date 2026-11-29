@@ -1,6 +1,6 @@
 {
   "name": "@agentdeck/setup",
-  "version": "2.1.5",
+  "version": "2.1.6",
   "engines": {
     "node": "22.x || 24.x || 26.x"
   },
