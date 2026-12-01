@@ -36,7 +36,7 @@ Use your Mac or terminal on its own, then add the displays that fit your desk.
 [Watch the hardware desk tour](https://youtu.be/s-f8ICBcC4o)
 
 <p align="center">
-  <a href="https://puritysb.github.io/AgentDeck/#mac-intro"><strong>▶ Watch the 52-second Mac introduction</strong></a>
+  <a href="https://puritysb.github.io/AgentDeck/#product-tour"><strong>▶ Watch the AgentDeck product tour</strong></a>
   &nbsp;·&nbsp;
   <a href="https://puritysb.github.io/AgentDeck/"><strong>🌊 Project website</strong></a>
   &nbsp;·&nbsp;
@@ -63,6 +63,7 @@ hardware photographs are labeled in the video. It was recorded on
 their channel versions.
 
 [Watch the captioned product tour](https://puritysb.github.io/AgentDeck/#product-tour) ·
+[Watch the 52-second Mac introduction](https://puritysb.github.io/AgentDeck/#mac-intro) ·
 [Choice and approval detail](https://puritysb.github.io/AgentDeck/#controller-workflow) ·
 [Aquarium detail](https://puritysb.github.io/AgentDeck/#current-habitat) ·
 [Device captures](https://puritysb.github.io/AgentDeck/hardware/#current-captures) ·

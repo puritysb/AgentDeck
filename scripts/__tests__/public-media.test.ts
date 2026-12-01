@@ -171,6 +171,19 @@ describe('archived aquarium recordings', () => {
   });
 });
 
+describe('short Mac introduction', () => {
+  it('links the short introduction and serves it with captions and on-demand playback', () => {
+    const html = section('mac-intro');
+    expect(readme).toContain('https://puritysb.github.io/AgentDeck/#mac-intro');
+    const video = tags(html, 'video')[0]!;
+    expect(video).toHaveProperty('controls');
+    expect(video).not.toHaveProperty('autoplay');
+    expect(video.preload).toBe('none');
+    expect(tags(html, 'track').map(track => track.srclang)).toEqual(['en', 'ja']);
+    for (const media of mediaReferences(html)) expect(statSync(join(ROOT, 'docs', media)).size).toBeGreaterThan(0);
+  });
+});
+
 describe('whole-product 2.0 introduction', () => {
   it('waits for metadata before a chapter click seeks an unloaded video', () => {
     const script = [...overview.matchAll(/<script>([\s\S]*?)<\/script>/g)]
