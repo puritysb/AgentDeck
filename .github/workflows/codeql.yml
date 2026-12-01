@@ -32,7 +32,7 @@ jobs:
         language: [javascript-typescript, python, actions, c-cpp, rust]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: github/codeql-action/init@793b778da9c9275a0f276522b27cb5fc14bba279 # v4
+      - uses: github/codeql-action/init@394261f58ca899c6084b9e4e4e20d50ca22a19f7 # v4
         with:
           languages: ${{ matrix.language }}
           build-mode: none
@@ -82,7 +82,7 @@ jobs:
           lines += ['distributionUrl=' + archive.as_uri(), 'distributionSha256Sum=' + hashlib.sha256(archive.read_bytes()).hexdigest()]
           properties.write_text('\n'.join(lines) + '\n')
           PY
-      - uses: github/codeql-action/init@793b778da9c9275a0f276522b27cb5fc14bba279 # v4
+      - uses: github/codeql-action/init@394261f58ca899c6084b9e4e4e20d50ca22a19f7 # v4
         with:
           tools: ${{ runner.temp }}/codeql-java.tar.zst
           languages: java-kotlin
@@ -168,7 +168,7 @@ jobs:
           brew install xcodegen
           cd apple
           xcodegen generate
-      - uses: github/codeql-action/init@793b778da9c9275a0f276522b27cb5fc14bba279 # v4
+      - uses: github/codeql-action/init@394261f58ca899c6084b9e4e4e20d50ca22a19f7 # v4
         if: env.DOCS_ONLY != 'true'
         with:
           languages: swift
