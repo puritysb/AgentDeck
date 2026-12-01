@@ -23,6 +23,7 @@ media before delivery.
 • Hear when an agent needs permission. Enable the separate permission-request sound in Settings. This includes Claude Code sessions you start yourself when Claude reports a permission prompt.
 • Antigravity now distinguishes work in progress from requests waiting for your input. Cancelled or failed steps stop showing as active.
 • OpenClaw health comes directly from the connected Gateway. If the latest response cannot confirm its health, AgentDeck keeps the last confirmed state.
+• The Mac app hands over port 9120 to the CLI daemon more reliably when a connected device stops responding.
 ```
 
 ### Korean — macOS 새로운 기능
@@ -31,6 +32,7 @@ media before delivery.
 • 에이전트가 권한 승인을 기다릴 때 소리로 알 수 있습니다. 설정에서 권한 요청 전용 알림음을 켜세요. 직접 실행한 Claude Code 세션도 Claude가 권한 요청을 알리면 소리가 납니다.
 • Antigravity에서 작업 중인 세션과 입력을 기다리는 세션을 구분해 표시합니다. 취소되거나 실패한 단계는 진행 중 표시를 해제합니다.
 • 연결된 OpenClaw Gateway에서 상태를 직접 확인합니다. 새 응답으로 상태를 확인할 수 없으면 마지막으로 확인된 상태를 유지합니다.
+• 연결된 기기가 응답을 멈춰도 Mac 앱이 CLI 데몬에 포트 9120을 더 안정적으로 넘깁니다.
 ```
 
 ### Japanese — macOS このバージョンの新機能
@@ -39,6 +41,7 @@ media before delivery.
 • エージェントが権限の承認を待っているときに、音で知らせます。設定で権限リクエスト用の通知音を有効にしてください。自分で起動した Claude Code のセッションでも、Claude が権限リクエストを報告すると通知音が鳴ります。
 • Antigravity で作業中のセッションと入力待ちのセッションを区別して表示します。キャンセルまたは失敗した処理は作業中の表示から外れます。
 • 接続中の OpenClaw Gateway から状態を直接取得します。最新の応答で状態を確認できない場合は、最後に確認できた状態を表示します。
+• 接続機器が応答しなくなった場合も、Mac アプリから CLI デーモンへのポート 9120 の引き継ぎが安定しました。
 ```
 
 ## Draft iOS, iPadOS and watchOS update text

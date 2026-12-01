@@ -559,6 +559,19 @@ html body :target { scroll-margin-block-start: 0; }
       <a class="btn btn-ghost" href="demo/" data-i18n="cta.demo">Try the live preview</a>
     </div>
 
+    <section id="mac-intro" class="product-tour" aria-labelledby="mac-intro-title">
+      <h2 id="mac-intro-title" data-i18n="intro.h">See a request, respond, and check the result.</h2>
+      <figure class="hero-shot">
+        <video controls playsinline preload="none" poster="media/current/agentdeck-mac-intro-poster.jpg" width="1920" height="1080" aria-describedby="mac-intro-caption">
+          <source src="media/current/agentdeck-mac-intro-52s.mp4" type="video/mp4">
+          <track kind="captions" src="media/current/agentdeck-mac-intro.en.vtt" srclang="en" label="English">
+          <track kind="captions" src="media/current/agentdeck-mac-intro.ja.vtt" srclang="ja" label="日本語">
+          <a href="media/current/agentdeck-mac-intro-52s.mp4" data-i18n="intro.download">Download the Mac introduction</a>
+        </video>
+        <figcaption id="mac-intro-caption" data-i18n="intro.caption">52 seconds · Silent recording of the Mac Dashboard and a real local OpenCode test, with labeled example sessions. Korean text is on screen; English and Japanese captions are available.</figcaption>
+      </figure>
+    </section>
+
     <section id="product-tour" class="product-tour" aria-labelledby="tour-title">
       <p class="kicker" data-i18n="tour.kicker">2.0 · Product tour</p>
       <h2 id="tour-title" data-i18n="tour.h">See the whole AgentDeck workflow.</h2>
@@ -641,8 +654,8 @@ html body :target { scroll-margin-block-start: 0; }
           <h3 data-i18n="hub.h">Run AgentDeck</h3>
           <p data-i18n="hub.p">Choose the native Mac app, or use the CLI on macOS, Windows, and Linux.</p>
           <div class="access-actions">
-            <a class="btn btn-primary" href="https://apps.apple.com/app/id6784822497?pt=128040795&amp;ct=website-202610&amp;mt=8" data-i18n="hub.appstore">Mac App Store</a>
-            <a class="btn btn-ghost" href="https://www.npmjs.com/package/@agentdeck/setup" data-i18n="hub.npm">CLI · macOS / Windows / Linux</a>
+            <a class="btn btn-primary" href="https://apps.apple.com/app/id6784822497?pt=128040795&amp;ct=website-202610&amp;mt=8" data-i18n="hub.appstore">Mac App Store · 2.2.4</a>
+            <a class="btn btn-ghost" href="https://www.npmjs.com/package/@agentdeck/setup" data-i18n="hub.npm">CLI 2.1.6 · macOS / Windows / Linux</a>
             <a class="btn btn-ghost" href="hardware/#mac-secondary-display" data-i18n="hub.display">Mac dashboard on a second display</a>
           </div>
         </article>
@@ -882,6 +895,9 @@ html body :target { scroll-margin-block-start: 0; }
   (function () {
     var I18N = {
       ko: {
+        "intro.h": "요청을 확인하고 응답한 뒤 결과를 봅니다.",
+        "intro.caption": "52초 · Mac 대시보드에서 실제 로컬 OpenCode 테스트를 실행한 무음 영상입니다. 예시 세션을 화면에 표시했습니다. 한국어 문구와 영어·일본어 자막을 제공합니다.",
+        "intro.download": "Mac 소개 영상 다운로드",
         "tour.kicker": "2.0 · 제품 투어",
         "tour.h": "AgentDeck의 전체 작업 흐름을 살펴보세요.",
         "tour.p": "세션·협업·사용량·실제 선택과 승인·작업 평가, 그리고 책상 위 여러 화면의 역할까지 보여 드립니다.",
@@ -943,8 +959,8 @@ html body :target { scroll-margin-block-start: 0; }
         'hub.role': '1 · 컴퓨터 허브',
         'hub.h': 'AgentDeck 실행',
         'hub.p': '네이티브 Mac 앱을 사용하거나 macOS·Windows·Linux에서 CLI를 실행하세요.',
-        'hub.appstore': 'Mac App Store',
-        'hub.npm': 'CLI · macOS / Windows / Linux',
+        'hub.appstore': 'Mac App Store · 2.2.4',
+        'hub.npm': 'CLI 2.1.6 · macOS / Windows / Linux',
         'companion.role': '선택 · 컴패니언 앱',
         'companion.h': '어디서든 세션 확인',
         'companion.p': 'iPhone·iPad·Android는 로컬 네트워크에서 허브에 연결합니다. AgentDeck 2.2.0부터는 Mac에서 개인 iCloud로 활동 요약을 공유하고 iPhone·iPad·Apple Watch에서 읽기 전용으로 볼 수 있습니다.',
@@ -997,6 +1013,9 @@ html body :target { scroll-margin-block-start: 0; }
         'policy.canonical': '개인정보 처리방침은 영어 원문이 정본입니다.'
       },
       ja: {
+        "intro.h": "リクエストを確認し、応答して結果を見る。",
+        "intro.caption": "52秒 · Macのダッシュボードで実際にローカルのOpenCodeテストを実行した無音映像です。サンプルセッションを明示し、韓国語の画面テキストと英語・日本語の字幕を用意しています。",
+        "intro.download": "Macの紹介映像をダウンロード",
         "tour.kicker": "2.0 · 製品ツアー",
         "tour.h": "AgentDeckの作業フロー全体を確認。",
         "tour.p": "セッション、協業、使用量、実際の選択と承認、作業レビュー、机上の各画面の役割まで紹介します。",
@@ -1058,8 +1077,8 @@ html body :target { scroll-margin-block-start: 0; }
         'hub.role': '1 · パソコンのハブ',
         'hub.h': 'AgentDeckを実行',
         'hub.p': 'ネイティブMacアプリ、またはmacOS・Windows・Linux対応のCLIを選べます。',
-        'hub.appstore': 'Mac App Store',
-        'hub.npm': 'CLI · macOS / Windows / Linux',
+        'hub.appstore': 'Mac App Store · 2.2.4',
+        'hub.npm': 'CLI 2.1.6 · macOS / Windows / Linux',
         'companion.role': 'オプション · コンパニオンアプリ',
         'companion.h': 'どこでもセッションを確認',
         'companion.p': 'iPhone・iPad・Androidはローカルネットワーク経由でハブに接続します。AgentDeck 2.2.0では、MacからプライベートなiCloudにアクティビティの概要を共有し、iPhone・iPad・Apple Watchで読み取り専用の概要を確認できます。',

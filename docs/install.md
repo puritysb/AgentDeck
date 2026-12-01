@@ -3,6 +3,10 @@
 Prerequisites, manual build steps, and uninstall. Most people want the
 one-command path in [README → Start here](../README.md#start-here) instead.
 
+Install the [Mac dashboard from the Mac App Store](https://apps.apple.com/app/id6784822497).
+For the CLI and daemon on macOS, Windows, or Linux, run `npx @agentdeck/setup`.
+[See what changed in recent releases](../CHANGELOG.md).
+
 ## Prerequisites
 
 | Item | Required | Install |
