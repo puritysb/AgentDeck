@@ -32,12 +32,12 @@ jobs:
         language: [javascript-typescript, python, actions, c-cpp, rust]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: github/codeql-action/init@793b778da9c9275a0f276522b27cb5fc14bba279 # v4
+      - uses: github/codeql-action/init@394261f58ca899c6084b9e4e4e20d50ca22a19f7 # v4
         with:
           languages: ${{ matrix.language }}
           build-mode: none
           queries: security-extended
-      - uses: github/codeql-action/analyze@793b778da9c9275a0f276522b27cb5fc14bba279 # v4
+      - uses: github/codeql-action/analyze@394261f58ca899c6084b9e4e4e20d50ca22a19f7 # v4
         with:
           category: /language:${{ matrix.language }}
 
@@ -82,7 +82,7 @@ jobs:
           lines += ['distributionUrl=' + archive.as_uri(), 'distributionSha256Sum=' + hashlib.sha256(archive.read_bytes()).hexdigest()]
           properties.write_text('\n'.join(lines) + '\n')
           PY
-      - uses: github/codeql-action/init@793b778da9c9275a0f276522b27cb5fc14bba279 # v4
+      - uses: github/codeql-action/init@394261f58ca899c6084b9e4e4e20d50ca22a19f7 # v4
         with:
           tools: ${{ runner.temp }}/codeql-java.tar.zst
           languages: java-kotlin
@@ -91,7 +91,7 @@ jobs:
       - name: Compile Android sources for extraction
         working-directory: android
         run: ./gradlew :app:assembleDebug --no-build-cache --rerun-tasks -Pkotlin.compiler.execution.strategy=in-process
-      - uses: github/codeql-action/analyze@793b778da9c9275a0f276522b27cb5fc14bba279 # v4
+      - uses: github/codeql-action/analyze@394261f58ca899c6084b9e4e4e20d50ca22a19f7 # v4
         with:
           category: /language:java-kotlin
 
@@ -168,7 +168,7 @@ jobs:
           brew install xcodegen
           cd apple
           xcodegen generate
-      - uses: github/codeql-action/init@793b778da9c9275a0f276522b27cb5fc14bba279 # v4
+      - uses: github/codeql-action/init@394261f58ca899c6084b9e4e4e20d50ca22a19f7 # v4
         if: env.DOCS_ONLY != 'true'
         with:
           languages: swift
@@ -183,7 +183,7 @@ jobs:
             ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
             SWIFT_USE_INTEGRATED_DRIVER=NO COMPILATION_CACHE_ENABLE_CACHING=NO SWIFT_ENABLE_COMPILE_CACHE=NO \
             SWIFT_COMPILATION_MODE=wholemodule SWIFT_OPTIMIZATION_LEVEL=-Onone
-      - uses: github/codeql-action/analyze@793b778da9c9275a0f276522b27cb5fc14bba279 # v4
+      - uses: github/codeql-action/analyze@394261f58ca899c6084b9e4e4e20d50ca22a19f7 # v4
         if: env.DOCS_ONLY != 'true'
         with:
           category: /language:swift-${{ matrix.target }}
