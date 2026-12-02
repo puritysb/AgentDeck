@@ -7,6 +7,52 @@
   "originals": "Historical photographs and earlier recordings remain unchanged in docs/media/.",
   "assets": [
     {
+      "file": "agentdeck-mac-intro-52s.mp4",
+      "kind": "native-app-recording",
+      "capturedAt": "2026-11-29",
+      "fictionalWorkspace": true,
+      "sha256": "6bbf774dc640c9a4b9984298950134fe83b5fe0ccc5a407278c36a4035f42dae",
+      "bytes": 5588337,
+      "dimensions": {
+        "width": 1920,
+        "height": 1080
+      },
+      "evidence": "Mac Dashboard and a real local OpenCode test in a labeled example workspace. The introduction is 52 seconds, contains no audio track, and preserves the Mac Work shot from 00:30 through 00:43.",
+      "storyboard": "https://github.com/puritysb/AgentDeck/pull/847",
+      "transformation": "Original verified H.264 web cut, copied byte for byte."
+    },
+    {
+      "file": "agentdeck-mac-intro-poster.jpg",
+      "kind": "native-app-capture",
+      "capturedAt": "2026-11-29",
+      "fictionalWorkspace": true,
+      "sha256": "e784919e75add959f28e923cb7a81bfafcfafc054322e98c82bdc6c88205f8dd",
+      "bytes": 61695,
+      "dimensions": {
+        "width": 1280,
+        "height": 720
+      },
+      "evidence": "Mac Dashboard and a real local OpenCode test in a labeled example workspace. The introduction is 52 seconds, contains no audio track, and preserves the Mac Work shot from 00:30 through 00:43.",
+      "storyboard": "https://github.com/puritysb/AgentDeck/pull/847",
+      "transformation": "Frame from the verified 52-second web cut at 00:25, downscaled without retouching."
+    },
+    {
+      "file": "agentdeck-mac-intro.en.vtt",
+      "kind": "caption-track",
+      "createdAt": "2026-11-29",
+      "sha256": "3513e0bee0ee60526fdc477e59baf36a2c1de4a32d175df9bb9e47293ce11ec8",
+      "bytes": 587,
+      "transformation": "Translation of the Korean on-screen text and descriptions of the actions in the 52-second Mac introduction."
+    },
+    {
+      "file": "agentdeck-mac-intro.ja.vtt",
+      "kind": "caption-track",
+      "createdAt": "2026-11-29",
+      "sha256": "924b7075259debd45145989f03d438439d1b45115d69c8ec7ad5f41e09d5c158",
+      "bytes": 762,
+      "transformation": "Translation of the Korean on-screen text and descriptions of the actions in the 52-second Mac introduction."
+    },
+    {
       "file": "amoled-working.png",
       "kind": "firmware-host-render",
       "sourceRevision": "19636742",

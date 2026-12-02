@@ -48,11 +48,12 @@ overrides:
   '@modelcontextprotocol/sdk>hono': 4.13.16
   'zod-to-json-schema>zod': 4.6.6
   'stream-json@3': 3.8.0
-  'glob@7': 14.0.3
-  'glob@13': 14.0.3
-  'minimatch@10': 11.0.4
+  'cross-spawn@7.0.6': 7.1.0
+  'glob@7': 14.0.6
+  'glob@13': 14.0.6
+  'minimatch@10': 11.0.8
   'ejs>jake': 13.0.3
-  'filelist>minimatch': 11.0.4
+  'filelist>minimatch': 11.0.8
   # The resolver patch uses Node's structuredClone for its static DEFAULTS copy.
   # Remove only this reviewed consumer's now-unused dependency.
   '@rollup/plugin-node-resolve@16.0.3>deepmerge': '-'

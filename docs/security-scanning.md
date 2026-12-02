@@ -570,6 +570,15 @@ stuck execution and unavailable GitHub evidence fail the checker. Receipts and
 summaries are retained for 30 days. The watchdog cannot guarantee delivery by
 GitHub's scheduler; PR/push/manual runs supply additional detection points.
 
+For PR #858, the watchdog can count a recent scheduled dependency scan of that
+PR's base as executed when the npm audit step was its only failure. The
+scheduled audit must have a complete receipt containing blocking advisories.
+The separate required npm audit must succeed for the exact PR merge commit and
+show that every advisory in the scheduled receipt has cleared under the same
+policy. The watchdog verifies both GitHub artifacts against their run, job time
+and archive digest. It records the scheduled and candidate run IDs. Push,
+schedule and manual checks retain their usual failure reporting.
+
 Initial promotion: Kotlin CodeQL run 41628618438 and freshness run 41628618531 succeeded.
 Their exact check contexts were added to master protection with the existing
 eleven checks preserved (13 total), strict up-to-date checks and administrator

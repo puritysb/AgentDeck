@@ -1,0 +1,22 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:04.000 line:8%
+Example session. Local Demo is waiting for input.
+
+00:00:04.000 --> 00:00:13.000 line:8%
+Open Local Demo in Work and read the request to run a test.
+
+00:00:13.000 --> 00:00:23.000 line:8%
+Choose Allow once to run the test.
+
+00:00:23.000 --> 00:00:30.000 line:8%
+One test passed.
+
+00:00:30.000 --> 00:00:40.200 line:8%
+Find the pending request and the same session in Work.
+
+00:00:40.200 --> 00:00:47.000 line:8%
+Return to the Dashboard and check the result in Timeline.
+
+00:00:47.000 --> 00:00:52.000 line:8%
+Try the AgentDeck live preview.
