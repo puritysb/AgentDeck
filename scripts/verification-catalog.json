@@ -454,7 +454,7 @@
       "required": true,
       "command": "node scripts/security-pipeline-health.mjs",
       "proves": [
-        "Latest default-branch scans and cron executions have separate evidence; disabled, stale, failed and stuck pipelines fail after explicit startup deadlines."
+        "Latest default-branch scans and cron executions have separate evidence. Recovery for pull request 858 requires a recent scheduled scan that failed solely on advisories and a successful audit that confirms those advisories are absent from the exact candidate."
       ],
       "does_not_prove": [
         "Future GitHub scheduler delivery; a first schedule within startup grace remains unverified, not healthy."
