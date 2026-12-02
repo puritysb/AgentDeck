@@ -6,15 +6,18 @@ on:
   push:
     branches: [master]
   schedule:
+    # Two off-hour slots give the scheduler another opportunity if one is delayed or dropped.
     - cron: '23 3 * * *'
+    - cron: '47 15 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: security-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Dispatches and pushes must not cancel the scheduled evidence required by the freshness check.
+  group: security-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 jobs:
   tokens:
