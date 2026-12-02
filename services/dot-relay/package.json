@@ -15,7 +15,7 @@
     "ajv": "8.20.0",
     "ipaddr.js": "2.5.0",
     "jose": "6.2.12",
-    "standardwebhooks": "1.1.1",
+    "standardwebhooks": "1.3.0",
     "@agentdeck/shared": "workspace:*"
   },
   "devDependencies": {
