@@ -44,10 +44,7 @@ media before delivery.
 • 接続機器が応答しなくなった場合も、Mac アプリから CLI デーモンへのポート 9120 の引き継ぎが安定しました。
 ```
 
-## Draft iOS, iPadOS and watchOS update text
-
-Review this copy after the iPhone Duo and Watch hardware checks and before
-assigning the App Store version.
+## Prepared iOS 2.2.1 update text
 
 ### English — iOS What's New
 
