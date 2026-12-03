@@ -45,6 +45,12 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## Unreleased
 
+- **Android aquarium.** A session waiting for a CI result shows `WAIT`
+  without a question mark. A CI wait is distinct from a request that
+  needs your answer.
+
+## 2026-12-04 — Apple 2.2.1 (iOS, iPadOS and Watch)
+
 - **iPhone Duo.** In book and tabletop positions, the Dashboard follows
   the fold and keeps the attention card clear of the crease. [#800](https://github.com/puritysb/AgentDeck/pull/800)
 - **Apple Watch (included with the iPhone app).** See which sessions need
@@ -52,9 +58,8 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
   can open the matching view and can show a saved snapshot while offline.
   A paired iPhone can forward an update it has verified. Remote monitoring
   stays read-only. [#845](https://github.com/puritysb/AgentDeck/pull/845)
-- **Android aquarium.** A session waiting for a CI result shows `WAIT`
-  without a question mark. A CI wait is distinct from a request that
-  needs your answer.
+
+## 2026-12-04 — ESP32 2.1.1
 
 - **TRMNL 7.5-inch e-ink.** When one waiting session takes the whole panel,
   its ASCII question is set in 12 pt bold on up to six lines. Shorter cards
@@ -71,14 +76,15 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
   of one session's card: a large `N NEED YOU`, `N WORKING` or `ALL CLEAR`, the
   oldest request's project and question, and eight dots in ring-LED order.
   One press opens a waiting request's card. Turning shows the session roster
-  as before, and an untouched list returns home after 20 seconds. Rendered in
-  the simulator; not yet flashed to a board.
+  as before, and an untouched list returns home after 20 seconds. Installed over USB on the lab board.
 - **T-Display-S3-Pro strip (experimental).** The strip now rests on a session
   board: one column per session, six across, with a state band and the
   session's current line. Tap a lane to open it in Focus. The rocker hints no
-  longer lose their last letter. Rendered in the simulator; not yet flashed.
+  longer lose their last letter. Installed over USB on the lab board.
 - **4.2-inch e-ink.** A waiting session's question wraps to as many lines as
   fit instead of being cut to one.
+
+On the lab T-Embed and T-Display-S3-Pro, Wi-Fi OTA failed and USB installation succeeded. Use USB to install this update on those boards if OTA fails.
 
 ## 2026-11-29 — Apple 2.2.4 (macOS)
 
@@ -154,7 +160,7 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
   with the aquarium and attention flow. The English, Korean and Japanese
   listings each have seven screenshots. [#806](https://github.com/puritysb/AgentDeck/issues/806)
 
-## 2026-11-20 — Apple 2.2.1 (iOS TestFlight)
+## 2026-11-20 — iOS 2.2.1 TestFlight build history
 
 **Distribution as of November 21.** iOS build 12601 was uploaded to
 TestFlight. The public iPhone, iPad and Mac App Store version is 2.2.0.

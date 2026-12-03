@@ -111,6 +111,17 @@ above and PR review own that judgment. After delivery, update the
 [README release table](README.md#releases) and the per-channel receipt from
 observed portal/artifact state; do not present a candidate as public.
 
+### iOS and ESP32 patch release decision (2026-12-04)
+
+| Target | Public baseline | Existing candidate | Release candidate | Reason |
+| --- | --- | --- | --- | --- |
+| iOS/iPadOS and embedded watchOS | 2.2.0 | 2.2.1 TestFlight, build 12601 | 2.2.1, next iOS-only CI-assigned build | Patch for the existing Dashboard and Watch remote monitoring. Includes the iPhone Duo layout and Watch presentation changes. |
+| ESP32 firmware | 2.1.0 | Development firmware from `a4e98501b` | 2.1.1 | Patch for readability and display navigation on existing boards. T-Embed and T-Display-S3-Pro layouts remain experimental. |
+
+The [December 4 App Store Connect inventory](https://github.com/puritysb/AgentDeck/actions/runs/47164451139) confirms iOS 2.2.0 is the public version and macOS 2.2.4 is ready for sale. Use an iOS-only release ref for 2.2.1 because the Apple archive workflow matches its marketing version to the ref. The macOS public version remains 2.2.4.
+
+A development-signed build from `a4e98501b` received a Production CloudKit observation on an iPhone 14 Pro Max and Apple Watch Series 10. The iOS simulator passed 17 fold-layout and Watch-model tests. Physical Duo folding, Watch complication links, Smart Stack, offline recovery and the WatchConnectivity forwarding path were outside that result. ESP32 state transitions passed on TRMNL 7.5-inch, TTGO, NM-EPD-420, T-Embed and T-Display-S3-Pro. TRMNL and TTGO updated via OTA. The T-Embed and T-Display-S3-Pro lab OTA attempts failed and both booted the same candidate over USB. Panel refresh counters advanced on the two e-ink boards. Those counters do not establish visual legibility. TC001 was not part of the December 4 firmware update.
+
 ### Next release scope and introduction storyboard (2026-11-29 draft)
 
 Compare each channel with its last delivered artifact. The

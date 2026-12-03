@@ -659,7 +659,10 @@ long-form sections above are for the Resolution Center reply, where length is no
 ```text
 NO ACCOUNT REQUIRED. A paired Mac is optional for reviewing the offline Device Previews.
 
-NEW IN 2.2.0
+NEW IN 2.2.1
+The iPhone Duo Dashboard follows book and tabletop positions. On Apple Watch, the app, complications and Smart Stack present sessions that need attention. The Watch can show a saved observation offline. Remote observation stays read-only.
+
+REMOTE MONITORING
 Remote tab: a read-only summary the user's own Mac shares to the user's private CloudKit database (same Apple Account; no AgentDeck server). It needs no Local Network access. Optional alerts are content-free and only requested from the Remote tab. Included Apple Watch app: read-only glance, sessions, allowance and complications from the same summary; no listener, no push registration, cannot answer. Without a sharing Mac both show how to turn sharing on. Entitlements: iCloud (CloudKit, one container) and push for those alerts.
 
 VERIFY ON A CLEAN IPAD OR IPHONE
