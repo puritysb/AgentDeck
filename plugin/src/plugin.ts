@@ -701,6 +701,9 @@ function sendSlotMap(): void {
 
 // ---- Connect ----
 
+// Message identifiers for settings are available starting in Stream Deck 7.1.
+// Keep the legacy request behavior for the supported 6.9 and 7.0 hosts.
+streamDeck.settings.useLegacySettingsBehavior = true;
 streamDeck.connect().then(async () => {
   try { if (runtimeIdentity) writeRuntimeIdentity(runtimeIdentity); }
   catch (error) { console.warn('Plugin runtime receipt unavailable', error); }
