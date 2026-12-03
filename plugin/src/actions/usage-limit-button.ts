@@ -45,8 +45,8 @@ function paint(): void {
   if (actionIds.length === 0) return;
   const svg = renderLimitButton();
   for (const id of actionIds) {
-    const a = streamDeck.actions.getActionById(id) as { setImage?: (s: string) => Promise<void> } | undefined;
-    if (a?.setImage) void a.setImage(svgToDataUrl(svg)).catch(() => {});
+    const key = streamDeck.actions.getActionById(id);
+    if (key?.isKey()) void key.setImage(svgToDataUrl(svg)).catch(() => {});
   }
 }
 
@@ -65,6 +65,7 @@ export class UsageLimitButtonAction extends SingletonAction {
   static get actionIds(): string[] { return actionIds; }
 
   override async onWillAppear(ev: WillAppearEvent): Promise<void> {
+    if (!ev.action.isKey()) return;
     if (!actionIds.includes(ev.action.id)) actionIds.push(ev.action.id);
     // A key that appears while the host display is asleep never saw the sleep
     // edge — blank it here instead of drawing the gauge.
