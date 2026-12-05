@@ -40,14 +40,14 @@ const headSha = 'b'.repeat(40);
 const mergeSha = 'c'.repeat(40);
 const lockDigest = 'd'.repeat(64);
 const policyDigest = 'e'.repeat(64);
-const advisory = 'GHSA-cf2h-pxjq-68xw';
+const advisory = 'GHSA-w3gc-668g-rf8f';
 
 function recoveryFixture() {
   const stamp = new Date().toISOString();
   const ref = { id: 100 };
   const repo = { full_name: 'puritysb/AgentDeck', default_branch: 'master', ...ref };
-  const pr = { number: 858, base: { ref: 'master', repo: ref, sha: baseSha },
-    head: { ref: 'codex/snyk-854-triage', repo: ref, sha: headSha } };
+  const pr = { number: 863, base: { ref: 'master', repo: ref, sha: baseSha },
+    head: { ref: 'fix/cross-spawn-7.1.1-security', repo: ref, sha: headSha } };
   const fields = { path: '.github/workflows/security-scan.yml', repository: ref, head_repository: ref, run_attempt: 1 };
   const scheduled = { ...fields, id: 25, event: 'schedule', status: 'completed', conclusion: 'failure',
     head_sha: baseSha, head_branch: 'master', updated_at: stamp };
@@ -92,7 +92,7 @@ function recoveryFixture() {
     deadline: Date.now() - 1 }, scheduledJobs, candidateJobs, candidate, candidateArtifact, candidateReceipt, scheduledReceipt };
 }
 
-describe('Snyk #854 dependency remediation evidence', () => {
+describe('cross-spawn dependency remediation evidence', () => {
   it('accepts the exact successful PR audit and identifies the recovered scheduled run', async () => {
     const { args } = recoveryFixture();
     const evidence = await verifyRemediation(args);
@@ -108,9 +108,9 @@ describe('Snyk #854 dependency remediation evidence', () => {
       [scheduled], [scheduled], now, 0, evidence).status).toBe('failed');
   });
 
-  it('requires PR #858, the same repository and the scheduled scan of the PR base', async () => {
+  it('requires PR #863, the same repository and the scheduled scan of the PR base', async () => {
     const { args } = recoveryFixture();
-    await expect(verifyRemediation({ ...args, pr: { ...args.pr, number: 859 } })).rejects.toThrow('restricted');
+    await expect(verifyRemediation({ ...args, pr: { ...args.pr, number: 858 } })).rejects.toThrow('restricted');
     await expect(verifyRemediation({ ...args, pr: { ...args.pr, head: { ...args.pr.head, repo: { id: 999 } } } }))
       .rejects.toThrow('restricted');
     await expect(verifyRemediation({ ...args, scheduled: { ...args.scheduled, head_sha: headSha } }))
