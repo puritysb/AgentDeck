@@ -48,7 +48,7 @@ overrides:
   '@modelcontextprotocol/sdk>hono': 4.13.16
   'zod-to-json-schema>zod': 4.6.6
   'stream-json@3': 3.8.0
-  'cross-spawn@7.0.6': 7.1.0
+  'cross-spawn@>=7.0.0 <7.1.1': 7.1.1
   'glob@7': 14.0.6
   'glob@13': 14.0.6
   'minimatch@10': 11.0.8

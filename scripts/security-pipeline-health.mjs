@@ -52,14 +52,15 @@ export function workflowHealth(workflow, runs, scheduled, now = Date.now(), curr
   } else if ((lastScheduled.conclusion !== 'success' && !repaired(lastScheduled)) || age(lastScheduled.updated_at) > limit) {
     fail('Scheduled execution failed or is overdue');
   }
-  if (repaired(lastScheduled)) messages.push(`PR #858 audit run ${remediation.candidateRun} removed all advisory matches from scheduled run ${lastScheduled.id}.`);
+  if (repaired(lastScheduled)) messages.push(`PR #${REMEDIATION_PR} audit run ${remediation.candidateRun} removed all advisory matches from scheduled run ${lastScheduled.id}.`);
   return { name: policy.name, status, messages, latest: completed?.html_url ?? null,
     lastScheduled: lastScheduled?.html_url ?? null, maximumAgeHours: policy.hours,
     ...(repaired(lastScheduled) ? { remediation } : {}) };
 }
 
 const REPOSITORY = 'puritysb/AgentDeck';
-const REMEDIATION_PR = 858;
+// Only this incident-specific PR may prove recovery using the exact audit receipts below.
+const REMEDIATION_PR = 863;
 const AUDIT_WORKFLOW = '.github/workflows/security-scan.yml';
 const AUDIT_JOB = 'Dependency audit';
 const AUDIT_STEP = 'Run pnpm security:audit';
@@ -151,7 +152,7 @@ export async function verifyRemediation({ get, readReceipt = readAuditReceipt, s
   lockDigest, policyDigest, deadline = Date.now() + 120_000, pause = delay }) {
   requireEvidence(repo.full_name === REPOSITORY && pr?.number === REMEDIATION_PR
     && pr.base?.ref === repo.default_branch && pr.base.repo?.id === repo.id && pr.head?.repo?.id === repo.id
-    && commitSha(pr.head.sha) && commitSha(mergeSha), 'Audit recovery is restricted to the same-repository PR #858');
+    && commitSha(pr.head.sha) && commitSha(mergeSha), `Audit recovery is restricted to the same-repository PR #${REMEDIATION_PR}`);
   requireEvidence(Number.isSafeInteger(scheduled?.id) && Number.isSafeInteger(scheduled?.run_attempt)
     && scheduled.path === AUDIT_WORKFLOW && scheduled.event === 'schedule' && scheduled.status === 'completed'
     && scheduled.conclusion === 'failure' && scheduled.head_branch === repo.default_branch
@@ -231,7 +232,7 @@ export async function main() {
       });
       result = workflowHealth(...history, Date.now(), runId, remediation);
     } catch (error) {
-      result.messages.push(`PR #858 audit recovery refused: ${error.message}`);
+      result.messages.push(`PR #${REMEDIATION_PR} audit recovery refused: ${error.message}`);
     }
     return result;
   }));
