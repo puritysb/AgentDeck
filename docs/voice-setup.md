@@ -81,13 +81,21 @@ The wake word system is **independent of the SFSpeech transcription path** — w
 
 ---
 
+## OpenClaw from a deck key
+
+On Stream Deck, Stream Deck+ or D200H, open the OpenClaw session, hold **VOICE** and speak into your Mac’s microphone. Release the key to transcribe. Once the key is ready again, you can record another prompt, even on a different deck connected to the same daemon. You can do this while the first answer is pending.
+
+The daemon queues each completed transcript for the Gateway conversation selected at capture completion. Each send has its own idempotency key. AgentDeck matches the final answer to both the conversation key and the Gateway’s acknowledged `runId`, including when the final event arrives before the acknowledgement. This keeps replies to successive recordings separate.
+
+With spoken replies enabled, the Node daemon plays the answer on the Mac before dispatching the next queued turn. Its log entries `deck voice accepted`, `answered` and `played` carry the same run ID. The native Mac daemon also queues sends and passes each matched answer to its speech player. The December 5, 2026 hardware test used the Node daemon, with one prompt from Stream Deck+ followed by another from D200H.
+
 ## Delivering to Claude Code in any terminal
 
 Since 2.1 the CLI daemon (npm, macOS and Linux) delivers a dictated prompt to an
 observed Claude Code session through Claude's own **peer inbox**. No terminal
 scripting is involved, so the session can run in Ghostty, WezTerm, kitty, an SSH
 session or an editor terminal, as well as iTerm2, Terminal.app, tmux or cmux. The
-standalone macOS app and Windows keep terminal delivery.
+native Mac daemon reports turn-end delivery for observed Claude Code. The Windows CLI daemon uses terminal delivery.
 
 Two things have to be current:
 
@@ -98,9 +106,9 @@ Two things have to be current:
 - **Deck plugin.** The VOICE tile wording comes from the Stream Deck or Ulanzi
   plugin, so update it to 2.1 as well.
 
-The message arrives as a peer message, subject to the receiving session's own
-controls. It is not typed input and never answers a permission dialog. The
-selected VOICE tile reports what happened:
+Before recording, read the key subtitle. **PEER VOICE / inbox first** means the daemon tries Claude’s peer inbox first. When that succeeds, Claude attributes the transcript to another session and applies its own permissions. Dictation cannot approve a permission prompt. **VOICE / to terminal** means terminal input. **VOICE / at turn end** means the daemon queues the instruction for the end of the turn. **may use inbox** means the daemon did not report a route.
+
+After sending through the inbox, read the same key for delivery status.
 
 | VOICE tile | Meaning |
 |---|---|
