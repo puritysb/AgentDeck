@@ -581,12 +581,13 @@ function buildHookCommand(eventName: string): string {
     `  done`,
     `fi`,
     `[ -n "$PORT" ] || exit 0`,
+    `ITERM="\${ITERM_SESSION_ID:-}"; case "$ITERM" in *[!A-Za-z0-9:-]*) ITERM="" ;; esac`,
   ];
   // PreToolUse long-poll (device approval) — see canonical commentary in hooks/src/install.ts.
   if (eventName === 'PreToolUse') {
     return preamble
       .concat([
-        `RESP=$(curl -s -X POST "http://127.0.0.1:$PORT/hooks/PreToolUse" -H 'Content-Type: application/json' -H "X-AgentDeck-Pid: $PPID" -H "X-AgentDeck-Inbox: \${CLAUDE_CODE_MESSAGING_SOCKET:-}" --max-time 60 -d @- 2>/dev/null)`,
+        `RESP=$(curl -s -X POST "http://127.0.0.1:$PORT/hooks/PreToolUse" -H 'Content-Type: application/json' -H "X-AgentDeck-Pid: $PPID" -H "X-AgentDeck-Inbox: \${CLAUDE_CODE_MESSAGING_SOCKET:-}" --max-time 60 -H "X-AgentDeck-ITerm-Session: $ITERM" -d @- 2>/dev/null)`,
         `printf '%s' "\${RESP:-}"`,
       ])
       .join('\n');
@@ -596,7 +597,7 @@ function buildHookCommand(eventName: string): string {
   if (eventName === 'Stop') {
     return preamble
       .concat([
-        `RESP=$(curl -s -X POST "http://127.0.0.1:$PORT/hooks/Stop" -H 'Content-Type: application/json' -H "X-AgentDeck-Pid: $PPID" -H "X-AgentDeck-Inbox: \${CLAUDE_CODE_MESSAGING_SOCKET:-}" --max-time 10 -d @- 2>/dev/null)`,
+        `RESP=$(curl -s -X POST "http://127.0.0.1:$PORT/hooks/Stop" -H 'Content-Type: application/json' -H "X-AgentDeck-Pid: $PPID" -H "X-AgentDeck-Inbox: \${CLAUDE_CODE_MESSAGING_SOCKET:-}" --max-time 10 -H "X-AgentDeck-ITerm-Session: $ITERM" -d @- 2>/dev/null)`,
         `printf '%s' "\${RESP:-}"`,
       ])
       .join('\n');
@@ -606,7 +607,7 @@ function buildHookCommand(eventName: string): string {
   // See hooks/src/install.ts.
   return preamble
     .concat([
-      `curl -sf --connect-timeout 0.2 --max-time 0.8 -X POST "http://127.0.0.1:$PORT/hooks/${eventName}" -H 'Content-Type: application/json' -H "X-AgentDeck-Pid: $PPID" -H "X-AgentDeck-Inbox: \${CLAUDE_CODE_MESSAGING_SOCKET:-}" -d @- >/dev/null 2>&1 || true`,
+      `curl -sf --connect-timeout 0.2 --max-time 0.8 -X POST "http://127.0.0.1:$PORT/hooks/${eventName}" -H 'Content-Type: application/json' -H "X-AgentDeck-Pid: $PPID" -H "X-AgentDeck-Inbox: \${CLAUDE_CODE_MESSAGING_SOCKET:-}" -H "X-AgentDeck-ITerm-Session: $ITERM" -d @- >/dev/null 2>&1 || true`,
     ])
     .join('\n');
 }

@@ -122,6 +122,23 @@ The [December 4 App Store Connect inventory](https://github.com/puritysb/AgentDe
 
 A development-signed build from `a4e98501b` received a Production CloudKit observation on an iPhone 14 Pro Max and Apple Watch Series 10. The iOS simulator passed 17 fold-layout and Watch-model tests. Physical Duo folding, Watch complication links, Smart Stack, offline recovery and the WatchConnectivity forwarding path were outside that result. ESP32 state transitions passed on TRMNL 7.5-inch, TTGO, NM-EPD-420, T-Embed and T-Display-S3-Pro. TRMNL and TTGO updated via OTA. The T-Embed and T-Display-S3-Pro lab OTA attempts failed and both booted the same candidate over USB. Panel refresh counters advanced on the two e-ink boards. Those counters do not establish visual legibility. TC001 was not part of the December 4 firmware update.
 
+### Next macOS release scope
+
+Schedule the opt-in notch summary and session navigation for the next Mac App
+Store release after 2.2.4. The proposed milestone adds a workflow from
+waiting-session status to the existing workspace on Mac. Reserve the marketing
+version with the next product-wide milestone decision and a fresh App Store
+Connect readback. Before delivery, check the signed Release archive and exercise
+notch placement, menu-bar fallback, an exact iTerm2 tab jump, app activation, and
+the Dashboard fallback on a Mac with a notch.
+
+A locally signed App Sandbox probe using the production destination code
+switched between two temporary tabs in iTerm2 3.7.9 and activated the running
+app when given only process evidence. The universal macOS Release build passed
+the App Store archive checks with a local verification signature. The validation
+Mac had external displays only. Physical notch placement still needs a MacBook
+check.
+
 ### Next release scope and introduction storyboard (2026-11-29 draft)
 
 Compare each channel with its last delivered artifact. The

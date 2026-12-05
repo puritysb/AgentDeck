@@ -45,6 +45,11 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## Unreleased
 
+- **macOS notch summary.** Show working and waiting session counts below the
+  built-in display notch. Click to see waiting sessions first and return to a
+  supported iTerm2 session or its running host app. Sessions without a known
+  local destination open in the Dashboard.
+
 - **Android aquarium.** A session waiting for a CI result shows `WAIT`
   without a question mark. A CI wait is distinct from a request that
   needs your answer.

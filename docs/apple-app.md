@@ -72,6 +72,21 @@ On macOS the app always lives in the menu bar — one click reveals the full top
 - **Topology** — `UPSTREAM` (Claude Code hooks, OpenClaw Gateway, MLX, Ollama) and `DOWNSTREAM` (D200H, Pixoo, ESP32, Android) with LED dots driven by the shared `ProviderRailEvaluator`, so Settings / Dashboard / menu bar can never disagree about "is Claude connected?"
 - **Settings menu** — use the gear to open Settings, toggle **Start at Login**, or choose **Quit AgentDeck**.
 
+## Session status at the notch
+
+Enable **Show session status at the notch** in AgentDeck settings. On a Mac
+with a built-in notch, the summary beneath it shows how many sessions are
+working or waiting for you. Click it to see the sessions that need your
+response first.
+
+Click a session to return to its running app. With a supported version of
+iTerm2 (3.7 or later), AgentDeck can bring the specific tab or pane forward
+once the updated local Claude Code or Codex hooks report its iTerm2 session ID.
+For Codex, this happens on session start. Codex may ask you to trust the updated hook.
+If the session has no known local app, it opens in the Dashboard. On displays
+without a notch, open the AgentDeck menu bar popup and use **Open session** in
+the session’s context menu.
+
 ## Connect to Bridge
 
 - **mDNS** — automatic discovery of `_agentdeck._tcp` services on your local network

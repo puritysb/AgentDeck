@@ -40,6 +40,7 @@ struct AgentDeckApp: App {
     #if os(macOS)
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var daemonService: DaemonService
+    @StateObject private var notchSessionPanel = NotchSessionPanel()
     @Environment(\.openWindow) private var openWindow
 
     init() {
@@ -214,6 +215,12 @@ struct AgentDeckApp: App {
                 DockVisibilityController.shared.openDashboard = { openWindow(id: "dashboard") }
                 configureDaemonConnection()
             }
+            .onChange(of: preferences.showNotchSummary, initial: true) { _, enabled in
+                updateNotchSessionPanel(enabled: enabled)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
+                updateNotchSessionPanel(enabled: preferences.showNotchSummary)
+            }
         }
         .menuBarExtraStyle(.window)
         #endif
@@ -233,6 +240,11 @@ struct AgentDeckApp: App {
         }
         #endif
         return CGSize(width: 1280, height: 840)
+    }
+
+    private func updateNotchSessionPanel(enabled: Bool) {
+        guard !stateHolder.isInertHost else { return }
+        notchSessionPanel.update(enabled: enabled, stateHolder: stateHolder, daemonService: daemonService)
     }
 
     /// `configureDaemonConnection()` used to ride the Dashboard's `.task`, so it

@@ -1,0 +1,89 @@
+#if os(macOS)
+import AppKit
+
+@MainActor
+struct NotchSessionDestination {
+    let app: NSRunningApplication
+    let sessionURL: URL?
+
+    var title: String {
+        if sessionURL != nil { return "Go to session" }
+        return "Open \(app.localizedName ?? "app")"
+    }
+
+    static func navigate(_ reference: AttentionSessionReference, stateHolder: AgentStateHolder,
+                         daemonService: DaemonService, dashboardOnly: Bool = false,
+                         dismiss: () -> Void = {}) async {
+        if !dashboardOnly,
+           let target = await resolve(reference, daemonService: daemonService),
+           !Task.isCancelled,
+           let snapshot = stateHolder.attentionSessionSnapshot,
+           snapshot.endpoint == reference.endpoint, snapshot.isFresh(),
+           snapshot.sessions.contains(where: { $0.id == reference.sessionID && $0.alive }),
+           await target.reveal() {
+            dismiss()
+            return
+        }
+        guard !Task.isCancelled else { return }
+        dismiss()
+        try? await AttentionSessionAccess.shared.openSession(reference)
+    }
+
+    static func resolve(_ reference: AttentionSessionReference, daemonService: DaemonService) async -> Self? {
+        guard let origin = await daemonService.localOriginForSession(reference),
+              !Task.isCancelled,
+              let initial = ProcessEnumerator.localProcess(pid: Int(origin.identity.pid)),
+              initial.identity == origin.identity else { return nil }
+        var process = initial
+        // Parent start times also fence a stale PID link after reparenting.
+        for _ in 0..<32 {
+            let command = process.command.lowercased()
+            // A multiplexer can reattach to a different terminal. Its original
+            // app ancestor and inherited iTerm2 ID cannot locate the pane.
+            guard command != "screen", !command.hasPrefix("tmux") else { return nil }
+            if let app = NSRunningApplication(processIdentifier: process.identity.pid),
+               app.activationPolicy == .regular, !app.isTerminated,
+               app.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+                return Self(app: app, sessionURL: iTermSessionURL(app: app, sessionID: origin.iTermSessionID))
+            }
+            guard let parent = ProcessEnumerator.localProcess(pid: Int(process.parentPID)),
+                  parent.identity.pid != process.identity.pid,
+                  parent.identity.startedAt <= process.identity.startedAt else { return nil }
+            process = parent
+        }
+        return nil
+    }
+
+    func reveal() async -> Bool {
+        guard !app.isTerminated else { return false }
+        if let sessionURL, let bundleURL = app.bundleURL {
+            let configuration = NSWorkspace.OpenConfiguration()
+            if (try? await NSWorkspace.shared.open([sessionURL], withApplicationAt: bundleURL,
+                                                    configuration: configuration)) != nil {
+                return true
+            }
+        }
+        return app.activate(options: [])
+    }
+
+    private static func iTermSessionURL(app: NSRunningApplication,
+                                        sessionID: String?) -> URL? {
+        guard app.bundleIdentifier == "com.googlecode.iterm2", let bundleURL = app.bundleURL,
+              let version = Bundle(url: bundleURL)?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+              version.compare("3.7", options: .numeric) != .orderedAscending,
+              let id = sessionID else { return nil }
+        return iTermRevealURL(sessionID: id)
+    }
+
+    static func iTermRevealURL(sessionID: String) -> URL? {
+        guard sessionID.utf8.count <= 128,
+              sessionID.range(of: #"^w[0-9]+t[0-9]+p[0-9]+:[0-9A-Fa-f-]+$"#, options: .regularExpression) != nil,
+              UUID(uuidString: String(sessionID.split(separator: ":").last ?? "")) != nil else { return nil }
+        var parts = URLComponents()
+        parts.scheme = "iterm2"
+        parts.path = "reveal"
+        parts.queryItems = [URLQueryItem(name: "sessionid", value: sessionID)]
+        return parts.url
+    }
+}
+#endif

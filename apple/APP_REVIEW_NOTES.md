@@ -373,6 +373,12 @@ Claude Code hooks run `python3` / `curl` at the user's shell prompt, in their ow
 
 ### Bundled helpers
 
+The optional macOS notch summary displays the live session roster. A user
+click can activate a running app identified from a local agent's process
+ancestry. Supported iTerm2 versions also accept the app's documented URL for
+revealing an existing tab. AgentDeck uses AppKit for these actions and falls
+back to its own Dashboard when it cannot identify a local destination.
+
 The App Store archive contains no `Contents/Helpers/`, no `Contents/Resources/node`, no `Contents/Resources/agentdeck-runtime`, and no `Contents/Resources/bridge/cli.js`. The sole binary is `Contents/MacOS/AgentDeck`; non-executable resources include the attributed CC BY-SA Japanese study pack. Every feature claimed on the product page is implemented by that Swift app and its sandbox-approved frameworks.
 
 ### OpenClaw Gateway integration

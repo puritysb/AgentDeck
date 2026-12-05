@@ -108,6 +108,9 @@ final class AppPreferences: ObservableObject, @unchecked Sendable {
         didSet { defaults.set(openDashboardOnLaunch, forKey: Keys.openDashboardOnLaunch) }
     }
     #if os(macOS)
+    @Published var showNotchSummary: Bool {
+        didSet { defaults.set(showNotchSummary, forKey: Keys.showNotchSummary) }
+    }
     @Published var playPermissionWaitSound: Bool {
         didSet { defaults.set(playPermissionWaitSound, forKey: Keys.playPermissionWaitSound) }
     }
@@ -373,6 +376,7 @@ final class AppPreferences: ObservableObject, @unchecked Sendable {
         self.daemonNoDeviceModules = defaults.object(forKey: Keys.daemonNoDeviceModules) as? Bool ?? false
         self.openDashboardOnLaunch = defaults.object(forKey: Keys.openDashboardOnLaunch) as? Bool ?? true
         #if os(macOS)
+        self.showNotchSummary = defaults.bool(forKey: Keys.showNotchSummary)
         self.playPermissionWaitSound = defaults.bool(forKey: Keys.playPermissionWaitSound)
         #endif
         self.menuBarIconStyle = MenuBarIconStyle(rawValue: defaults.string(forKey: Keys.menuBarIconStyle) ?? "") ?? .status
@@ -994,6 +998,7 @@ final class AppPreferences: ObservableObject, @unchecked Sendable {
         static let daemonNoDeviceModules = "prefs.daemonNoDeviceModules"
         static let openDashboardOnLaunch = "prefs.openDashboardOnLaunch"
         #if os(macOS)
+        static let showNotchSummary = "prefs.showNotchSummary"
         static let playPermissionWaitSound = "prefs.playPermissionWaitSound"
         #endif
         static let menuBarIconStyle = "prefs.menuBarIconStyle"

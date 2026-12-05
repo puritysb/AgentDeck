@@ -1003,6 +1003,7 @@ struct SettingsScreen: View {
             Toggle("Play a separate sound for permission requests", isOn: $preferences.playPermissionWaitSound)
 
             Toggle("Open dashboard on launch", isOn: $preferences.openDashboardOnLaunch)
+            Toggle("Show session status at the notch", isOn: $preferences.showNotchSummary)
 
             Picker("Menu bar icon", selection: $preferences.menuBarIconStyle) {
                 ForEach(AppPreferences.MenuBarIconStyle.allCases) { style in

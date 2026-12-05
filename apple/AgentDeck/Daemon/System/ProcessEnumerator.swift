@@ -111,6 +111,35 @@ enum ProcessEnumerator {
         return ProcessRow(pid: pid, ppid: Int(info.kp_eproc.e_ppid), command: args.joined(separator: " "))
     }
 
+    struct LocalProcessIdentity: Sendable, Equatable {
+        let pid: pid_t
+        let startedAt: Date
+    }
+
+    struct LocalProcess {
+        let identity: LocalProcessIdentity
+        let parentPID: pid_t
+        let command: String
+    }
+
+    static func localProcess(pid: Int) -> LocalProcess? {
+        guard pid > 1, let value = pid_t(exactly: pid) else { return nil }
+        var mib = [CTL_KERN, KERN_PROC, KERN_PROC_PID, value]
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        guard sysctl(&mib, u_int(mib.count), &info, &size, nil, 0) == 0,
+              size == MemoryLayout<kinfo_proc>.stride,
+              info.kp_proc.p_pid == value, info.kp_proc.p_stat != 5,
+              info.kp_eproc.e_pcred.p_ruid == getuid() else { return nil }
+        let start = info.kp_proc.p_starttime
+        let date = Date(timeIntervalSince1970: Double(start.tv_sec) + Double(start.tv_usec) / 1_000_000)
+        let command = withUnsafeBytes(of: info.kp_proc.p_comm) {
+            String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self)
+        }
+        return LocalProcess(identity: .init(pid: value, startedAt: date),
+                            parentPID: info.kp_eproc.e_ppid, command: command)
+    }
+
     static func processArguments(pid: pid_t) -> [String] {
         var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
         var size = 0
