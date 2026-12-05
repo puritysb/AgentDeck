@@ -376,7 +376,8 @@ final class AppPreferences: ObservableObject, @unchecked Sendable {
         self.daemonNoDeviceModules = defaults.object(forKey: Keys.daemonNoDeviceModules) as? Bool ?? false
         self.openDashboardOnLaunch = defaults.object(forKey: Keys.openDashboardOnLaunch) as? Bool ?? true
         #if os(macOS)
-        self.showNotchSummary = defaults.bool(forKey: Keys.showNotchSummary)
+        // On by default; an explicit off (stored false) is kept.
+        self.showNotchSummary = defaults.object(forKey: Keys.showNotchSummary) as? Bool ?? true
         self.playPermissionWaitSound = defaults.bool(forKey: Keys.playPermissionWaitSound)
         #endif
         self.menuBarIconStyle = MenuBarIconStyle(rawValue: defaults.string(forKey: Keys.menuBarIconStyle) ?? "") ?? .status

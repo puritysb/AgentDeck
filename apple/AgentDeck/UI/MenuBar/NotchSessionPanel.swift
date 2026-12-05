@@ -1,352 +1,384 @@
 #if os(macOS)
 import AppKit
+import Combine
 import SwiftUI
 
-struct NotchSessionRoster {
-    let endpoint: String
-    let rows: [SessionInfo]
-    let working: Int
-    let waiting: Int
-
-    init?(snapshot: AttentionSessionSnapshot?, at date: Date) {
-        guard let snapshot, snapshot.isFresh(at: date) else { return nil }
-        endpoint = snapshot.endpoint
-        rows = snapshot.sessions.filter(\.alive).sorted {
-            let left = Self.rank($0)
-            let right = Self.rank($1)
-            if left != right { return left < right }
-            let name = DashboardDataRules.naturalLabelCompare($0.projectName ?? "", $1.projectName ?? "")
-            if name != .orderedSame { return name == .orderedAscending }
-            return $0.id < $1.id
-        }
-        working = rows.count { Self.state($0)?.isActive == true }
-        waiting = rows.count { Self.state($0)?.isAwaiting == true }
-    }
-
-    static func state(_ row: SessionInfo) -> AgentConnectionState? {
-        AgentConnectionState(rawValue: row.state ?? "")
-    }
-
-    private static func rank(_ row: SessionInfo) -> Int {
-        let state = state(row)
-        if state?.isAwaiting == true { return 0 }
-        if state?.isActive == true { return 1 }
-        return 2
-    }
-}
-
-struct NotchSessionGeometry: Equatable {
-    let cutout: CGRect
-    let wingWidth: CGFloat
-    let expandedSize: CGSize
-
-    init?(screen: CGRect, inset: CGFloat, left: CGRect?, right: CGRect?) {
-        guard inset > 0, let left, let right, right.minX > left.maxX else { return nil }
-        let wingWidth = min(52, left.width, right.width)
-        guard wingWidth >= 32 else { return nil }
-        cutout = CGRect(x: left.maxX, y: screen.maxY - inset, width: right.minX - left.maxX, height: inset)
-        self.wingWidth = wingWidth
-        let availableWidth = 2 * min(cutout.midX - screen.minX, screen.maxX - cutout.midX)
-        expandedSize = CGSize(width: min(max(430, cutout.width + 2 * wingWidth), availableWidth),
-                              height: min(inset + 288, screen.height))
-    }
-
-    var compactSize: CGSize { CGSize(width: cutout.width + 2 * wingWidth, height: cutout.height) }
-
-    func windowFrame(expanded: Bool) -> CGRect {
-        let size = expanded ? expandedSize : compactSize
-        return CGRect(x: cutout.midX - size.width / 2, y: cutout.maxY - size.height,
-                      width: size.width, height: size.height)
-    }
-}
-
+/// Owns the notch island window and its mode.
+///
+/// The window is created once at the largest size any mode needs and never
+/// resized: the silhouette animates inside it, which is what keeps the
+/// spring continuous. Everywhere outside the current silhouette the window
+/// ignores the pointer, so the menu bar beside the camera keeps working.
 @MainActor
 final class NotchSessionPanel: ObservableObject {
-    @Published private(set) var expanded = false
-    @Published private(set) var geometry: NotchSessionGeometry?
-    private var panel: SessionPanelWindow?
-    private var monitor: Any?
-    private var closingID: UUID?
+    @Published private(set) var mode: NotchMode = .compact
+    @Published private(set) var geometry: NotchIslandGeometry?
+    /// True while the pointer is over the silhouette; the view uses it for highlight only.
+    @Published private(set) var hovering = false
+    /// Drives the expanded island's height and its hit area.
+    @Published private(set) var content = NotchContentMetrics()
+    /// True while the island is on screen; the menu bar status item steps aside.
+    @Published private(set) var absorbsMenuBarItem = false
+
+    var expanded: Bool { mode.isExpanded }
+
+    private var panel: NotchIslandWindow?
+    private var monitors: [Any] = []
+    private var stateSubscription: AnyCancellable?
+    private var lifecycle: Set<AnyCancellable> = []
+    private var tracker = NotchAlertTracker()
+    private var pending: Task<Void, Never>?
+    private var controlTower: NSPopover?
+    private weak var stateHolder: AgentStateHolder?
+    private weak var daemonService: DaemonService?
+    private var preferences: AppPreferences?
+    private(set) var openWindow: OpenWindowAction?
+    private var enabled = false
+
+    // MARK: Placement
+
+    /// Called once, from the menu bar label that exists at launch. From then on
+    /// the island follows its setting and the attached displays by itself: the
+    /// label it was started from is removed while the island stands in for it.
+    func start(stateHolder: AgentStateHolder, daemonService: DaemonService,
+               preferences: AppPreferences, openWindow: OpenWindowAction) {
+        guard lifecycle.isEmpty else { return }
+        self.stateHolder = stateHolder
+        self.daemonService = daemonService
+        self.preferences = preferences
+        self.openWindow = openWindow
+        preferences.$showNotchSummary
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] enabled in
+                self?.enabled = enabled
+                self?.refreshPlacement()
+            }
+            .store(in: &lifecycle)
+        NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.refreshPlacement() }
+            .store(in: &lifecycle)
+    }
+
+    private func refreshPlacement() {
+        guard let stateHolder, let daemonService, !stateHolder.isInertHost else { return }
+        update(enabled: enabled, stateHolder: stateHolder, daemonService: daemonService)
+    }
 
     func update(enabled: Bool, stateHolder: AgentStateHolder, daemonService: DaemonService) {
-        let placement = enabled ? NSScreen.screens.lazy.compactMap {
-            NotchSessionGeometry(screen: $0.frame, inset: $0.safeAreaInsets.top,
-                                 left: $0.auxiliaryTopLeftArea, right: $0.auxiliaryTopRightArea)
-        }.first : nil
-        guard let placement else {
-            stopMonitoring()
-            closingID = nil
-            expanded = false
-            geometry = nil
-            panel?.orderOut(nil)
-            panel?.contentView = nil
-            panel = nil
+        guard enabled, let placement = Self.placement() else {
+            teardown()
             return
         }
+        self.stateHolder = stateHolder
+        self.daemonService = daemonService
         guard placement != geometry || panel == nil else { return }
         geometry = placement
         if let panel {
-            panel.setFrame(placement.windowFrame(expanded: expanded), display: true)
+            panel.setFrame(placement.windowFrame, display: true)
+            pointerMoved()
             return
         }
-        let panel = SessionPanelWindow(
-            contentRect: placement.windowFrame(expanded: false), styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered, defer: false)
+        let panel = NotchIslandWindow(contentRect: placement.windowFrame,
+                                      styleMask: [.borderless, .nonactivatingPanel],
+                                      backing: .buffered, defer: false)
         panel.identifier = NSUserInterfaceItemIdentifier("session-notch")
         panel.isFloatingPanel = true
+        // Above the menu bar (main menu level 24), below pop-up menus.
         panel.level = .statusBar
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenNone, .ignoresCycle]
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         panel.hidesOnDeactivate = false
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
         panel.isMovable = false
+        panel.ignoresMouseEvents = true
+        panel.acceptsMouseMovedEvents = true
+        panel.becomesKeyOnlyIfNeeded = true
         panel.title = "AgentDeck Session Status"
-        let host = NSHostingView(rootView:
-            NotchSessionSummary(stateHolder: stateHolder, daemonService: daemonService, controller: self))
+        let host = NotchHostingView(rootView:
+            NotchIslandView(stateHolder: stateHolder, daemonService: daemonService, controller: self))
         host.sizingOptions = []
         panel.contentView = host
-        panel.closeSummary = { [weak self] in self?.dismiss() }
+        panel.onCancel = { [weak self] in self?.dismiss() }
+        panel.onResignKey = { [weak self] in
+            guard let self, self.mode.isExpanded, !self.hovering else { return }
+            self.dismiss()
+        }
         self.panel = panel
         panel.orderFrontRegardless()
+        absorbsMenuBarItem = true
+        startMonitoring()
+        stateSubscription = stateHolder.$state
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.observeRoster() }
     }
+
+    private static func placement() -> NotchIslandGeometry? {
+        let real = NSScreen.screens.lazy.compactMap {
+            NotchIslandGeometry(screen: $0.frame, inset: $0.safeAreaInsets.top,
+                                left: $0.auxiliaryTopLeftArea, right: $0.auxiliaryTopRightArea)
+        }.first
+        #if DEBUG
+        // Capture builds on a display without a camera housing can still lay
+        // the island out over a stand-in cutout.
+        if real == nil, ProcessInfo.processInfo.environment["AGENTDECK_NOTCH_SIMULATE"] == "1",
+           let screen = NSScreen.screens.first {
+            let menuBar = screen.frame.maxY - screen.visibleFrame.maxY
+            return NotchIslandGeometry(simulatedOn: screen.frame, menuBarHeight: max(24, menuBar))
+        }
+        #endif
+        return real
+    }
+
+    private func teardown() {
+        controlTower?.close()
+        controlTower = nil
+        absorbsMenuBarItem = false
+        stopMonitoring()
+        pending?.cancel()
+        stateSubscription = nil
+        tracker = NotchAlertTracker()
+        content = NotchContentMetrics()
+        mode = .compact
+        hovering = false
+        geometry = nil
+        panel?.orderOut(nil)
+        panel?.contentView = nil
+        panel = nil
+    }
+
+    // MARK: Mode changes
+
+    /// One physical click can reach the wings twice when the silhouette changes
+    /// under it (an alert arriving mid-click re-hosts the row); the second
+    /// delivery must not undo the first.
+    private var lastToggle = Date.distantPast
 
     func toggle() {
-        guard !expanded else { dismiss(); return }
-        guard let panel, let geometry else { return }
-        closingID = nil
-        // Allocate space first. SwiftUI animates the silhouette inside it, anchored at the same top edge.
-        panel.setFrame(geometry.windowFrame(expanded: true), display: true)
-        withAnimation(animation) { expanded = true }
-        panel.makeKey()
-        monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) {
-            [weak self] _ in MainActor.assumeIsolated { self?.dismiss() }
-        }
+        let now = Date()
+        guard now.timeIntervalSince(lastToggle) > 0.35 else { return }
+        lastToggle = now
+        mode.isExpanded ? dismiss() : expand()
     }
 
+    func expand() {
+        guard panel != nil else { return }
+        pending?.cancel()
+        transition(to: .expanded)
+        panel?.allowsKey = true
+        panel?.makeKey()
+    }
+
+    /// Back to the resting island (or the hover peek if the pointer is still on it).
     func dismiss() {
-        guard expanded else { return }
-        stopMonitoring()
-        let closingID = UUID()
-        self.closingID = closingID
-        withAnimation(animation, completionCriteria: .removed) {
-            expanded = false
-        } completion: { [weak self, weak panel] in
-            guard let self, let panel, self.closingID == closingID, let geometry = self.geometry else { return }
-            self.closingID = nil
-            // Release the unused window area only after the closing silhouette reaches its compact size.
-            let wasKey = panel.isKeyWindow
-            if wasKey { panel.orderOut(nil) }
-            panel.setFrame(geometry.windowFrame(expanded: false), display: true)
-            if wasKey { panel.orderFrontRegardless() }
+        pending?.cancel()
+        panel?.allowsKey = false
+        transition(to: hovering ? .peek : .compact)
+        // A key non-activating panel keeps receiving keystrokes meant for the
+        // frontmost app. Give the key status back once the island has settled;
+        // re-ordering is the only way a panel can drop it without a successor.
+        Task { @MainActor [weak panel] in
+            try? await Task.sleep(for: .milliseconds(380))
+            guard let panel, panel.isKeyWindow, !panel.allowsKey else { return }
+            panel.orderOut(nil)
+            panel.orderFrontRegardless()
         }
     }
 
-    private var animation: Animation? {
-        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .timingCurve(0.2, 0.6, 0.2, 1, duration: 0.32)
+    private func transition(to next: NotchMode) {
+        guard next != mode else { return }
+        let opening = next.rank > mode.rank
+        withAnimation(Self.animation(opening: opening)) { mode = next }
+        // The silhouette changed under a still pointer: re-run hit testing.
+        pointerMoved()
+    }
+
+    static func animation(opening: Bool) -> Animation? {
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { return .easeInOut(duration: 0.12) }
+        return opening ? .spring(response: 0.42, dampingFraction: 0.74) : .spring(response: 0.34, dampingFraction: 0.9)
+    }
+
+    private func after(_ seconds: TimeInterval, _ action: @escaping @MainActor (NotchSessionPanel) -> Void) {
+        pending?.cancel()
+        pending = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled, let self else { return }
+            action(self)
+        }
+    }
+
+    // MARK: Menu bar duties
+
+    /// The Control Tower the status item would have opened, hung below the island.
+    func showControlTower() {
+        guard let panel, let geometry, let host = panel.contentView,
+              let stateHolder, let daemonService, let preferences else { return }
+        pending?.cancel()
+        panel.allowsKey = false
+        transition(to: .compact)
+        if let controlTower, controlTower.isShown { controlTower.close(); return }
+        let controller = NSHostingController(rootView: ControlTowerPanel()
+            .environmentObject(stateHolder)
+            .environmentObject(daemonService)
+            .environmentObject(preferences))
+        controller.sizingOptions = .preferredContentSize
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        popover.contentViewController = controller
+        // Like the status item: the panel's buttons need the app to be active.
+        NSApp.activate()
+        let island = host.convert(panel.convertFromScreen(geometry.islandFrame(for: .compact)), from: nil)
+        popover.show(relativeTo: island, of: host, preferredEdge: host.isFlipped ? .maxY : .minY)
+        controlTower = popover
+    }
+
+    func openDashboard() {
+        dismiss()
+        DockVisibilityController.shared.prepareToShowWindow()
+        NSApp.activate()
+        openWindow?(id: "dashboard")
+    }
+
+    func openSettings() {
+        dismiss()
+        DockVisibilityController.shared.prepareToShowWindow()
+        NSApp.activate()
+        openWindow?(id: "settings")
+    }
+
+    // MARK: Alerts
+
+    private func observeRoster() {
+        guard let stateHolder else { return }
+        let roster = NotchSessionRoster(snapshot: stateHolder.attentionSessionSnapshot, at: Date())
+        let metrics = NotchContentMetrics(roster: roster, quota: NotchQuotaSummary(state: stateHolder.state))
+        if metrics != content {
+            withAnimation(Self.animation(opening: metrics.expandedBodyHeight > content.expandedBodyHeight)) {
+                content = metrics
+            }
+            pointerMoved()
+        }
+        guard let alert = tracker.observe(roster) else {
+            // The session an alert speaks for left the roster, or was answered elsewhere.
+            if case .alert(let shown) = mode, !shown.stillHolds(in: roster) {
+                transition(to: hovering ? .peek : .compact)
+            }
+            return
+        }
+        // The open list already shows the change.
+        guard !mode.isExpanded else { return }
+        transition(to: .alert(alert))
+        if !hovering { scheduleAlertEnd(alert, after: alert.lifetime) }
+    }
+
+    private func scheduleAlertEnd(_ alert: NotchAlert, after seconds: TimeInterval) {
+        after(seconds) { controller in
+            guard case .alert(let shown) = controller.mode, shown.id == alert.id else { return }
+            controller.transition(to: controller.hovering ? .peek : .compact)
+        }
+    }
+
+    // MARK: Pointer
+
+    private func startMonitoring() {
+        stopMonitoring()
+        let moved: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: moved, handler: { [weak self] _ in
+            MainActor.assumeIsolated { self?.pointerMoved() }
+        }) { monitors.append(global) }
+        if let local = NSEvent.addLocalMonitorForEvents(matching: moved, handler: { [weak self] event in
+            MainActor.assumeIsolated { self?.pointerMoved() }
+            return event
+        }) { monitors.append(local) }
+        let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        if let outside = NSEvent.addGlobalMonitorForEvents(matching: clicks, handler: { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.mode != .compact, !self.hovering else { return }
+                self.dismiss()
+            }
+        }) { monitors.append(outside) }
     }
 
     private func stopMonitoring() {
-        if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors = []
+    }
+
+    private func pointerMoved() {
+        guard let geometry, let panel else { return }
+        let inside = geometry.hitFrame(for: mode, content: content).contains(NSEvent.mouseLocation)
+        if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
+        guard inside != hovering else { return }
+        hovering = inside
+        inside ? pointerEntered() : pointerExited()
+    }
+
+    private func pointerEntered() {
+        switch mode {
+        case .compact:
+            // Long enough that a pointer crossing the menu bar to a menu does not open it.
+            after(0.25) { controller in
+                guard controller.hovering, controller.mode == .compact else { return }
+                controller.transition(to: .peek)
+            }
+        case .alert, .expanded, .peek:
+            // Hold the current surface while it is being read.
+            pending?.cancel()
+        }
+    }
+
+    private func pointerExited() {
+        switch mode {
+        case .compact:
+            pending?.cancel()
+        case .peek:
+            after(0.2) { controller in
+                guard !controller.hovering, controller.mode == .peek else { return }
+                controller.transition(to: .compact)
+            }
+        case .alert(let alert):
+            scheduleAlertEnd(alert, after: 1.4)
+        case .expanded:
+            after(0.7) { controller in
+                guard !controller.hovering, controller.mode.isExpanded else { return }
+                controller.dismiss()
+            }
+        }
     }
 }
 
-private final class SessionPanelWindow: NSPanel {
-    var closeSummary: (() -> Void)?
-    override var canBecomeKey: Bool { true }
+private extension NotchMode {
+    /// Openness order; a transition to a larger rank springs open, the rest settle.
+    var rank: Int {
+        switch self {
+        case .compact: 0
+        case .peek: 1
+        case .alert: 2
+        case .expanded: 3
+        }
+    }
+}
+
+/// AgentDeck is almost never the active app when the island is clicked; without
+/// first-mouse the first click only "focuses" the panel and is lost.
+private final class NotchHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+final class NotchIslandWindow: NSPanel {
+    var onCancel: (() -> Void)?
+    var onResignKey: (() -> Void)?
+    /// Only the expanded island takes keyboard focus (for Escape).
+    var allowsKey = false
+    override var canBecomeKey: Bool { allowsKey }
     override var canBecomeMain: Bool { false }
-    override func cancelOperation(_ sender: Any?) { closeSummary?() }
+    override func cancelOperation(_ sender: Any?) { onCancel?() }
     override func resignKey() {
         super.resignKey()
-        closeSummary?()
-    }
-}
-
-private struct NotchSilhouette: Shape {
-    var shoulder: CGFloat
-    var bottomRadius: CGFloat
-
-    var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { AnimatablePair(shoulder, bottomRadius) }
-        set { (shoulder, bottomRadius) = (newValue.first, newValue.second) }
-    }
-
-    func path(in rect: CGRect) -> Path {
-        let left = rect.minX
-        let right = rect.maxX
-        let top = rect.minY
-        let bottom = rect.maxY
-        let shoulder = min(shoulder, rect.height / 3, rect.width / 4)
-        let radius = min(bottomRadius, rect.height / 3, (rect.width - 2 * shoulder) / 2)
-
-        var path = Path()
-        path.move(to: CGPoint(x: left, y: top))
-        path.addLine(to: CGPoint(x: right, y: top))
-        path.addQuadCurve(to: CGPoint(x: right - shoulder, y: top + shoulder),
-                          control: CGPoint(x: right - shoulder, y: top))
-        path.addLine(to: CGPoint(x: right - shoulder, y: bottom - radius))
-        path.addQuadCurve(to: CGPoint(x: right - shoulder - radius, y: bottom),
-                          control: CGPoint(x: right - shoulder, y: bottom))
-        path.addLine(to: CGPoint(x: left + shoulder + radius, y: bottom))
-        path.addQuadCurve(to: CGPoint(x: left + shoulder, y: bottom - radius),
-                          control: CGPoint(x: left + shoulder, y: bottom))
-        path.addLine(to: CGPoint(x: left + shoulder, y: top + shoulder))
-        path.addQuadCurve(to: CGPoint(x: left, y: top),
-                          control: CGPoint(x: left + shoulder, y: top))
-        path.closeSubpath()
-        return path
-    }
-}
-
-private struct NotchSessionSummary: View {
-    @ObservedObject var stateHolder: AgentStateHolder
-    let daemonService: DaemonService
-    @ObservedObject var controller: NotchSessionPanel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var navigation: Task<Void, Never>?
-    @State private var pending: AttentionSessionReference?
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { time in
-            if let geometry = controller.geometry {
-                let roster = NotchSessionRoster(snapshot: stateHolder.attentionSessionSnapshot, at: time.date)
-                let expanded = controller.expanded
-                let size = expanded ? geometry.expandedSize : geometry.compactSize
-                let silhouette = NotchSilhouette(shoulder: expanded ? 15 : 7, bottomRadius: expanded ? 23 : 9)
-                VStack(spacing: 0) {
-                    summaryButton(roster, geometry: geometry)
-                    sessionList(roster)
-                        .frame(width: geometry.expandedSize.width - 2 * 15 - 16,
-                               height: max(0, geometry.expandedSize.height - geometry.compactSize.height - 8))
-                        .opacity(expanded ? 1 : 0)
-                        .allowsHitTesting(expanded)
-                        .accessibilityHidden(!expanded)
-                }
-                .frame(width: size.width, height: size.height, alignment: .top)
-                .background(silhouette.fill(.black))
-                .clipShape(silhouette)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .foregroundStyle(DesignTokens.Tide.s50)
-            }
-        }
-        .preferredColorScheme(.dark)
-        .onDisappear { navigation?.cancel() }
-    }
-
-    private func summaryButton(_ roster: NotchSessionRoster?, geometry: NotchSessionGeometry) -> some View {
-        Button(action: controller.toggle) {
-            HStack(spacing: 0) {
-                Image(systemName: (roster?.waiting ?? 0) > 0 ? "bell.badge.fill" : "water.waves")
-                    .foregroundStyle((roster?.waiting ?? 0) > 0 ? StateColors.color(for: "awaiting_permission") : DesignTokens.Tide.s300)
-                    .frame(width: geometry.wingWidth)
-                Color.clear.frame(width: geometry.cutout.width)
-                Group {
-                    if let roster {
-                        Text(roster.waiting, format: .number.notation(.compactName))
-                            .foregroundStyle(roster.waiting > 0 ? StateColors.color(for: "awaiting_permission") : DesignTokens.Tide.s200)
-                    } else {
-                        Image(systemName: "ellipsis").foregroundStyle(DesignTokens.Tide.s200)
-                    }
-                }
-                .frame(width: geometry.wingWidth)
-                .contentTransition(reduceMotion ? .identity : .numericText())
-            }
-            .font(.system(size: 12, weight: .semibold))
-            .monospacedDigit()
-            .lineLimit(1)
-            .frame(height: geometry.compactSize.height)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("AgentDeck session status")
-        .accessibilityValue(summaryText(roster))
-        .accessibilityHint(controller.expanded ? "Closes the session list" : "Opens the session list")
-    }
-
-    private func summaryText(_ roster: NotchSessionRoster?) -> String {
-        guard let roster else { return "Sessions unavailable" }
-        return "Working \(roster.working), waiting \(roster.waiting)"
-    }
-
-    @ViewBuilder
-    private func sessionList(_ roster: NotchSessionRoster?) -> some View {
-        if let roster, !roster.rows.isEmpty {
-            ScrollView {
-                LazyVStack(spacing: 4) {
-                    ForEach(roster.rows) { session in
-                        let reference = AttentionSessionReference(endpoint: roster.endpoint, sessionID: session.id)
-                        NotchSessionRow(session: session, reference: reference, daemonService: daemonService) {
-                            navigate(to: reference)
-                        } viewDashboard: {
-                            navigate(to: reference, dashboardOnly: true)
-                        }
-                        .disabled(pending != nil)
-                        .id(reference)
-                    }
-                }
-                .padding(8)
-            }
-        } else {
-            Text(roster == nil ? "Waiting for a current session list." : "No live sessions")
-                .foregroundStyle(DesignTokens.Tide.s200)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-    }
-
-    private func navigate(to reference: AttentionSessionReference, dashboardOnly: Bool = false) {
-        pending = reference
-        navigation = Task { @MainActor in
-            defer { pending = nil }
-            await NotchSessionDestination.navigate(
-                reference, stateHolder: stateHolder, daemonService: daemonService,
-                dashboardOnly: dashboardOnly, dismiss: controller.dismiss)
-        }
-    }
-}
-
-private struct NotchSessionRow: View {
-    let session: SessionInfo
-    let reference: AttentionSessionReference
-    let daemonService: DaemonService
-    let open: () -> Void
-    let viewDashboard: () -> Void
-    @State private var actionTitle = "Open session"
-
-    var body: some View {
-        let state = NotchSessionRoster.state(session)
-        Button(action: open) {
-            HStack(spacing: 10) {
-                Circle()
-                    .fill(StateColors.color(for: session.state))
-                    .frame(width: 7, height: 7)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(session.displayName.flatMap { $0.isEmpty ? nil : $0 } ?? session.projectName ?? "Session")
-                        .font(.callout.weight(.semibold))
-                    Text([displayAgentLabel(session.agentType), state?.sessionWords.label].compactMap { $0 }.joined(separator: " · "))
-                        .font(.caption)
-                        .foregroundStyle(DesignTokens.Tide.s200)
-                    if state?.isAwaiting == true, let question = session.question, !question.isEmpty {
-                        Text(question).font(.caption).foregroundStyle(DesignTokens.Tide.s200)
-                    }
-                }
-                .lineLimit(1)
-                Spacer(minLength: 4)
-                Text(actionTitle)
-                    .font(.caption)
-                    .foregroundStyle(DesignTokens.Tide.s200)
-            }
-            .padding(8)
-            .frame(minHeight: 40)
-            .background(DesignTokens.Ink.s800, in: RoundedRectangle(cornerRadius: 8))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .contextMenu { Button("View in Dashboard", action: viewDashboard) }
-        .task(id: reference) {
-            let destination = await NotchSessionDestination.resolve(reference, daemonService: daemonService)
-            if !Task.isCancelled { actionTitle = destination?.title ?? "View in Dashboard" }
-        }
+        onResignKey?()
     }
 }
 #endif

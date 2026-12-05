@@ -124,12 +124,13 @@ A development-signed build from `a4e98501b` received a Production CloudKit obser
 
 ### Next macOS release scope
 
-Schedule the opt-in notch summary and session navigation for the next Mac App
+Schedule the on-by-default notch island and session navigation for the next Mac App
 Store release after 2.2.4. The proposed milestone adds a workflow from
 waiting-session status to the existing workspace on Mac. Reserve the marketing
 version with the next product-wide milestone decision and a fresh App Store
 Connect readback. Before delivery, check the signed Release archive and exercise
-notch placement, menu-bar fallback, an exact iTerm2 tab jump, app activation, and
+notch placement, the hidden status item and its return when the setting is off
+or the notch display is gone, the Control Tower from the island, an exact iTerm2 tab jump, app activation, and
 the Dashboard fallback on a Mac with a notch.
 
 A locally signed App Sandbox probe using the production destination code

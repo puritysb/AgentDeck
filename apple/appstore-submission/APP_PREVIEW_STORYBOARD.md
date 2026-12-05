@@ -10,13 +10,13 @@ They have not been uploaded or approved for a Store release. The older September
 Use this 12-second opening in the web introduction. It also works as a
 standalone community clip. Capture on a MacBook with a built-in notch using the
 signed macOS candidate, its built-in daemon and a fictional local Claude Code
-session in iTerm2 3.7 or later. Enable **Show session status at the notch** and
-use the updated local hook to identify the original tab.
+session in iTerm2 3.7 or later. Keep **Show session status at the notch** on (the
+default) and use the updated local hook to identify the original tab.
 
 | Time | Shot | Caption (EN / KO) |
 | --- | --- | --- |
-| 00–03 | With another app in front, hold on both sides of the camera as the attention icon and waiting count update. | See when an agent needs you. / 응답을 기다리는 세션을 노치 옆에서 확인하세요. |
-| 03–07 | Click either side of the notch. Show the black surface expanding from the screen’s top edge to reveal the waiting session and its **Go to session** action. | Find the session that’s waiting. / 응답을 기다리는 세션부터 확인하세요. |
+| 00–03 | With another app in front, hold on both sides of the camera: session marks on the left, Claude and Codex usage rows on the right. Let the session start waiting so the island opens by itself with its question. | See when an agent needs you. / 응답을 기다리는 세션을 노치 옆에서 확인하세요. |
+| 03–07 | Click either side of the notch. Show the island springing open from the screen’s top edge to reveal both usage cards, the waiting session and its **Go to session** action. | Find the session that’s waiting. / 응답을 기다리는 세션부터 확인하세요. |
 | 07–12 | Click **Go to session**. In the same take, widen the framing as the existing iTerm2 tab comes forward. Hold on the matching demo session and its pending prompt. | Go straight back to the iTerm2 tab. / 작업하던 iTerm2 탭으로 바로 돌아가세요. |
 
 Review the muted cut at mobile width. The wait should be legible within three

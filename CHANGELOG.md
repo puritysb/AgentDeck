@@ -45,10 +45,17 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## Unreleased
 
-- **macOS notch summary.** See when sessions need a response beside the
-  built-in display notch. Click to expand the notch and see waiting sessions
-  first, then return to a supported iTerm2 tab or the running host app. Sessions
-  without a known local destination open in the Dashboard.
+- **macOS notch island.** On a MacBook display with a camera notch, AgentDeck
+  grows out of the notch: the left side shows the lead agent and one mark per
+  session, and the right side shows Claude and Codex usage as two compact rows
+  with each agent's creature. Hover to see more, click to open sessions and
+  every usage window, and get a brief notice when a session needs you or
+  finishes a long turn. While the island is shown it replaces the menu bar
+  icon; right-click it for the Control Tower. The island is on by default; turn
+  off **Show session status at the notch** in Settings to keep the menu bar icon
+  and the Dashboard. Selecting a session returns to a
+  supported iTerm2 tab or the running host app, and other sessions open in the
+  Dashboard.
 
 - **Android aquarium.** A session waiting for a CI result shows `WAIT`
   without a question mark. A CI wait is distinct from a request that

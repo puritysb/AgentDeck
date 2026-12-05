@@ -199,7 +199,10 @@ struct AgentDeckApp: App {
                 .keyboardShortcut(",", modifiers: .command)
             }
         }
-        MenuBarExtra {
+        // While the notch island is live it is AgentDeck's menu bar presence:
+        // the status item steps aside and comes back as soon as the island
+        // goes (setting off, or no display with a camera housing).
+        MenuBarExtra(isInserted: Binding(get: { !notchSessionPanel.absorbsMenuBarItem }, set: { _ in })) {
             ControlTowerPanel()
                 .environmentObject(stateHolder)
                 .environmentObject(daemonService)
@@ -214,12 +217,10 @@ struct AgentDeckApp: App {
                 guard !stateHolder.isInertHost else { return }
                 DockVisibilityController.shared.openDashboard = { openWindow(id: "dashboard") }
                 configureDaemonConnection()
-            }
-            .onChange(of: preferences.showNotchSummary, initial: true) { _, enabled in
-                updateNotchSessionPanel(enabled: enabled)
-            }
-            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
-                updateNotchSessionPanel(enabled: preferences.showNotchSummary)
+                // The island watches its own setting and the displays from here on,
+                // because this label is removed while the island stands in for it.
+                notchSessionPanel.start(stateHolder: stateHolder, daemonService: daemonService,
+                                        preferences: preferences, openWindow: openWindow)
             }
         }
         .menuBarExtraStyle(.window)
@@ -240,11 +241,6 @@ struct AgentDeckApp: App {
         }
         #endif
         return CGSize(width: 1280, height: 840)
-    }
-
-    private func updateNotchSessionPanel(enabled: Bool) {
-        guard !stateHolder.isInertHost else { return }
-        notchSessionPanel.update(enabled: enabled, stateHolder: stateHolder, daemonService: daemonService)
     }
 
     /// `configureDaemonConnection()` used to ride the Dashboard's `.task`, so it

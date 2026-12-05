@@ -20,7 +20,7 @@ and the [notch storyboard](../apple/appstore-submission/APP_PREVIEW_STORYBOARD.m
 ### English — macOS What's New
 
 ```text
-• On a MacBook with a notch, turn on “Show session status at the notch” in Settings to see how many sessions are waiting for you beside the camera. Click the notch to expand the list, with waiting sessions first.
+• On a MacBook with a notch, AgentDeck now lives beside the camera: your sessions on one side, Claude and Codex usage on the other. Hover to see more, click to open the session list with waiting sessions first, and right-click for the Control Tower. Turn off “Show session status at the notch” in Settings to keep the menu bar icon and Dashboard.
 • Click a session to return to its running app. For local Claude Code and Codex sessions, iTerm2 3.7 or later can open the original tab or pane when the updated hook identifies it. Sessions without a known local destination open in the Dashboard.
 • The same setting adds “Open session” to the menu-bar session list’s context menu, including on displays without a notch.
 ```
@@ -28,7 +28,7 @@ and the [notch storyboard](../apple/appstore-submission/APP_PREVIEW_STORYBOARD.m
 ### Korean — macOS 새로운 기능
 
 ```text
-• 노치가 있는 MacBook에서 설정의 “Show session status at the notch”를 켜면 노치 옆에 응답 대기 세션 수가 표시됩니다. 노치를 클릭하면 목록이 펼쳐지고 응답 대기 세션이 먼저 표시됩니다.
+• 노치가 있는 MacBook에서는 카메라 양옆에 세션 상태와 Claude·Codex 사용량이 표시됩니다. 포인터를 올리면 더 자세히 보이고, 클릭하면 응답 대기 세션부터 목록이 펼쳐지며, 보조 클릭하면 Control Tower가 열립니다. 기존 메뉴 막대 아이콘과 대시보드를 쓰려면 설정에서 “Show session status at the notch”를 끄세요.
 • 세션을 클릭하면 작업하던 앱으로 돌아갑니다. 로컬 Claude Code와 Codex 세션의 경우, 업데이트된 훅이 위치를 확인하면 iTerm2 3.7 이상에서 해당 탭이나 패널로 이동합니다. 이동할 곳을 확인할 수 없는 세션은 대시보드에서 열립니다.
 • 같은 설정을 켜면 노치가 없는 화면에서도 메뉴 막대에서 세션을 보조 클릭해 “Open session”을 선택할 수 있습니다.
 ```
@@ -36,7 +36,7 @@ and the [notch storyboard](../apple/appstore-submission/APP_PREVIEW_STORYBOARD.m
 ### Japanese — macOS このバージョンの新機能
 
 ```text
-• ノッチのある MacBook では、設定で「Show session status at the notch」を有効にすると、カメラの横に応答待ちのセッション数が表示されます。ノッチをクリックすると一覧が開き、応答待ちのセッションが先に表示されます。
+• ノッチのある MacBook では、カメラの両側にセッションの状態と Claude・Codex の使用量が表示されます。ポインタを重ねると詳しく表示され、クリックすると応答待ちのセッションから一覧が開き、副クリックで Control Tower が開きます。従来のメニューバーアイコンとダッシュボードを使う場合は、設定で「Show session status at the notch」をオフにしてください。
 • セッションをクリックすると、作業していたアプリに戻ります。ローカルの Claude Code と Codex のセッションでは、更新されたフックで場所を特定できると、iTerm2 3.7 以降で元のタブやペインが開きます。移動先を特定できない場合は、ダッシュボードでセッションが開きます。
 • 同じ設定を有効にすると、ノッチのない画面でもメニューバーのセッション一覧で対象のセッションを副クリックし、「Open session」を選べます。
 ```

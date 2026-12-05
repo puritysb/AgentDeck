@@ -1004,6 +1004,9 @@ struct SettingsScreen: View {
 
             Toggle("Open dashboard on launch", isOn: $preferences.openDashboardOnLaunch)
             Toggle("Show session status at the notch", isOn: $preferences.showNotchSummary)
+            Text("On a display with a camera notch, sessions and Claude and Codex usage sit beside the camera and take the menu bar icon's place. Right-click the notch for the Control Tower. Turn this off to use the menu bar icon and the Dashboard instead. Other displays keep the menu bar icon.")
+                .font(.system(size: 10))
+                .foregroundStyle(TerrariumHUD.subtext)
 
             Picker("Menu bar icon", selection: $preferences.menuBarIconStyle) {
                 ForEach(AppPreferences.MenuBarIconStyle.allCases) { style in
@@ -1015,7 +1018,7 @@ struct SettingsScreen: View {
             // The user is reading this inside a window, so the Dock icon will
             // still be there after they flip it. Say so — otherwise the toggle
             // reads as broken at the exact moment it is switched on.
-            Text("Hides the Dock icon while no AgentDeck window is open. The icon comes back whenever you open one, so \u{2318}Tab keeps working. While it's hidden, Quit and Settings live in the menu bar icon.")
+            Text("Hides the Dock icon while no AgentDeck window is open. The icon comes back whenever you open one, so \u{2318}Tab keeps working. While it's hidden, Quit and Settings live in the menu bar icon, or in the notch's Control Tower when it stands in for the icon.")
                 .font(.system(size: 10))
                 .foregroundStyle(TerrariumHUD.subtext)
                 .fixedSize(horizontal: false, vertical: true)
