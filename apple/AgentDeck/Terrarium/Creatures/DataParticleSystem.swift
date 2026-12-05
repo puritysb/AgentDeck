@@ -58,11 +58,10 @@ final class DataParticleSystem: Creature {
     private static let schoolSize = 14
     private static let maxFood = 30
     private static let foodLifetime: Float = 5.0
-    private static let foodColors: [Color] = [
-        Color(red: 0, green: 0.898, blue: 1.0),     // cyan
-        Color(red: 0.984, green: 0.749, blue: 0.141), // amber
-        Color(red: 0.133, green: 0.773, blue: 0.369),  // green
-    ]
+    /// Food is pale flakes, not coloured lights: the cyan, amber and green
+    /// glows it used to be piled into a rainbow blob over every working
+    /// resident, and amber there read as "needs you" (DESIGN.md §10 rule 4).
+    private static let foodColors: [Color] = [DesignTokens.Tide.s50, DesignTokens.Tide.s100]
 
     // Pre-computed squared radii
     private static let sepRadiusSq = TerrariumTiming.separationRadius * TerrariumTiming.separationRadius
@@ -340,7 +339,7 @@ final class DataParticleSystem: Creature {
             age: 0,
             color: Self.foodColors.randomElement()!,
             driftX: Float.random(in: -0.006...0.006),
-            driftY: -Float.random(in: 0.001...0.005),
+            driftY: Float.random(in: 0.002...0.006),  // flakes sink
             pulsePhase: Float.random(in: 0...Float.pi * 2)
         )
     }
@@ -382,32 +381,15 @@ final class DataParticleSystem: Creature {
 
     private func drawFoodCrumbs(context: inout GraphicsContext, w: Float, h: Float) {
         for f in food where f.alive && f.alpha > 0.01 {
-            let pulse = sin(f.pulsePhase) * 0.15 + 0.85
-            let radius = w * 0.009 * pulse
+            let flutter = sin(f.pulsePhase) * 0.2 + 0.8
+            let r = CGFloat(w * 0.0026)
             let cx = CGFloat(f.x * w)
             let cy = CGFloat(f.y * h)
-            let r = CGFloat(radius)
-
-            // Wide outer glow
-            let outerRect = CGRect(x: cx - r * 4.5, y: cy - r * 4.5, width: r * 9, height: r * 9)
-            context.fill(Path(ellipseIn: outerRect),
-                         with: .color(f.color.opacity(Double(f.alpha) * 0.15)))
-
-            // Inner glow
-            let innerRect = CGRect(x: cx - r * 2.2, y: cy - r * 2.2, width: r * 4.4, height: r * 4.4)
-            context.fill(Path(ellipseIn: innerRect),
-                         with: .color(f.color.opacity(Double(f.alpha) * 0.35)))
-
-            // Core
-            let coreRect = CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2)
-            context.fill(Path(ellipseIn: coreRect),
-                         with: .color(f.color.opacity(Double(f.alpha))))
-
-            // Bright center
-            let centerR = r * 0.35
-            let centerRect = CGRect(x: cx - centerR, y: cy - centerR, width: centerR * 2, height: centerR * 2)
-            context.fill(Path(ellipseIn: centerRect),
-                         with: .color(.white.opacity(Double(f.alpha) * 0.7)))
+            // A faint wash of the working hue, then the flake itself, tumbling.
+            let halo = CGRect(x: cx - r * 2.6, y: cy - r * 2.6, width: r * 5.2, height: r * 5.2)
+            context.fill(Path(ellipseIn: halo), with: .color(DesignTokens.Session.working.opacity(Double(f.alpha) * 0.10)))
+            let flake = CGRect(x: cx - r, y: cy - r * CGFloat(flutter) * 0.7, width: r * 2, height: r * 1.4 * CGFloat(flutter))
+            context.fill(Path(ellipseIn: flake), with: .color(f.color.opacity(Double(f.alpha) * 0.75)))
         }
     }
 
@@ -443,7 +425,7 @@ final class DataParticleSystem: Creature {
             ctx.rotate(by: .radians(Double(f.heading)))
 
             let bodyLen = size * 2.0
-            let bodyH = size * 0.45
+            let bodyH = size * 0.52
             let noseX = bodyLen * 0.5
             let tailBaseX = -bodyLen * 0.5
 
@@ -465,11 +447,27 @@ final class DataParticleSystem: Creature {
                 control2: CGPoint(x: CGFloat(noseX * 0.5), y: CGFloat(bodyH * 0.5))
             )
             bodyPath.closeSubpath()
-            ctx.fill(bodyPath, with: .color(TerrariumColors.tetraBody.opacity(Double(bankAlpha))))
+            // Dark back, silver belly: reads as a fish, not a stick, at this size.
+            ctx.fill(bodyPath, with: .linearGradient(
+                Gradient(stops: [
+                    .init(color: TerrariumColors.tetraBody.opacity(Double(bankAlpha)), location: 0.15),
+                    .init(color: TerrariumColors.tetraBody.opacity(Double(0.85 * bankAlpha)), location: 0.5),
+                    .init(color: DesignTokens.Tide.s100.opacity(Double(0.55 * bankAlpha)), location: 0.95),
+                ]),
+                startPoint: CGPoint(x: 0, y: CGFloat(-bodyH)), endPoint: CGPoint(x: 0, y: CGFloat(bodyH))))
+
+            // The neon tetra's red flank: belly, rear half.
+            var redPath = Path()
+            redPath.move(to: CGPoint(x: CGFloat(bodyLen * 0.02), y: CGFloat(bodyH * 0.32 + midBendY * 0.3)))
+            redPath.addQuadCurve(
+                to: CGPoint(x: CGFloat(tailBaseX * 0.92), y: CGFloat(tailBendY * 0.9 + bodyH * 0.08)),
+                control: CGPoint(x: CGFloat(tailBaseX * 0.45), y: CGFloat(bodyH * 0.42 + midBendY * 0.6)))
+            ctx.stroke(redPath, with: .color(TerrariumColors.tetraFin.opacity(Double(0.8 * bankAlpha))),
+                       style: StrokeStyle(lineWidth: CGFloat(size * 0.2), lineCap: .round))
 
             // Neon stripe — follows body curve
             var stripePath = Path()
-            stripePath.move(to: CGPoint(x: CGFloat(noseX * 0.65), y: 0))
+            stripePath.move(to: CGPoint(x: CGFloat(noseX * 0.62), y: CGFloat(-bodyH * 0.12)))
             stripePath.addCurve(
                 to: CGPoint(x: CGFloat(tailBaseX * 0.5), y: CGFloat(tailBendY * 0.5)),
                 control1: CGPoint(x: CGFloat(bodyLen * 0.1), y: CGFloat(midBendY * 0.3 + midWaveY * 0.3)),
@@ -477,7 +475,7 @@ final class DataParticleSystem: Creature {
             )
             ctx.stroke(stripePath,
                        with: .color(TerrariumColors.tetraNeon.opacity(Double(0.95 * bankAlpha))),
-                       lineWidth: CGFloat(size * 0.18))
+                       style: StrokeStyle(lineWidth: CGFloat(size * 0.16), lineCap: .round))
 
             // Tail fin — forked
             let tailFinLen = bodyLen * 0.3
@@ -499,7 +497,9 @@ final class DataParticleSystem: Creature {
             )
             tailPath.addLine(to: CGPoint(x: CGFloat(tailBaseX), y: CGFloat(tailBendY)))
             tailPath.closeSubpath()
-            ctx.fill(tailPath, with: .color(TerrariumColors.tetraFin.opacity(Double(0.85 * bankAlpha))))
+            // Fins are clear, with a blush of the flank colour.
+            ctx.fill(tailPath, with: .color(DesignTokens.Tide.s50.opacity(Double(0.28 * bankAlpha))))
+            ctx.fill(tailPath, with: .color(TerrariumColors.tetraFin.opacity(Double(0.18 * bankAlpha))))
 
             // Dorsal fin
             let dmx = bodyLen * 0.05
@@ -509,14 +509,15 @@ final class DataParticleSystem: Creature {
             dorsalPath.addLine(to: CGPoint(x: CGFloat(dmx + bodyLen * 0.1), y: CGFloat(dmy - bodyH * 0.45)))
             dorsalPath.addLine(to: CGPoint(x: CGFloat(dmx - bodyLen * 0.15), y: CGFloat(dmy + bodyH * 0.05)))
             dorsalPath.closeSubpath()
-            ctx.fill(dorsalPath, with: .color(TerrariumColors.tetraBody.opacity(Double(0.7 * bankAlpha))))
+            ctx.fill(dorsalPath, with: .color(DesignTokens.Tide.s50.opacity(Double(0.25 * bankAlpha))))
 
             // Eye
             let eyeR = CGFloat(size * 0.08)
             let eyeRect = CGRect(x: CGFloat(noseX * 0.5) - eyeR, y: CGFloat(-bodyH * 0.15) - eyeR,
                                  width: eyeR * 2, height: eyeR * 2)
-            ctx.fill(Path(ellipseIn: eyeRect),
-                     with: .color(TerrariumColors.tetraNeon.opacity(Double(0.8 * bankAlpha))))
+            ctx.fill(Path(ellipseIn: eyeRect.insetBy(dx: -eyeR * 0.35, dy: -eyeR * 0.35)),
+                     with: .color(DesignTokens.Tide.s100.opacity(Double(0.7 * bankAlpha))))
+            ctx.fill(Path(ellipseIn: eyeRect), with: .color(TerrariumColors.deepSea.opacity(Double(bankAlpha))))
         }
     }
 }

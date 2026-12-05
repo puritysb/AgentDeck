@@ -40,8 +40,10 @@ final class KiroCreature: Creature {
     var scale: Float
 
     private var time: Float = 0
-    var currentX: Float { simulationX }
-    var currentY: Float { simulationY }
+    /// Spacing and floor line from the renderer (TerrariumRenderer.settleResidents).
+    var placement = ResidentPlacement()
+    var currentX: Float { placement.x(simulationX) }
+    var currentY: Float { placement.y(simulationY) }
     var simulationPosition: SIMD2<Float> { [simulationX, simulationY] }
     private(set) var simulationX: Float
     private(set) var simulationY: Float
@@ -265,29 +267,7 @@ final class KiroCreature: Creature {
     // MARK: - Speech Bubble
 
     private func drawSpeechBubble(context: inout GraphicsContext, cx: CGFloat, cy: CGFloat, bodyW: CGFloat) {
-        let bx = cx + bodyW * 0.9
-        let by = cy - bodyW * 0.1
-        let br = bodyW * 0.35
-        let pulse = CGFloat(sin(time * 2.5)) * 0.08 + 1
-        let r = br * pulse
-
-        let rect = CGRect(x: bx - r, y: by - r, width: r * 2, height: r * 2)
-        context.fill(Path(ellipseIn: rect), with: .color(.white.opacity(0.25)))
-        context.stroke(Path(ellipseIn: rect),
-                       with: .color(TerrariumColors.hudText.opacity(0.5)),
-                       lineWidth: bodyW * 0.02)
-
-        var tail = SwiftUI.Path()
-        tail.move(to: CGPoint(x: bx - r * 0.3, y: by + r * 0.3))
-        tail.addLine(to: CGPoint(x: cx + bodyW * 0.45, y: cy))
-        tail.addLine(to: CGPoint(x: bx - r * 0.05, y: by + r * 0.5))
-        tail.closeSubpath()
-        context.fill(tail, with: .color(.white.opacity(0.25)))
-
-        context.draw(
-            Text("?").font(.system(size: r * 1.2, weight: .bold)).foregroundColor(TerrariumColors.hudText.opacity(0.7)),
-            at: CGPoint(x: bx, y: by)
-        )
+        TerrariumAwaitBadge.draw(context: &context, cx: cx, halfWidth: bodyW, top: cy - bodyW * 0.85, time: time)
     }
 
     // MARK: - Name Tag

@@ -2,6 +2,7 @@
 // Ported from android CreatureLayout.kt
 
 import Foundation
+import simd
 
 struct CreatureSlot {
     let x: Float
@@ -218,5 +219,104 @@ extension CreatureLayout {
         var out = [Float](repeating: 0, count: n)
         for (k, i) in order.enumerated() { out[i] = xs[k] }
         return out
+    }
+}
+
+/// Renderer-owned adjustment layered on a creature's own simulation: the
+/// spacing offset that keeps residents of different kinds apart, and the
+/// floor line its body may not sink below. The creature keeps steering its
+/// own simulation; only what it reports and draws passes through here.
+struct ResidentPlacement {
+    var offset: SIMD2<Float> = .zero
+    var floorCeiling: Float = .greatestFiniteMagnitude
+
+    func x(_ simulationX: Float) -> Float { simulationX + offset.x }
+    func y(_ simulationY: Float) -> Float { min(simulationY + offset.y, floorCeiling) }
+}
+
+/// One spacing pass over every resident on the canvas, whatever its kind.
+///
+/// Each species lays itself out in its own band, and the bands overlap, so
+/// before this pass a swimming Claude robot could sit on a Codex cloud and an
+/// idle resident could rest half inside the timeline that covers the sand.
+/// Positions are x by width and y by height; distances are measured in width
+/// units, so a circle stays a circle on a wide canvas.
+enum ResidentSpacing {
+    struct Body {
+        var position: SIMD2<Float>
+        /// Half the body's width, in width units.
+        var radius: Float
+        /// Distance from the centre to the lowest point of the body, in width units.
+        var bottom: Float
+        /// Fixed bodies (the gateway crayfish, Hermes' own swim) push others but never move.
+        var movable: Bool
+    }
+
+    /// Centres stay this many summed radii apart: bodies touch, never stack.
+    static let clearance: Float = 1.12
+    /// Two bodies at about the same height put their name tags on one row, and
+    /// a tag is wider than its body: side by side they keep this much room.
+    static let rowClearance: Float = 1.6
+    /// Gap kept between a resting body and the floor line, as a fraction of height.
+    static let floorMargin: Float = 0.006
+    static let edgeMargin: Float = 0.03
+    /// How fast spacing may move a body, in widths per second (faster than any swim).
+    static let maxSpeed: Float = 1.2
+
+    /// The lowest centre y a body may take so its lowest point stays above `floorY`.
+    static func floorCeiling(floorY: Float, bottom: Float, aspect: Float) -> Float {
+        floorY - bottom * aspect - floorMargin
+    }
+
+    /// Pushes overlapping bodies apart in place, then holds every body above
+    /// the floor. Order-independent for a given input: ties break by index.
+    static func settle(_ bodies: inout [Body], aspect: Float, floorY: Float, iterations: Int = 10) {
+        let aspect = max(aspect, 0.1)
+        for index in bodies.indices { clampToFloor(&bodies[index], aspect: aspect, floorY: floorY) }
+        guard bodies.count > 1 else { return }
+        for _ in 0..<iterations {
+            var moved = false
+            for i in 0..<(bodies.count - 1) {
+                for j in (i + 1)..<bodies.count {
+                    let a = bodies[i], b = bodies[j]
+                    guard a.movable || b.movable else { continue }
+                    let shareA: Float = !a.movable ? 0 : (b.movable ? 0.5 : 1)
+                    let shareB: Float = !b.movable ? 0 : (a.movable ? 0.5 : 1)
+                    let reach = a.radius + b.radius
+                    var delta = SIMD2(b.position.x - a.position.x, (b.position.y - a.position.y) / aspect)
+                    // Same row: part sideways until the tags clear each other.
+                    if abs(delta.y) < reach * 0.8, abs(delta.x) < reach * rowClearance {
+                        let side: Float = delta.x < 0 ? -1 : 1
+                        let push = reach * rowClearance - abs(delta.x)
+                        bodies[i].position.x -= side * push * shareA
+                        bodies[j].position.x += side * push * shareB
+                        moved = true
+                        continue
+                    }
+                    let minimum = reach * clearance
+                    let distance = simd_length(delta)
+                    guard distance < minimum else { continue }
+                    // Stacked bodies part sideways: there is more water across
+                    // than up and down, and a resting body cannot go down.
+                    let sideways = minimum * 0.35
+                    if abs(delta.x) < sideways { delta.x = delta.x < 0 ? -sideways : sideways }
+                    let normal = simd_normalize(delta)
+                    let push = minimum - distance
+                    bodies[i].position -= SIMD2(normal.x, normal.y * aspect) * push * shareA
+                    bodies[j].position += SIMD2(normal.x, normal.y * aspect) * push * shareB
+                    moved = true
+                }
+            }
+            for index in bodies.indices where bodies[index].movable {
+                bodies[index].position.x = min(1 - edgeMargin, max(edgeMargin, bodies[index].position.x))
+                clampToFloor(&bodies[index], aspect: aspect, floorY: floorY)
+            }
+            if !moved { break }
+        }
+    }
+
+    private static func clampToFloor(_ body: inout Body, aspect: Float, floorY: Float) {
+        guard body.movable else { return }
+        body.position.y = min(body.position.y, floorCeiling(floorY: floorY, bottom: body.bottom, aspect: aspect))
     }
 }
