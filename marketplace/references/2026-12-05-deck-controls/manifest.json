@@ -15,6 +15,18 @@
       "sha256": "f62777d6fcbfcc8745b2dee445c593a75cbada1e92c51dcaf41e15dac0f600c6"
     },
     {
+      "file": "d200h-roster.png",
+      "source": "connected Ulanzi Studio preview",
+      "device": "D200H",
+      "state": "Live session list after deployment",
+      "notes": "Cropped from Studio. Real project names and usage percentages are visible. The bottom-right clock occupies two key positions.",
+      "pixels": [
+        905,
+        550
+      ],
+      "sha256": "6462e2023945fc08bfd5b47303fb3a84af2ba318a5dd3d32822159b67d88d6d9"
+    },
+    {
       "file": "d200h-peer.png",
       "source": "connected Ulanzi Studio preview",
       "device": "D200H",
@@ -79,12 +91,12 @@
       "source": "renderer layout",
       "device": "D200H",
       "state": "OpenClaw processing before a tool event",
-      "notes": "Same synthetic Gateway session. Production key SVGs rasterized with the bundled Ulanzi fonts. Only the plugin keypad is included.",
+      "notes": "Same synthetic Gateway session. Thirteen plugin keys match the connected D200H profile. The clock spans the remaining two positions. Production key SVGs rasterized with bundled fonts.",
       "pixels": [
         768,
         464
       ],
-      "sha256": "04eef8f012f4e41cb09a6ea3c11f755acfce99e1bf52b3753578844c31f89035"
+      "sha256": "3ed25f6e615857b672558373bded8126144806f59e9146d5f271aca23e2ed5ba"
     }
   ]
 }
