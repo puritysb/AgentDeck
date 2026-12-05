@@ -37,6 +37,9 @@ function enclosingApp(proc: Proc, rows: Map<number, Proc>): string | undefined {
   let at: Proc | undefined = proc;
   let host: string | undefined;
   for (let depth = 0; at && depth < 32; depth++) {
+    // A tmux server owns the inner pty. Resolve its attached client even if
+    // the CLI binary itself lives inside a desktop application bundle.
+    if (at.pid !== proc.pid && basename(at.executable) === 'tmux') return undefined;
     const app = /(?:^|\/)([^/]+)\.app\/Contents\//.exec(at.executable)?.[1];
     // A standalone CLI may be distributed inside ChatGPT.app or another
     // application bundle. Its terminal launcher is further up the tree.

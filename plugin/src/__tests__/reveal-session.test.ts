@@ -1,3 +1,4 @@
+import * as fs from 'node:fs/promises';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionInfo } from '@agentdeck/shared';
 import { revealSession, rolloutOwners } from '../system/reveal-session.js';
@@ -7,6 +8,11 @@ vi.mock('node:child_process', async importOriginal => {
   const original = await importOriginal<typeof import('node:child_process')>();
   const { promisify } = await import('node:util');
   return { ...original, execFile: Object.assign(vi.fn(), { [promisify.custom]: execute }) };
+});
+
+vi.mock('node:fs/promises', async importOriginal => {
+  const original = await importOriginal<typeof import('node:fs/promises')>();
+  return { ...original, stat: vi.fn(original.stat) };
 });
 
 const id = 'aabbccdd-1234-4321-aabc-123456789abc';
@@ -28,6 +34,24 @@ describe.runIf(process.platform === 'darwin')('macOS session reveal', () => {
     expect(await revealSession(row)).toBe('Tab selected');
     expect(execute.mock.calls[1][1].at(-1)).toMatch(new RegExp(id + '\\.lock$'));
     expect(execute.mock.calls[2][1][1]).toContain('/dev/ttys004');
+  });
+
+  it('follows a bundled CLI through tmux to its one attached Terminal tab and pane', async () => {
+    vi.mocked(fs.stat).mockResolvedValueOnce({} as Awaited<ReturnType<typeof fs.stat>>);
+    const tree = [
+      '40 1 ?? /System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal',
+      '41 40 ttys001 /opt/homebrew/bin/tmux', '42 1 ?? /opt/homebrew/bin/tmux',
+      '43 42 ttys005 /Applications/ChatGPT.app/Contents/Resources/CodexCLI.app/Contents/MacOS/codex',
+    ].join('\n');
+    for (const stdout of [tree, 'p43\nn/tmp/rollout-now-' + id + '.jsonl',
+      '/dev/ttys005 $0 @1 %2', '$0 41 /dev/ttys001', 'Tab selected', '', '']) {
+      execute.mockResolvedValueOnce({ stdout });
+    }
+    expect(await revealSession({ ...row, id, agentType: 'codex-cli' })).toBe('Tab selected');
+    expect(execute.mock.calls[4][1][1]).toContain('/dev/ttys001');
+    expect(execute.mock.calls.slice(-2).map(call => call[1])).toEqual([
+      ['select-window', '-t', '$0:@1'], ['select-pane', '-t', '%2'],
+    ]);
   });
 
   it('leaves ambiguous holders and a changed selection alone', async () => {
