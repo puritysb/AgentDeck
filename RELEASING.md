@@ -111,6 +111,26 @@ above and PR review own that judgment. After delivery, update the
 [README release table](README.md#releases) and the per-channel receipt from
 observed portal/artifact state; do not present a candidate as public.
 
+### Stream Deck and Ulanzi submission candidates (2026-12-06)
+
+| Channel | Last public readback | Previously submitted | Local candidate | Scope |
+| --- | --- | --- | --- | --- |
+| Elgato Marketplace | 2.1.1, released November 24 | 2.1.1.0 | 2.1.2.0 | Patch for the existing voice, session detail and focus controls |
+| Ulanzi Studio Workshop | 2.1.1, verified December 6 | 2.1.1 | 2.1.2 | Same patch for LCD keys, including the D200H GATEWAY key |
+
+Both candidates use the deck changes merged in [#864](https://github.com/puritysb/AgentDeck/pull/864).
+They keep the OpenClaw controls accessible during a turn, disclose Claude's dictation route
+and return to the list after 60 seconds of confirmed idle time. Window focus and host-microphone
+capture are Mac features. Matching OpenClaw replies to individual runs requires companion
+daemon support. The December 5 physical checks used a development daemon. A plugin update
+alone does not deliver that daemon or the OpenCode TUI integration.
+
+Preparation covers the two plugin packages, store media, descriptions and update notes.
+Before upload, check each portal's version floor. For Elgato, keep auto-publication off
+and check all four assigned dials on the DRM-processed build before publication.
+[Elgato product](https://marketplace.elgato.com/product/agentdeck-dce3806b-176e-40f2-be7d-e029bec0f464) ·
+[Ulanzi product](https://ugc.ulanzistudio.com/contentView/1239890184745660416)
+
 ### iOS and ESP32 patch release decision (2026-12-04)
 
 | Target | Public baseline | Existing candidate | Release candidate | Reason |

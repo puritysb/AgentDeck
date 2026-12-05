@@ -49,6 +49,20 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
   without a question mark. A CI wait is distinct from a request that
   needs your answer.
 
+## 2026-12-06 — Stream Deck 2.1.2
+
+- OpenClaw shows its state or current tool on the brighter creature beside BACK. VOICE stays available during a reply. On Stream Deck Mini it moves one key left so STOP stays within reach.
+- On Mac, hold VOICE and speak into the Mac microphone. With a daemon that queues Gateway voice turns, you can record again after transcription and hear a separate reply for each prompt when speech is enabled.
+- Read the route before dictating to observed Claude Code. PEER VOICE / inbox first means Claude may receive the transcript as a teammate message. Select a supported status-only session such as Antigravity to bring its window forward when AgentDeck can identify it.
+- The deck returns to the session list after 60 uninterrupted seconds of idle time. Recording, open choices and pending work keep the detail view open.
+
+## 2026-12-06 — Ulanzi 2.1.2
+
+- On D200H, GATEWAY opens the OpenClaw dashboard from the fourth key on the top row. The brighter creature beside BACK shows routing or the current tool. MODEL, THINKING and VOICE stay accessible while OpenClaw works.
+- On Mac, hold VOICE and speak into the Mac microphone. With a daemon that queues Gateway voice turns, record again after transcription and hear each answer in order when speech is enabled.
+- PEER VOICE / inbox first identifies Claude Code's peer-inbox route before recording. Select a supported status-only Antigravity session to bring its window forward on Mac when AgentDeck can identify it.
+- Detail returns to the list after 60 uninterrupted idle seconds. Open choices, recording and pending work keep it open.
+
 ## 2026-12-04 — Apple 2.2.1 (iOS, iPadOS and Watch)
 
 - **iPhone Duo.** In book and tabletop positions, the Dashboard follows

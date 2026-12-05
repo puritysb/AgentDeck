@@ -1,0 +1,19 @@
+{
+  "name": "AgentDeck",
+  "version": "2.1.2",
+  "uuid": "com.ulanzi.ulanzistudio.agentdeck",
+  "category": "AI",
+  "devices": [
+    "D200",
+    "D200H",
+    "D200X"
+  ],
+  "systems": [
+    "Windows",
+    "macOS (Apple Silicon)",
+    "macOS (Intel)"
+  ],
+  "locales": "listing-locales.json",
+  "additionalLink": "https://puritysb.github.io/AgentDeck/#deck-controls",
+  "updateNote": "On D200H, press GATEWAY to open the OpenClaw dashboard and read the current state beside BACK. VOICE stays available during replies. On Mac with a compatible daemon, record again after transcription and hear a separate answer for each turn. PEER VOICE / inbox first identifies the Claude peer-inbox route before recording. Select a status-only Antigravity session to locate its window on Mac. The deck returns to the session list after 60 idle seconds with nothing pending. This update covers LCD keys."
+}

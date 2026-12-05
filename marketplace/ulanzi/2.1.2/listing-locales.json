@@ -1,0 +1,44 @@
+[
+  {
+    "language": "中文",
+    "name": "AgentDeck",
+    "summary": "用 Ulanzi 的 LCD 按键查看 AI 会话、回答请求或打开 OpenClaw 控制台。",
+    "detail": "每个按键显示一个会话。按下按键即可阅读原始问题、选择可用答案或停止支持中断的任务。D200H 的 GATEWAY 键打开 OpenClaw 控制台，BACK 旁的红色图标显示当前状态。\n\n在 Mac 上，按住 VOICE 对着 Mac 麦克风说话。搭配支持语音排队的 AgentDeck 后台服务，转写结束即可录下一句。开启朗读后，每次提问的回答会依次播放。Claude Code 键上的 PEER VOICE / inbox first 表示转写可能通过同伴收件箱送达。选择仅显示状态的 Antigravity 会话，可将能够定位的窗口切到前台。没有待处理事项且连续空闲 60 秒后，设备返回会话列表。\n\n需要在同一台电脑上运行免费的 AgentDeck 后台服务。Mac 可使用 AgentDeck 应用，Mac 或 Windows 也可安装 CLI。可用操作取决于会话与后台服务。"
+  },
+  {
+    "language": "English",
+    "name": "AgentDeck",
+    "summary": "Use your Ulanzi LCD keys to see AI sessions, answer supported requests and open the OpenClaw dashboard.",
+    "detail": "Each key shows a session. Press it to read the original question, choose an available answer or stop supported work. On D200H, GATEWAY opens the OpenClaw dashboard. The red creature beside BACK shows the current state.\n\nOn Mac, hold VOICE and speak into the Mac microphone. With a compatible AgentDeck daemon, you can record again after transcription and hear each answer in turn when spoken replies are enabled. In observed Claude Code, PEER VOICE / inbox first identifies a transcript that may arrive as a teammate message. Select a status-only Antigravity session to bring its window forward when AgentDeck can locate it. The deck returns to the list after 60 uninterrupted idle seconds with nothing pending.\n\nRun the free AgentDeck daemon on the same computer. Use the Mac app or install the CLI on Mac or Windows with npx @agentdeck/setup. Available controls depend on the session and daemon."
+  },
+  {
+    "language": "German",
+    "name": "AgentDeck",
+    "summary": "KI-Sitzungen auf den LCD-Tasten von Ulanzi verfolgen, Anfragen beantworten und das OpenClaw-Dashboard öffnen.",
+    "detail": "Jede Taste zeigt eine Sitzung. Öffne sie, um die Originalfrage zu lesen, eine Antwort zu wählen oder einen unterstützten Vorgang zu stoppen. Auf dem D200H öffnet GATEWAY das OpenClaw-Dashboard. Die rote Figur neben BACK zeigt den Status.\n\nHalte auf dem Mac VOICE gedrückt und sprich ins Mac-Mikrofon. Mit einem kompatiblen AgentDeck-Dienst kannst du nach der Transkription die nächste Frage aufnehmen. Bei aktivierter Sprachausgabe hörst du jede Antwort der Reihe nach. Bei Claude Code zeigt PEER VOICE / inbox first vor der Aufnahme an, dass der Text als Nachricht eines Teammitglieds ankommen kann. Wähle eine beobachtete Antigravity-Sitzung, um ihr Fenster nach vorn zu holen, wenn es sich zuordnen lässt. Nach 60 Sekunden ohne Aktivität oder offene Anfrage erscheint die Sitzungsliste.\n\nDer kostenlose AgentDeck-Dienst muss auf demselben Rechner laufen. Nutze die Mac-App oder die CLI für Mac und Windows. Die verfügbaren Aktionen hängen von Sitzung und Dienst ab."
+  },
+  {
+    "language": "Japanese",
+    "name": "AgentDeck",
+    "summary": "UlanziのLCDキーでAIセッションを確認し、対応するリクエストへの返答やOpenClawダッシュボードの表示ができます。",
+    "detail": "キーを押すとセッションの質問を原文で読めます。選択肢から回答したり、対応する処理を停止したりできます。D200HのGATEWAYキーでOpenClawのダッシュボードが開きます。BACKの隣の赤いキャラクターが現在の状態を示します。\n\nMacではVOICEを押したままMacのマイクに話します。対応するAgentDeckデーモンを使えば、文字起こしが終わり次第、次の質問を録音できます。読み上げを有効にすると各回答が順に流れます。Claude CodeでPEER VOICE / inbox firstと表示される場合、相手にはチームメイトからのメッセージとして届くことがあります。状態表示のみのAntigravityセッションを選ぶと、特定できたウインドウが手前に出ます。保留中の操作がなくアイドル状態が60秒続くと一覧に戻ります。\n\n同じコンピュータで無料のAgentDeckデーモンを起動してください。Macアプリのほか、MacまたはWindowsでCLIを使えます。操作はセッションとデーモンに応じて変わります。"
+  },
+  {
+    "language": "Korean",
+    "name": "AgentDeck",
+    "summary": "Ulanzi LCD 키에서 AI 세션을 열고, 지원되는 요청에 답하거나 OpenClaw 대시보드로 이동하세요.",
+    "detail": "키 하나에 세션 하나가 표시됩니다. 키를 눌러 에이전트의 질문을 그대로 읽고, 답을 선택하거나 중단 가능한 작업을 멈출 수 있습니다. D200H에서는 GATEWAY가 OpenClaw 대시보드를 열고 BACK 옆 빨간 크리처가 현재 상태를 알려 줍니다.\n\nMac에서는 VOICE를 누른 채 Mac 마이크에 말하세요. 음성 대기열을 지원하는 AgentDeck 데몬을 쓰면 전사가 끝나는 대로 다음 질문을 녹음할 수 있습니다. 답변 읽기를 켜면 각 질문의 답을 차례로 들려줍니다. Claude Code 키에 PEER VOICE / inbox first가 보이면 내 말이 동료 세션의 메시지로 전달될 수 있습니다. 상태만 표시하는 Antigravity 세션을 누르면 AgentDeck이 찾은 창이 앞으로 옵니다. 대응할 일이 없이 60초 연속 유휴 상태이면 세션 목록으로 돌아갑니다.\n\n같은 컴퓨터에 무료 AgentDeck 백그라운드 서버가 필요합니다. Mac 앱이나 Mac·Windows용 CLI를 사용하세요. 가능한 조작은 세션과 서버에 따라 다릅니다."
+  },
+  {
+    "language": "Portuguese",
+    "name": "AgentDeck",
+    "summary": "Acompanhe sessões de IA nas teclas LCD da Ulanzi, responda a pedidos compatíveis e abra o painel do OpenClaw.",
+    "detail": "Cada tecla mostra uma sessão. Prima a tecla para ler a pergunta original, escolher uma resposta ou parar uma tarefa que permita interrupção. No D200H, GATEWAY abre o painel do OpenClaw. A figura vermelha ao lado de BACK indica o estado.\n\nNo Mac, mantenha VOICE premida e fale para o microfone do Mac. Com um serviço AgentDeck compatível, pode gravar a pergunta seguinte assim que a transcrição terminar. Com a leitura em voz alta ativa, ouve as respostas por ordem. No Claude Code, PEER VOICE / inbox first avisa antes da gravação que o texto pode chegar como mensagem de um colega. Se selecionar uma sessão Antigravity que apenas mostra o estado, a respetiva janela vem para a frente quando o AgentDeck a consegue localizar. Após 60 segundos de inatividade sem pedidos pendentes, o dispositivo volta à lista.\n\nExecute o serviço gratuito AgentDeck no mesmo computador. Use a aplicação para Mac ou a CLI no Mac ou no Windows. Os controlos dependem da sessão e do serviço."
+  },
+  {
+    "language": "Spanish",
+    "name": "AgentDeck",
+    "summary": "Consulta tus sesiones de IA en las teclas LCD de Ulanzi, responde a solicitudes compatibles y abre el panel de OpenClaw.",
+    "detail": "Cada tecla muestra una sesión. Púlsala para leer la pregunta original, elegir una respuesta o detener una tarea compatible. En el D200H, GATEWAY abre el panel de OpenClaw. La figura roja junto a BACK muestra el estado.\n\nEn Mac, mantén pulsada VOICE y habla al micrófono del Mac. Con un servicio de AgentDeck compatible, puedes grabar otra pregunta en cuanto termine la transcripción. Si activas la lectura en voz alta, oirás cada respuesta en orden. En Claude Code, PEER VOICE / inbox first avisa antes de grabar de que el texto puede llegar como mensaje de un compañero. Selecciona una sesión de Antigravity que solo muestre su estado para traer su ventana al frente si AgentDeck la localiza. Tras 60 segundos de inactividad sin solicitudes pendientes, el dispositivo vuelve a la lista.\n\nEjecuta el servicio gratuito de AgentDeck en el mismo equipo. Usa la aplicación para Mac o la CLI en Mac o Windows. Los controles dependen de la sesión y del servicio."
+  }
+]
