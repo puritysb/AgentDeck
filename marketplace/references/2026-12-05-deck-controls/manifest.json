@@ -1,0 +1,155 @@
+{
+  "purpose": "Store artwork reference library",
+  "capturedOn": "2026-12-05",
+  "assets": [
+    {
+      "file": "desk-before.jpg",
+      "source": "hardware photo",
+      "device": "Stream Deck, Stream Deck+, D200H",
+      "state": "OpenClaw idle before the update",
+      "notes": "User-supplied IMG_2668. JPEG coefficients preserved and camera metadata removed. Visible session names remain in the image.",
+      "pixels": [
+        1280,
+        960
+      ],
+      "sha256": "f62777d6fcbfcc8745b2dee445c593a75cbada1e92c51dcaf41e15dac0f600c6"
+    },
+    {
+      "file": "d200h-roster.png",
+      "source": "connected Ulanzi Studio preview",
+      "device": "D200H",
+      "state": "Live session list after deployment",
+      "notes": "Cropped from Studio. Real project names and usage percentages are visible. The bottom-right clock occupies two key positions.",
+      "pixels": [
+        905,
+        550
+      ],
+      "sha256": "6462e2023945fc08bfd5b47303fb3a84af2ba318a5dd3d32822159b67d88d6d9"
+    },
+    {
+      "file": "stream-deck-plus-roster.png",
+      "source": "connected Elgato Stream Deck app preview",
+      "device": "Stream Deck+",
+      "state": "Live session list after the brightness update",
+      "notes": "Cropped from the host window with the Stream Deck+ selected. Includes the keypad, touch strip and dial indicators. Visible session names and usage percentages are live.",
+      "pixels": [
+        700,
+        530
+      ],
+      "sha256": "078aaa22de4e665b5d24a1b89e3536ffcf9e5d44ced65d58b6e48e9203b3c3b9"
+    },
+    {
+      "file": "d200h-peer.png",
+      "source": "connected Ulanzi Studio preview",
+      "device": "D200H",
+      "state": "Claude peer dictation disclosure",
+      "notes": "Cropped from Studio. The user confirmed PEER VOICE on the hardware.",
+      "pixels": [
+        905,
+        550
+      ],
+      "sha256": "779b964249e5b90865016c070e554e81fa2b20e76b8a36546792833dc9cac84f"
+    },
+    {
+      "file": "d200h-locate.png",
+      "source": "connected Ulanzi Studio preview",
+      "device": "D200H",
+      "state": "Antigravity window location in progress",
+      "notes": "Cropped from Studio. The user confirmed that the target terminal came forward.",
+      "pixels": [
+        905,
+        550
+      ],
+      "sha256": "2fdef3d7781c74edf5ca86d147aad660eba715f52ad4b0e78e692779e72ca67c"
+    },
+    {
+      "file": "keys.png",
+      "source": "renderer sample",
+      "device": "Stream Deck and D200H",
+      "state": "Voice, session and navigation keys",
+      "notes": "Key artwork from the first round of tests.",
+      "pixels": [
+        616,
+        308
+      ],
+      "sha256": "78a2088edb27bd27d64400cb852bc8a744061262684d626c15c3226991dcc866"
+    },
+    {
+      "file": "stream-deck-processing.png",
+      "source": "renderer layout",
+      "device": "Stream Deck",
+      "state": "OpenClaw processing before a tool event (before the LCD brightness correction)",
+      "notes": "Same synthetic Gateway session. Production key SVGs rasterized with the bundled Ulanzi fonts. Only the plugin keypad is included.",
+      "pixels": [
+        768,
+        464
+      ],
+      "sha256": "74fa614af79d03363e6ff223a70b1495fe3c0063a35602cf27b805020f7a8618"
+    },
+    {
+      "file": "stream-deck-plus-processing.png",
+      "source": "renderer layout",
+      "device": "Stream Deck+",
+      "state": "OpenClaw processing before a tool event (before the LCD brightness correction)",
+      "notes": "Same synthetic Gateway session. Production key SVGs rasterized with the bundled Ulanzi fonts. Only the plugin keypad is included.",
+      "pixels": [
+        616,
+        312
+      ],
+      "sha256": "e219e41c704fbd9e59c1096de653f8610658533fe425eec73461f58cfcd4ad9a"
+    },
+    {
+      "file": "d200h-processing.png",
+      "source": "renderer layout",
+      "device": "D200H",
+      "state": "OpenClaw processing before a tool event (before the LCD brightness correction)",
+      "notes": "Same synthetic Gateway session. Thirteen plugin keys match the connected D200H profile. The clock spans the remaining two positions. Production key SVGs rasterized with bundled fonts.",
+      "pixels": [
+        768,
+        464
+      ],
+      "sha256": "3ed25f6e615857b672558373bded8126144806f59e9146d5f271aca23e2ed5ba"
+    },
+    {
+      "file": "stream-deck-processing-bright.png",
+      "source": "renderer layout",
+      "device": "Stream Deck",
+      "state": "OpenClaw processing before a tool event",
+      "notes": "Same synthetic Gateway session. Production key SVGs rasterized with the bundled Ulanzi fonts. Only the plugin keypad is included. Bright foreground creature after physical LCD review.",
+      "pixels": [
+        768,
+        464
+      ],
+      "sha256": "f54b99f526499f357169126b841a71f7625991da8689f9504b0f277fccfe86b3"
+    },
+    {
+      "file": "stream-deck-plus-processing-bright.png",
+      "source": "renderer layout",
+      "device": "Stream Deck+",
+      "state": "OpenClaw processing before a tool event",
+      "notes": "Same synthetic Gateway session. Production key SVGs rasterized with the bundled Ulanzi fonts. Only the plugin keypad is included. Bright foreground creature after physical LCD review.",
+      "pixels": [
+        616,
+        312
+      ],
+      "sha256": "ee9d3d5d8cf516241d99f8c55abde4dad85101a7a9efa4d6726508dc76d46c6a"
+    },
+    {
+      "file": "d200h-processing-bright.png",
+      "source": "renderer layout",
+      "device": "D200H",
+      "state": "OpenClaw processing before a tool event",
+      "notes": "Same synthetic Gateway session. Thirteen plugin keys match the connected D200H profile. The clock spans the remaining two positions. Production key SVGs rasterized with bundled fonts. Bright foreground creature after physical LCD review.",
+      "pixels": [
+        768,
+        464
+      ],
+      "sha256": "13bf81aebdce9294a6aba2c82ef0fcbf54cfd67691a23f62280564440c8709e2"
+    }
+  ],
+  "hardwareChecks": [
+    "The operator opened the local Gateway dashboard from the D200H GATEWAY key.",
+    "The operator saw the OpenClaw creature on the two Elgato displays and found the original color too dark. The three bright render references document the subsequent LCD correction.",
+    "On 2026-12-05, the operator checked the brightness update (8b9047580) on both a physical Stream Deck and a physical Stream Deck+. On each device, the OpenClaw creature on the detail key immediately to the right of BACK was bright enough and large enough to see clearly."
+  ]
+}

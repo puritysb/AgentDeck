@@ -1,3 +1,5 @@
+import { canRevealSession, revealSession } from '@agentdeck/shared/reveal-session';
+import { DeckIdleReturn, hasControllerInput, hasControllerAnswer } from '@agentdeck/shared';
 import { DotExpiryRefresh } from './dot-expiry.js';
 import { nextClaudeWeeklyMode, isClaudeWeeklyMode, type ClaudeWeeklyMode } from '@agentdeck/shared';
 import { nextZaiPairMode, isZaiPairMode, type ZaiPairMode } from '@agentdeck/shared';
@@ -19,7 +21,7 @@ import { nextZaiPairMode, isZaiPairMode, type ZaiPairMode } from '@agentdeck/sha
  *   key press → cell action → view change and/or daemon command
  */
 import {
-  buildSessionDeck, type DeckView, RECONNECT_BACKOFF_MS,
+  buildSessionDeck, type DeckView, RECONNECT_BACKOFF_MS, OPENCLAW_GATEWAY_PORT,
   VoicePttHold, voiceCommandForAction,
 } from '@agentdeck/shared';
 import {
@@ -185,12 +187,40 @@ function openSettings() {
   return view.mode === 'detail' && view.openSessionId ? store.settingsFor(view.openSessionId) : undefined;
 }
 
+function selectedRow() { return store.roster().find(s => s.id === view.openSessionId); }
+
+const idleReturn = new DeckIdleReturn();
+setInterval(() => {
+  if (view.mode !== 'detail') { idleReturn.reset(); return; }
+  const ev = layoutInput();
+  const row = (ev.allSessions as ReturnType<typeof store.roster>).find(s => s.id === view.openSessionId);
+  if (idleReturn.due(row, ev.state, !!view.picker || !!ev.requestId || !!(ev.options as unknown[])?.length
+    || store.voiceState !== 'idle' || (store.voiceDeliverySessionId === row?.id && store.voiceDeliveryStatus === 'held'))) {
+    store.cancelSettings();
+    view = { mode: 'list', page: 0 };
+    flog(TAG, 'idle detail returned to list');
+    renderAll();
+  }
+}, 1000).unref();
+
+let revealSequence = 0;
+async function locateSelectedSession(): Promise<void> {
+  const row = selectedRow();
+  if (!row || !canRevealSession(row) || view.revealStatus === 'Locating…') return;
+  const seq = ++revealSequence;
+  const current = () => seq === revealSequence && view.mode === 'detail' && view.openSessionId === row.id;
+  view.revealStatus = 'Locating…';
+  renderAll();
+  const status = await revealSession(row, current);
+  if (current()) { view.revealStatus = status; renderAll(); }
+}
+
 function deckFor(animFrame: number, animated: boolean) {
   // showUsage pins the bottom-row keys left of the D200H clock widget to the
   // quota gauges — this surface has no encoder LCD to carry usage.
   return buildSessionDeck(
     layoutInput(),
-    { ...view, claudeWeeklyMode, zaiPairMode, animFrame, animated, showUsage: true, voiceState: store.voiceState, voiceDeliveryStatus:store.voiceDeliveryStatus, voiceDeliverySessionId:store.voiceDeliverySessionId, settings: openSettings(), sessionOrder },
+    { ...view, canReveal: canRevealSession(selectedRow()), claudeWeeklyMode, zaiPairMode, animFrame, animated, showUsage: true, voiceState: store.voiceState, voiceDeliveryStatus:store.voiceDeliveryStatus, voiceDeliverySessionId:store.voiceDeliverySessionId, settings: openSettings(), sessionOrder },
     positions(),
   );
 }
@@ -342,7 +372,7 @@ function renderDeck(): void {
   // that repaint (the recurring deckSignature failure mode).
   const sig = deckViewSignature(
     ev,
-    { ...view, claudeWeeklyMode, zaiPairMode, voiceState: store.voiceState, voiceDeliveryStatus:store.voiceDeliveryStatus, voiceDeliverySessionId:store.voiceDeliverySessionId, settings: openSettings(), sessionOrder },
+    { ...view, canReveal: canRevealSession(selectedRow()), claudeWeeklyMode, zaiPairMode, voiceState: store.voiceState, voiceDeliveryStatus:store.voiceDeliveryStatus, voiceDeliverySessionId:store.voiceDeliverySessionId, settings: openSettings(), sessionOrder },
     positions(),
     keys.layoutContexts(),
   );
@@ -531,6 +561,7 @@ function claimPressedKey(m: UlanziMessage, phase: string): boolean {
 function onPress(m: UlanziMessage): void {
   flog('RAW', 'press', m);
   if (!claimPressedKey(m, 'press')) return;
+  idleReturn.reset();
   const inst = keys.get(m.context)!;
   const known = positions().sort();
   flog(TAG, `press key=${inst.key} view=${view.mode} positions=[${known.join(',')}]`);
@@ -540,13 +571,24 @@ function onPress(m: UlanziMessage): void {
   const action = deckFor(0, false).get(inst.key)?.action;
   if (!action) { dlog(TAG, `press ${inst.key} (inert)`); return; }
   switch (action.kind) {
-    case 'open':
+    case 'open-gateway':
+      $UD.openUrl(`http://127.0.0.1:${OPENCLAW_GATEWAY_PORT}`);
+      break;
+    case 'locate':
+      void locateSelectedSession();
+      break;
+    case 'open': {
+      revealSequence++;
       store.prepareFocus(action.sessionId);
       view = { mode: 'detail', openSessionId: action.sessionId, page: 0 };
       daemon.send({ type: 'focus_session', sessionId: action.sessionId });
       renderAll();
+      const row = selectedRow();
+      if (row && canRevealSession(row) && !hasControllerInput(row) && !hasControllerAnswer(row)) void locateSelectedSession();
       break;
+    }
     case 'back':
+      revealSequence++;
       store.cancelSettings();
       view = { mode: 'list', page: 0 };
       renderAll();
@@ -632,6 +674,7 @@ $UD.onKeyDown((m: UlanziMessage) => {
   const inst = keys.get(m.context);
   const sessionId = inst ? voiceTargetFor(inst.key) : undefined;
   if (sessionId === undefined) { flog('RAW', 'keydown(ignored)', m.key); return; }
+  idleReturn.reset();
   voiceHold.begin(m.context, sessionId || undefined);
   const cmd = voiceCommandForAction('voice-ptt-begin', sessionId || undefined);
   if (cmd) { dlog(TAG, `voice hold begin on ${inst!.key}`); daemon.send({ ...cmd }); }

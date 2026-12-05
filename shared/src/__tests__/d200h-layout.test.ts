@@ -394,12 +394,15 @@ describe('VOICE tile — hold-to-talk contract', () => {
     expect(render(view.openSessionId,'held')).toContain('approve in Claude');
     expect(render(view.openSessionId,'submitted')).toContain('receipt pending');
     expect(render(view.openSessionId,'refused')).toContain('Claude refused');
-    expect(render('other-session','held')).toContain('hold to talk');
+    expect(render('other-session','held')).toContain('may use inbox');
   });
 
-  it('tells the user to hold, not to tap', () => {
+  it('previews the Claude inbox route before a press', () => {
     const cell = voiceCell('idle');
-    expect(cell?.svg).toContain('hold to talk');
+    expect(cell?.svg).toContain('may use inbox');
+    const rows = state.allSessions.map(s => ({ ...s, voiceInputRoute: 'peer-first' }));
+    const deck = buildSessionDeck({ ...state, allSessions: rows }, view, positions(15));
+    expect([...deck.values()].some(c => c.svg.includes('PEER VOICE') && c.svg.includes('inbox first'))).toBe(true);
     expect(cell?.svg).not.toContain('tap to');
   });
 

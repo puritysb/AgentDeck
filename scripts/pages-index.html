@@ -328,6 +328,11 @@ html body :target { scroll-margin-block-start: 0; }
   .controller-workflow h2 { margin-top:var(--s-3); }
   .controller-workflow > .section-lede { margin-inline:auto; }
   .controller-workflow .hero-shot { max-width:960px; margin-inline:auto; }
+  .deck-panels { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--s-3); margin-bottom:var(--s-6); }
+  .deck-panels .hero-shot { margin:0; }
+  .deck-panels img { aspect-ratio:auto; height:auto; }
+  .deck-panels figcaption strong { display:block; }
+  @media (max-width:700px) { .deck-panels { grid-template-columns:1fr; } }
   .controller-workflow video { aspect-ratio:960 / 618; }
   .current-habitat { text-align:left; scroll-margin-top:var(--s-20); }
   .current-habitat h2 { margin-top:var(--s-3); }
@@ -618,6 +623,17 @@ html body :target { scroll-margin-block-start: 0; }
       </figure>
       <p class="section-lede"><a href="media/current/agentdeck-200-iphone.mp4" data-i18n="workflow.full">Full native phone view →</a> · <a href="media/current/agentdeck-200-macos.mp4" data-i18n="workflow.mac">Native Mac view →</a> · <a href="#current-habitat" data-i18n="workflow.detail">Aquarium detail</a> · <a href="media/current/manifest.json" data-i18n="current.sources">Media sources</a></p>
     </section>
+    <section id="deck-controls" class="controller-workflow" aria-labelledby="decks-title">
+      <h2 id="decks-title" data-i18n="decks.h">OpenClaw on three decks</h2>
+      <p class="section-lede" data-i18n="decks.p">Hold VOICE and speak into your Mac’s microphone. Once transcription finishes, you can record another prompt while OpenClaw answers. With spoken replies enabled, you hear each answer in turn. GATEWAY opens the dashboard on your Mac.</p>
+      <p data-i18n="decks.evidence">Top of each panel: hardware photographed before the update. Bottom: the December 5, 2026 development build rendering the same example turn. The red OpenClaw key beside BACK shows the current state.</p>
+      <div class="deck-panels">
+        <figure class="hero-shot"><a href="media/openclaw-keys-stream-deck.jpg"><img src="media/openclaw-keys-stream-deck.jpg" width="552" height="542" alt="Stream Deck · OpenClaw" loading="lazy"></a><figcaption><strong>Stream Deck</strong><span data-i18n="decks.sd">15 keys · VOICE at the left of row two</span></figcaption></figure>
+        <figure class="hero-shot"><a href="media/openclaw-keys-stream-deck-plus.jpg"><img src="media/openclaw-keys-stream-deck-plus.jpg" width="552" height="542" alt="Stream Deck+ · OpenClaw" loading="lazy"></a><figcaption><strong>Stream Deck+</strong><span data-i18n="decks.plus">8 keys and a touch strip · VOICE second in row two</span></figcaption></figure>
+        <figure class="hero-shot"><a href="media/openclaw-keys-d200h.jpg"><img src="media/openclaw-keys-d200h.jpg" width="552" height="542" alt="Ulanzi D200H · OpenClaw" loading="lazy"></a><figcaption><strong>Ulanzi D200H</strong><span data-i18n="decks.d200h">13 plugin keys and a clock · VOICE at the left of row two</span></figcaption></figure>
+      </div>
+      <p class="section-lede" data-i18n="decks.focus">Select a status-only Antigravity session to bring its window forward on your Mac when AgentDeck can locate it. Once the session has been idle for 60 seconds with no request pending, the deck returns to the session list.</p>
+    </section>
     <details class="media-history"><summary data-i18n="workflow.visualization">Activity visualization · development detail</summary>
     <section id="current-habitat" class="current-habitat" aria-labelledby="current-title">
       <p class="kicker" data-i18n="current.kicker">Current implementation · Development preview · November 2, 2026</p>
@@ -722,8 +738,8 @@ html body :target { scroll-margin-block-start: 0; }
     </a>
     <a class="card" href="https://github.com/puritysb/AgentDeck/blob/master/docs/voice-setup.md#delivering-to-claude-code-in-any-terminal">
       <div class="ci" data-i18n="voice.ci">New in 2.1 · Voice</div>
-      <h3 data-i18n="voice.h">Dictate into any terminal</h3>
-      <p data-i18n="voice.p">Speak a prompt from your deck and it reaches Claude Code in Ghostty, WezTerm, kitty, SSH or an editor terminal. The VOICE key shows whether the session received it, is holding it or refused it. Requires the CLI daemon.</p>
+      <h3 data-i18n="voice.h">Dictating to Claude Code</h3>
+      <p data-i18n="voice.p">On a Mac using the CLI daemon, PEER VOICE / inbox first tells you before recording that Claude may receive the transcript as a teammate message. The key then shows whether Claude received it, is holding it for approval or refused it.</p>
     </a>
   </div>
 
@@ -915,6 +931,13 @@ html body :target { scroll-margin-block-start: 0; }
         "tour.compact": "작은 화면",
         "tour.led": "LED",
         "tour.terminal": "터미널·로컬 허브",
+        "decks.focus": "상태만 표시하는 Antigravity 세션을 누르면 AgentDeck이 Mac에서 해당 창을 찾을 수 있을 때 앞으로 가져옵니다. 응답할 요청 없이 유휴 상태가 60초 동안 이어지면 덱은 세션 목록으로 돌아갑니다.",
+        "decks.h": "세 덱에서 보는 OpenClaw",
+        "decks.p": "VOICE를 누른 채 Mac 마이크에 말하세요. 전사가 끝나면 OpenClaw가 답하는 동안에도 다음 질문을 녹음할 수 있습니다. 답변 읽기를 켜면 각 발화의 답을 차례로 들을 수 있습니다. GATEWAY를 누르면 Mac에서 대시보드가 열립니다.",
+        "decks.evidence": "각 패널 위쪽은 업데이트 전 실물 사진이고, 아래쪽은 2026년 12월 5일 개발 빌드에서 같은 예시 발화를 처리하는 키 배치입니다. BACK 옆의 빨간 OpenClaw 키가 현재 상태를 표시합니다.",
+        "decks.sd": "키 15개 · VOICE는 둘째 줄 첫 번째",
+        "decks.plus": "키 8개와 터치 스트립 · VOICE는 둘째 줄 두 번째",
+        "decks.d200h": "플러그인 키 13개와 시계 · VOICE는 둘째 줄 첫 번째",
         "workflow.kicker": "기능 상세 · 실제 로컬 제어",
         "workflow.h": "작업을 확인하고, 필요한 순간에 응답하세요.",
         "workflow.p": "에이전트의 작업 상태를 보고, 원래 질문을 읽고, 검사할 대상을 선택한 뒤 로컬 테스트를 한 번 승인합니다. 결과도 같은 로컬 연결로 돌아옵니다.",
@@ -947,8 +970,8 @@ html body :target { scroll-margin-block-start: 0; }
         "usage.h": "필요한 정보를 가까이",
         "usage.p": "제공 가능한 Claude·Codex·z.ai/GLM 사용량을 화면에 맞게 표시합니다. Android GitHub APK는 설정에서 무선 업데이트하고, 스토어 설치본은 해당 스토어를 사용합니다.",
         "voice.ci": "2.1 신기능 · 음성",
-        "voice.h": "어느 터미널에든 음성으로",
-        "voice.p": "덱에서 말한 프롬프트가 Ghostty, WezTerm, kitty, SSH, 에디터 터미널의 Claude Code까지 전달됩니다. VOICE 키에 세션이 받았는지, 보류 중인지, 거절했는지 표시됩니다. CLI 데몬이 필요합니다.",
+        "voice.h": "덱에서 Claude Code에 말하기",
+        "voice.p": "Mac에서 CLI 데몬을 쓸 때 PEER VOICE / inbox first가 보이면 Claude가 녹취를 동료 세션의 메시지로 받을 수 있다는 뜻입니다. 녹음 전에 이 경로를 확인할 수 있고, 전송 후에는 Claude의 수신 여부나 승인 대기, 거절 상태가 키에 표시됩니다.",
         'hero.kicker': 'AI 코딩 에이전트를 위한 피지컬 컨트롤 서피스',
         'hero.lede': 'AgentDeck은 코딩 에이전트의 작업을 책상 위에서 확인하고 제어하게 해줍니다. 하나의 로컬 허브가 29개 서피스에 작업·응답 대기 상태를 전하고, 연결된 컨트롤러에서 지원되는 선택지와 승인 요청에 응답할 수 있습니다.',
         'cta.start': '내 환경에 맞게 시작하기',
@@ -1033,6 +1056,13 @@ html body :target { scroll-margin-block-start: 0; }
         "tour.compact": "小型画面",
         "tour.led": "LED",
         "tour.terminal": "ターミナル・ローカルハブ",
+        "decks.focus": "状態表示のみのAntigravityセッションを選ぶと、Mac上で特定できたウィンドウが手前に表示されます。応答待ちの要求がなく、アイドル状態が60秒続くと、デッキはセッション一覧に戻ります。",
+        "decks.h": "3台のデッキで見るOpenClaw",
+        "decks.p": "VOICEを押したままMacのマイクに話します。文字起こしが終われば、OpenClawの返答中でも次の質問を録音できます。読み上げを有効にすると、それぞれの答えを順に聞けます。GATEWAYを押すとMacでダッシュボードが開きます。",
+        "decks.evidence": "各パネルの上段は更新前の実機写真、下段は2026年12月5日の開発ビルドで同じ発話例を処理しているときのキー配置です。BACKの隣にある赤いOpenClawキーで現在の状態を確認できます。",
+        "decks.sd": "15キー · VOICEは2段目の左端",
+        "decks.plus": "8キーとタッチストリップ · VOICEは2段目の左から2番目",
+        "decks.d200h": "プラグイン用13キーと時計 · VOICEは2段目の左端",
         "workflow.kicker": "機能詳細 · 実際のローカル制御",
         "workflow.h": "作業を確認し、必要なときに応答。",
         "workflow.p": "エージェントの作業を確認し、元の質問を読んで対象を選び、ローカルテストを一度だけ承認します。結果も同じローカル接続で戻ります。",
@@ -1065,8 +1095,8 @@ html body :target { scroll-margin-block-start: 0; }
         "usage.h": "必要な情報を手元に",
         "usage.p": "利用可能なClaude・Codex・z.ai/GLM使用量を画面に合わせて表示。Android GitHub APKは設定から無線更新し、ストア版は各ストアで更新します。",
         "voice.ci": "2.1の新機能 · 音声",
-        "voice.h": "どのターミナルにも音声で",
-        "voice.p": "デッキから話したプロンプトが、Ghostty、WezTerm、kitty、SSH、エディターのターミナルで動くClaude Codeに届きます。VOICEキーには、セッションが受け取ったか、保留中か、拒否したかが表示されます。CLIデーモンが必要です。",
+        "voice.h": "デッキからClaude Codeに話す",
+        "voice.p": "MacでCLIデーモンを使う場合、録音前にPEER VOICE / inbox firstと表示されれば、Claudeには文字起こしがチームメイトからのメッセージとして届くことがあります。送信後は受信、承認待ち、拒否の状態がキーに表示されます。",
         'hero.kicker': 'AIコーディングエージェントのためのフィジカルコントロールサーフェス',
         'hero.lede': 'AgentDeckはエージェントの作業を机の上で確認・操作できます。ひとつのローカルハブが29のサーフェスに作業中・応答待ちの状態を伝え、接続したコントローラーから対応する選択肢や承認要求に応答できます。',
         'cta.start': '環境に合わせて始める',

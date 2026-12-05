@@ -31,6 +31,10 @@
       "types": "./dist/protocol.d.ts",
       "import": "./dist/protocol.js"
     },
+    "./reveal-session": {
+      "types": "./dist/reveal-session.d.ts",
+      "import": "./dist/reveal-session.js"
+    },
     "./states": {
       "types": "./dist/states.d.ts",
       "import": "./dist/states.js"

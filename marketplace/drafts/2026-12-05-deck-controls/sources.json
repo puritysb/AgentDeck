@@ -1,0 +1,89 @@
+{
+  "stage": "Store image drafts",
+  "language": "en",
+  "referenceManifest": "../../references/2026-12-05-deck-controls/manifest.json",
+  "brandSource": "../../../design/brand/agentdeck-icon.png",
+  "artwork": {
+    "elgato/thumbnail.png": {
+      "pixels": [
+        1920,
+        960
+      ],
+      "sources": [
+        "desk-before.jpg",
+        "agentdeck-icon.png"
+      ]
+    },
+    "elgato/gallery-01-three-decks.png": {
+      "pixels": [
+        1920,
+        960
+      ],
+      "sources": [
+        "desk-before.jpg",
+        "stream-deck-processing-bright.png",
+        "stream-deck-plus-processing-bright.png",
+        "d200h-processing-bright.png"
+      ]
+    },
+    "elgato/gallery-02-openclaw-controls.png": {
+      "pixels": [
+        1920,
+        960
+      ],
+      "sources": [
+        "stream-deck-plus-processing-bright.png"
+      ]
+    },
+    "elgato/gallery-03-touch-strip.png": {
+      "pixels": [
+        1920,
+        960
+      ],
+      "sources": [
+        "stream-deck-plus-roster.png"
+      ]
+    },
+    "ulanzi/cover.jpg": {
+      "pixels": [
+        1024,
+        1024
+      ],
+      "sources": [
+        "desk-before.jpg",
+        "agentdeck-icon.png"
+      ]
+    },
+    "ulanzi/banner-01-three-decks.jpg": {
+      "pixels": [
+        1920,
+        1280
+      ],
+      "sources": [
+        "desk-before.jpg",
+        "stream-deck-processing-bright.png",
+        "stream-deck-plus-processing-bright.png",
+        "d200h-processing-bright.png"
+      ]
+    },
+    "ulanzi/banner-02-openclaw-controls.jpg": {
+      "pixels": [
+        1920,
+        1280
+      ],
+      "sources": [
+        "d200h-processing-bright.png"
+      ]
+    },
+    "ulanzi/banner-03-peer-and-locate.jpg": {
+      "pixels": [
+        1920,
+        1280
+      ],
+      "sources": [
+        "d200h-peer.png",
+        "d200h-locate.png"
+      ]
+    }
+  }
+}
