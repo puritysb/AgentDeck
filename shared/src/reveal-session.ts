@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
-import { readdir, readFile, stat, lstat } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { readdir, open, stat, lstat } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -50,6 +51,21 @@ function enclosingApp(proc: Proc, rows: Map<number, Proc>): string | undefined {
   return host;
 }
 
+// Inspect and read the same inode even if the session writer replaces the path.
+async function readSessionRecord(path: string, maxBytes: number) {
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const info = await file.stat();
+    if (!info.isFile() || !info.size || info.size > maxBytes) return;
+    const bytes = Buffer.alloc(info.size);
+    const result = await file.read(bytes, 0, bytes.length, 0);
+    if (result.bytesRead !== bytes.length) return;
+    return JSON.parse(bytes.toString('utf8'));
+  } finally {
+    await file.close();
+  }
+}
+
 async function claudeOwners(id: string, rows: Map<number, Proc>): Promise<number[]> {
   const found = new Set<number>();
   for (const dir of new Set([join(homedir(), '.claude'), process.env.CLAUDE_CONFIG_DIR].filter(Boolean))) {
@@ -61,10 +77,8 @@ async function claudeOwners(id: string, rows: Map<number, Proc>): Promise<number
       if (!proc || !/claude|(?:^|\/)node$/i.test(proc.executable)) continue;
       try {
         const path = join(sessions, name);
-        const info = await lstat(path);
-        if (!info.isFile() || info.size > 64 * 1024) continue;
-        const data = JSON.parse(await readFile(path, 'utf8'));
-        if (data.pid === pid && data.sessionId === id && !data.parkedJobId) found.add(pid);
+        const data = await readSessionRecord(path, 64 * 1024);
+        if (data?.pid === pid && data.sessionId === id && !data.parkedJobId) found.add(pid);
       } catch { /* Session ended during lookup. */ }
     }
   }
@@ -85,9 +99,8 @@ async function claudeDesktopSession(id: string): Promise<string | undefined> {
         if (!file.isFile() || !/^local_[a-zA-Z0-9-]{1,64}\.json$/.test(file.name)) continue;
         const path = join(profile, file.name);
         try {
-          if ((await lstat(path)).size > 256 * 1024) continue;
-          const record = JSON.parse(await readFile(path, 'utf8'));
-          if (!record.isArchived && record.cliSessionId === id && file.name === record.sessionId + '.json') {
+          const record = await readSessionRecord(path, 256 * 1024);
+          if (record && !record.isArchived && record.cliSessionId === id && file.name === record.sessionId + '.json') {
             matches.add(record.sessionId);
           }
         } catch { /* A session can disappear during the scan. */ }

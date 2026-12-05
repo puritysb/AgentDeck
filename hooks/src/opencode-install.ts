@@ -25,7 +25,7 @@
 //     serves the same /opencode/commands queue (OpenCodeCommandQueue).
 
 import { openCodeTuiSource } from './opencode-tui.js';
-import { rmdirSync, readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, unlinkSync, lstatSync } from 'fs';
+import { constants, openSync, closeSync, fstatSync, readSync, mkdtempSync, realpathSync, rmdirSync, readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, unlinkSync, lstatSync } from 'fs';
 import { dirname, join } from 'path';
 import { homedir } from 'os';
 import { createHash } from 'node:crypto';
@@ -1081,6 +1081,49 @@ function nativeInstallation(path: string): 'absent' | 'owned' | 'refuse' {
   } catch { return 'refuse'; }
 }
 
+// Darwin's O_NOFOLLOW_ANY also protects the agentdeck-window directory during
+// open. Resolve the user-configured plugins root first so linked configs work.
+const noSymlinks = process.platform === 'darwin' ? 0x20000000 : constants.O_NOFOLLOW;
+
+function matchesWindowObserver(file: string): boolean {
+  // Other hosts only encounter this macOS-only module when a config was copied.
+  if (process.platform !== 'darwin' && !lstatSync(dirname(file)).isDirectory()) return false;
+  const fd = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | noSymlinks);
+  try {
+    const st = fstatSync(fd);
+    const length = Buffer.byteLength(openCodeTuiSource);
+    if (!st.isFile() || st.size !== length) return false;
+    const bytes = Buffer.alloc(length + 1);
+    return readSync(fd, bytes, 0, bytes.length, 0) === length && bytes.toString('utf8', 0, length) === openCodeTuiSource;
+  } finally { closeSync(fd); }
+}
+
+function removeWindowObserver(root: string): void {
+  const dir = join(root, 'agentdeck-window');
+  try {
+    if (!matchesWindowObserver(join(dir, 'tui.ts'))) return;
+  } catch { return; }
+
+  // Claim the directory entry with one rename. A replacement at its original
+  // name cannot be unlinked by the subsequent content check and removal.
+  const stage = mkdtempSync(join(root, '.agentdeck-uninstall-'));
+  const claimed = join(stage, 'agentdeck-window');
+  try {
+    renameSync(dir, claimed);
+    try {
+      const file = join(claimed, 'tui.ts');
+      if (matchesWindowObserver(file)) {
+        unlinkSync(file);
+        try { rmdirSync(claimed); return; } catch { /* Restore other user files. */ }
+      }
+    } finally {
+      try { renameSync(claimed, dir); } catch { /* If another install won, retain any files in stage. */ }
+    }
+  } finally {
+    try { rmdirSync(stage); } catch { /* A retained directory must survive. */ }
+  }
+}
+
 /** Install (or refresh) the AgentDeck OpenCode plugin. Idempotent: writes
  *  only when the on-disk content differs from the current template. Safe to
  *  call from setup, `agentdeck opencode`, and `agentdeck daemon install`. */
@@ -1092,18 +1135,22 @@ export function installOpenCodeHooksIfNeeded(opts: OpenCodeInstallOptions = {}):
   if (native === 'owned') return { installed: true, reason: 'Observer managed by the macOS app' };
   if (native === 'refuse') return { installed: false, reason: 'Native observer files are edited or unrecognized; left unchanged' };
   if (process.platform === 'darwin') {
-    const dir = join(dirname(path), 'agentdeck-window');
-    const file = join(dir, 'tui.ts');
+    const root = dirname(path);
     try {
-      mkdirSync(dir, {recursive: true});
-      if (!lstatSync(dir).isDirectory()) throw new Error('unexpected directory');
+      mkdirSync(root, { recursive: true });
+      const dir = join(realpathSync(root), 'agentdeck-window');
+      mkdirSync(dir, { recursive: true });
+      const file = join(dir, 'tui.ts');
+      let fd: number | undefined;
       try {
-        writeFileSync(file, openCodeTuiSource, {flag: 'wx'});
+        fd = openSync(file, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | noSymlinks);
+        writeFileSync(fd, openCodeTuiSource);
       } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== 'EEXIST' || !lstatSync(file).isFile()
-          || readFileSync(file, 'utf8') !== openCodeTuiSource) throw e;
+        if ((e as NodeJS.ErrnoException).code !== 'EEXIST' || !matchesWindowObserver(file)) throw e;
+      } finally {
+        if (fd !== undefined) closeSync(fd);
       }
-    } catch { return { installed: false, reason: 'OpenCode window observer could not be installed: ' + dir }; }
+    } catch { return { installed: false, reason: 'OpenCode window observer could not be installed: ' + root }; }
   }
   const desired = opencodePluginSource();
   try {
@@ -1124,13 +1171,7 @@ export function uninstallOpenCodeHooks(opts: OpenCodeInstallOptions = {}): void 
   const native = nativeInstallation(path);
   if (native === 'refuse') return;
   try {
-    const dir = join(dirname(path), 'agentdeck-window');
-    const file = join(dir, 'tui.ts');
-    if (existsSync(dir) && lstatSync(dir).isDirectory() && existsSync(file)
-      && lstatSync(file).isFile() && readFileSync(file, 'utf8') === openCodeTuiSource) {
-      unlinkSync(file);
-      try { rmdirSync(dir); } catch { /* Other files belong to the user. */ }
-    }
+    removeWindowObserver(realpathSync(dirname(path)));
     if (existsSync(path)) unlinkSync(path);
     if (native === 'owned') unlinkSync(join(dirname(path), OPENCODE_NATIVE_SETUP.receiverFilename));
   } catch { /* best-effort */ }
