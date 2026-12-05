@@ -1643,6 +1643,15 @@
         "totalTokens": {
           "type": "number"
         },
+        "voiceInputRoute": {
+          "description": "Planned dictation route for a hook-observed Claude session.",
+          "enum": [
+            "peer-first",
+            "terminal",
+            "turn-end"
+          ],
+          "type": "string"
+        },
         "waitingOn": {
           "anyOf": [
             {

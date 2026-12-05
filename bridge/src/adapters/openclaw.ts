@@ -202,6 +202,8 @@ export class OpenClawAdapter extends EventEmitter implements AgentAdapter {
   // (`shared/src/openclaw-session-key.ts`).
   private currentSessionKey: string | null = null;
   private steeringSessionKey: string | null = null;
+
+  get deckConversationKey(): string | null { return this.steeringSessionKey; }
   /** `hello-ok.snapshot.sessionDefaults.mainSessionKey` of this connection —
    *  the deck's target when a paged `sessions.list` shows no conversation. */
   private gatewayMainSessionKey: string | null = null;
@@ -1165,11 +1167,6 @@ export class OpenClawAdapter extends EventEmitter implements AgentAdapter {
 
       case 'send_prompt': {
         const liveRunId = randomUUID();
-        if (this.steeringSessionKey) {
-          for (const update of this.liveActivity.dispatch(this.steeringSessionKey, liveRunId, cmd.text, Date.now())) {
-            this.emitAdapterEvent({ source: 'timeline', ...update });
-          }
-        }
         debug('adapter:openclaw', `send_prompt: "${cmd.text.slice(0, 60)}"`);
         this.lastPrompt = cmd.text;
 
@@ -1191,20 +1188,7 @@ export class OpenClawAdapter extends EventEmitter implements AgentAdapter {
         }
 
         if (this.steeringSessionKey) {
-          // APME: open a turn. The matching `turn_response` lands on
-          // `chat.final` below. Cancel any pending idle-gap timer — a new
-          // send means the conversation is still active.
-          const ctx = this.buildApmeCtx(this.steeringSessionKey);
-          if (ctx) {
-            this.clearIdleGapTimer(this.steeringSessionKey);
-            this.ingestApmeSpans(this.steeringSessionKey, [openclawChatSendToSpan(ctx, cmd.text)]);
-          }
-          this.rpcCall('chat.send', {
-            sessionKey: this.steeringSessionKey,
-            message: cmd.text,
-            idempotencyKey: liveRunId,
-          }).catch((err) => {
-            this.liveActivity.ingest('chat', { sessionKey: this.steeringSessionKey, runId: liveRunId, state: 'error' }, Date.now());
+          void this.sendTrackedPrompt(cmd.text, this.steeringSessionKey, liveRunId).catch((err) => {
             debug('adapter:openclaw', `chat.send failed: ${err}`);
             this.emitTimelineEntry({
               ts: Date.now(), type: 'error', raw: `Send failed: ${err instanceof Error ? err.message : String(err)}`,
@@ -1563,9 +1547,38 @@ export class OpenClawAdapter extends EventEmitter implements AgentAdapter {
     };
   }
 
+  private recordPromptForApme(text: string, sessionKey: string) {
+    const ctx = this.buildApmeCtx(sessionKey);
+    if (ctx) {
+      this.clearIdleGapTimer(sessionKey);
+      this.ingestApmeSpans(sessionKey, [openclawChatSendToSpan(ctx, text)]);
+    }
+  }
+
+  private async sendTrackedPrompt(text: string, sessionKey: string, id: string) {
+    for (const update of this.liveActivity.dispatch(sessionKey, id, text, Date.now())) {
+      this.emitAdapterEvent({ source: 'timeline', ...update });
+    }
+    this.recordPromptForApme(text, sessionKey);
+    try {
+      return await this.rpcCall('chat.send', { sessionKey, message: text, idempotencyKey: id });
+    } catch (error) {
+      this.liveActivity.ingest('chat', { sessionKey, runId: id, state: 'error' }, Date.now());
+      throw error;
+    }
+  }
+
   /** Explicit personal voice route; acknowledgement is not inferred from enqueue. */
-  sendPersonalPrompt(text: string, sessionKey: string, idempotencyKey: string, thinking?: 'off' | 'low') {
-    return this.rpcCall('chat.send', { sessionKey, message: text, idempotencyKey, ...(thinking ? { thinking } : {}) });
+  async sendPersonalPrompt(text: string, sessionKey: string, idempotencyKey: string, thinking?: 'off' | 'low') {
+    this.recordPromptForApme(text, sessionKey);
+    const startedAt = Date.now();
+    const ack = await this.rpcCall('chat.send', { sessionKey, message: text, idempotencyKey, ...(thinking ? { thinking } : {}) });
+    if (ack.runId) {
+      for (const update of this.liveActivity.recordVoicePrompt(sessionKey, ack.runId, text, startedAt)) {
+        this.emitAdapterEvent({ source: 'timeline', ...update });
+      }
+    }
+    return ack;
   }
 
   /**

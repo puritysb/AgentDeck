@@ -1,4 +1,4 @@
-import { voiceDeliveryPresentation } from './voice-ptt.js';
+import { buildVoicePreset } from './voice-ptt.js';
 import { OPENCODE_PERMISSION_CHOICES } from './opencode-question.js';
 import { hasControllerInput, hasControllerAnswer } from './device-controller.js';
 import { dotDeckReservedKeys, renderDotDeckSlot } from './dot-deck.js';
@@ -27,6 +27,7 @@ import {
   renderStopButton,
   renderEscButton,
   renderDetailInfo,
+  renderPresetButton,
   renderBackButton,
   renderNextPageButton,
   renderInfoSlot,
@@ -44,7 +45,7 @@ import { sessionDeckLabels, sessionLabelText } from './session-labels.js';
 import type { SessionInfo, SessionSetting, SubscriptionInfo, CodexRateLimits, CodexRateLimitWindow, CodexLunaReserve, ScopedUsageLimit, ZaiRateLimits, ZaiWindow } from './protocol.js';
 import { Brand, Tide, UI } from './design-tokens.js';
 import { PASSIVE_OFFLINE_LABEL, OPEN_AGENTDECK_LABEL } from './connection-status.js';
-import { CLAUDE_LOGO_PATH, CODEX_LOGO_PATH, ZAI_LOGO_PATHS, ZAI_LOGO_VIEWBOX } from './svg-renderers/agent-logos.js';
+import { CLAUDE_LOGO_PATH, CODEX_LOGO_PATH, OPENCLAW_LOGO_PATHS, ZAI_LOGO_PATHS, ZAI_LOGO_VIEWBOX } from './svg-renderers/agent-logos.js';
 import { formatScopedLabel, codexUsageFootnote, scopedLimitClaimsUsageKey, codexWindowsBeside } from './format-utils.js';
 
 /** Command dispatched when a key is pressed. `null` = inert tile (info/empty). */
@@ -714,6 +715,8 @@ function buildUsageTiles(state: DashState, budget: number = USAGE_PREFERRED_POS.
 /** A press resolves to a daemon command and/or a local view change. */
 export type DeckAction =
   | { kind: 'open'; sessionId: string }   // enter detail (+ focus_session)
+  | { kind: 'locate' }
+  | { kind: 'open-gateway' }
   | { kind: 'back' }                      // return to list
   | { kind: 'weekly-mode' }              // cycle 7D + scoped / 7D / scoped
   | { kind: 'zai-mode' }                 // cycle z.ai 5H + MCP / 5H / MCP
@@ -730,6 +733,8 @@ export interface SessionDeckCell { svg: string; action: DeckAction; }
 export interface DeckView {
   mode: 'list' | 'detail';
   openSessionId?: string;
+  canReveal?: boolean;
+  revealStatus?: string;
   page?: number;
   /** Open agent-native setting picker on the detail view (#463). */
   picker?: SessionSetting['key'];
@@ -796,30 +801,16 @@ const processingState = (s?: string) => s?.toLowerCase() === 'processing';
  * declares what the key does; the press path no longer needs the tile to have
  * flipped.
  */
-function voiceTile(view: DeckView, sid: string): SessionDeckCell {
-  const receipt = view.voiceDeliverySessionId === sid ? voiceDeliveryPresentation(view.voiceDeliveryStatus) : undefined;
-  if ((view.voiceState ?? 'idle') === 'idle' && receipt) {
-    return {svg:actionTile('VOICE', receipt.tone === 'awaiting' ? UI.attn : receipt.tone === 'error' ? UI.error : UI.cyan, receipt.label),action:{kind:'command',command:{type:'voice',action:'start',sessionId:sid}}};
-  }
-  switch (view.voiceState ?? 'idle') {
-    case 'recording':
-      return {
-        svg: actionTile('VOICE', UI.error, '● listening'),
-        action: { kind: 'command', command: { type: 'voice', action: 'stop', sessionId: sid } },
-      };
-    case 'transcribing':
-      return { svg: actionTile('VOICE', UI.cyan, 'transcribing…'), action: null };
-    case 'error':
-      return {
-        svg: actionTile('VOICE', UI.error, 'no speech'),
-        action: { kind: 'command', command: { type: 'voice', action: 'start', sessionId: sid } },
-      };
-    default:
-      return {
-        svg: actionTile('VOICE', UI.cyan, 'hold to talk'),
-        action: { kind: 'command', command: { type: 'voice', action: 'start', sessionId: sid } },
-      };
-  }
+function voiceTile(view: DeckView, sid: string, session?: SessionInfo): SessionDeckCell {
+  const state = view.voiceState ?? 'idle';
+  const preset = buildVoicePreset(state,
+    view.voiceDeliverySessionId === sid ? view.voiceDeliveryStatus : undefined, session);
+  return {
+    svg: renderPresetButton(preset.label, preset.iconSvg, preset.color, preset.textColor, preset.subtitle),
+    action: state === 'transcribing' ? null : { kind: 'command', command: {
+      type: 'voice', action: state === 'recording' ? 'stop' : 'start', sessionId: sid,
+    } },
+  };
 }
 
 /** "What is it doing right now" readout (#463) from row facts; null when the row says nothing. */
@@ -839,11 +830,35 @@ function settingCurrentLabel(key: SessionSetting['key'], settings: DeckView['set
   return sessionSettingOptionLabel(setting.options.find((o) => o.id === setting.current) ?? { id: setting.current });
 }
 
+const GATEWAY_ICON_SVG = [
+  `<rect x="30" y="16" width="84" height="64" rx="6" fill="none" stroke="#94a3b8" stroke-width="2"/>`,
+  `<line x1="30" y1="30" x2="114" y2="30" stroke="#94a3b8" stroke-width="1.5"/>`,
+  `<circle cx="40" cy="23" r="2.5" fill="#ef4444"/>`,
+  `<circle cx="48" cy="23" r="2.5" fill="#fbbf24"/>`,
+  `<circle cx="56" cy="23" r="2.5" fill="#4ade80"/>`,
+  `<g transform="translate(52,34) scale(1.65)" fill="#ff4d4d" fill-rule="evenodd" clip-rule="evenodd">`,
+  `<defs><linearGradient id="oc-btn-g" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#ff4d4d"/><stop offset="100%" stop-color="#991b1b"/></linearGradient></defs>`,
+  ...OPENCLAW_LOGO_PATHS.map((path) => `<path d="${path}" fill="url(#oc-btn-g)"/>`),
+  `</g>`,
+].join('');
+
+export function renderGatewayButton(): string {
+  return renderPresetButton('GATEWAY', GATEWAY_ICON_SVG, '#1a0f2e', '#c084fc');
+}
+
+function openClawControls(view: DeckView, session: SessionInfo): SessionDeckCell[] {
+  return [
+    settingOpenTile('model', view.settings, session.modelName),
+    { svg: renderGatewayButton(), action: { kind: 'open-gateway' } },
+    settingOpenTile('effort', view.settings),
+  ];
+}
+
 function settingOpenTile(key: SessionSetting['key'], settings: DeckView['settings'], fallbackModel?: string): SessionDeckCell {
   const current = settingCurrentLabel(key, settings) ?? (key === 'model' ? fallbackModel : undefined);
   const subtitle = current ? truncateLabel(key === 'model' ? aliasModelName(current) : current, 16) : 'choose';
   return {
-    svg: actionTile(key === 'model' ? 'MODEL' : 'THINKING', '#e9d5ff', escXml(subtitle)),
+    svg: renderStatusCard({ icon: key === 'model' ? 'model' : 'mode', label: key === 'model' ? 'MODEL' : 'THINKING', subtitle, tone: 'action' }),
     action: { kind: 'picker-open', key },
   };
 }
@@ -1197,7 +1212,7 @@ function buildDetail(
       sess?.permissionMode ?? (focused && sess?.controlMode !== 'observed' ? state.mode || undefined : undefined),
       sessionLabelText(deckLabels.get(sid), DETAIL_INFO_LABEL_CHARS),
       sess?.effortLevel),
-    action: null,
+    action: view.canReveal ? { kind: 'locate' } : null,
   });
 
   // Observed (hook-only, no PTY) sessions steer through hook primitives, so
@@ -1241,6 +1256,13 @@ function buildDetail(
     out.set(last, {
       svg: renderStopButton(false),
       action: null,
+    });
+  }
+
+  if (view.canReveal && !out.get(last)?.action && !sess?.stopRequested) {
+    out.set(last, {
+      svg: renderStatusCard({ icon: 'open-app', label: 'LOCATE', subtitle: view.revealStatus ?? 'show window', tone: 'action' }),
+      action: { kind: 'locate' },
     });
   }
 
@@ -1307,8 +1329,13 @@ function buildDetail(
       cells.push({ svg: renderInfoSlot('PERMIT?', 'answer in terminal', 'status', 'warning'), action: null });
     }
   } else if (processingState(sState)) {
+    const gateway = !isObserved && sess?.agentType === 'openclaw';
+    if (gateway) {
+      cells.push(...openClawControls(view, sess));
+      if (hasControllerInput(sess)) cells.push(voiceTile(view, sid, sess));
+    }
     const queued = sess?.queuedDirectives ?? 0;
-    cells.push({
+    if (!gateway || queued > 0) cells.push({
       svg: renderInfoSlot('RUNNING', queued > 0 ? `${queued} queued` : (tool || 'working'), 'activity', 'info'),
       action: null,
     });
@@ -1323,10 +1350,9 @@ function buildDetail(
   } else {
     // Real controls only: user-authored voice input and Gateway-native settings.
     if (!isObserved && sess?.agentType === 'openclaw') {
-      cells.push(settingOpenTile('model', view.settings, sess?.modelName));
-      cells.push(settingOpenTile('effort', view.settings));
+      cells.push(...openClawControls(view, sess));
     }
-    if (hasControllerInput(sess)) cells.push(voiceTile(view, sid));
+    if (hasControllerInput(sess)) cells.push(voiceTile(view, sid, sess));
     cells.push(nowTile(sess) ?? {
       svg: renderInfoSlot('IDLE', 'no pending request', 'status', 'info'), action: null,
     });

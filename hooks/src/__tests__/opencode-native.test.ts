@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
+import { openCodeTuiSource } from '../opencode-tui.js';
 import { opencodePluginSource, OPENCODE_NATIVE_SETUP, installOpenCodeHooksIfNeeded, uninstallOpenCodeHooks } from '../opencode-install.js';
 
 const flush = () => new Promise(r => setTimeout(r, 40));
@@ -34,7 +35,7 @@ describe('native OpenCode observer', () => {
 
   it('bundles the canonical source and setup names without drift', () => {
     const data = JSON.parse(readFileSync('apple/AgentDeck/Resources/OpenCodeObserver.json', 'utf8'));
-    expect(data).toEqual({ ...OPENCODE_NATIVE_SETUP, source: opencodePluginSource({ nativeObserver: true }),
+    expect(data).toEqual({ ...OPENCODE_NATIVE_SETUP, tuiSource: openCodeTuiSource, source: opencodePluginSource({ nativeObserver: true }),
       cliSHA256: createHash('sha256').update(opencodePluginSource()).digest('hex') });
   });
 

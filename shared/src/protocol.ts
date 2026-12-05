@@ -649,6 +649,8 @@ export interface SessionInfo {
   controllerAnswerable?: boolean;
   /** User input/interrupt delivery exists for this compact session row. */
   controllerInput?: boolean;
+  /** Planned dictation route for a hook-observed Claude session. */
+  voiceInputRoute?: 'peer-first' | 'terminal' | 'turn-end';
   /** A single AskUserQuestion call may carry up to four question groups. The
    *  daemon presents them ONE AT A TIME (`question`/`options` above are the
    *  active group's projection) and advances as each is answered, so a device

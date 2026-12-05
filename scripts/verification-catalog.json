@@ -724,6 +724,8 @@
       "blocking": true,
       "command": "vitest run <the files below> --maxWorkers=1",
       "files": [
+        "hooks/src/__tests__/opencode-install.test.ts",
+        "plugin/src/__tests__/reveal-session.test.ts",
         "bridge/src/__tests__/daemon-recovery.test.ts",
         "shared/src/__tests__/daemon-parity.test.ts",
         "shared/src/__tests__/ci-wait-sync.test.ts",
@@ -1639,6 +1641,7 @@
         "shared/src/__tests__/idotmatrix-identity.test.ts",
         "shared/src/__tests__/mdns-identity.test.ts",
         "shared/src/__tests__/d200h-*.test.ts",
+        "shared/src/__tests__/deck-idle-return.test.ts",
         "scripts/__tests__/hermes-mermaid-2d.test.ts",
         "shared/src/__tests__/creature-layout.test.ts",
         "shared/src/__tests__/terrarium-rules.test.ts",

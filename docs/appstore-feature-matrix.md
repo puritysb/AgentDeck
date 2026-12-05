@@ -56,6 +56,17 @@ does not attest native/mobile or physical-device rendering. It adds no reply
 path, request ID, approval choice or App Store subprocess. See
 [Hermes status scope](hermes-agent.md#node-only-human-input-status-pilot).
 
+## Elgato session keys on macOS
+
+The Stream Deck plugin resolves a window on the Mac where the key was pressed.
+Both daemon tiers supply the selected session identity. The plugin can reveal a
+matching terminal tab or request an app's session deep link. Window switching
+does not require subprocesses or an automation entitlement in the Store app.
+OpenCode observer setup in either tier also installs a TUI plugin on macOS. A
+private local socket reports the session ID currently displayed by that TUI.
+The Swift daemon queues observed Claude dictation for the turn boundary. The
+Node daemon can prefer the Claude inbox or select terminal input.
+
 ## Steering invariant
 
 All surfaces follow the same rule:
@@ -91,7 +102,7 @@ All surfaces follow the same rule:
 | Claude Code hook installation | Yes | Yes | Explicit `NSOpenPanel` file consent |
 | Codex lifecycle observation | Yes | Yes | Explicit `NSOpenPanel`; managed TOML block only. Both installers include `PermissionRequest` and `Interrupt` (≤3s); new hooks require Codex trust review. Live-verified CLI 0.149.0 omits Interrupt, 0.151.0 supports it |
 | Voice input | Yes | Yes | Apple on-device speech in both tiers — Tier 1 calls the framework, Tier 2 the bundled Swift helper. macOS-only; no whisper/model install |
-| Deck voice key (Stream Deck hold-to-talk / D200H tap-toggle) | Yes | Yes | Deck key = trigger only; host mic/STT/TTS do the work. Tier 1: native AVFoundation+Speech (`DaemonPttVoice`), observed-Claude delivery is the queued-directive ladder (live typing needs the CLI daemon). Tier 2: bundled helper `record`, observed delivery via terminal injection |
+| Deck voice key (Stream Deck and D200H hold-to-talk) | Yes | Yes | Both decks use the host microphone, transcription and speakers. Consecutive OpenClaw dictations wait their turn and match speech to the Gateway run. Tier 1: native AVFoundation+Speech (`DaemonPttVoice`), observed-Claude delivery is the queued-directive ladder (live typing needs the CLI daemon). Tier 2: bundled helper `record`, observed delivery via terminal injection |
 | Claude peer inbox dictation | Standalone delivery remains the native queued-directive path | Node on macOS/Linux; terminal fallback for older/unavailable inboxes | Hook-advertised private socket, no exported token forwarding. Messages retain peer semantics and Claude inbound approval/refusal. Delivery requires a correlated receiver receipt or recipient transcript UUID; an attempted write never earns an automatic terminal retry. Held and unconfirmed outcomes remain visible. |
 | Device Preview catalog | Yes | Yes | macOS exposes the full catalog window; iOS/iPadOS exposes the same synthetic previews from the no-Mac connection state so the app remains inspectable without a paired host. CLI-only targets appear only with external daemon |
 | APME Layer 2 LLM evaluation | Yes | Yes | Apple Intelligence default; opt-in HTTP alternatives. Both daemons apply the generated task-gradeability contract before judging: no captured agent work, client-abort-only tasks, and trivial exchanges are retained as explicitly not graded rather than scored against silence |

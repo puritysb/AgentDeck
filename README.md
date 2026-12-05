@@ -148,6 +148,20 @@ D200X support covers LCD keys, not encoders. See the
 
 [**Browse device photos and live previews →**](https://puritysb.github.io/AgentDeck/hardware/)
 
+### OpenClaw on three decks
+
+Hold **VOICE** and speak into your Mac’s microphone. Once transcription finishes, you can record the next prompt while OpenClaw answers the first. With spoken replies enabled, you hear a reply for each turn. **GATEWAY** opens the dashboard. The OpenClaw key beside **BACK** shows the current state.
+
+| Stream Deck | Stream Deck+ | Ulanzi D200H |
+|---|---|---|
+| [![Stream Deck OpenClaw keys](docs/media/openclaw-keys-stream-deck.jpg)](docs/media/openclaw-keys-stream-deck.jpg) | [![Stream Deck+ OpenClaw keys](docs/media/openclaw-keys-stream-deck-plus.jpg)](docs/media/openclaw-keys-stream-deck-plus.jpg) | [![Ulanzi D200H OpenClaw keys](docs/media/openclaw-keys-d200h.jpg)](docs/media/openclaw-keys-d200h.jpg) |
+
+The top of each panel is a hardware photo taken before the update. The bottom shows the December 5, 2026 development build rendering the same example turn on each layout. On Stream Deck+, **VOICE** is the second key in the second row. On Stream Deck and D200H, it is the first.
+
+For observed Claude Code sessions, **PEER VOICE / inbox first** tells you before recording that Claude may receive your words as a teammate message. On macOS, selecting a status-only Antigravity session brings its window forward when AgentDeck can locate it. The deck returns to the session list after 60 seconds of uninterrupted idle time with nothing awaiting your response.
+
+[Key positions and control behavior](docs/streamdeck-layout.md#openclaw-on-three-decks) · [Photo and render sources](marketplace/drafts/2026-12-05-deck-controls/sources.json)
+
 ## A dashboard that feels alive
 
 **On your Mac, no extra hardware required.** Watch the native app in action below.

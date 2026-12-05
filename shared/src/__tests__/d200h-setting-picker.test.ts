@@ -28,6 +28,15 @@ describe('D200H agent-native setting picker', () => {
     expect([...cells.values()].map((c) => c.svg).join('')).toContain('medium');
   });
 
+  it.each(['idle', 'processing'])('opens the dashboard from the same key while %s', state => {
+    const event = evt();
+    event.state = event.allSessions[0].state = state;
+    const cells = buildSessionDeck(event, { mode: 'detail', openSessionId: SID }, POSITIONS);
+    expect(cells.get('3_0')?.action).toEqual({ kind: 'open-gateway' });
+    expect(cells.get('3_0')?.svg).toContain('GATEWAY');
+    expect(cells.get('0_1')?.action).toMatchObject({ kind: 'command', command: { type: 'voice' } });
+  });
+
   it('shows LOADING until the agent answers, then DEFAULT + every offered level', () => {
     const loading = deck({ picker: 'effort' });
     expect([...loading.values()].map((c) => c.svg).join('')).toContain('LOADING');

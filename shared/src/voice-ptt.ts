@@ -83,7 +83,8 @@ export function voiceCommandForAction(action: string, sessionId?: string): Voice
     default: return null;
   }
 }
-import type { VoiceDeliveryStatus } from './protocol.js';
+import { UI } from './design-tokens.js';
+import type { SessionInfo, VoiceDeliveryStatus } from './protocol.js';
 
 export function voiceDeliveryStatus(value: unknown): VoiceDeliveryStatus | undefined {
   return typeof value === 'string' && ['delivered','held','refused','denied','expired','dropped','submitted','unavailable'].includes(value) ? value as VoiceDeliveryStatus : undefined;
@@ -99,5 +100,56 @@ export function voiceDeliveryPresentation(value: unknown): { label: string; tone
     case 'dropped': return {label:'message dropped',tone:'error'};
     case 'unavailable': return {label:'inbox unavailable',tone:'error'};
     default: return undefined;
+  }
+}
+
+function voiceMicIcon(stroke: string, filled: boolean): string {
+  return [
+    `<rect x="62" y="16" width="20" height="34" rx="10" fill="${filled ? stroke : 'none'}" ${filled ? 'opacity="0.9" ' : ''}stroke="${stroke}" stroke-width="4"/>`,
+    `<path d="M52 42a20 20 0 0 0 40 0" fill="none" stroke="${stroke}" stroke-width="4" stroke-linecap="round"/>`,
+    `<line x1="72" y1="62" x2="72" y2="72" stroke="${stroke}" stroke-width="4" stroke-linecap="round"/>`,
+    `<line x1="60" y1="72" x2="84" y2="72" stroke="${stroke}" stroke-width="4" stroke-linecap="round"/>`,
+  ].join('');
+}
+
+/** Build the VOICE hold-to-talk preset styled for the current capture state. */
+export function buildVoicePreset(state: 'idle' | 'recording' | 'transcribing' | 'error', delivery?: VoiceDeliveryStatus, session?: SessionInfo) {
+  const observedClaude = session?.controlMode === 'observed' && session.agentType === 'claude-code';
+  const route = observedClaude ? session.voiceInputRoute : undefined;
+  const label = route === 'peer-first' ? 'PEER VOICE' : 'VOICE';
+  const idleHint = route === 'peer-first' ? 'inbox first'
+    : route === 'terminal' ? 'to terminal'
+    : route === 'turn-end' ? 'at turn end'
+    : observedClaude ? 'may use inbox' : 'hold to talk';
+  const receipt = state === 'idle' ? voiceDeliveryPresentation(delivery) : undefined;
+  if (receipt) {
+    const color = receipt.tone === 'awaiting' ? UI.attn : receipt.tone === 'error' ? UI.error : UI.cyan;
+    return {label,iconSvg:voiceMicIcon(color,false),color:UI.popupBgDark,textColor:color,subtitle:receipt.label,localAction:'voice_ptt'};
+  }
+  switch (state) {
+    case 'recording':
+      return {
+        label, iconSvg: voiceMicIcon(UI.error, true),
+        color: UI.popupBgDark, textColor: UI.error, subtitle: '● listening',
+        localAction: 'voice_ptt',
+      };
+    case 'transcribing':
+      return {
+        label, iconSvg: voiceMicIcon(UI.cyan, false),
+        color: UI.popupBgDark, textColor: UI.cyan, subtitle: 'transcribing…',
+        localAction: 'voice_ptt',
+      };
+    case 'error':
+      return {
+        label, iconSvg: voiceMicIcon(UI.error, false),
+        color: UI.popupBgDark, textColor: UI.error, subtitle: 'no speech',
+        localAction: 'voice_ptt',
+      };
+    default:
+      return {
+        label, iconSvg: voiceMicIcon(UI.cyan, false),
+        color: UI.popupBgDark, textColor: UI.cyan, subtitle: idleHint,
+        localAction: 'voice_ptt',
+      };
   }
 }

@@ -11,7 +11,17 @@ final class OpenCodeObserverSetupTests: XCTestCase {
     }
     private func files(_ text: String = "// native v1", cli: String = "// canonical CLI") -> OpenCodeObserverFiles {
         .init(payload: .init(source: text, cliSHA256: OpenCodeObserverFiles.hash(Data(cli.utf8)),
-                            pluginFilename: "agentdeck.js", receiverFilename: "agentdeck-connection.json", owner: "agentdeck-swift-opencode"))
+                            pluginFilename: "agentdeck.js", receiverFilename: "agentdeck-connection.json", owner: "agentdeck-swift-opencode", tuiSource: "// tui fixture"))
+    }
+    func testWindowObserverInstallAndEditedFilePreservation() throws {
+        let dir = try folder()
+        let file = dir.appendingPathComponent("agentdeck-window/tui.ts")
+        try files().install(port: 9120, in: dir)
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "// tui fixture")
+        try Data("// user edit".utf8).write(to: file)
+        XCTAssertThrowsError(try files().install(port: 9120, in: dir))
+        XCTAssertThrowsError(try files().remove(in: dir))
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "// user edit")
     }
     func testInstallUpdateRemovePreservesUserConfigurationAndOtherPlugins() throws {
         let folder = try folder(), plugin = folder.appendingPathComponent("agentdeck.js")

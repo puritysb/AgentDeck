@@ -195,6 +195,14 @@ question, choice, one-time permission and `node --test` result do not prove prov
 discovery, account quota or CloudKit delivery. Raw/binary/harness digests and Store
 candidate metadata remain indexed in `docs/media/current/manifest.json`.
 Store candidates are local preparation files, not uploaded previews or release approval.
+The deck comparison on the overview and in the README uses the three
+`docs/media/openclaw-keys-*.jpg` panels. Each is a column from the
+[December 5 gallery artwork](../marketplace/drafts/2026-12-05-deck-controls/elgato/gallery-01-three-decks.png).
+The top row comes from the desk photo taken before the update. The lower row
+comes from each plugin’s renderer with the same example Gateway turn. Keep
+this distinction in the captions. The [reference manifest](../marketplace/references/2026-12-05-deck-controls/manifest.json)
+records which observations came from physical hardware.
+
 The longer aquarium recording stays a development detail, and dated 1.x footage
 remains intact.
 

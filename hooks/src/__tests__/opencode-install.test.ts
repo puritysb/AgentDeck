@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { mkdtempSync, readFileSync, existsSync, rmSync, writeFileSync, statSync } from 'fs';
-import { join } from 'path';
+import { dirname, join } from 'path';
 import { tmpdir } from 'os';
 import { pathToFileURL } from 'url';
 import {
@@ -469,6 +469,24 @@ describe('installOpenCodeHooksIfNeeded', () => {
     uninstallOpenCodeHooks({ pluginPath: path });
     expect(existsSync(path)).toBe(false);
     uninstallOpenCodeHooks({ pluginPath: path }); // no throw
+  });
+
+  it.runIf(process.platform === 'darwin')('preserves edits and neighboring files when removing the window observer', () => {
+    const pluginPath = tmpPluginPath();
+    expect(installOpenCodeHooksIfNeeded({ pluginPath }).installed).toBe(true);
+    const folder = join(dirname(pluginPath), 'agentdeck-window');
+    const file = join(folder, 'tui.ts');
+    const original = readFileSync(file);
+    const neighbor = join(folder, 'notes.txt');
+    writeFileSync(neighbor, 'keep');
+    writeFileSync(file, '// customized');
+    expect(installOpenCodeHooksIfNeeded({ pluginPath }).installed).toBe(false);
+    uninstallOpenCodeHooks({ pluginPath });
+    expect(readFileSync(file, 'utf8')).toBe('// customized');
+    writeFileSync(file, original);
+    uninstallOpenCodeHooks({ pluginPath });
+    expect(existsSync(file)).toBe(false);
+    expect(readFileSync(neighbor, 'utf8')).toBe('keep');
   });
 
   it('default path lives under the opencode plugins dir', () => {

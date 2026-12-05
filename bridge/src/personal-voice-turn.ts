@@ -50,6 +50,15 @@ export async function startPersonalVoiceTurn(
   if (!/^agent:[^:]+:(?:main|voice)$/.test(sessionKey)) throw new Error('invalid_personal_session');
   const message = personalVoiceCommand(text);
   if (!message) throw new Error('no_command');
+  return startGatewayVoiceTurn(gateway, personalVoicePrompt(message), sessionKey, randomUUID(), timeoutMs, thinking, options);
+}
+
+/** Match gateway speech to its acknowledgement, even if a final beats the RPC. */
+export async function startGatewayVoiceTurn(
+  gateway: PersonalVoiceGateway, message: string, sessionKey: string, id: string,
+  timeoutMs = 10 * 60_000, thinking?: 'off' | 'low',
+  options: { earlySummary?: boolean } = {},
+): Promise<{ runId: string; completion: Promise<string>; speech: Promise<string> }> {
   let expected: string | undefined;
   const early = new Map<string, VoiceChat>();
   let lastText = '';
@@ -106,10 +115,9 @@ export async function startPersonalVoiceTurn(
   gateway.on('voice_chat', listener);
   try {
     endActivity = gateway.beginPersonalActivity?.(sessionKey);
-    const id = randomUUID();
     const ack = await (thinking
-      ? gateway.sendPersonalPrompt(personalVoicePrompt(message), sessionKey, id, thinking)
-      : gateway.sendPersonalPrompt(personalVoicePrompt(message), sessionKey, id));
+      ? gateway.sendPersonalPrompt(message, sessionKey, id, thinking)
+      : gateway.sendPersonalPrompt(message, sessionKey, id));
     if (typeof ack.runId !== 'string' || !ack.runId) throw new Error('openclaw_missing_run_id');
     expected = ack.runId;
     if (early.has(expected)) consume(early.get(expected)!);
@@ -118,5 +126,16 @@ export async function startPersonalVoiceTurn(
   } catch (error) {
     close(error instanceof Error ? error.message : 'openclaw_send_failed');
     throw error;
+  }
+}
+
+/** One speaker and conversation at a time. Failure releases the next dictation. */
+export class DeckVoiceQueue {
+  private tail = Promise.resolve();
+
+  enqueue(play: () => Promise<void>): Promise<void> {
+    const turn = this.tail.then(play);
+    this.tail = turn.catch(() => {});
+    return turn;
   }
 }

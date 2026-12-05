@@ -16,7 +16,7 @@ import { CiWaitTracker, ciWaitLabel, CI_WAIT_LIFECYCLE } from '@agentdeck/shared
 import { BackgroundWorkTracker, applyBackgroundWorkHookOp, backgroundWorkHookOp, isBackgroundWorkHookEvent } from '@agentdeck/shared';
 import { resolveZaiApiKey } from './zai-usage.js';
 import { updateDaemonSetting } from './daemon-settings.js';
-import { startPersonalVoiceTurn } from './personal-voice-turn.js';
+import { DeckVoiceQueue, startPersonalVoiceTurn, startGatewayVoiceTurn } from './personal-voice-turn.js';
 import { transcribeDeviceAudio, type VoiceTranscriptionSettings } from './device-transcription.js';
 /**
  * AgentDeck Daemon — the hub every dashboard and device connects to.
@@ -6120,6 +6120,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     // observer. See bridge/src/codex-otel.ts.
     // Claude hooks correct only existing row state/tool before awaiting wins.
     const passive = hookClaudeSessions.applyTo(passiveSessionObserver.collect(sessions));
+    const voiceSettings = loadDaemonSettings().voice as {claudeDelivery?: unknown} | undefined;
     const observed = applyAwaitingOverlayToObserved(
       hermesSessions.applyTo(hookOpenCodeSessions.applyTo(
         hookCodexSessions.applyTo(codexOtel.applyTo(passive)),
@@ -6143,6 +6144,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
         const snap = steeringSnapshot(uuid);
         return {
           ...s,
+          voiceInputRoute: voiceSettings?.claudeDelivery !== 'terminal' && claudeInbox.hasTarget(uuid, s.pid)
+            ? 'peer-first' as const : 'terminal' as const,
           liveAnswerable,
           ...(snap.stopRequested ? { stopRequested: true } : {}),
           ...(snap.queuedDirectives > 0 ? { queuedDirectives: snap.queuedDirectives } : {}),
@@ -7783,6 +7786,33 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
 
   const personalVoiceActive = new Map<string, string>();
 
+  // OpenClaw may fold a second chat.send into an active run. Keep completed
+  // recordings independent and serialize dispatch and playback on the host.
+  const deckVoiceQueue = new DeckVoiceQueue();
+  function enqueueDeckVoice(text: string): void {
+    const adapter = gatewayAdapter;
+    const key = adapter?.deckConversationKey;
+    if (!adapter || !adapter.isAlive() || !key) throw new Error('gateway_unavailable');
+    const id = randomUUID();
+    log(`[agentdeck] deck voice queued id=${id} chars=${text.length}`);
+    void deckVoiceQueue.enqueue(async () => {
+      if (adapter !== gatewayAdapter || !adapter.isAlive()) throw new Error('gateway_disconnected');
+      const turn = await startGatewayVoiceTurn(adapter, text, key, id);
+      log(`[agentdeck] deck voice accepted id=${id} run=${turn.runId}`);
+      const answer = await turn.completion;
+      log(`[agentdeck] deck voice answered run=${turn.runId} chars=${answer.length}`);
+      const cfg = loadDaemonSettings().voice as { speakReplies?: boolean; speakFullReply?: boolean; locale?: string } | undefined;
+      if (cfg?.speakReplies === false) return;
+      const spoken = spokenDigest(answer, { full: cfg?.speakFullReply === true });
+      if (!spoken) return;
+      await speakWithHelper(spoken, cfg?.locale ? { locale: cfg.locale } : {});
+      log(`[agentdeck] deck voice played run=${turn.runId} chars=${spoken.length}`);
+    }).catch(error => {
+      log(`[agentdeck] deck voice failed id=${id}: ${String(error).slice(0, 140)}`);
+      if (!hostPttBusy) broadcastVoiceState('error', { sessionId: 'openclaw-gateway', error: String(error).slice(0, 140) });
+    });
+  }
+
   const finishVoiceCapture = async (
     captured: {
       wavPath: string;
@@ -7877,6 +7907,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
           }
           if (text && sessionId) {
             if (sessionId === 'openclaw-gateway') {
+              if (sink === hostSpeakerSink) {
+                enqueueDeckVoice(text);
+                broadcastVoiceState('idle', { sessionId, text, deliveryStatus: null });
+                return;
+              }
               // The gateway session has no bridge port: the generic
               // session_command path focuses a relay that can never connect
               // and silently drops the prompt while this function reported

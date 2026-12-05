@@ -102,3 +102,5 @@ export * from './pairing-credentials.js';
 export * from './device-credentials.js';
 export * from './device-snapshot.js';
 export * from './device-security.js';
+
+export * from './deck-idle-return.js';
