@@ -393,6 +393,16 @@ describe('session-slot-renderer snapshots', () => {
     expect(renderDetailInfo(makeSession({ projectName: 'api' }), State.IDLE)).toContain('>INFO<');
   });
 
+  it('uses the bright OpenClaw creature in detail and gives the approval question its space', () => {
+    const row = makeSession({ agentType: 'openclaw', projectName: 'OpenClaw' });
+    const idle = renderDetailInfo(row, State.IDLE);
+    expect(idle).toContain('stop-color="#FF5555"');
+    expect(idle).toContain('>STANDBY<');
+    const approval = renderDetailInfo({ ...row, question: 'Read files?' }, State.AWAITING_PERMISSION);
+    expect(approval).toContain('Read files?');
+    expect(approval).not.toContain('openclaw_shell');
+  });
+
   it('keeps wide words within the key without breaking neighboring words', () => {
     const optionLines = (label: string) => [...renderOptionButton({ index: 0, label } as PromptOption, 0)
       .matchAll(/<text[^>]*font-size="22"[^>]*>([^<]*)<\/text>/g)].map(match => match[1]);

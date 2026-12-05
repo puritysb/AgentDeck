@@ -66,7 +66,7 @@
       "file": "stream-deck-processing.png",
       "source": "renderer layout",
       "device": "Stream Deck",
-      "state": "OpenClaw processing before a tool event",
+      "state": "OpenClaw processing before a tool event (before the LCD brightness correction)",
       "notes": "Same synthetic Gateway session. Production key SVGs rasterized with the bundled Ulanzi fonts. Only the plugin keypad is included.",
       "pixels": [
         768,
@@ -78,7 +78,7 @@
       "file": "stream-deck-plus-processing.png",
       "source": "renderer layout",
       "device": "Stream Deck+",
-      "state": "OpenClaw processing before a tool event",
+      "state": "OpenClaw processing before a tool event (before the LCD brightness correction)",
       "notes": "Same synthetic Gateway session. Production key SVGs rasterized with the bundled Ulanzi fonts. Only the plugin keypad is included.",
       "pixels": [
         616,
@@ -90,13 +90,49 @@
       "file": "d200h-processing.png",
       "source": "renderer layout",
       "device": "D200H",
-      "state": "OpenClaw processing before a tool event",
+      "state": "OpenClaw processing before a tool event (before the LCD brightness correction)",
       "notes": "Same synthetic Gateway session. Thirteen plugin keys match the connected D200H profile. The clock spans the remaining two positions. Production key SVGs rasterized with bundled fonts.",
       "pixels": [
         768,
         464
       ],
       "sha256": "3ed25f6e615857b672558373bded8126144806f59e9146d5f271aca23e2ed5ba"
+    },
+    {
+      "file": "stream-deck-processing-bright.png",
+      "source": "renderer layout",
+      "device": "Stream Deck",
+      "state": "OpenClaw processing before a tool event",
+      "notes": "Same synthetic Gateway session. Production key SVGs rasterized with the bundled Ulanzi fonts. Only the plugin keypad is included. Bright foreground creature after physical LCD review.",
+      "pixels": [
+        768,
+        464
+      ],
+      "sha256": "f54b99f526499f357169126b841a71f7625991da8689f9504b0f277fccfe86b3"
+    },
+    {
+      "file": "stream-deck-plus-processing-bright.png",
+      "source": "renderer layout",
+      "device": "Stream Deck+",
+      "state": "OpenClaw processing before a tool event",
+      "notes": "Same synthetic Gateway session. Production key SVGs rasterized with the bundled Ulanzi fonts. Only the plugin keypad is included. Bright foreground creature after physical LCD review.",
+      "pixels": [
+        616,
+        312
+      ],
+      "sha256": "ee9d3d5d8cf516241d99f8c55abde4dad85101a7a9efa4d6726508dc76d46c6a"
+    },
+    {
+      "file": "d200h-processing-bright.png",
+      "source": "renderer layout",
+      "device": "D200H",
+      "state": "OpenClaw processing before a tool event",
+      "notes": "Same synthetic Gateway session. Thirteen plugin keys match the connected D200H profile. The clock spans the remaining two positions. Production key SVGs rasterized with bundled fonts. Bright foreground creature after physical LCD review.",
+      "pixels": [
+        768,
+        464
+      ],
+      "sha256": "13bf81aebdce9294a6aba2c82ef0fcbf54cfd67691a23f62280564440c8709e2"
     }
   ]
 }

@@ -138,17 +138,18 @@ function codexCloudCreatureIcon(size: number, opacity: number, cx: number, cy: n
   ].join('');
 }
 
-function openClawCreatureIcon(size: number, opacity: number, cx: number, cy: number): string {
+export function openClawCreatureIcon(size: number, opacity: number, cx: number, cy: number, palette: 'standard' | 'bright' = 'standard'): string {
   const bodySize = size * 0.92;
   const s = bodySize / 24;
   const idSuffix = `${Math.round(size)}-${Math.round(cx * 10)}-${Math.round(cy * 10)}`.replace(/-/g, '_');
-  const gradId = `openclaw_shell_${idSuffix}`;
+  const bright = palette === 'bright';
+  const gradId = `openclaw_shell_${idSuffix}${bright ? '_bright' : ''}`;
   return [
     `<g transform="translate(${cx},${cy}) scale(${s.toFixed(3)}) translate(-12,-12)" opacity="${opacity}">`,
     `<defs>`,
     `<linearGradient id="${gradId}" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse">`,
-    `<stop offset="0%" stop-color="#FF6B6B"/>`,
-    `<stop offset="100%" stop-color="#991B1B"/>`,
+    `<stop offset="0%" stop-color="${bright ? '#FF9790' : '#FF6B6B'}"/>`,
+    `<stop offset="100%" stop-color="${bright ? '#FF5555' : '#991B1B'}"/>`,
     `</linearGradient>`,
     `</defs>`,
     `<g fill="url(#${gradId})" fill-rule="evenodd" clip-rule="evenodd">`,

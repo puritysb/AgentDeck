@@ -13,7 +13,7 @@ import type { PromptOption } from '../states.js';
 import { State } from '../states.js';
 import { stateColor } from '../state-colors.js';
 import { PASSIVE_OFFLINE_LABEL, OPEN_AGENTDECK_LABEL } from '../connection-status.js';
-import { agentLogoIcon } from './agent-logos.js';
+import { agentLogoIcon, openClawCreatureIcon } from './agent-logos.js';
 import { wrapTextByWidth, sliceByPx, escSvgText, measureTextWidth } from './text-utils.js';
 import { DEVICE_CONTROLLER_RULES } from '../device-controller.js';
 
@@ -751,7 +751,11 @@ export function renderDetailInfo(
   // paints across the suffix; fit the complete label in the 104px title row.
   const taggedTitle = Boolean(displayName?.includes(' #'));
   const titleFit = taggedTitle ? ' textLength="104" lengthAdjust="spacingAndGlyphs"' : '';
-  const watermark = `<g transform="translate(92, 80)" opacity="0.42">${agentLogoIcon(agent, 48, 1, 0, 0)}</g>`;
+  // OpenClaw has no model or mode row here. Give its creature the full space
+  // between the title and status, with enough contrast for the physical LCDs.
+  const watermark = agent === 'openclaw'
+    ? openClawCreatureIcon(74, 1, 72, 72, 'bright')
+    : `<g transform="translate(92, 80)" opacity="0.42">${agentLogoIcon(agent, 48, 1, 0, 0)}</g>`;
   // The pill starts at x=100 and the 18 px title at x=20, so a title wider than
   // about seven characters ran under it ("OpenClaw"). The title is the content.
   const titleReachesPill = measureTextWidth(truncate(nameForDisplay, 10), 18) > 72;
