@@ -15,8 +15,8 @@ use the updated local hook to identify the original tab.
 
 | Time | Shot | Caption (EN / KO) |
 | --- | --- | --- |
-| 00–03 | With another app in front, show the summary below the notch as the demo session starts waiting for a response. Frame the top of the screen tightly enough to read the waiting count. | See when an agent needs you. / 에이전트가 응답을 기다리면 노치 아래에 표시됩니다. |
-| 03–07 | Click the summary. Hold on the waiting demo session at the top of the list and show its **Go to session** action. | Find the session that’s waiting. / 응답을 기다리는 세션부터 확인하세요. |
+| 00–03 | With another app in front, hold on both sides of the camera as the attention icon and waiting count update. | See when an agent needs you. / 응답을 기다리는 세션을 노치 옆에서 확인하세요. |
+| 03–07 | Click either side of the notch. Show the black surface expanding from the screen’s top edge to reveal the waiting session and its **Go to session** action. | Find the session that’s waiting. / 응답을 기다리는 세션부터 확인하세요. |
 | 07–12 | Click **Go to session**. In the same take, widen the framing as the existing iTerm2 tab comes forward. Hold on the matching demo session and its pending prompt. | Go straight back to the iTerm2 tab. / 작업하던 iTerm2 탭으로 바로 돌아가세요. |
 
 Review the muted cut at mobile width. The wait should be legible within three

@@ -19,6 +19,26 @@ final class NotchSessionTests: XCTestCase {
         XCTAssertNil(NotchSessionRoster(snapshot: snapshot, at: now.addingTimeInterval(20)))
     }
 
+    func testNotchSurfaceKeepsItsTopEdgeOnAnOffsetDisplay() throws {
+        let screen = CGRect(x: -1512, y: 120, width: 1512, height: 982)
+        let left = CGRect(x: -1512, y: 1070, width: 650, height: 32)
+        let right = CGRect(x: -660, y: 1070, width: 660, height: 32)
+        let geometry = try XCTUnwrap(NotchSessionGeometry(screen: screen, inset: 32, left: left, right: right))
+        XCTAssertEqual(geometry.cutout, CGRect(x: -862, y: 1070, width: 202, height: 32))
+
+        let compact = geometry.windowFrame(expanded: false)
+        let expanded = geometry.windowFrame(expanded: true)
+        XCTAssertEqual(compact.minX, left.maxX - 52)
+        XCTAssertEqual(compact.maxX, right.minX + 52)
+        XCTAssertEqual(compact.minY, left.minY)
+        XCTAssertEqual(compact.maxY, screen.maxY)
+        XCTAssertEqual(expanded.maxY, compact.maxY)
+        XCTAssertEqual(expanded.midX, compact.midX)
+        XCTAssertGreaterThan(expanded.width, compact.width)
+        XCTAssertLessThan(expanded.minY, compact.minY)
+        XCTAssertNil(NotchSessionGeometry(screen: screen, inset: 0, left: nil, right: nil))
+    }
+
     func testLocalProcessEvidenceIncludesPIDStartAndParent() throws {
         let process = try XCTUnwrap(ProcessEnumerator.localProcess(pid: Int(getpid())))
         XCTAssertEqual(process.identity.pid, getpid())

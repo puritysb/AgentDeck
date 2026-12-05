@@ -35,37 +35,71 @@ struct NotchSessionRoster {
     }
 }
 
+struct NotchSessionGeometry: Equatable {
+    let cutout: CGRect
+    let wingWidth: CGFloat
+    let expandedSize: CGSize
+
+    init?(screen: CGRect, inset: CGFloat, left: CGRect?, right: CGRect?) {
+        guard inset > 0, let left, let right, right.minX > left.maxX else { return nil }
+        let wingWidth = min(52, left.width, right.width)
+        guard wingWidth >= 32 else { return nil }
+        cutout = CGRect(x: left.maxX, y: screen.maxY - inset, width: right.minX - left.maxX, height: inset)
+        self.wingWidth = wingWidth
+        let availableWidth = 2 * min(cutout.midX - screen.minX, screen.maxX - cutout.midX)
+        expandedSize = CGSize(width: min(max(430, cutout.width + 2 * wingWidth), availableWidth),
+                              height: min(inset + 288, screen.height))
+    }
+
+    var compactSize: CGSize { CGSize(width: cutout.width + 2 * wingWidth, height: cutout.height) }
+
+    func windowFrame(expanded: Bool) -> CGRect {
+        let size = expanded ? expandedSize : compactSize
+        return CGRect(x: cutout.midX - size.width / 2, y: cutout.maxY - size.height,
+                      width: size.width, height: size.height)
+    }
+}
+
 @MainActor
 final class NotchSessionPanel: ObservableObject {
     @Published private(set) var expanded = false
-    private var panel: NSPanel?
+    @Published private(set) var geometry: NotchSessionGeometry?
+    private var panel: SessionPanelWindow?
     private var monitor: Any?
-    private var enabled = false
+    private var closingID: UUID?
 
     func update(enabled: Bool, stateHolder: AgentStateHolder, daemonService: DaemonService) {
-        self.enabled = enabled
-        guard enabled, let placement = frame(expanded: expanded) else {
-            dismiss()
+        let placement = enabled ? NSScreen.screens.lazy.compactMap {
+            NotchSessionGeometry(screen: $0.frame, inset: $0.safeAreaInsets.top,
+                                 left: $0.auxiliaryTopLeftArea, right: $0.auxiliaryTopRightArea)
+        }.first : nil
+        guard let placement else {
+            stopMonitoring()
+            closingID = nil
+            expanded = false
+            geometry = nil
             panel?.orderOut(nil)
             panel?.contentView = nil
             panel = nil
             return
         }
+        guard placement != geometry || panel == nil else { return }
+        geometry = placement
         if let panel {
-            panel.setFrame(placement, display: true)
+            panel.setFrame(placement.windowFrame(expanded: expanded), display: true)
             return
         }
         let panel = SessionPanelWindow(
-            contentRect: placement, styleMask: [.borderless, .nonactivatingPanel],
+            contentRect: placement.windowFrame(expanded: false), styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered, defer: false)
         panel.identifier = NSUserInterfaceItemIdentifier("session-notch")
         panel.isFloatingPanel = true
-        panel.level = .floating
+        panel.level = .statusBar
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenNone, .ignoresCycle]
         panel.hidesOnDeactivate = false
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
+        panel.hasShadow = false
         panel.isMovable = false
         panel.title = "AgentDeck Session Status"
         let host = NSHostingView(rootView:
@@ -79,9 +113,11 @@ final class NotchSessionPanel: ObservableObject {
 
     func toggle() {
         guard !expanded else { dismiss(); return }
-        guard enabled, let panel, let placement = frame(expanded: true) else { return }
-        expanded = true
-        panel.setFrame(placement, display: true)
+        guard let panel, let geometry else { return }
+        closingID = nil
+        // Allocate space first. SwiftUI animates the silhouette inside it, anchored at the same top edge.
+        panel.setFrame(geometry.windowFrame(expanded: true), display: true)
+        withAnimation(animation) { expanded = true }
         panel.makeKey()
         monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) {
             [weak self] _ in MainActor.assumeIsolated { self?.dismiss() }
@@ -90,29 +126,28 @@ final class NotchSessionPanel: ObservableObject {
 
     func dismiss() {
         guard expanded else { return }
-        expanded = false
-        if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
-        guard let panel else { return }
-        let wasKey = panel.isKeyWindow
-        if wasKey { panel.orderOut(nil) }
-        if let placement = frame(expanded: false) {
-            panel.setFrame(placement, display: true)
+        stopMonitoring()
+        let closingID = UUID()
+        self.closingID = closingID
+        withAnimation(animation, completionCriteria: .removed) {
+            expanded = false
+        } completion: { [weak self, weak panel] in
+            guard let self, let panel, self.closingID == closingID, let geometry = self.geometry else { return }
+            self.closingID = nil
+            // Release the unused window area only after the closing silhouette reaches its compact size.
+            let wasKey = panel.isKeyWindow
+            if wasKey { panel.orderOut(nil) }
+            panel.setFrame(geometry.windowFrame(expanded: false), display: true)
             if wasKey { panel.orderFrontRegardless() }
         }
     }
 
-    private func frame(expanded: Bool) -> CGRect? {
-        let screen = NSScreen.screens.first {
-            $0.safeAreaInsets.top > 0 && $0.auxiliaryTopLeftArea != nil && $0.auxiliaryTopRightArea != nil
-        }
-        guard let screen, let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea else { return nil }
-        let visible = screen.visibleFrame
-        let width = min(expanded ? 430 : 248, visible.width)
-        let height: CGFloat = expanded ? 320 : 32
-        let center = (left.maxX + right.minX) / 2
-        let x = min(max(visible.minX, center - width / 2), visible.maxX - width)
-        let top = min(visible.maxY, screen.frame.maxY - screen.safeAreaInsets.top)
-        return CGRect(x: x, y: top - height - 4, width: width, height: height)
+    private var animation: Animation? {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .timingCurve(0.2, 0.6, 0.2, 1, duration: 0.32)
+    }
+
+    private func stopMonitoring() {
+        if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
     }
 }
 
@@ -127,6 +162,42 @@ private final class SessionPanelWindow: NSPanel {
     }
 }
 
+private struct NotchSilhouette: Shape {
+    var shoulder: CGFloat
+    var bottomRadius: CGFloat
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(shoulder, bottomRadius) }
+        set { (shoulder, bottomRadius) = (newValue.first, newValue.second) }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let left = rect.minX
+        let right = rect.maxX
+        let top = rect.minY
+        let bottom = rect.maxY
+        let shoulder = min(shoulder, rect.height / 3, rect.width / 4)
+        let radius = min(bottomRadius, rect.height / 3, (rect.width - 2 * shoulder) / 2)
+
+        var path = Path()
+        path.move(to: CGPoint(x: left, y: top))
+        path.addLine(to: CGPoint(x: right, y: top))
+        path.addQuadCurve(to: CGPoint(x: right - shoulder, y: top + shoulder),
+                          control: CGPoint(x: right - shoulder, y: top))
+        path.addLine(to: CGPoint(x: right - shoulder, y: bottom - radius))
+        path.addQuadCurve(to: CGPoint(x: right - shoulder - radius, y: bottom),
+                          control: CGPoint(x: right - shoulder, y: bottom))
+        path.addLine(to: CGPoint(x: left + shoulder + radius, y: bottom))
+        path.addQuadCurve(to: CGPoint(x: left + shoulder, y: bottom - radius),
+                          control: CGPoint(x: left + shoulder, y: bottom))
+        path.addLine(to: CGPoint(x: left + shoulder, y: top + shoulder))
+        path.addQuadCurve(to: CGPoint(x: left, y: top),
+                          control: CGPoint(x: left + shoulder, y: top))
+        path.closeSubpath()
+        return path
+    }
+}
+
 private struct NotchSessionSummary: View {
     @ObservedObject var stateHolder: AgentStateHolder
     let daemonService: DaemonService
@@ -137,46 +208,59 @@ private struct NotchSessionSummary: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { time in
-            let roster = NotchSessionRoster(snapshot: stateHolder.attentionSessionSnapshot, at: time.date)
-            VStack(spacing: 0) {
-                Button(action: controller.toggle) {
-                    summary(roster)
-                        .frame(maxWidth: .infinity, minHeight: 32, maxHeight: 32)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("AgentDeck session status")
-                .accessibilityValue(summaryText(roster))
-                .accessibilityHint(controller.expanded ? "Closes the session list" : "Opens the session list")
-                if controller.expanded {
-                    Divider()
+            if let geometry = controller.geometry {
+                let roster = NotchSessionRoster(snapshot: stateHolder.attentionSessionSnapshot, at: time.date)
+                let expanded = controller.expanded
+                let size = expanded ? geometry.expandedSize : geometry.compactSize
+                let silhouette = NotchSilhouette(shoulder: expanded ? 15 : 7, bottomRadius: expanded ? 23 : 9)
+                VStack(spacing: 0) {
+                    summaryButton(roster, geometry: geometry)
                     sessionList(roster)
+                        .frame(width: geometry.expandedSize.width - 2 * 15 - 16,
+                               height: max(0, geometry.expandedSize.height - geometry.compactSize.height - 8))
+                        .opacity(expanded ? 1 : 0)
+                        .allowsHitTesting(expanded)
+                        .accessibilityHidden(!expanded)
                 }
+                .frame(width: size.width, height: size.height, alignment: .top)
+                .background(silhouette.fill(.black))
+                .clipShape(silhouette)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .foregroundStyle(DesignTokens.Tide.s50)
             }
-            .foregroundStyle(DesignTokens.Tide.s50)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(DesignTokens.Ink.s900, in: RoundedRectangle(cornerRadius: 14))
         }
         .preferredColorScheme(.dark)
         .onDisappear { navigation?.cancel() }
     }
 
-    private func summary(_ roster: NotchSessionRoster?) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "water.waves").foregroundStyle(DesignTokens.Tide.s300)
-            if let roster {
-                Text("Working \(roster.working)").foregroundStyle(DesignTokens.UI.cyan)
-                Text("Waiting \(roster.waiting)")
-                    .foregroundStyle(roster.waiting > 0 ? DesignTokens.UI.attn : DesignTokens.Tide.s200)
-            } else {
-                Text("Sessions unavailable")
+    private func summaryButton(_ roster: NotchSessionRoster?, geometry: NotchSessionGeometry) -> some View {
+        Button(action: controller.toggle) {
+            HStack(spacing: 0) {
+                Image(systemName: (roster?.waiting ?? 0) > 0 ? "bell.badge.fill" : "water.waves")
+                    .foregroundStyle((roster?.waiting ?? 0) > 0 ? StateColors.color(for: "awaiting_permission") : DesignTokens.Tide.s300)
+                    .frame(width: geometry.wingWidth)
+                Color.clear.frame(width: geometry.cutout.width)
+                Group {
+                    if let roster {
+                        Text(roster.waiting, format: .number.notation(.compactName))
+                            .foregroundStyle(roster.waiting > 0 ? StateColors.color(for: "awaiting_permission") : DesignTokens.Tide.s200)
+                    } else {
+                        Image(systemName: "ellipsis").foregroundStyle(DesignTokens.Tide.s200)
+                    }
+                }
+                .frame(width: geometry.wingWidth)
+                .contentTransition(reduceMotion ? .identity : .numericText())
             }
-            Image(systemName: controller.expanded ? "chevron.up" : "chevron.down").imageScale(.small)
+            .font(.system(size: 12, weight: .semibold))
+            .monospacedDigit()
+            .lineLimit(1)
+            .frame(height: geometry.compactSize.height)
+            .contentShape(Rectangle())
         }
-        .font(.callout)
-        .monospacedDigit()
-        .contentTransition(reduceMotion ? .identity : .numericText())
-        .lineLimit(1)
+        .buttonStyle(.plain)
+        .accessibilityLabel("AgentDeck session status")
+        .accessibilityValue(summaryText(roster))
+        .accessibilityHint(controller.expanded ? "Closes the session list" : "Opens the session list")
     }
 
     private func summaryText(_ roster: NotchSessionRoster?) -> String {
