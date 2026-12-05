@@ -27,6 +27,18 @@
       "sha256": "6462e2023945fc08bfd5b47303fb3a84af2ba318a5dd3d32822159b67d88d6d9"
     },
     {
+      "file": "stream-deck-plus-roster.png",
+      "source": "connected Elgato Stream Deck app preview",
+      "device": "Stream Deck+",
+      "state": "Live session list after the brightness update",
+      "notes": "Cropped from the host window with the Stream Deck+ selected. Includes the keypad, touch strip and dial indicators. Visible session names and usage percentages are live.",
+      "pixels": [
+        700,
+        530
+      ],
+      "sha256": "078aaa22de4e665b5d24a1b89e3536ffcf9e5d44ced65d58b6e48e9203b3c3b9"
+    },
+    {
       "file": "d200h-peer.png",
       "source": "connected Ulanzi Studio preview",
       "device": "D200H",
@@ -134,5 +146,9 @@
       ],
       "sha256": "13bf81aebdce9294a6aba2c82ef0fcbf54cfd67691a23f62280564440c8709e2"
     }
+  ],
+  "hardwareChecks": [
+    "The operator opened the local Gateway dashboard from the D200H GATEWAY key.",
+    "The operator saw the OpenClaw creature on the two Elgato displays and found the original color too dark. The three bright render references document the subsequent LCD correction."
   ]
 }
