@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SESSION_SETTINGS_RULES, State, type SessionInfo } from '@agentdeck/shared';
+import { renderSlotConfig } from '../renderers/slot-svg.js';
 import { SessionSlotManager, isPlusFamily, type DeckLayout } from '../session-slot-manager.js';
 
 const SD_PLUS_LAYOUT: DeckLayout = {
@@ -208,61 +209,25 @@ describe('SessionSlotManager detail layout', () => {
     expect(manager.getSlotConfig(2, SD_PLUS_LAYOUT)).toMatchObject({ type: 'status' });
   });
 
-  it('puts processing tool info before OpenClaw presets', () => {
+  it.each([SD_CLASSIC_LAYOUT, SD_PLUS_LAYOUT])('keeps Gateway controls in place and shows routing on INFO for $family', layout => {
     const manager = new SessionSlotManager();
-    manager.updateSessions([
-      makeSession({
-        id: 'openclaw',
-        agentType: 'openclaw',
-        state: State.PROCESSING,
-        modelName: 'gpt-5',
-      }),
-    ]);
+    manager.updateSessions([makeSession({ id: 'openclaw', projectName: 'OpenClaw', agentType: 'openclaw' })]);
     manager.enterDetailView('openclaw');
-    manager.updateDetailState(State.PROCESSING, [], 'logs.tail', 'tail latest logs', undefined, 'gpt-5');
-
-    expect(manager.getSlotConfig(2, SD_PLUS_LAYOUT)).toMatchObject({
-      type: 'status',
-      label: 'logs.tail',
-      subtitle: 'tail latest logs',
-      icon: 'tool',
+    const controls = () => Array.from({ length: layout.keyCount }, (_, i) => manager.getSlotConfig(i, layout))
+      .map(cell => cell.preset?.localAction);
+    const hero = () => renderSlotConfig(manager.getSlotConfig(1, layout), {
+      layout, animFrame: 0, isStale: false, detail: { state: manager.detailState },
     });
-    expect(manager.getSlotConfig(3, SD_PLUS_LAYOUT)).toMatchObject({
-      type: 'preset',
-      preset: { label: 'MODEL' },
-    });
-    expect(manager.getSlotConfig(4, SD_PLUS_LAYOUT)).toMatchObject({
-      type: 'preset',
-      preset: { label: 'GATEWAY' },
-    });
-    expect(manager.getSlotConfig(5, SD_PLUS_LAYOUT)).toMatchObject({
-      type: 'preset',
-      preset: { label: 'VOICE', localAction: 'voice_ptt' },
-    });
-  });
-
-  it('keeps a processing status tile even before tool metadata arrives', () => {
-    const manager = new SessionSlotManager();
-    manager.updateSessions([
-      makeSession({
-        id: 'openclaw',
-        agentType: 'openclaw',
-        state: State.PROCESSING,
-      }),
-    ]);
-    manager.enterDetailView('openclaw');
+    const idle = controls();
+    expect(idle.slice(2, 6)).toEqual(['pick_model', 'open_gateway', 'pick_effort', 'voice_ptt']);
     manager.updateDetailState(State.PROCESSING, []);
-
-    expect(manager.getSlotConfig(2, SD_PLUS_LAYOUT)).toMatchObject({
-      type: 'status',
-      label: 'ROUTING',
-      subtitle: 'running',
-      icon: 'tool',
-    });
-    expect(manager.getSlotConfig(3, SD_PLUS_LAYOUT)).toMatchObject({
-      type: 'preset',
-      preset: { label: 'MODEL' },
-    });
+    expect(controls()).toEqual(idle);
+    expect(hero()).toContain('sd-bg-detail-openclaw');
+    expect(hero()).toContain('>ROUTING<');
+    expect(manager.getSlotConfig(layout.keyCount - 1, layout).type).toBe('stop');
+    manager.updateDetailState(State.PROCESSING, [], 'logs.tail', 'tail latest logs');
+    expect(hero()).toContain('logs.tail');
+    expect(controls()).toEqual(idle);
   });
 
   it('aliases the model name on detail MODEL surfaces (status card + OpenClaw preset)', () => {

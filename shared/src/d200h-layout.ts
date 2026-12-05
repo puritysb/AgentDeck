@@ -45,7 +45,7 @@ import { sessionDeckLabels, sessionLabelText } from './session-labels.js';
 import type { SessionInfo, SessionSetting, SubscriptionInfo, CodexRateLimits, CodexRateLimitWindow, CodexLunaReserve, ScopedUsageLimit, ZaiRateLimits, ZaiWindow } from './protocol.js';
 import { Brand, Tide, UI } from './design-tokens.js';
 import { PASSIVE_OFFLINE_LABEL, OPEN_AGENTDECK_LABEL } from './connection-status.js';
-import { CLAUDE_LOGO_PATH, CODEX_LOGO_PATH, ZAI_LOGO_PATHS, ZAI_LOGO_VIEWBOX } from './svg-renderers/agent-logos.js';
+import { CLAUDE_LOGO_PATH, CODEX_LOGO_PATH, OPENCLAW_LOGO_PATHS, ZAI_LOGO_PATHS, ZAI_LOGO_VIEWBOX } from './svg-renderers/agent-logos.js';
 import { formatScopedLabel, codexUsageFootnote, scopedLimitClaimsUsageKey, codexWindowsBeside } from './format-utils.js';
 
 /** Command dispatched when a key is pressed. `null` = inert tile (info/empty). */
@@ -716,6 +716,7 @@ function buildUsageTiles(state: DashState, budget: number = USAGE_PREFERRED_POS.
 export type DeckAction =
   | { kind: 'open'; sessionId: string }   // enter detail (+ focus_session)
   | { kind: 'locate' }
+  | { kind: 'open-gateway' }
   | { kind: 'back' }                      // return to list
   | { kind: 'weekly-mode' }              // cycle 7D + scoped / 7D / scoped
   | { kind: 'zai-mode' }                 // cycle z.ai 5H + MCP / 5H / MCP
@@ -827,6 +828,30 @@ function settingCurrentLabel(key: SessionSetting['key'], settings: DeckView['set
   const setting = settings?.settings.find((x) => x.key === key);
   if (!setting?.current) return undefined;
   return sessionSettingOptionLabel(setting.options.find((o) => o.id === setting.current) ?? { id: setting.current });
+}
+
+const GATEWAY_ICON_SVG = [
+  `<rect x="30" y="16" width="84" height="64" rx="6" fill="none" stroke="#94a3b8" stroke-width="2"/>`,
+  `<line x1="30" y1="30" x2="114" y2="30" stroke="#94a3b8" stroke-width="1.5"/>`,
+  `<circle cx="40" cy="23" r="2.5" fill="#ef4444"/>`,
+  `<circle cx="48" cy="23" r="2.5" fill="#fbbf24"/>`,
+  `<circle cx="56" cy="23" r="2.5" fill="#4ade80"/>`,
+  `<g transform="translate(52,34) scale(1.65)" fill="#ff4d4d" fill-rule="evenodd" clip-rule="evenodd">`,
+  `<defs><linearGradient id="oc-btn-g" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#ff4d4d"/><stop offset="100%" stop-color="#991b1b"/></linearGradient></defs>`,
+  ...OPENCLAW_LOGO_PATHS.map((path) => `<path d="${path}" fill="url(#oc-btn-g)"/>`),
+  `</g>`,
+].join('');
+
+export function renderGatewayButton(): string {
+  return renderPresetButton('GATEWAY', GATEWAY_ICON_SVG, '#1a0f2e', '#c084fc');
+}
+
+function openClawControls(view: DeckView, session: SessionInfo): SessionDeckCell[] {
+  return [
+    settingOpenTile('model', view.settings, session.modelName),
+    { svg: renderGatewayButton(), action: { kind: 'open-gateway' } },
+    settingOpenTile('effort', view.settings),
+  ];
 }
 
 function settingOpenTile(key: SessionSetting['key'], settings: DeckView['settings'], fallbackModel?: string): SessionDeckCell {
@@ -1304,12 +1329,13 @@ function buildDetail(
       cells.push({ svg: renderInfoSlot('PERMIT?', 'answer in terminal', 'status', 'warning'), action: null });
     }
   } else if (processingState(sState)) {
-    if (sess?.agentType === 'openclaw' && hasControllerInput(sess)) {
-      // Keep the mic at the same content index while the preceding answer runs.
-      cells.push(settingOpenTile('model', view.settings, sess.modelName), settingOpenTile('effort', view.settings), voiceTile(view, sid, sess));
+    const gateway = !isObserved && sess?.agentType === 'openclaw';
+    if (gateway) {
+      cells.push(...openClawControls(view, sess));
+      if (hasControllerInput(sess)) cells.push(voiceTile(view, sid, sess));
     }
     const queued = sess?.queuedDirectives ?? 0;
-    cells.push({
+    if (!gateway || queued > 0) cells.push({
       svg: renderInfoSlot('RUNNING', queued > 0 ? `${queued} queued` : (tool || 'working'), 'activity', 'info'),
       action: null,
     });
@@ -1324,8 +1350,7 @@ function buildDetail(
   } else {
     // Real controls only: user-authored voice input and Gateway-native settings.
     if (!isObserved && sess?.agentType === 'openclaw') {
-      cells.push(settingOpenTile('model', view.settings, sess?.modelName));
-      cells.push(settingOpenTile('effort', view.settings));
+      cells.push(...openClawControls(view, sess));
     }
     if (hasControllerInput(sess)) cells.push(voiceTile(view, sid, sess));
     cells.push(nowTile(sess) ?? {

@@ -1547,17 +1547,21 @@ export class OpenClawAdapter extends EventEmitter implements AgentAdapter {
     };
   }
 
-  private async sendTrackedPrompt(text: string, sessionKey: string, id: string, thinking?: 'off' | 'low') {
-    for (const update of this.liveActivity.dispatch(sessionKey, id, text, Date.now())) {
-      this.emitAdapterEvent({ source: 'timeline', ...update });
-    }
+  private recordPromptForApme(text: string, sessionKey: string) {
     const ctx = this.buildApmeCtx(sessionKey);
     if (ctx) {
       this.clearIdleGapTimer(sessionKey);
       this.ingestApmeSpans(sessionKey, [openclawChatSendToSpan(ctx, text)]);
     }
+  }
+
+  private async sendTrackedPrompt(text: string, sessionKey: string, id: string) {
+    for (const update of this.liveActivity.dispatch(sessionKey, id, text, Date.now())) {
+      this.emitAdapterEvent({ source: 'timeline', ...update });
+    }
+    this.recordPromptForApme(text, sessionKey);
     try {
-      return await this.rpcCall('chat.send', { sessionKey, message: text, idempotencyKey: id, ...(thinking ? { thinking } : {}) });
+      return await this.rpcCall('chat.send', { sessionKey, message: text, idempotencyKey: id });
     } catch (error) {
       this.liveActivity.ingest('chat', { sessionKey, runId: id, state: 'error' }, Date.now());
       throw error;
@@ -1565,8 +1569,16 @@ export class OpenClawAdapter extends EventEmitter implements AgentAdapter {
   }
 
   /** Explicit personal voice route; acknowledgement is not inferred from enqueue. */
-  sendPersonalPrompt(text: string, sessionKey: string, idempotencyKey: string, thinking?: 'off' | 'low') {
-    return this.sendTrackedPrompt(text, sessionKey, idempotencyKey, thinking);
+  async sendPersonalPrompt(text: string, sessionKey: string, idempotencyKey: string, thinking?: 'off' | 'low') {
+    this.recordPromptForApme(text, sessionKey);
+    const startedAt = Date.now();
+    const ack = await this.rpcCall('chat.send', { sessionKey, message: text, idempotencyKey, ...(thinking ? { thinking } : {}) });
+    if (ack.runId) {
+      for (const update of this.liveActivity.recordVoicePrompt(sessionKey, ack.runId, text, startedAt)) {
+        this.emitAdapterEvent({ source: 'timeline', ...update });
+      }
+    }
+    return ack;
   }
 
   /**

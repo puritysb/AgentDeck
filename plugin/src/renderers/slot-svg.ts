@@ -1,4 +1,4 @@
-import { renderDotDeckSlot } from '@agentdeck/shared';
+import { renderDotDeckSlot, renderGatewayButton } from '@agentdeck/shared';
 /**
  * One keypad slot config → its key SVG. Pure: the animation frame, each
  * session's phase start, the stale flag and the focused detail state come in
@@ -9,6 +9,7 @@ import { renderUsagePairGauge, type State } from '@agentdeck/shared';
 import type { DeckLayout, SessionSlotConfig } from '../session-slot-manager.js';
 import {
   renderSessionSlot,
+  renderDetailInfo,
   renderEmptySlot,
   renderBackButton,
   renderNextPageButton,
@@ -50,6 +51,12 @@ export function renderSlotConfig(config: SessionSlotConfig, env: SlotRenderEnv):
 
     // INFO keeps the session identity visible while the deck shows its controls.
     case 'info':
+      if (config.session?.agentType === 'openclaw') {
+        const row = config.session;
+        const state = row.state?.startsWith('awaiting') && row.options?.length
+          ? row.state as State : env.detail.state;
+        return renderDetailInfo(row, state, config.subtitle, undefined, undefined, config.label);
+      }
       if (config.session) {
         return renderSessionReadout(
           config.session,
@@ -93,6 +100,7 @@ export function renderSlotConfig(config: SessionSlotConfig, env: SlotRenderEnv):
     case 'preset':
       if (config.preset) {
         const control = config.preset.localAction;
+        if (control === 'open_gateway') return renderGatewayButton();
         if (control === 'pick_model' || control === 'pick_effort' || control === 'reveal_session') {
           return renderStatusCard({ icon: control === 'pick_model' ? 'model' : control === 'pick_effort' ? 'mode' : 'open-app',
             label: config.preset.label, subtitle: config.preset.subtitle, tone: 'action' });

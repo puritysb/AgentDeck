@@ -20,6 +20,7 @@ export interface UlanziMessage {
 export interface UlanziApi {
   /** address/port are overridden by process.argv[2..] that Ulanzi Studio passes. */
   connect(uuid: string, port?: number, address?: string): void;
+  openUrl(url: string): void;
   onConnected(fn: (d: unknown) => void): UlanziApi;
   onClose(fn: () => void): UlanziApi;
   onError(fn: (e: string) => void): UlanziApi;

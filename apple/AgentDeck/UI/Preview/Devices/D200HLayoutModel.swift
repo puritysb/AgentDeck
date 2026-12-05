@@ -43,7 +43,7 @@
 // credits tile (the preview only draws credits for a known balance).
 // 2026-11-03: Node peer-receipt subtitles affect detail VOICE tiles only; the
 // Swift device previews consume list mode, whose geometry/content is unchanged.
-// SYNC-HASH shared/src/d200h-layout.ts 151dcda66fa8d89b6e3c8ccef3ceae40554df1e1
+// SYNC-HASH shared/src/d200h-layout.ts 658b7070f9cafffd381a8352a722c9f59dc0fb09
 // SYNC-HASH shared/src/session-utils.ts b0274ff249f2705cc7fce39752d74a46b25f6b87
 // SYNC-HASH shared/src/dot-deck.ts 2aa36a3fc11092ade2f29f2086eb796c823583c6
 // SYNC-HASH shared/src/session-labels.ts 1ded82007f125237d79393428adb101f9a62e93f
@@ -391,6 +391,7 @@ public enum D200HDeckAction: Equatable, Sendable {
     case command(type: String, payload: [String: String])
     /// Daemon down → open the companion app locally.
     case launch
+    case openGateway
     /// Open an agent-native setting picker (#463); `key` is "model" | "effort".
     case pickerOpen(key: String)
     /// Leave the picker, stay on the session.
@@ -765,14 +766,17 @@ public enum D200HLayoutModel {
                 cells.append(Cell(kind: .actionPreset, label: "MODEL",
                                   subtitle: model.isEmpty ? "choose" : formatModel(model, maxLen: 16),
                                   action: .pickerOpen(key: "model")))
+                cells.append(Cell(kind: .actionPreset, label: "GATEWAY", subtitle: nil, action: .openGateway))
                 cells.append(Cell(kind: .actionPreset, label: "THINKING", subtitle: "choose", action: .pickerOpen(key: "effort")))
             }
             if inputAvailable && (!isProcessing(sState) || agentType == "openclaw") {
                 cells.append(voiceCell(view: view, sid: sid))
             }
             if isProcessing(sState) {
-                cells.append(Cell(kind: .info(icon: "activity", tone: "info"), label: "RUNNING",
-                                  subtitle: (tool?.isEmpty == false ? tool : "working"), action: .none))
+                if agentType != "openclaw" || observed {
+                    cells.append(Cell(kind: .info(icon: "activity", tone: "info"), label: "RUNNING",
+                                      subtitle: (tool?.isEmpty == false ? tool : "working"), action: .none))
+                }
             } else {
                 cells.append(Cell(kind: .info(icon: "status", tone: "info"), label: "IDLE", subtitle: "no pending request", action: .none))
             }

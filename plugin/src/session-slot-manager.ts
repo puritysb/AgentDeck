@@ -143,29 +143,13 @@ function truncateStr(s: string, max: number): string {
   return s.length <= max ? s : s.slice(0, max - 1) + '\u2026';
 }
 
-import { OPENCLAW_LOGO_PATHS } from './renderers/agent-logos.js';
-
-const GATEWAY_ICON_SVG = [
-  `<rect x="30" y="16" width="84" height="64" rx="6" fill="none" stroke="#94a3b8" stroke-width="2"/>`,
-  `<line x1="30" y1="30" x2="114" y2="30" stroke="#94a3b8" stroke-width="1.5"/>`,
-  `<circle cx="40" cy="23" r="2.5" fill="#ef4444"/>`,
-  `<circle cx="48" cy="23" r="2.5" fill="#fbbf24"/>`,
-  `<circle cx="56" cy="23" r="2.5" fill="#4ade80"/>`,
-  `<g transform="translate(52,34) scale(1.65)" fill="#ff4d4d" fill-rule="evenodd" clip-rule="evenodd">`,
-  `<defs><linearGradient id="oc-btn-g" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#ff4d4d"/><stop offset="100%" stop-color="#991b1b"/></linearGradient></defs>`,
-  ...OPENCLAW_LOGO_PATHS.map((path) => `<path d="${path}" fill="url(#oc-btn-g)"/>`),
-  `</g>`,
-].join('');
-
 // OpenClaw preset definitions (iconSvg + action)
 // MODEL / THINKING open a picker of the Gateway's own values (#463); their
 // subtitles show the value in effect, in the Gateway's words.
 const OC_PRESET_DEFS: Array<Omit<PresetAction, 'iconSvg'> & { iconSvg?: string; dynamicIcon?: 'model' | 'effort' }> = [
   { label: 'MODEL', dynamicIcon: 'model', color: '#2d1f3d', textColor: '#e9d5ff', localAction: 'pick_model' },
-  { label: 'GATEWAY', iconSvg: GATEWAY_ICON_SVG, color: '#1a0f2e', textColor: '#c084fc', localAction: 'open_gateway' },
-  // Last: a processing row spends its first content key on the tool status, and
-  // the Gateway applies thinking to subsequent turns only, so this is the one
-  // a small deck drops mid-turn.
+  { label: 'GATEWAY', color: '#1a0f2e', textColor: '#c084fc', localAction: 'open_gateway' },
+  // The smallest layouts give VOICE this key while STOP occupies the last key.
   { label: 'THINKING', dynamicIcon: 'effort', color: '#2d1f3d', textColor: '#e9d5ff', localAction: 'pick_effort' },
 ];
 
@@ -1354,7 +1338,11 @@ export class SessionSlotManager {
     }
 
     if (slot === controls.info) {
-      return { type: 'info', session, label: session ? this.displayNameFor(session, INFO_READOUT_LABEL_CHARS) : 'Session' };
+      return {
+        type: 'info', session,
+        label: session ? this.displayNameFor(session, INFO_READOUT_LABEL_CHARS) : 'Session',
+        subtitle: isOpenClaw && isProcessing ? this._detailTool : undefined,
+      };
     }
 
     if (this._picker) return this.pickerSlot(slot, layout, controls);
@@ -1363,7 +1351,7 @@ export class SessionSlotManager {
       return { type: 'next-page', label: `${this._detailPage + 1}/${detailOptionPages}` };
     }
 
-    let contentIdx = contentSlots.indexOf(slot);
+    const contentIdx = contentSlots.indexOf(slot);
     if (contentIdx < 0) return { type: 'empty' };
 
     // Observed sessions get their own capability-aware content: gate
@@ -1390,20 +1378,14 @@ export class SessionSlotManager {
     }
 
     // PROCESSING: first content slot shows current tool/status before any presets.
-    if (isProcessing && contentIdx === 0) {
+    if (isProcessing && !isOpenClaw && contentIdx === 0) {
       return {
         type: 'status',
-        label: this._detailTool ?? (isOpenClaw ? 'ROUTING' : 'WORKING'),
+        label: this._detailTool ?? 'WORKING',
         subtitle: this._detailToolInput ? truncateStr(this._detailToolInput, 22) : 'running',
         icon: 'tool',
         tone: 'warning',
       };
-    }
-
-    if (isOpenClaw && isProcessing && hasControllerInput(session)
-      && contentIdx === Math.min(OC_PRESET_DEFS.length, contentSlots.length - 1)) {
-      return { type: 'preset', preset: buildVoicePreset(this._voiceState,
-        this._voiceDeliverySessionId === session?.id ? this._voiceDeliveryStatus : undefined, session) };
     }
 
     if (isProcessing && !isOpenClaw && contentIdx === 1) {
@@ -1416,12 +1398,17 @@ export class SessionSlotManager {
       return this.reviewBadgeSlotConfig(session) ?? { type: 'empty' };
     }
 
-    // OpenClaw presets (IDLE, or PROCESSING after the tool status tile)
-    if (isOpenClaw && !isAwaiting) {
-      const voiceIndex = Math.min(OC_PRESET_DEFS.length, contentSlots.length - 1);
-      const presetIdx = isProcessing ? contentIdx - (hasControllerInput(session) && contentIdx > voiceIndex ? 2 : 1) : contentIdx;
-      if (presetIdx >= 0 && presetIdx < OC_PRESET_DEFS.length) {
-        const def = OC_PRESET_DEFS[presetIdx];
+    // Keep controls in place across Gateway turns. The INFO key already carries
+    // the current tool or routing state. On a compact busy deck STOP stays armed.
+    if (isOpenClaw) {
+      const input = hasControllerInput(session);
+      const voiceIndex = isProcessing ? Math.min(OC_PRESET_DEFS.length, contentSlots.length - 1) : OC_PRESET_DEFS.length;
+      if (input && contentIdx === voiceIndex) {
+        return { type: 'preset', preset: buildVoicePreset(this._voiceState,
+          this._voiceDeliverySessionId === session?.id ? this._voiceDeliveryStatus : undefined, session) };
+      }
+      if (contentIdx < OC_PRESET_DEFS.length) {
+        const def = OC_PRESET_DEFS[contentIdx];
         const iconSvg = def.dynamicIcon === 'model'
           ? buildModelIcon(this._detailModelName, false)
           : def.dynamicIcon === 'effort' ? buildModelIcon(undefined, false) : (def.iconSvg ?? '');
@@ -1436,32 +1423,14 @@ export class SessionSlotManager {
         };
         return { type: 'preset', preset };
       }
+      const index = contentIdx - OC_PRESET_DEFS.length - (input ? 1 : 0);
+      return this.idleStatusCard(session, index, false, !isProcessing && this._detailState === State.IDLE);
     }
 
     if (!isOpenClaw && this._detailState === State.IDLE) {
       const input = hasControllerInput(session);
       if (input && contentIdx === 0) return { type: 'preset', preset: buildVoicePreset(this._voiceState, this._voiceDeliverySessionId === session?.id ? this._voiceDeliveryStatus : undefined, session) };
       return this.idleStatusCard(session, contentIdx - (input ? 1 : 0));
-    }
-
-    // OpenClaw already surfaces MODEL as an actionable preset, and PROCESSING
-    // (both agents) already renders the model status tile at content slot 1, so
-    // exclude the model card here to avoid showing MODEL twice.
-    if (isOpenClaw && this._detailState === State.IDLE) {
-      const index = contentIdx - OC_PRESET_DEFS.length;
-      const input = hasControllerInput(session);
-      if (input && index === 0) {
-        return { type: 'preset', preset: buildVoicePreset(this._voiceState,
-          this._voiceDeliverySessionId === session?.id ? this._voiceDeliveryStatus : undefined, session) };
-      }
-      return this.idleStatusCard(session, index - (input ? 1 : 0), false);
-    }
-
-    // PROCESSING already shows the live tool/status tile at content slot 0, so
-    // the reused idleStatusCard helper must not emit its hardcoded READY/idle
-    // card here — otherwise a busy session shows a contradictory "idle" tile.
-    if (isProcessing && isOpenClaw) {
-      return this.idleStatusCard(session, contentIdx - 1 - OC_PRESET_DEFS.length, false, false);
     }
 
     if (isProcessing && !isOpenClaw) {

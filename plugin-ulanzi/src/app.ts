@@ -21,7 +21,7 @@ import { nextZaiPairMode, isZaiPairMode, type ZaiPairMode } from '@agentdeck/sha
  *   key press → cell action → view change and/or daemon command
  */
 import {
-  buildSessionDeck, type DeckView, RECONNECT_BACKOFF_MS,
+  buildSessionDeck, type DeckView, RECONNECT_BACKOFF_MS, OPENCLAW_GATEWAY_PORT,
   VoicePttHold, voiceCommandForAction,
 } from '@agentdeck/shared';
 import {
@@ -571,6 +571,9 @@ function onPress(m: UlanziMessage): void {
   const action = deckFor(0, false).get(inst.key)?.action;
   if (!action) { dlog(TAG, `press ${inst.key} (inert)`); return; }
   switch (action.kind) {
+    case 'open-gateway':
+      $UD.openUrl(`http://127.0.0.1:${OPENCLAW_GATEWAY_PORT}`);
+      break;
     case 'locate':
       void locateSelectedSession();
       break;

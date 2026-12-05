@@ -22,7 +22,7 @@ export function gatewayMessageText(content: unknown): string {
 }
 interface Run {
   sessionKey: string; runId?: string; startedAt: number; prompt?: string;
-  response: string; closed: boolean; responseEmitted: boolean; automated: boolean;
+  response: string; closed: boolean; localVoiceOnly?: boolean; responseEmitted: boolean; automated: boolean;
   /** Completed tool calls of this run, folded into ONE timeline row. */
   toolRows?: string[]; toolDetails?: ToolDetail[]; toolRowTs?: number; toolRowStart?: number;
 }
@@ -82,7 +82,7 @@ export class GatewayLiveActivity {
   private runs = new Map<string, Run>();
   private tools = new Map<string, Tool>();
   private messages = new Map<string, boolean>();
-  get busy(): boolean { return [...this.runs.values()].some(r => !r.closed); }
+  get busy(): boolean { return [...this.runs.values()].some(r => !r.closed && !r.localVoiceOnly); }
   reset(): void { this.runs.clear(); this.tools.clear(); this.messages.clear(); }
   private bounded<K,V>(map: Map<K,V>, max: number): void {
     while (map.size > max) map.delete(map.keys().next().value!);
@@ -97,6 +97,21 @@ export class GatewayLiveActivity {
   dispatch(sessionKey: string, runId: string, prompt: string, now: number): GatewayLiveUpdate[] {
     this.ingest('chat', { sessionKey, runId, state: 'status' }, now);
     return this.ingest('session.message', { sessionKey, runId, message: { role: 'user', content: prompt } }, now);
+  }
+  /** Voice owns a bounded activity lease while the Gateway is silent. Attach the
+   * prompt to the acknowledged run, including when the final arrived first. */
+  recordVoicePrompt(sessionKey: string, runId: string, prompt: string, startedAt: number): GatewayLiveUpdate[] {
+    const key = `run:${runId}`;
+    const existing = this.runs.get(key);
+    if (!existing) {
+      const updates = this.dispatch(sessionKey, runId, prompt, startedAt);
+      const run = this.runs.get(key);
+      if (run) run.localVoiceOnly = true;
+      return updates;
+    }
+    if (existing.prompt || existing.sessionKey !== sessionKey) return [];
+    existing.prompt = prompt;
+    return [{ entry: this.row(existing, 'chat_start', startedAt, prompt, prompt) }];
   }
   ingest(event: string, payload: unknown, now: number): GatewayLiveUpdate[] {
     now = Math.trunc(now);
@@ -155,6 +170,7 @@ export class GatewayLiveActivity {
         automated: sessionKey.includes(':cron:') || sessionKey.includes(':heartbeat') };
       this.runs.set(key, run); this.bounded(this.runs, GATEWAY_LIVE_RULES.maxRuns);
     }
+    if (active || terminal) run.localVoiceOnly = false;
     // Late/replayed lifecycle and tools cannot resurrect a completed run.
     if (run.closed && !terminal && !assistant && !(isTool && phase === 'result')) return out;
     if (isUser) {
