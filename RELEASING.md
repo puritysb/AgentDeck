@@ -139,6 +139,18 @@ the App Store archive checks with a local verification signature. The validation
 Mac had external displays only. Physical notch placement still needs a MacBook
 check.
 
+#### Notch mode in the next macOS introduction
+
+Open the next macOS web introduction with the
+[12-second notch sequence](apple/appstore-submission/APP_PREVIEW_STORYBOARD.md#notch-mode-for-the-next-macos-release).
+Use the same sequence as a short community clip. It follows one waiting
+session from the notch back to the iTerm2 tab where it started. The
+[localized What's New draft](docs/appstore-metadata-draft.md#prepared-text-for-the-next-macos-update)
+covers the setting, supported tab navigation and the menu-bar option.
+
+The sequence needs a fresh take on a MacBook with a built-in notch. The
+November 29 web draft below records the earlier Dashboard approval story.
+
 ### Next release scope and introduction storyboard (2026-11-29 draft)
 
 Compare each channel with its last delivered artifact. The

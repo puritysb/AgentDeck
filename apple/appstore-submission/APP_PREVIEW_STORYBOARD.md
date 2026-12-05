@@ -5,6 +5,34 @@ They have not been uploaded or approved for a Store release. The older September
 1.5.0 captures and their delivery record remain in git history and
 [the 1.5.0 record](macos-1.5.0.md).
 
+## Notch mode for the next macOS release
+
+Use this 12-second opening in the web introduction. It also works as a
+standalone community clip. Capture on a MacBook with a built-in notch using the
+signed macOS candidate, its built-in daemon and a fictional local Claude Code
+session in iTerm2 3.7 or later. Enable **Show session status at the notch** and
+use the updated local hook to identify the original tab.
+
+| Time | Shot | Caption (EN / KO) |
+| --- | --- | --- |
+| 00–03 | With another app in front, show the summary below the notch as the demo session starts waiting for a response. Frame the top of the screen tightly enough to read the waiting count. | See when an agent needs you. / 에이전트가 응답을 기다리면 노치 아래에 표시됩니다. |
+| 03–07 | Click the summary. Hold on the waiting demo session at the top of the list and show its **Go to session** action. | Find the session that’s waiting. / 응답을 기다리는 세션부터 확인하세요. |
+| 07–12 | Click **Go to session**. In the same take, widen the framing as the existing iTerm2 tab comes forward. Hold on the matching demo session and its pending prompt. | Go straight back to the iTerm2 tab. / 작업하던 iTerm2 탭으로 바로 돌아가세요. |
+
+Review the muted cut at mobile width. The wait should be legible within three
+seconds. Keep the session label visible through the transition so viewers can
+follow the same session. Retain the original take and record the build and
+iTerm2 version before adding a new media manifest entry.
+
+For the Mac App Store preview, use AgentDeck screen capture of the expanded
+panel. Secondary-click the waiting session, choose **View in Dashboard** and
+end on the matching session in the Dashboard. The web and community clip can
+show the iTerm2 handoff. See
+[App Review Guideline 2.3.4](https://developer.apple.com/app-store/review/guidelines/#accurate-metadata).
+
+This is a storyboard for a new capture. The existing preview assets still
+contain the previously recorded overviews below.
+
 ## November 2, 2026 platform overviews
 
 Frozen app source `4100e0ca` passed the complete local integration gate before
