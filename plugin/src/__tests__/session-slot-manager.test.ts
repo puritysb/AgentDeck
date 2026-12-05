@@ -237,7 +237,7 @@ describe('SessionSlotManager detail layout', () => {
     });
     expect(manager.getSlotConfig(5, SD_PLUS_LAYOUT)).toMatchObject({
       type: 'preset',
-      preset: { label: 'THINKING' },
+      preset: { label: 'VOICE', localAction: 'voice_ptt' },
     });
   });
 

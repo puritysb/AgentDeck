@@ -634,6 +634,11 @@ export function renderQuietSlot(): string {
   return svgFrame('#0a0a0a', '');
 }
 
+/** Fit a label to the physical key, preserving larger type for short actions. */
+function keyTextSize(text: string, preferred: number): number {
+  return Math.min(preferred, Math.floor(125 / Math.max(1, optionTextPx(text, 1))));
+}
+
 export function renderStatusCard(config: StatusCardConfig): string {
   const colors = toneColors(config.tone);
   const fontFam = 'Inter, -apple-system, system-ui, Helvetica Neue, sans-serif';
@@ -648,9 +653,9 @@ export function renderStatusCard(config: StatusCardConfig): string {
   const elements = [
     `<rect x="25" y="18" width="94" height="58" rx="14" fill="${colors.panel}" opacity="0.68" stroke="${colors.accent}" stroke-width="1.2" stroke-opacity="0.28"/>`,
     renderGlyphIcon(config.icon, colors.icon, colors.accent, 72, 43, 0.94),
-    `<text x="72" y="${subtitle ? 94 : 103}" text-anchor="middle" font-family="${fontFam}" font-size="${label.length > 11 ? '14' : '16'}" font-weight="800" fill="${colors.text}">${escXml(label)}</text>`,
-    subtitle ? `<text x="72" y="112" text-anchor="middle" font-family="${fontFam}" font-size="11" font-weight="650" fill="${colors.sub}" opacity="0.86">${escXml(subtitle)}</text>` : '',
-    detail ? `<text x="72" y="127" text-anchor="middle" font-family="${fontFam}" font-size="9" font-weight="600" fill="${colors.sub}" opacity="0.52">${escXml(detail)}</text>` : '',
+    `<text x="72" y="${subtitle ? 101 : 108}" text-anchor="middle" font-family="${fontFam}" font-size="${keyTextSize(label, 24)}" font-weight="800" fill="${colors.text}">${escXml(label)}</text>`,
+    subtitle ? `<text x="72" y="${detail ? 117 : 125}" text-anchor="middle" font-family="${fontFam}" font-size="${keyTextSize(subtitle, 18)}" font-weight="650" fill="${colors.text}">${escXml(subtitle)}</text>` : '',
+    detail ? `<text x="72" y="132" text-anchor="middle" font-family="${fontFam}" font-size="11" font-weight="600" fill="${colors.sub}" opacity="0.52">${escXml(detail)}</text>` : '',
   ].join('');
   return svgFrame(colors.bg, elements);
 }
@@ -892,8 +897,8 @@ export function renderPresetButton(label: string, iconSvg: string, color: string
   if (loading) {
     return svgFrame(color, iconSvg + `<text x="72" y="103" text-anchor="middle" font-family="${fontFam}" font-size="13" font-weight="800" fill="${textColor}">SWITCHING</text>`);
   }
-  const labelEl = `<text x="72" y="100" text-anchor="middle" font-family="${fontFam}" font-size="${DEVICE_CONTROLLER_RULES.key.optionFont}" font-weight="800" fill="${textColor}">${escXml(label)}</text>`;
-  const subEl = subtitle ? `<text x="72" y="118" text-anchor="middle" font-family="${fontFam}" font-size="11" font-weight="650" fill="${textColor}" opacity="0.7">${escXml(truncate(subtitle, 14))}</text>` : '';
+  const labelEl = `<text x="72" y="100" text-anchor="middle" font-family="${fontFam}" font-size="${keyTextSize(label, 26)}" font-weight="800" fill="${textColor}">${escXml(label)}</text>`;
+  const subEl = subtitle ? `<text x="72" y="125" text-anchor="middle" font-family="${fontFam}" font-size="${keyTextSize(subtitle, 18)}" font-weight="650" fill="#f1f5f9">${escXml(subtitle)}</text>` : '';
   return svgFrame(color, iconSvg + labelEl + subEl);
 }
 

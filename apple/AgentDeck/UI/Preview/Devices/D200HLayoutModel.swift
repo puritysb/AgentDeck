@@ -43,7 +43,7 @@
 // credits tile (the preview only draws credits for a known balance).
 // 2026-11-03: Node peer-receipt subtitles affect detail VOICE tiles only; the
 // Swift device previews consume list mode, whose geometry/content is unchanged.
-// SYNC-HASH shared/src/d200h-layout.ts dd608fc707665b3943addb72ba404776176d4376
+// SYNC-HASH shared/src/d200h-layout.ts 151dcda66fa8d89b6e3c8ccef3ceae40554df1e1
 // SYNC-HASH shared/src/session-utils.ts b0274ff249f2705cc7fce39752d74a46b25f6b87
 // SYNC-HASH shared/src/dot-deck.ts 2aa36a3fc11092ade2f29f2086eb796c823583c6
 // SYNC-HASH shared/src/session-labels.ts 1ded82007f125237d79393428adb101f9a62e93f
@@ -760,24 +760,22 @@ public enum D200HLayoutModel {
                 // Awaiting but no real options — don't fabricate Allow/Deny.
                 cells.append(Cell(kind: .info(icon: "status", tone: "warning"), label: "PERMIT?", subtitle: "answer in terminal", action: .none))
             }
-        } else if isProcessing(sState) {
-            // PROCESSING is deliberately live-status only (RUNNING) — no queued
-            // task tiles. The TS engine removed its COMMIT-at-completion pre-queue
-            // tile so users can't mistake a future directive for the agent's
-            // current work; this mirror never modeled that tile (nor the inert
-            // review badge), so it is already at parity. STOP is added by the
-            // shared last-slot logic above.
-            cells.append(Cell(kind: .info(icon: "activity", tone: "info"), label: "RUNNING", subtitle: (tool?.isEmpty == false ? tool : "working"), action: .none))
         } else {
-            // Native settings and explicit user input replace canned task prompts.
             if agentType == "openclaw" && !observed {
                 cells.append(Cell(kind: .actionPreset, label: "MODEL",
                                   subtitle: model.isEmpty ? "choose" : formatModel(model, maxLen: 16),
                                   action: .pickerOpen(key: "model")))
                 cells.append(Cell(kind: .actionPreset, label: "THINKING", subtitle: "choose", action: .pickerOpen(key: "effort")))
             }
-            if inputAvailable { cells.append(voiceCell(view: view, sid: sid)) }
-            cells.append(Cell(kind: .info(icon: "status", tone: "info"), label: "IDLE", subtitle: "no pending request", action: .none))
+            if inputAvailable && (!isProcessing(sState) || agentType == "openclaw") {
+                cells.append(voiceCell(view: view, sid: sid))
+            }
+            if isProcessing(sState) {
+                cells.append(Cell(kind: .info(icon: "activity", tone: "info"), label: "RUNNING",
+                                  subtitle: (tool?.isEmpty == false ? tool : "working"), action: .none))
+            } else {
+                cells.append(Cell(kind: .info(icon: "status", tone: "info"), label: "IDLE", subtitle: "no pending request", action: .none))
+            }
         }
 
         // Paginate cells into content slots; reserve last content slot for MORE.

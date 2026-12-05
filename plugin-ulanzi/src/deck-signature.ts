@@ -30,7 +30,7 @@ export function deckSignature(ev: Record<string, unknown>): string {
   //    deck keeps offering the first — whose indices now mean something else.
   const sessions = ((ev.allSessions as Array<Record<string, unknown>>) ?? [])
     .map((s) => `${s.id}:${s.state ?? ''}:${s.currentTool ?? ''}:${s.modelName ?? ''}`
-      + `:${JSON.stringify([s.projectName, s.displayName, s.effortLevel, s.permissionMode, s.activity, s.goal, s.contextPercent, s.subagents, s.backgroundTaskCount, s.backgroundStandbyCount])}`
+      + `:${JSON.stringify([s.voiceInputRoute, s.controllerInput, s.controllerAnswerable, s.alive, s.projectName, s.displayName, s.effortLevel, s.permissionMode, s.activity, s.goal, s.contextPercent, s.subagents, s.backgroundTaskCount, s.backgroundStandbyCount])}`
       + `:${s.reviewStatus ?? ''}:${s.reviewRisk ?? ''}:${s.reviewFindings ?? ''}`
       + `:${s.liveAnswerable ?? ''}:${s.question ?? ''}:${s.promptType ?? ''}`
       + `:${s.askGroupIndex ?? ''}`
@@ -65,7 +65,7 @@ export function deckViewSignature(
   positions: string[],
   contexts: string[] = [],
 ): string {
-  return JSON.stringify([view.mode, view.openSessionId, view.page ?? 0, view.picker ?? '', view.settings ?? null,
+  return JSON.stringify([view.mode, view.openSessionId, view.canReveal, view.revealStatus, view.page ?? 0, view.picker ?? '', view.settings ?? null,
     view.voiceState ?? 'idle', view.voiceDeliveryStatus ?? null, view.voiceDeliverySessionId ?? null, view.claudeWeeklyMode ?? 'both', view.zaiPairMode ?? 'both', [...positions].sort(),
     view.sessionOrder ?? null, [...contexts].sort()]) + deckSignature(ev);
 }

@@ -74,6 +74,12 @@ export function initSessionSlots(
   callback: (action: ReturnType<typeof manager.handleSlotPress>) => void,
 ): void {
   onSlotAction = callback;
+  setInterval(() => {
+    if (daemonConnected && manager.idleReturnDue()) {
+      dlog('SesSlot', 'idle detail returned to list');
+      callback({ action: 'exit-detail' });
+    }
+  }, 1000).unref();
 }
 
 export function updateSessionSlotSessions(sessions: SessionInfo[], dot?: import('@agentdeck/shared').DotDeckSnapshot | null): void {
@@ -368,6 +374,7 @@ export class SessionSlotButtonAction extends SingletonAction {
       return;
     }
 
+    manager.idleReturn.reset();
     const result = manager.handleSlotPress(slot, layout);
     dlog('SesSlot', `keyDown: slot=${slot} action=${result.action}`);
 

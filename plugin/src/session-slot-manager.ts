@@ -1,4 +1,4 @@
-import { voiceDeliveryPresentation, type VoiceDeliveryStatus } from '@agentdeck/shared';
+import { DeckIdleReturn, buildVoicePreset, type VoiceDeliveryStatus } from '@agentdeck/shared';
 import { hasControllerInput, OPENCODE_PERMISSION_CHOICES } from '@agentdeck/shared';
 import { retainSessionDisplayNames } from '@agentdeck/shared';
 import { dotDeckReservedKeys, type DotDeckSnapshot } from '@agentdeck/shared';
@@ -174,57 +174,6 @@ const OC_PRESET_DEFS: Array<Omit<PresetAction, 'iconSvg'> & { iconSvg?: string; 
 // same pipeline as the ESP32 boards' PTT keys, minus the board.
 export type SlotVoiceState = 'idle' | 'recording' | 'transcribing' | 'error';
 
-function voiceMicIcon(stroke: string, filled: boolean): string {
-  return [
-    `<rect x="62" y="16" width="20" height="34" rx="10" fill="${filled ? stroke : 'none'}" ${filled ? 'opacity="0.9" ' : ''}stroke="${stroke}" stroke-width="2.5"/>`,
-    `<path d="M52 42a20 20 0 0 0 40 0" fill="none" stroke="${stroke}" stroke-width="2.5" stroke-linecap="round"/>`,
-    `<line x1="72" y1="62" x2="72" y2="72" stroke="${stroke}" stroke-width="2.5" stroke-linecap="round"/>`,
-    `<line x1="60" y1="72" x2="84" y2="72" stroke="${stroke}" stroke-width="2.5" stroke-linecap="round"/>`,
-  ].join('');
-}
-
-/** Build the VOICE hold-to-talk preset styled for the current capture state. */
-function buildVoicePreset(state: SlotVoiceState, delivery?: VoiceDeliveryStatus, session?: SessionInfo): PresetAction {
-  const observedClaude = session?.controlMode === 'observed' && session.agentType === 'claude-code';
-  const route = observedClaude ? session.voiceInputRoute : undefined;
-  const label = route === 'peer-first' ? 'PEER VOICE' : 'VOICE';
-  const idleHint = route === 'peer-first' ? 'inbox first'
-    : route === 'terminal' ? 'to terminal'
-    : route === 'turn-end' ? 'at turn end'
-    : observedClaude ? 'may use inbox' : 'hold to talk';
-  const receipt = state === 'idle' ? voiceDeliveryPresentation(delivery) : undefined;
-  if (receipt) {
-    const color = receipt.tone === 'awaiting' ? UI.attn : receipt.tone === 'error' ? UI.error : UI.cyan;
-    return {label,iconSvg:voiceMicIcon(color,false),color:UI.popupBgDark,textColor:color,subtitle:receipt.label,localAction:'voice_ptt'};
-  }
-  switch (state) {
-    case 'recording':
-      return {
-        label, iconSvg: voiceMicIcon(UI.error, true),
-        color: UI.popupBgDark, textColor: UI.error, subtitle: '● listening',
-        localAction: 'voice_ptt',
-      };
-    case 'transcribing':
-      return {
-        label, iconSvg: voiceMicIcon(UI.cyan, false),
-        color: UI.popupBgDark, textColor: UI.cyan, subtitle: 'transcribing…',
-        localAction: 'voice_ptt',
-      };
-    case 'error':
-      return {
-        label, iconSvg: voiceMicIcon(UI.error, false),
-        color: UI.popupBgDark, textColor: UI.error, subtitle: 'no speech',
-        localAction: 'voice_ptt',
-      };
-    default:
-      return {
-        label, iconSvg: voiceMicIcon(UI.cyan, false),
-        color: UI.popupBgDark, textColor: UI.cyan, subtitle: idleHint,
-        localAction: 'voice_ptt',
-      };
-  }
-}
-
 // OpenCode observed idle: the observer plugin injects immediately via the
 // in-process SDK — same semantics as managed idle presets.
 
@@ -347,6 +296,13 @@ export class SessionSlotManager {
    *  tag whole by shortening the name. Never mutates the original. */
   displayNameFor(session: SessionInfo, maxChars?: number): string {
     return sessionLabelText(this._labels.get(session.id), maxChars) ?? session.projectName;
+  }
+  readonly idleReturn = new DeckIdleReturn();
+  idleReturnDue(): boolean {
+    const row = this.getFocusedSession();
+    return this.idleReturn.due(this._view === 'detail' ? row : undefined, this._detailState,
+      !!this._picker || this._voiceState !== 'idle' || !!this._detailOptions.length
+      || (this._voiceDeliverySessionId === row?.id && this._voiceDeliveryStatus === 'held') || this.isReviewRunning(row));
   }
   get detailState(): State { return this._detailState; }
   get detailOptions(): PromptOption[] { return this._detailOptions; }
@@ -675,6 +631,7 @@ export class SessionSlotManager {
   // ---- View transitions ----
 
   enterDetailView(sessionId: string): void {
+    this.idleReturn.reset();
     this.revealStatus = undefined;
     this._focusedSessionId = sessionId;
     this._view = 'detail';
@@ -1443,6 +1400,12 @@ export class SessionSlotManager {
       };
     }
 
+    if (isOpenClaw && isProcessing && hasControllerInput(session)
+      && contentIdx === Math.min(OC_PRESET_DEFS.length, contentSlots.length - 1)) {
+      return { type: 'preset', preset: buildVoicePreset(this._voiceState,
+        this._voiceDeliverySessionId === session?.id ? this._voiceDeliveryStatus : undefined, session) };
+    }
+
     if (isProcessing && !isOpenClaw && contentIdx === 1) {
       return this.modelStatusCard(session) ?? { type: 'empty' };
     }
@@ -1455,7 +1418,8 @@ export class SessionSlotManager {
 
     // OpenClaw presets (IDLE, or PROCESSING after the tool status tile)
     if (isOpenClaw && !isAwaiting) {
-      const presetIdx = isProcessing ? contentIdx - 1 : contentIdx;
+      const voiceIndex = Math.min(OC_PRESET_DEFS.length, contentSlots.length - 1);
+      const presetIdx = isProcessing ? contentIdx - (hasControllerInput(session) && contentIdx > voiceIndex ? 2 : 1) : contentIdx;
       if (presetIdx >= 0 && presetIdx < OC_PRESET_DEFS.length) {
         const def = OC_PRESET_DEFS[presetIdx];
         const iconSvg = def.dynamicIcon === 'model'

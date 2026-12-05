@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { describe, it, expect, vi } from 'vitest';
-import { startPersonalVoiceTurn, personalVoicePrompt, completedVoiceSummary } from '../personal-voice-turn.js';
+import { DeckVoiceQueue, startGatewayVoiceTurn, startPersonalVoiceTurn, personalVoicePrompt, completedVoiceSummary } from '../personal-voice-turn.js';
 
 class Gateway extends EventEmitter {
   sendPersonalPrompt = vi.fn(async (_text: string, _key: string, _id: string) => ({runId:'mine'}));
@@ -144,4 +144,29 @@ describe('personal speech readiness', () => {
     await expect(turn.completion).rejects.toThrow('openclaw_aborted');
     await expect(turn.speech).rejects.toThrow('openclaw_aborted');
   });
+});
+
+it('serializes two deck dictations through playback and survives a failed turn', async () => {
+  const gateway = new Gateway();
+  gateway.sendPersonalPrompt.mockImplementation(async (_text, _key, id) => ({ runId: 'ack-' + id }));
+  const queue = new DeckVoiceQueue();
+  const played: string[] = [];
+  const key = 'agent:work:dashboard:deck';
+  const dictate = (id: string) => queue.enqueue(async () => {
+    const turn = await startGatewayVoiceTurn(gateway, 'dictation ' + id, key, id);
+    played.push(await turn.completion);
+  });
+  const first = dictate('a');
+  const second = dictate('b');
+  await vi.waitFor(() => expect(gateway.sendPersonalPrompt).toHaveBeenCalledTimes(1));
+  gateway.chat('ack-b', key, 'final', 'unrelated');
+  gateway.chat('ack-a', key, 'final', 'first answer');
+  await first;
+  await vi.waitFor(() => expect(gateway.sendPersonalPrompt).toHaveBeenCalledWith('dictation b', key, 'b'));
+  gateway.chat('ack-b', key, 'final', 'second answer');
+  await second;
+  expect(played).toEqual(['first answer', 'second answer']);
+  await expect(queue.enqueue(async () => { throw new Error('offline'); })).rejects.toThrow('offline');
+  await queue.enqueue(async () => { played.push('recovered'); });
+  expect(played.at(-1)).toBe('recovered');
 });

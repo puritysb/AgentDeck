@@ -9586,6 +9586,31 @@ final class DaemonServer {
             broadcastVoiceState("idle", text: text)
             return
         }
+        if sessionId == "openclaw-gateway" {
+            guard let gatewayAdapter else {
+                broadcastVoiceState("error", error: "gateway_unavailable", sessionId: sessionId)
+                return
+            }
+            broadcastVoiceState("idle", text: text, sessionId: sessionId)
+            Task {
+                await gatewayAdapter.enqueueDeckVoice(text) { [weak self] result in
+                    Task { @DaemonActor in
+                        guard let self, self.gatewayAdapter === gatewayAdapter else { return }
+                        switch result {
+                        case .success(let answer):
+                            let spoken = Self.spokenDigest(answer)
+                            guard !spoken.isEmpty else { return }
+                            await MainActor.run { self.pttVoice?.speakReply(spoken) }
+                        case .failure(let error):
+                            if !self.pttBusy {
+                                self.broadcastVoiceState("error", error: String(describing: error), sessionId: sessionId)
+                            }
+                        }
+                    }
+                }
+            }
+            return
+        }
         // Say where the prompt went, in the Node daemon's shape — a dictation
         // that reached no session used to log exactly like one that did (#541).
         DaemonLogger.shared.info(promptDelivery(for: sessionId)

@@ -92,6 +92,11 @@ export function renderSlotConfig(config: SessionSlotConfig, env: SlotRenderEnv):
 
     case 'preset':
       if (config.preset) {
+        const control = config.preset.localAction;
+        if (control === 'pick_model' || control === 'pick_effort' || control === 'reveal_session') {
+          return renderStatusCard({ icon: control === 'pick_model' ? 'model' : control === 'pick_effort' ? 'mode' : 'open-app',
+            label: config.preset.label, subtitle: config.preset.subtitle, tone: 'action' });
+        }
         return renderPresetButton(config.preset.label, config.preset.iconSvg, config.preset.color, config.preset.textColor, config.preset.subtitle, config.preset.loading);
       }
       return renderEmptySlot();

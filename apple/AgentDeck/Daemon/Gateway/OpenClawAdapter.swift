@@ -164,6 +164,23 @@ actor OpenClawAdapter {
         let scopes: [String]
     }
 
+    private struct DeckDictation {
+        let id = UUID().uuidString
+        let key: String
+        let text: String
+        let finished: @Sendable (Result<String, DeckVoiceError>) -> Void
+    }
+
+    enum DeckVoiceError: Error { case offline, sendFailed, timedOut, emptyReply, interrupted }
+    private var deckVoiceQueue: [DeckDictation] = []
+    private var deckVoiceRun: String?
+    private struct VoiceChatSnapshot {
+        var text = ""
+        var terminal: String?
+    }
+    private var deckVoiceSnapshots: [String: VoiceChatSnapshot] = [:]
+    private var deckVoiceTimeout: Task<Void, Never>?
+
     private var wsTask: URLSessionWebSocketTask?
     private var reconnectTask: Task<Void, Never>?
     private var sessionsPollTask: Task<Void, Never>?
@@ -384,6 +401,7 @@ actor OpenClawAdapter {
         wsTask = nil
         let wasConnected = isConnected
         isConnected = false
+        cancelDeckVoice()
         sessionsSubscribed = false
         liveActivity.reset()
         liveSubscriptions.removeAll()
@@ -569,6 +587,7 @@ actor OpenClawAdapter {
             DaemonLogger.shared.debug("OpenClaw", "Challenge nonce: \(String(nonce.prefix(8)))...")
             sendConnectRequest(nonce: nonce)
         case ADGatewayEventName.chat.rawValue:
+            noteDeckVoice(payload)
             if let runId = payload["runId"] as? String, !runId.isEmpty {
                 currentRunId = runId
             }
@@ -941,6 +960,7 @@ actor OpenClawAdapter {
             clearPendingRPCs(for: current, reason: "Socket disconnected (shutdown event)")
         }
         isConnected = false
+        cancelDeckVoice()
         wsTask = nil
         catalogGeneration += 1
         catalogRetryTask?.cancel()
@@ -1162,6 +1182,79 @@ actor OpenClawAdapter {
 
     func sendRPC(method: String, params: [String: Any]) {
         sendRPC(method: method, params: params, continuation: nil)
+    }
+
+    /// Capture the selected conversation before another Gateway event can change it.
+    func enqueueDeckVoice(_ text: String, finished: @escaping @Sendable (Result<String, DeckVoiceError>) -> Void) {
+        guard isConnected, let key = steeringSessionKey else { finished(.failure(.offline)); return }
+        deckVoiceQueue.append(DeckDictation(key: key, text: text, finished: finished))
+        if deckVoiceQueue.count == 1 { startDeckVoice() }
+    }
+
+    private func startDeckVoice() {
+        guard let turn = deckVoiceQueue.first else { return }
+        deckVoiceTimeout = Task {
+            try? await Task.sleep(for: .seconds(600))
+            guard !Task.isCancelled, deckVoiceQueue.first?.id == turn.id else { return }
+            finishDeckVoice(.failure(.timedOut))
+        }
+        Task {
+            guard deckVoiceQueue.first?.id == turn.id else { return }
+            let ack = await rpcRequest(method: "chat.send", params: [
+                "sessionKey": turn.key, "message": turn.text, "idempotencyKey": turn.id,
+            ])
+            guard deckVoiceQueue.first?.id == turn.id else { return }
+            guard ack.ok, let run = ack.payload?["runId"] as? String, !run.isEmpty else {
+                finishDeckVoice(.failure(.sendFailed))
+                return
+            }
+            deckVoiceRun = run
+            consumeDeckVoiceFinal()
+        }
+    }
+
+    private func noteDeckVoice(_ payload: [String: Any]) {
+        guard let turn = deckVoiceQueue.first, payload["sessionKey"] as? String == turn.key,
+              let run = payload["runId"] as? String, !run.isEmpty,
+              deckVoiceRun == nil || deckVoiceRun == run else { return }
+        var snapshot = deckVoiceSnapshots[run] ?? VoiceChatSnapshot()
+        if let text = Self.extractMessageText(payload) ?? (payload["response"] as? String), !text.isEmpty {
+            snapshot.text = String(text.prefix(16000))
+        }
+        if let state = payload["state"] as? String, ["final", "error", "aborted"].contains(state) {
+            snapshot.terminal = state
+        }
+        // An immediate final can precede the chat.send acknowledgement.
+        if deckVoiceSnapshots.count >= 16, deckVoiceSnapshots[run] == nil, let old = deckVoiceSnapshots.keys.first {
+            deckVoiceSnapshots.removeValue(forKey: old)
+        }
+        deckVoiceSnapshots[run] = snapshot
+        consumeDeckVoiceFinal()
+    }
+
+    private func consumeDeckVoiceFinal() {
+        guard let run = deckVoiceRun, let snapshot = deckVoiceSnapshots[run],
+              let state = snapshot.terminal else { return }
+        guard state == "final" else { finishDeckVoice(.failure(.interrupted)); return }
+        if snapshot.text.isEmpty { finishDeckVoice(.failure(.emptyReply)) }
+        else { finishDeckVoice(.success(snapshot.text)) }
+    }
+
+    private func finishDeckVoice(_ result: Result<String, DeckVoiceError>) {
+        deckVoiceTimeout?.cancel()
+        deckVoiceRun = nil
+        deckVoiceSnapshots.removeAll()
+        deckVoiceQueue.removeFirst().finished(result)
+        startDeckVoice()
+    }
+
+    private func cancelDeckVoice() {
+        deckVoiceTimeout?.cancel()
+        deckVoiceRun = nil
+        deckVoiceSnapshots.removeAll()
+        let queued = deckVoiceQueue
+        deckVoiceQueue.removeAll()
+        for turn in queued { turn.finished(.failure(.offline)) }
     }
 
     // MARK: - Pending exec approval
