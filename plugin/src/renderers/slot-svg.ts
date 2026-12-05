@@ -48,8 +48,7 @@ export function renderSlotConfig(config: SessionSlotConfig, env: SlotRenderEnv):
     case 'back':
       return renderBackButton();
 
-    // INFO is a pure readout (which session am I steering) — render it flat and
-    // non-interactive so it doesn't masquerade as a pressable control.
+    // INFO keeps the session identity visible while the deck shows its controls.
     case 'info':
       if (config.session) {
         return renderSessionReadout(

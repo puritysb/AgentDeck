@@ -1,3 +1,5 @@
+import { canRevealSession, revealSession } from './system/reveal-session.js';
+import { hasControllerAnswer, hasControllerInput } from '@agentdeck/shared';
 import { captureRuntimeIdentity, writeRuntimeIdentity } from './runtime-identity.js';
 import streamDeck from '@elgato/streamdeck';
 import {
@@ -148,6 +150,23 @@ function sendFocusedSessionCommand(command: { type: string; [key: string]: unkno
 // ---- Instances ----
 const connMgr = new ConnectionManager();
 
+let locateSequence = 0;
+
+async function locateSelectedSession(): Promise<void> {
+  const manager = getSessionSlotManager();
+  const session = manager.getFocusedSession();
+  if (!session || manager.revealStatus === 'Locating…') return;
+  const sequence = ++locateSequence;
+  manager.revealStatus = 'Locating…';
+  refreshSessionSlots();
+  const current = () => sequence === locateSequence && manager.getFocusedSession()?.id === session.id && manager.view === 'detail';
+  const status = await revealSession(session, current);
+  if (current()) {
+    manager.revealStatus = status;
+    refreshSessionSlots();
+  }
+}
+
 // ---- Initialize action modules ----
 initOptionDial(connMgr);
 initLauncherDial();
@@ -169,7 +188,12 @@ initSessionSlots((result) => {
   }
 
   switch (result.action) {
+    case 'reveal-session':
+      void locateSelectedSession();
+      break;
+
     case 'enter-detail': {
+      locateSequence++;
       if (!result.sessionId) break;
       const mgr = getSessionSlotManager();
       mgr.enterDetailView(result.sessionId);
@@ -185,11 +209,15 @@ initSessionSlots((result) => {
       // Prime with the selected session's own list-state. The focused
       // session relay will replace this with full tool/options shortly.
       primeDetailViewFromSession(session);
+      if (session && canRevealSession(session) && !hasControllerInput(session) && !hasControllerAnswer(session)) {
+        void locateSelectedSession();
+      }
       broadcastStateUpdate();  // refresh encoders (timeline ↔ normal)
       break;
     }
 
     case 'exit-detail':
+      locateSequence++;
       focusedDetailState.clear();
       exitDetailView();
       broadcastStateUpdate();  // refresh encoders (timeline ↔ normal)
@@ -410,6 +438,8 @@ connMgr.on('usage_update', (ev: UsageEvent) => {
 connMgr.on('connection', (ev: ConnectionEvent) => {
   dinfo('Plugin', `connection: ${ev.status}`);
   if (ev.status === 'disconnected') {
+    locateSequence++;
+    getSessionSlotManager().revealStatus = undefined;
     focusedDetailState.clear();
     currentState = State.DISCONNECTED;
     currentOptions = [];

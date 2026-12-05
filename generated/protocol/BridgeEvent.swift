@@ -2672,6 +2672,8 @@ struct ADSessionInfo: Codable {
     /// running` on the row forever — the same one-way latch that `usageStale` hit twice.
     var subagents: ADSubagentSummary?
     var totalTokens: Double?
+    /// Planned dictation route for a hook-observed Claude session.
+    var voiceInputRoute: ADVoiceInputRoute?
     /// CI is a separate axis from agent state. Explicit null clears a prior wait.
     var waitingOn: ADCiWaitStatus?
     var weight: Double?
@@ -2719,6 +2721,7 @@ struct ADSessionInfo: Codable {
         case stopRequested = "stopRequested"
         case subagents = "subagents"
         case totalTokens = "totalTokens"
+        case voiceInputRoute = "voiceInputRoute"
         case waitingOn = "waitingOn"
         case weight = "weight"
     }
@@ -2785,6 +2788,7 @@ extension ADSessionInfo {
         stopRequested: Bool?? = nil,
         subagents: ADSubagentSummary?? = nil,
         totalTokens: Double?? = nil,
+        voiceInputRoute: ADVoiceInputRoute?? = nil,
         waitingOn: ADCiWaitStatus?? = nil,
         weight: Double?? = nil
     ) -> ADSessionInfo {
@@ -2831,6 +2835,7 @@ extension ADSessionInfo {
             stopRequested: stopRequested ?? self.stopRequested,
             subagents: subagents ?? self.subagents,
             totalTokens: totalTokens ?? self.totalTokens,
+            voiceInputRoute: voiceInputRoute ?? self.voiceInputRoute,
             waitingOn: waitingOn ?? self.waitingOn,
             weight: weight ?? self.weight
         )
@@ -3024,6 +3029,13 @@ extension ADSubagentSummary {
     func jsonString(encoding: String.Encoding = .utf8) throws -> String? {
         return String(data: try self.jsonData(), encoding: encoding)
     }
+}
+
+/// Planned dictation route for a hook-observed Claude session.
+enum ADVoiceInputRoute: String, Codable {
+    case peerFirst = "peer-first"
+    case terminal = "terminal"
+    case turnEnd = "turn-end"
 }
 
 // MARK: - ADCiWaitStatus

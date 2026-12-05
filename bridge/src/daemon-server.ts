@@ -6120,6 +6120,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     // observer. See bridge/src/codex-otel.ts.
     // Claude hooks correct only existing row state/tool before awaiting wins.
     const passive = hookClaudeSessions.applyTo(passiveSessionObserver.collect(sessions));
+    const voiceSettings = loadDaemonSettings().voice as {claudeDelivery?: unknown} | undefined;
     const observed = applyAwaitingOverlayToObserved(
       hermesSessions.applyTo(hookOpenCodeSessions.applyTo(
         hookCodexSessions.applyTo(codexOtel.applyTo(passive)),
@@ -6143,6 +6144,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
         const snap = steeringSnapshot(uuid);
         return {
           ...s,
+          voiceInputRoute: voiceSettings?.claudeDelivery !== 'terminal' && claudeInbox.hasTarget(uuid, s.pid)
+            ? 'peer-first' as const : 'terminal' as const,
           liveAnswerable,
           ...(snap.stopRequested ? { stopRequested: true } : {}),
           ...(snap.queuedDirectives > 0 ? { queuedDirectives: snap.queuedDirectives } : {}),

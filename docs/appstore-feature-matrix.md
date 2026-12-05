@@ -56,6 +56,17 @@ does not attest native/mobile or physical-device rendering. It adds no reply
 path, request ID, approval choice or App Store subprocess. See
 [Hermes status scope](hermes-agent.md#node-only-human-input-status-pilot).
 
+## Elgato session keys on macOS
+
+The Stream Deck plugin resolves a window on the Mac where the key was pressed.
+Both daemon tiers supply the selected session identity. The plugin can reveal a
+matching terminal tab or request an app's session deep link. Window switching
+does not require subprocesses or an automation entitlement in the Store app.
+OpenCode observer setup in either tier also installs a TUI plugin on macOS. A
+private local socket reports the session ID currently displayed by that TUI.
+The Swift daemon queues observed Claude dictation for the turn boundary. The
+Node daemon can prefer the Claude inbox or select terminal input.
+
 ## Steering invariant
 
 All surfaces follow the same rule:

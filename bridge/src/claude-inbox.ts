@@ -93,6 +93,11 @@ export class ClaudeInbox {
     this.targets.set(sessionId, {pid,path:canonical,transcript,sessionId});
   }
 
+  hasTarget(sessionId: string, pid: number | undefined): boolean {
+    const target = this.targets.get(sessionId);
+    return !this.closed && process.platform !== 'win32' && !!target && target.pid === pid;
+  }
+
   private replyServer(target: Target): Promise<string | undefined> {
     const dir = dirname(target.path), existing = this.servers.get(dir);
     if (existing) return existing.ready;

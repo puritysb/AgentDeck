@@ -401,8 +401,9 @@ describe('SessionSlotManager detail layout', () => {
 
       expect(modelSlots).toHaveLength(0);
       expect(configs.filter((config) => config.type === 'status' && config.label === 'WORKING')).toHaveLength(1);
-      expect(configs.filter((config) => config.type === 'preset')).toHaveLength(0);
-      expect(configs.filter((config) => config.type === 'empty')).toHaveLength(layout.keyCount - 3);
+      const locate = process.platform === 'darwin' ? ['reveal_session'] : [];
+      expect(configs.filter(c => c.type === 'preset').map(c => c.preset?.localAction)).toEqual(locate);
+      expect(configs.filter((config) => config.type === 'empty')).toHaveLength(layout.keyCount - 3 - locate.length);
     }
   });
 
@@ -854,6 +855,18 @@ describe('VOICE hold-to-talk key', () => {
     expect(voice?.preset?.subtitle).toBe('● listening');
   });
 
+  it.each([
+    ['peer-first', 'PEER VOICE', 'inbox first'],
+    ['terminal', 'VOICE', 'to terminal'],
+    ['turn-end', 'VOICE', 'at turn end'],
+  ] as const)('shows the observed Claude %s route before capture', (route, label, subtitle) => {
+    const manager = new SessionSlotManager();
+    manager.updateSessions([makeSession({ id: 'observed:claude:1', controlMode: 'observed', voiceInputRoute: route })]);
+    manager.enterDetailView('observed:claude:1');
+    expect(allSlots(manager, SD_PLUS_LAYOUT).find(c => c.preset?.localAction === 'voice_ptt')?.preset)
+      .toMatchObject({label, subtitle});
+  });
+
   it('offers user-authored VOICE on observed Claude idle (terminal-injection delivery)', () => {
     const mgr = new SessionSlotManager();
     mgr.updateSessions([makeSession({
@@ -1175,10 +1188,16 @@ describe('OpenClaw setting picker (#463)', () => {
     return manager;
   }
 
-  it('idle shows only native MODEL · GATEWAY · THINKING, and THINKING opens the picker', () => {
+  it('idle offers Gateway controls and a VOICE hold addressed to the Gateway', () => {
     const manager = openClaw();
     expect([2, 3, 4].map((slot) => (manager.getSlotConfig(slot, SD_PLUS_LAYOUT) as any).preset?.label))
       .toEqual(['MODEL', 'GATEWAY', 'THINKING']);
+    for (const layout of [SD_PLUS_LAYOUT, { ...SD_PLUS_LAYOUT, keyCount: 6 }]) {
+      const voice = Array.from({length: layout.keyCount}, (_, i) => i)
+        .find(i => manager.getSlotConfig(i, layout).preset?.localAction === 'voice_ptt');
+      expect(voice).toBeDefined();
+      expect(manager.handleSlotPress(voice!, layout)).toMatchObject({action: 'voice-ptt-begin', sessionId: 'openclaw-gateway'});
+    }
     expect(manager.handleSlotPress(4, SD_PLUS_LAYOUT)).toEqual({ action: 'open-setting-picker', settingKey: 'effort' });
     expect(manager.handleSlotPress(2, SD_PLUS_LAYOUT)).toEqual({ action: 'open-setting-picker', settingKey: 'model' });
   });

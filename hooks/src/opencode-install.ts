@@ -24,7 +24,8 @@
 //   - apple .../DaemonServer.swift ingests opencode_* (2026-07-12) and
 //     serves the same /opencode/commands queue (OpenCodeCommandQueue).
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, unlinkSync, lstatSync } from 'fs';
+import { openCodeTuiSource } from './opencode-tui.js';
+import { rmdirSync, readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, unlinkSync, lstatSync } from 'fs';
 import { dirname, join } from 'path';
 import { homedir } from 'os';
 import { createHash } from 'node:crypto';
@@ -1090,6 +1091,20 @@ export function installOpenCodeHooksIfNeeded(opts: OpenCodeInstallOptions = {}):
   const native = nativeInstallation(path);
   if (native === 'owned') return { installed: true, reason: 'Observer managed by the macOS app' };
   if (native === 'refuse') return { installed: false, reason: 'Native observer files are edited or unrecognized; left unchanged' };
+  if (process.platform === 'darwin') {
+    const dir = join(dirname(path), 'agentdeck-window');
+    const file = join(dir, 'tui.ts');
+    try {
+      mkdirSync(dir, {recursive: true});
+      if (!lstatSync(dir).isDirectory()) throw new Error('unexpected directory');
+      try {
+        writeFileSync(file, openCodeTuiSource, {flag: 'wx'});
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'EEXIST' || !lstatSync(file).isFile()
+          || readFileSync(file, 'utf8') !== openCodeTuiSource) throw e;
+      }
+    } catch { return { installed: false, reason: 'OpenCode window observer could not be installed: ' + dir }; }
+  }
   const desired = opencodePluginSource();
   try {
     if (existsSync(path) && readFileSync(path, 'utf-8') === desired) {
@@ -1109,6 +1124,13 @@ export function uninstallOpenCodeHooks(opts: OpenCodeInstallOptions = {}): void 
   const native = nativeInstallation(path);
   if (native === 'refuse') return;
   try {
+    const dir = join(dirname(path), 'agentdeck-window');
+    const file = join(dir, 'tui.ts');
+    if (existsSync(dir) && lstatSync(dir).isDirectory() && existsSync(file)
+      && lstatSync(file).isFile() && readFileSync(file, 'utf8') === openCodeTuiSource) {
+      unlinkSync(file);
+      try { rmdirSync(dir); } catch { /* Other files belong to the user. */ }
+    }
     if (existsSync(path)) unlinkSync(path);
     if (native === 'owned') unlinkSync(join(dirname(path), OPENCODE_NATIVE_SETUP.receiverFilename));
   } catch { /* best-effort */ }

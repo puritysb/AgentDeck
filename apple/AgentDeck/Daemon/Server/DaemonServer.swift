@@ -13024,6 +13024,9 @@ final class DaemonServer {
     private func sessionToDict(_ s: DaemonSessionEntry) -> [String: Any] {
         var d: [String: Any] = ["id": s.id, "port": s.port, "alive": true, "projectName": s.projectName]
         if let a = s.agentType { d["agentType"] = a }
+        if s.controlMode == "observed", s.agentType == "claude-code" {
+            d["voiceInputRoute"] = "turn-end"
+        }
         if antigravityNativeIDs.contains(s.id), pushedSessionsById[s.id] == nil,
            AntigravitySessionSettings.accessGate.accepts(antigravitySnapshot.grantRevision),
            let observed = antigravitySnapshot.known.first(where: { "observed:antigravity:" + $0.conversationId == s.id }) {

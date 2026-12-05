@@ -35,6 +35,7 @@ private val klaxon = Klaxon()
     .convert(Outcome::class,                    { Outcome.fromValue(it.string!!) },                    { "\"${it.value}\"" })
     .convert(ControlMode::class,                { ControlMode.fromValue(it.string!!) },                { "\"${it.value}\"" })
     .convert(ReviewStatus::class,               { ReviewStatus.fromValue(it.string!!) },               { "\"${it.value}\"" })
+    .convert(VoiceInputRoute::class,            { VoiceInputRoute.fromValue(it.string!!) },            { "\"${it.value}\"" })
     .convert(CiWaitStatusEvidence::class,       { CiWaitStatusEvidence.fromValue(it.string!!) },       { "\"${it.value}\"" })
     .convert(CiWaitStatusKind::class,           { CiWaitStatusKind.fromValue(it.string!!) },           { "\"${it.value}\"" })
     .convert(Phase::class,                      { Phase.fromValue(it.string!!) },                      { "\"${it.value}\"" })
@@ -1547,6 +1548,11 @@ data class SessionInfo (
     val totalTokens: Double? = null,
 
     /**
+     * Planned dictation route for a hook-observed Claude session.
+     */
+    val voiceInputRoute: VoiceInputRoute? = null,
+
+    /**
      * CI is a separate axis from agent state. Explicit null clears a prior wait.
      */
     val waitingOn: CiWaitStatus? = null,
@@ -1679,6 +1685,24 @@ data class SubagentSummary (
      */
     val peak: Double
 )
+
+/**
+ * Planned dictation route for a hook-observed Claude session.
+ */
+enum class VoiceInputRoute(val value: String) {
+    PeerFirst("peer-first"),
+    Terminal("terminal"),
+    TurnEnd("turn-end");
+
+    companion object {
+        public fun fromValue(value: String): VoiceInputRoute = when (value) {
+            "peer-first" -> PeerFirst
+            "terminal"   -> Terminal
+            "turn-end"   -> TurnEnd
+            else         -> throw IllegalArgumentException()
+        }
+    }
+}
 
 data class CiWaitStatus (
     val agentWaiting: Boolean,

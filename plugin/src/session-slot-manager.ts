@@ -17,6 +17,7 @@ import { sessionNowSummary, sessionSettingOptionLabel, SessionSettingsRequestTra
 import { State, sortSessions, sessionDeckLabels, sessionLabelText, type SessionDeckLabel, foldCodexSessionsForDisplay, aliasModelName, Brand, formatScopedLabel, scopedLimitClaimsUsageKey, codexWindowsBeside, usageStripRank, usageWindowKind, usageWindowLabel, codexUsageFootnote, summarizeQuestionForKey, approvalReasonHead, UI } from '@agentdeck/shared';
 import type { PromptOption } from '@agentdeck/shared';
 import { dlog } from './log.js';
+import { canRevealSession } from './system/reveal-session.js';
 import { stateFromSession } from './focused-detail-state.js';
 
 export type SlotView = 'list' | 'detail';
@@ -183,35 +184,42 @@ function voiceMicIcon(stroke: string, filled: boolean): string {
 }
 
 /** Build the VOICE hold-to-talk preset styled for the current capture state. */
-function buildVoicePreset(state: SlotVoiceState, delivery?: VoiceDeliveryStatus): PresetAction {
+function buildVoicePreset(state: SlotVoiceState, delivery?: VoiceDeliveryStatus, session?: SessionInfo): PresetAction {
+  const observedClaude = session?.controlMode === 'observed' && session.agentType === 'claude-code';
+  const route = observedClaude ? session.voiceInputRoute : undefined;
+  const label = route === 'peer-first' ? 'PEER VOICE' : 'VOICE';
+  const idleHint = route === 'peer-first' ? 'inbox first'
+    : route === 'terminal' ? 'to terminal'
+    : route === 'turn-end' ? 'at turn end'
+    : observedClaude ? 'may use inbox' : 'hold to talk';
   const receipt = state === 'idle' ? voiceDeliveryPresentation(delivery) : undefined;
   if (receipt) {
     const color = receipt.tone === 'awaiting' ? UI.attn : receipt.tone === 'error' ? UI.error : UI.cyan;
-    return {label:'VOICE',iconSvg:voiceMicIcon(color,false),color:UI.popupBgDark,textColor:color,subtitle:receipt.label,localAction:'voice_ptt'};
+    return {label,iconSvg:voiceMicIcon(color,false),color:UI.popupBgDark,textColor:color,subtitle:receipt.label,localAction:'voice_ptt'};
   }
   switch (state) {
     case 'recording':
       return {
-        label: 'VOICE', iconSvg: voiceMicIcon(UI.error, true),
+        label, iconSvg: voiceMicIcon(UI.error, true),
         color: UI.popupBgDark, textColor: UI.error, subtitle: '● listening',
         localAction: 'voice_ptt',
       };
     case 'transcribing':
       return {
-        label: 'VOICE', iconSvg: voiceMicIcon(UI.cyan, false),
+        label, iconSvg: voiceMicIcon(UI.cyan, false),
         color: UI.popupBgDark, textColor: UI.cyan, subtitle: 'transcribing…',
         localAction: 'voice_ptt',
       };
     case 'error':
       return {
-        label: 'VOICE', iconSvg: voiceMicIcon(UI.error, false),
+        label, iconSvg: voiceMicIcon(UI.error, false),
         color: UI.popupBgDark, textColor: UI.error, subtitle: 'no speech',
         localAction: 'voice_ptt',
       };
     default:
       return {
-        label: 'VOICE', iconSvg: voiceMicIcon(UI.cyan, false),
-        color: UI.popupBgDark, textColor: UI.cyan, subtitle: 'hold to talk',
+        label, iconSvg: voiceMicIcon(UI.cyan, false),
+        color: UI.popupBgDark, textColor: UI.cyan, subtitle: idleHint,
         localAction: 'voice_ptt',
       };
   }
@@ -327,6 +335,7 @@ export class SessionSlotManager {
   /** Open setting picker in the detail view, and its page. */
   private _picker: SessionSetting['key'] | null = null;
   private _pickerPage = 0;
+  revealStatus?: string;
 
   get view(): SlotView { return this._view; }
   get currentPage(): number { return this._currentPage; }
@@ -666,6 +675,7 @@ export class SessionSlotManager {
   // ---- View transitions ----
 
   enterDetailView(sessionId: string): void {
+    this.revealStatus = undefined;
     this._focusedSessionId = sessionId;
     this._view = 'detail';
     this._detailPage = 0;
@@ -742,7 +752,7 @@ export class SessionSlotManager {
 
   /** Handle button press. Returns action to take. */
   handleSlotPress(slot: number, layout?: DeckLayout): {
-    action: 'enter-detail' | 'exit-detail' | 'select-option' | 'stop' | 'esc' | 'next-page' | 'send-prompt' | 'open-gateway' | 'open-setting-picker' | 'set-setting' | 'close-picker' | 'review-run' | 'refresh-usage' | 'cycle-usage-page' | 'cycle-weekly-mode' | 'cycle-zai-mode' | 'voice-ptt-begin' | 'voice-ptt-end' | 'voice-ptt-cancel' | 'none';
+    action: 'reveal-session' | 'enter-detail' | 'exit-detail' | 'select-option' | 'stop' | 'esc' | 'next-page' | 'send-prompt' | 'open-gateway' | 'open-setting-picker' | 'set-setting' | 'close-picker' | 'review-run' | 'refresh-usage' | 'cycle-usage-page' | 'cycle-weekly-mode' | 'cycle-zai-mode' | 'voice-ptt-begin' | 'voice-ptt-end' | 'voice-ptt-cancel' | 'none';
     sessionId?: string;
     sessionPort?: number;
     optionIndex?: number;
@@ -785,6 +795,9 @@ export class SessionSlotManager {
         return { action: 'none' };
 
       case 'preset':
+        if (config.preset?.localAction === 'reveal_session') {
+          return { action: 'reveal-session', sessionId: this._focusedSessionId ?? undefined };
+        }
         if (config.preset?.localAction === 'open_gateway') {
           return { action: 'open-gateway' };
         }
@@ -802,6 +815,10 @@ export class SessionSlotManager {
         if (config.preset?.prompt) {
           return { action: 'send-prompt', promptText: config.preset.prompt };
         }
+        return { action: 'none' };
+
+      case 'info':
+        if (canRevealSession(config.session)) return { action: 'reveal-session', sessionId: config.session?.id };
         return { action: 'none' };
 
       case 'esc':
@@ -1309,7 +1326,7 @@ export class SessionSlotManager {
     }
     // Idle is a readout plus user-authored input where delivery exists.
     const input = hasControllerInput(session);
-    if (input && idx === 0) return { type: 'preset', preset: buildVoicePreset(this._voiceState, this._voiceDeliverySessionId === session?.id ? this._voiceDeliveryStatus : undefined) };
+    if (input && idx === 0) return { type: 'preset', preset: buildVoicePreset(this._voiceState, this._voiceDeliverySessionId === session?.id ? this._voiceDeliveryStatus : undefined, session) };
     const card = idx - (input ? 1 : 0);
     if (card === 0) return this.nowCard(session)
       ?? { type: 'status', label: 'IDLE', subtitle: 'no pending request', icon: 'ready', tone: 'info' };
@@ -1350,16 +1367,27 @@ export class SessionSlotManager {
     }
 
     if (slot === controls.stop) {
+      if (isOpenClaw && !isProcessing && !isAwaiting && !this._picker
+        && contentSlots.length <= OC_PRESET_DEFS.length && hasControllerInput(session)) {
+        return { type: 'preset', preset: buildVoicePreset(this._voiceState,
+          this._voiceDeliverySessionId === session?.id ? this._voiceDeliveryStatus : undefined, session) };
+      }
       if (isObserved) {
         // Only steerable observed agents get an armed STOP: Claude = soft
         // stop (deny at next tool call), OpenCode = immediate abort via the
         // observer plugin. Codex is notify-only — inert. No button that
         // silently drops its command.
-        const steerable = session?.agentType === 'claude-code' || session?.agentType === 'opencode';
+        const steerable = session?.agentType === 'claude-code' || (session?.agentType === 'opencode' && hasControllerInput(session));
         if (isProcessing && steerable) {
           return session?.stopRequested
             ? { type: 'status', label: 'STOPPING', subtitle: 'at next tool', icon: 'tool', tone: 'warning' }
             : { type: 'stop', label: 'active' };
+        }
+        if (canRevealSession(session)) {
+          return { type: 'preset', preset: {
+            label: 'LOCATE', subtitle: this.revealStatus ?? 'show window', iconSvg: '',
+            color: UI.popupBgDark, textColor: UI.cyan, localAction: 'reveal_session',
+          } };
         }
         return { type: 'empty' };
       }
@@ -1448,7 +1476,7 @@ export class SessionSlotManager {
 
     if (!isOpenClaw && this._detailState === State.IDLE) {
       const input = hasControllerInput(session);
-      if (input && contentIdx === 0) return { type: 'preset', preset: buildVoicePreset(this._voiceState, this._voiceDeliverySessionId === session?.id ? this._voiceDeliveryStatus : undefined) };
+      if (input && contentIdx === 0) return { type: 'preset', preset: buildVoicePreset(this._voiceState, this._voiceDeliverySessionId === session?.id ? this._voiceDeliveryStatus : undefined, session) };
       return this.idleStatusCard(session, contentIdx - (input ? 1 : 0));
     }
 
@@ -1456,7 +1484,13 @@ export class SessionSlotManager {
     // (both agents) already renders the model status tile at content slot 1, so
     // exclude the model card here to avoid showing MODEL twice.
     if (isOpenClaw && this._detailState === State.IDLE) {
-      return this.idleStatusCard(session, contentIdx - OC_PRESET_DEFS.length, false);
+      const index = contentIdx - OC_PRESET_DEFS.length;
+      const input = hasControllerInput(session);
+      if (input && index === 0) {
+        return { type: 'preset', preset: buildVoicePreset(this._voiceState,
+          this._voiceDeliverySessionId === session?.id ? this._voiceDeliveryStatus : undefined, session) };
+      }
+      return this.idleStatusCard(session, index - (input ? 1 : 0), false);
     }
 
     // PROCESSING already shows the live tool/status tile at content slot 0, so

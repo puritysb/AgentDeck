@@ -103,6 +103,10 @@ also invalidate the D200H NOW card, even when the session's state is unchanged.
 - **INFO readout** (Stream Deck·D200H 공통): 프로젝트, `model · effort`, permission mode, 상태. 값은 세션 row 의 `modelName`/`effortLevel`/`permissionMode` 를 **에이전트 고유 단어 그대로** 표시한다 — Claude hook 의 `model`·`effort.level`·`permission_mode`, Codex rollout `turn_context` 의 `effort` 와 `plan` 또는 `sandbox_policy.type`. 레벨 집합과 기본값은 에이전트·모델마다 다르므로 덱이 단계나 기본값을 만들지 않고, 리터럴 `default` 만 생략한다. 다른 세션이나 daemon-global 값을 빌려 오지 않는다 ([#463](https://github.com/puritysb/AgentDeck/issues/463)).
 - **NOW card** (observed 세션, Stream Deck·D200H 공통): "지금 무엇을 하는지"를 row 사실로만 보여준다 — 라벨은 진행 중 subagent 수(`2 SUBAGENTS`) 또는 `NOW`, 부제는 idle 에선 공유 `activity`(없으면 `goal`), 처리 중에는 RUNNING 카드가 이미 도구를 말하므로 `goal` 우선, 상세는 `context N%`. row 에 아무 사실이 없으면 카드를 만들지 않고 기존 OBSERVED 카드를 둔다 ([#463](https://github.com/puritysb/AgentDeck/issues/463)).
 - **Detail idle**: 실제 상태와 사용자 입력만 제공한다. GO ON / REVIEW / COMMIT / CLEAR 및 자동 추천 문장 전송은 기본 키에서 제거한다. 전달 가능한 세션의 VOICE, Gateway가 제공하는 MODEL/THINKING 설정, 현재 상태를 표시한다. 대기 요청이 없으면 승인·ESC·STOP 키는 실행되지 않는다.
+- **OpenClaw 음성 입력**. 세션 상세 화면이 유휴 상태일 때 VOICE를 누른 채 말하고 놓으면 선택한 Gateway로 보낸다. 6키 덱은 유휴 상태에서 오른쪽 아래 키를 사용한다.
+- **Claude 음성 경로**. 관찰 중인 Claude에서 `PEER VOICE / inbox first`는 Node 데몬이 Claude 수신함을 먼저 시도한다는 뜻이다. Claude는 녹취를 피어 메시지로 표시한다. `to terminal`은 터미널 입력, Swift 데몬의 `at turn end`는 턴이 끝날 때 전달할 지시를 뜻한다. 예전 데몬은 `may use inbox`로 표시한다.
+- **관찰 세션 창 이동(macOS)**. 상태만 보는 세션을 누르면 덱이 상세 화면을 열고 Mac에서 그 세션을 찾는다. 다른 관찰 세션에서는 INFO나 LOCATE를 누른다. iTerm2·Terminal은 TTY가 일치하는 탭을 선택한다. tmux는 외부 클라이언트가 하나일 때 그 탭과 패인을 선택한다. OpenCode 2.x의 TUI 관찰 플러그인은 그 터미널에 현재 열린 세션 ID를 보고한다. 같은 폴더에 TUI가 두 개 있어도 ID가 일치하는 탭을 찾는다. Codex 앱과 OpenCode Desktop 2.4.4 이상은 대화 링크를 지원한다. Claude Desktop은 CLI ID에 대응하는 앱 대화를 찾으면 그 링크를 사용한다. `Claude app only`는 앱만 앞으로 왔다는 뜻이다. Antigravity 데스크톱 대화 기록만 확인된 경우도 앱 단위로 이동한다. `Window unknown`은 대상을 특정하지 못했음을 나타낸다.
+
 - **Detail awaiting**: 실제 parser options 를 아이콘이 붙은 선택 카드로 노출한다. overflow 는 MORE 로 페이지 전환한다.
 - **Detail processing**: 현재 tool/status 를 첫 content 키에 고정하고, STOP 을 항상 기기의 마지막 버튼에 둔다. OpenClaw 도 STATUS/MODEL/GATEWAY 보다 현재 작업 문맥을 먼저 보여준다.
 
