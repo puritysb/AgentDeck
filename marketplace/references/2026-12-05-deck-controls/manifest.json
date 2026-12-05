@@ -149,6 +149,7 @@
   ],
   "hardwareChecks": [
     "The operator opened the local Gateway dashboard from the D200H GATEWAY key.",
-    "The operator saw the OpenClaw creature on the two Elgato displays and found the original color too dark. The three bright render references document the subsequent LCD correction."
+    "The operator saw the OpenClaw creature on the two Elgato displays and found the original color too dark. The three bright render references document the subsequent LCD correction.",
+    "On 2026-12-05, the operator checked the brightness update (8b9047580) on both a physical Stream Deck and a physical Stream Deck+. On each device, the OpenClaw creature on the detail key immediately to the right of BACK was bright enough and large enough to see clearly."
   ]
 }
