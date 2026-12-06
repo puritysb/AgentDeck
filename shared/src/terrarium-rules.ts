@@ -180,3 +180,17 @@ export function ciCompanionSeed(sessionId: string): number {
   for (const byte of new TextEncoder().encode(sessionId)) hash = Math.imul(hash ^ byte, seedPrime) >>> 0;
   return (hash % seedModulus) / seedModulus;
 }
+
+// Native composition is excluded from fixed pixel-display bundles.
+export const NATIVE_AQUARIUM_LAYOUT = {
+  nativeCameraTargetY: 0.85,
+  nativeCameraRise: 3.15,
+  nativeOpenClawScale: 0.95,
+  nativeFloorMinWidth: 1.6,
+  nativeFloorMaxWidth: 6.2,
+  nativeFloorWidthPerAspect: 5.5,
+  nativeFloorColumnArea: 4,
+  nativeFloorCellScale: 0.40,
+  nativeFloorCrowdScale: 1.8,
+  residentFloorMargin: 0.006,
+} as const;

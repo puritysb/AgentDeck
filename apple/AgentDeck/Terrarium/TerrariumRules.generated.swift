@@ -124,6 +124,16 @@ enum TerrariumRules {
     static let nativeCameraFov: Float = 38.0
     static let nativeCameraWideFov: Float = 32.0
     static let nativeViewingDistance: Float = 0.82
+    static let nativeCameraTargetY: Float = 0.85
+    static let nativeCameraRise: Float = 3.15
+    static let nativeOpenClawScale: Float = 0.95
+    static let nativeFloorMinWidth: Float = 1.6
+    static let nativeFloorMaxWidth: Float = 6.2
+    static let nativeFloorWidthPerAspect: Float = 5.5
+    static let nativeFloorColumnArea: Float = 4.0
+    static let nativeFloorCellScale: Float = 0.4
+    static let nativeFloorCrowdScale: Float = 1.8
+    static let residentFloorMargin: Float = 0.006
     static let nativeViewingResponseSeconds: Float = 0.18
     static let nativeWaterTint: Float = 0.12
     static let nativeDepthFadeStart: Float = 0.4

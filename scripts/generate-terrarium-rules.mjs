@@ -52,6 +52,16 @@ ${Object.entries(rules.nativeLabel).filter(([key]) => key !== 'denseResidentCoun
     static let nativeCameraFov: Float = ${f(rules.nativeCameraFov)}
     static let nativeCameraWideFov: Float = ${f(rules.nativeCameraWideFov)}
     static let nativeViewingDistance: Float = ${f(rules.nativeViewingDistance)}
+    static let nativeCameraTargetY: Float = ${f(rules.nativeCameraTargetY)}
+    static let nativeCameraRise: Float = ${f(rules.nativeCameraRise)}
+    static let nativeOpenClawScale: Float = ${f(rules.nativeOpenClawScale)}
+    static let nativeFloorMinWidth: Float = ${f(rules.nativeFloorMinWidth)}
+    static let nativeFloorMaxWidth: Float = ${f(rules.nativeFloorMaxWidth)}
+    static let nativeFloorWidthPerAspect: Float = ${f(rules.nativeFloorWidthPerAspect)}
+    static let nativeFloorColumnArea: Float = ${f(rules.nativeFloorColumnArea)}
+    static let nativeFloorCellScale: Float = ${f(rules.nativeFloorCellScale)}
+    static let nativeFloorCrowdScale: Float = ${f(rules.nativeFloorCrowdScale)}
+    static let residentFloorMargin: Float = ${f(rules.residentFloorMargin)}
     static let nativeViewingResponseSeconds: Float = ${f(rules.nativeViewingResponseSeconds)}
     static let nativeWaterTint: Float = ${f(rules.nativeWaterTint)}
     static let nativeDepthFadeStart: Float = ${f(rules.nativeDepthFadeStart)}
@@ -93,6 +103,16 @@ ${Object.entries(rules.nativeLabel).filter(([key]) => key !== 'denseResidentCoun
     const val NATIVE_CAMERA_FOV = ${f(rules.nativeCameraFov)}f
     const val NATIVE_CAMERA_WIDE_FOV = ${f(rules.nativeCameraWideFov)}f
     const val NATIVE_VIEWING_DISTANCE = ${f(rules.nativeViewingDistance)}f
+    const val NATIVE_CAMERA_TARGET_Y = ${f(rules.nativeCameraTargetY)}f
+    const val NATIVE_CAMERA_RISE = ${f(rules.nativeCameraRise)}f
+    const val NATIVE_OPEN_CLAW_SCALE = ${f(rules.nativeOpenClawScale)}f
+    const val NATIVE_FLOOR_MIN_WIDTH = ${f(rules.nativeFloorMinWidth)}f
+    const val NATIVE_FLOOR_MAX_WIDTH = ${f(rules.nativeFloorMaxWidth)}f
+    const val NATIVE_FLOOR_WIDTH_PER_ASPECT = ${f(rules.nativeFloorWidthPerAspect)}f
+    const val NATIVE_FLOOR_COLUMN_AREA = ${f(rules.nativeFloorColumnArea)}f
+    const val NATIVE_FLOOR_CELL_SCALE = ${f(rules.nativeFloorCellScale)}f
+    const val NATIVE_FLOOR_CROWD_SCALE = ${f(rules.nativeFloorCrowdScale)}f
+    const val RESIDENT_FLOOR_MARGIN = ${f(rules.residentFloorMargin)}f
     const val NATIVE_VIEWING_RESPONSE_SECONDS = ${f(rules.nativeViewingResponseSeconds)}f
     const val NATIVE_WATER_TINT = ${f(rules.nativeWaterTint)}f
     const val NATIVE_DEPTH_FADE_START = ${f(rules.nativeDepthFadeStart)}f
@@ -151,7 +171,8 @@ export const OUTPUTS = [
 async function main() {
   let rules;
   try {
-    ({ TERRARIUM_RULES: rules } = await import('../shared/dist/terrarium-rules.js'));
+    const { TERRARIUM_RULES, NATIVE_AQUARIUM_LAYOUT } = await import('../shared/dist/terrarium-rules.js');
+    rules = { ...TERRARIUM_RULES, ...NATIVE_AQUARIUM_LAYOUT };
   } catch {
     console.error('shared/dist not found — run `pnpm --filter @agentdeck/shared build` first');
     process.exit(1);

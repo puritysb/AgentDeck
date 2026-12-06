@@ -121,6 +121,14 @@ object CreatureGeometry {
         }
     }
 
+    val openClawBottomFraction: Float by lazy {
+        val bounds = android.graphics.RectF()
+        openClawBodyNativePaths.maxOf { path ->
+            path.computeBounds(bounds, true)
+            bounds.bottom
+        } / OPENCLAW_VIEWBOX - 0.5f
+    }
+
     val openClawBodyNativePaths: List<android.graphics.Path> by lazy {
         OPENCLAW_BODY_PATHS.map { data ->
             PathParser.createPathFromPathData(normalizeSvgArcFlags(data)).apply {
