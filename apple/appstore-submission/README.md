@@ -18,7 +18,10 @@ ten screenshots and three App Previews, the maximum App Store Connect accepts:
   (29.9 s each, localized captions), then the retained shared
   `macos-next/previews/macOS/agentdeck-aquarium.mp4`.
 
-[The submitted cut list](macos-230/media-cuts.json) records the original edits.
+[The replacement cut list](macos-230/media-cuts.json) records the two new previews
+for each language. The edits omit release numbers and callout rings, limit zoom
+to preserve text detail, and use the corresponding language for both Work views.
+The third preview, all 30 screenshots and build 13501 stayed the same.
 Keep these files with their submission. To prepare new previews, run
 `python3 scripts/assemble-macos-230-media.py <raw-dir> store-notch store-aquarium`
 from the repository root. The [story](../../scripts/macos-230-media-story.json)

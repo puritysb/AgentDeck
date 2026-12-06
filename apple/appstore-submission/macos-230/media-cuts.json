@@ -5,7 +5,7 @@
       "locale": "en",
       "file": "apple/appstore-submission/macos-230/previews/en/02-aquarium.mp4",
       "duration": 29.9,
-      "sha256": "74ec0b8fd621e189c3c24d7b3829563a9f61b4460fa860a910b611fd621c8838",
+      "sha256": "32a2d804ca9cf094fd0753d784bef4016d5d190110d76343350443b2ac149d82",
       "cuts": [
         {
           "start": 0.0,
@@ -78,7 +78,7 @@
       "locale": "ja",
       "file": "apple/appstore-submission/macos-230/previews/ja/02-aquarium.mp4",
       "duration": 29.9,
-      "sha256": "af1a4c3f0786445f319bbf2c9a74fd2aab20e05a5dbaf1de677508263a5fd37b",
+      "sha256": "856abcd609ccb44d80f6735d6c8102324bb9b5c1e8976b550407b7dee60ce586",
       "cuts": [
         {
           "start": 0.0,
@@ -123,17 +123,17 @@
         {
           "start": 18.0,
           "duration": 4.5,
-          "source": "repo:apple/appstore-submission/2.1.1/screenshots/en/macOS/01-work-wide.png",
+          "source": "repo:apple/appstore-submission/2.1.1/screenshots/ja/macOS/01-work-wide.png",
           "sourceStart": 0,
-          "sourceSha256": "517fa813fa951452e7f74ede36b6b72d889e522213356443482850ba4ed4ee11",
+          "sourceSha256": "5b098641c57e6a27d4bda4ab6f581d85a0e6d17352fe9c8033b9a89b20f0bdcd",
           "proof": "Released 2.1.1 Work capture (wide)"
         },
         {
           "start": 22.5,
           "duration": 4.0,
-          "source": "repo:apple/appstore-submission/2.1.1/screenshots/en/macOS/02-work-compact.png",
+          "source": "repo:apple/appstore-submission/2.1.1/screenshots/ja/macOS/02-work-compact.png",
           "sourceStart": 0,
-          "sourceSha256": "aedb89818ca65b802d211a4bd2823f745aef01c1743f3c0928e62bdb5aa29a3f",
+          "sourceSha256": "16ef7def600c3567d886f73f3f9f9b83e6229dcb61b38d1b1df2de26fd5528df",
           "proof": "Released 2.1.1 Work capture (compact)"
         },
         {
@@ -151,7 +151,7 @@
       "locale": "ko",
       "file": "apple/appstore-submission/macos-230/previews/ko/02-aquarium.mp4",
       "duration": 29.9,
-      "sha256": "6e22907a7bdb9b663fff78e1b939744d5e82d50e26f5abd69dfb67414ebd09d8",
+      "sha256": "91416578165796d48a2219b02c05eacc386c8c43f9f9f697acd524c4a3cf6569",
       "cuts": [
         {
           "start": 0.0,
@@ -196,17 +196,17 @@
         {
           "start": 18.0,
           "duration": 4.5,
-          "source": "repo:apple/appstore-submission/2.1.1/screenshots/en/macOS/01-work-wide.png",
+          "source": "repo:apple/appstore-submission/2.1.1/screenshots/ko/macOS/01-work-wide.png",
           "sourceStart": 0,
-          "sourceSha256": "517fa813fa951452e7f74ede36b6b72d889e522213356443482850ba4ed4ee11",
+          "sourceSha256": "62fb0fc147c4eaf0038e0d9b5e86546c3f2441cb2d9fae72ec6ba69dc4c3702e",
           "proof": "Released 2.1.1 Work capture (wide)"
         },
         {
           "start": 22.5,
           "duration": 4.0,
-          "source": "repo:apple/appstore-submission/2.1.1/screenshots/en/macOS/02-work-compact.png",
+          "source": "repo:apple/appstore-submission/2.1.1/screenshots/ko/macOS/02-work-compact.png",
           "sourceStart": 0,
-          "sourceSha256": "aedb89818ca65b802d211a4bd2823f745aef01c1743f3c0928e62bdb5aa29a3f",
+          "sourceSha256": "e1bf20a946078f72306ce58cc031081a6a0032ae7d98d4c9978caab04b575eb1",
           "proof": "Released 2.1.1 Work capture (compact)"
         },
         {
@@ -224,7 +224,7 @@
       "locale": "en",
       "file": "apple/appstore-submission/macos-230/previews/en/01-notch.mp4",
       "duration": 29.9,
-      "sha256": "33a64e22d4b1d1aed01e2c2266c093df00c663a660d4d1a6d2e9abb67458b463",
+      "sha256": "54e4337feffbe386cdc18bf791db3fce4ac3919b5be3dc33a0a6078e1fa09d52",
       "cuts": [
         {
           "start": 0.0,
@@ -297,7 +297,7 @@
       "locale": "ja",
       "file": "apple/appstore-submission/macos-230/previews/ja/01-notch.mp4",
       "duration": 29.9,
-      "sha256": "baed0ab058adb0126f3f18296f8e4937f96776a991426c70ead7b3dd5d579002",
+      "sha256": "1e80810a354ee6a7273f22d833a655e01b5fdbb51ddadc22d8948a7c506e0b3b",
       "cuts": [
         {
           "start": 0.0,
@@ -370,7 +370,7 @@
       "locale": "ko",
       "file": "apple/appstore-submission/macos-230/previews/ko/01-notch.mp4",
       "duration": 29.9,
-      "sha256": "5d9e268d25858aa07cb864853fbddbb7cc577ab995fa4f63f85093ff5e4a4a64",
+      "sha256": "30ee016a70b09010aff9a5e48ded03820542d8a9fc02eddc7a4b2509c5c2ae28",
       "cuts": [
         {
           "start": 0.0,
@@ -443,7 +443,7 @@
       "locale": "en",
       "file": "docs/media/current/agentdeck-230-mac.mp4",
       "duration": 60.0,
-      "sha256": "4dbea74358c0e66b6a2c184cee2958119550bcff84e3dcbe30dab4a89b1a5c05",
+      "sha256": "5fea84e76a38e8f282383ffdce6291f5731cbd455939e634281b96d70fb32a95",
       "cuts": [
         {
           "start": 0.0,
