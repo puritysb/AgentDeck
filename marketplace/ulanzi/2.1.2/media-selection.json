@@ -1,0 +1,53 @@
+{
+  "version": "2.1.2",
+  "state": "Local submission candidate",
+  "package": {
+    "file": "com.ulanzi.ulanzistudio.agentdeck.ulanziPlugin.zip",
+    "bytes": 6709528,
+    "sha256": "1d46e6a71b4a1c9cc2756aec2cbf1e6493809adc7a3f24f1f1ebe826de58195b"
+  },
+  "media": [
+    {
+      "slot": "Cover",
+      "file": "cover-1024x1024.jpg",
+      "pixels": [
+        1024,
+        1024
+      ],
+      "sha256": "b368c5785b3f4faabc5509f064a4d653e7ed3a100322891287c5a779268724c1",
+      "source": "../../drafts/2026-12-05-deck-controls/ulanzi/cover.jpg"
+    },
+    {
+      "slot": "Banner 1",
+      "file": "banner-01-openclaw-controls.jpg",
+      "pixels": [
+        1920,
+        1280
+      ],
+      "sha256": "a5cf15dde49048292a13d0624b4d15405e3facc521a295349b9febe90f275975",
+      "source": "../../drafts/2026-12-05-deck-controls/ulanzi/banner-02-openclaw-controls.jpg"
+    },
+    {
+      "slot": "Banner 2",
+      "file": "banner-02-three-decks.jpg",
+      "pixels": [
+        1920,
+        1280
+      ],
+      "sha256": "88fe9fb2879b3bfb99d42c0e11e8b59a830c962190200989acb14760cd924a73",
+      "source": "../../drafts/2026-12-05-deck-controls/ulanzi/banner-01-three-decks.jpg"
+    },
+    {
+      "slot": "Banner 3",
+      "file": "banner-03-peer-and-locate.jpg",
+      "pixels": [
+        1920,
+        1280
+      ],
+      "sha256": "e2096e4987a127d1a4c9a85867b28f106c71da71e6813b301cb7788d4e9856fb",
+      "source": "../../drafts/2026-12-05-deck-controls/ulanzi/banner-03-peer-and-locate.jpg"
+    }
+  ],
+  "referenceManifest": "../../references/2026-12-05-deck-controls/manifest.json",
+  "evidence": "The comparison pairs earlier physical photos with final key renders for the same example turn. The two marketplaces use separate plugins. The touch strip and the Ulanzi PEER VOICE and LOCATE close-ups are cropped from connected host previews."
+}

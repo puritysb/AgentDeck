@@ -1,0 +1,63 @@
+{
+  "version": "2.1.2",
+  "state": "Local submission candidate",
+  "package": {
+    "file": "bound.serendipity.agentdeck.streamDeckPlugin",
+    "bytes": 838781,
+    "sha256": "650fa539201ef10755230b09ee8166d85b65eafd6203e8ca57f1bfb70923c53b"
+  },
+  "media": [
+    {
+      "slot": "App icon",
+      "file": "app-icon-288.png",
+      "pixels": [
+        288,
+        288
+      ],
+      "sha256": "189ca0da4918c5d53c3b35eac875bc8204f0a13c6c15c8b80b886a15bd1498b6",
+      "source": "../2.0.0/app-icon-288.png"
+    },
+    {
+      "slot": "Thumbnail",
+      "file": "thumbnail-1920x960.png",
+      "pixels": [
+        1920,
+        960
+      ],
+      "sha256": "f56fb8de9f57526257681bd36dcdfdffa5ac07631185f25109e694d0e252b4fa",
+      "source": "../../drafts/2026-12-05-deck-controls/elgato/thumbnail.png"
+    },
+    {
+      "slot": "Gallery 1",
+      "file": "gallery-01-openclaw-controls.png",
+      "pixels": [
+        1920,
+        960
+      ],
+      "sha256": "9acaecf2e0660efbf8fc1f61a9d4900d581b2438206b0913eb8056cd984559c3",
+      "source": "../../drafts/2026-12-05-deck-controls/elgato/gallery-02-openclaw-controls.png"
+    },
+    {
+      "slot": "Gallery 2",
+      "file": "gallery-02-three-decks.png",
+      "pixels": [
+        1920,
+        960
+      ],
+      "sha256": "d78f19dc7b9d96de6f7d257c8e791839336450ae34b2f59676b1afeed292af51",
+      "source": "../../drafts/2026-12-05-deck-controls/elgato/gallery-01-three-decks.png"
+    },
+    {
+      "slot": "Gallery 3",
+      "file": "gallery-03-touch-strip.png",
+      "pixels": [
+        1920,
+        960
+      ],
+      "sha256": "ac5dfb5b717b95ad75744097a06a421cc692b647a9bfbc62b9df7cdcd460d629",
+      "source": "../../drafts/2026-12-05-deck-controls/elgato/gallery-03-touch-strip.png"
+    }
+  ],
+  "referenceManifest": "../../references/2026-12-05-deck-controls/manifest.json",
+  "evidence": "The comparison pairs earlier physical photos with final key renders for the same example turn. The two marketplaces use separate plugins. The touch strip and the Ulanzi PEER VOICE and LOCATE close-ups are cropped from connected host previews."
+}
