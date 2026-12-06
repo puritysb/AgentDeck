@@ -61,6 +61,10 @@ final class TerrariumRenderer {
     /// the focused creature has no on-screen sprite (or focus cleared).
     /// Avoids halo "snapping" on/off when sessions reorganize.
     private var focusPresence: Float = 0
+    /// Reused every frame by the spacing pass and the depth sort (no per-frame allocation).
+    private var placedResidents: [any PlacedResident] = []
+    private var spacingBodies: [ResidentSpacing.Body] = []
+    private var drawOrder: [(depth: Float, creature: any Creature)] = []
 
     // MARK: - Delta Time
 
@@ -247,6 +251,7 @@ final class TerrariumRenderer {
             k.update(dt: dt, state: state)
         }
         crayfish.update(dt: dt, state: state)
+        settleResidents(dt: dt)
 
         // Jar buddies, for every creature kind through one path: counts finish on
         // an explicit decrease, then the follow point and finishes advance.
@@ -311,6 +316,57 @@ final class TerrariumRenderer {
         for oct in octopuses.values where oct.visualState == .working { oct.restX = nil }
     }
 
+    /// Every kind lays itself out in its own band and the bands overlap, so
+    /// one pass over all residents keeps bodies from stacking and stands
+    /// resting bodies on the floor line, where the timeline begins.
+    private func settleResidents(dt: Float) {
+        placedResidents.removeAll(keepingCapacity: true)
+        for resident in octopuses.values { placedResidents.append(resident) }
+        for resident in clouds.values where resident.visualState != .dormant { placedResidents.append(resident) }
+        for resident in opencodeCreatures.values where resident.visualState != .dormant { placedResidents.append(resident) }
+        for resident in antigravityCreatures.values { placedResidents.append(resident) }
+        for resident in kiroCreatures.values { placedResidents.append(resident) }
+        // Dictionary order is arbitrary; ties in the pass break by index.
+        placedResidents.sort { $0.residentID < $1.residentID }
+
+        let aspect = canvasAspect
+        let floorY = 1 - TerrariumLayout.sandHeightFraction
+        // Space bodies from where they are drawn, not from their own paths: a
+        // swimmer passing through a neighbour then keeps the side it is on
+        // instead of flipping across mid-crossing. The offset relaxes toward
+        // the creature's own path so it returns once there is room.
+        let relax: Float = dt > 0 ? exp(-dt * 0.8) : 1
+        spacingBodies.removeAll(keepingCapacity: true)
+        for resident in placedResidents {
+            spacingBodies.append(.init(position: resident.simulationPosition + resident.placement.offset * relax,
+                                       radius: resident.spacingRadius, bottom: resident.spacingBottom, movable: true))
+        }
+        if crayfish.visible {
+            let p = crayfish.currentPosition()
+            spacingBodies.append(.init(position: [p.x, p.y], radius: TerrariumLayout.crayfishWidthFraction / 2,
+                                       bottom: TerrariumLayout.crayfishWidthFraction * CrayfishCreature.bottomFraction,
+                                       movable: false))
+        }
+        for hermes in hermesCreatures.values {
+            spacingBodies.append(.init(position: [hermes.currentX, hermes.currentY], radius: 0.05 * hermes.scale,
+                                       bottom: 0, movable: false))
+        }
+        ResidentSpacing.settle(&spacingBodies, aspect: aspect, floorY: floorY)
+
+        // A newcomer nudges its neighbours aside at a bounded speed instead of
+        // teleporting them; the floor line itself is a hard limit.
+        let maxStep: Float = dt > 0 ? dt * ResidentSpacing.maxSpeed : .greatestFiniteMagnitude
+        for (index, resident) in placedResidents.enumerated() {
+            var placement = resident.placement
+            var step = spacingBodies[index].position - resident.simulationPosition - placement.offset
+            let length = simd_length(step)
+            if length > maxStep { step *= maxStep / length }
+            placement.offset += step
+            placement.floorCeiling = ResidentSpacing.floorCeiling(floorY: floorY, bottom: resident.spacingBottom, aspect: aspect)
+            resident.placement = placement
+        }
+    }
+
     // MARK: - Draw (layer order matching Android ColorRenderer)
 
     func draw(context: inout GraphicsContext, size: CGSize, includeHabitat: Bool = true, residentLabels: Bool = true) {
@@ -363,35 +419,18 @@ final class TerrariumRenderer {
         TerrariumNameTagLayer.active = nameTags
         defer { TerrariumNameTagLayer.active = nil }
 
-        // Layer 7: Crayfish
-        crayfish.draw(context: &context, size: size)
-
-        // Layer 9: Octopuses
-        for oct in octopuses.values {
-            oct.draw(context: &context, size: size)
+        // Layers 7–9.45: every resident, far to near. A body lower in the
+        // tank is nearer the glass, so it paints over the ones behind it
+        // whatever its kind; the id breaks ties so two never swap per frame.
+        drawOrder.removeAll(keepingCapacity: true)
+        if crayfish.visible { drawOrder.append((crayfish.currentPosition().y, crayfish)) }
+        for resident in placedResidents { drawOrder.append((resident.currentY, resident)) }
+        for hermes in hermesCreatures.values { drawOrder.append((hermes.currentY, hermes)) }
+        drawOrder.sort { $0.depth < $1.depth }
+        drawContactShadows(context: &context, size: size)
+        for entry in drawOrder {
+            entry.creature.draw(context: &context, size: size)
         }
-
-        // Layer 9.2: Clouds (between octopuses and front fish)
-        for cl in clouds.values {
-            cl.draw(context: &context, size: size)
-        }
-
-        // Layer 9.3: OpenCode creatures
-        for oc in opencodeCreatures.values {
-            oc.draw(context: &context, size: size)
-        }
-
-        // Layer 9.4: Antigravity creatures
-        for ag in antigravityCreatures.values {
-            ag.draw(context: &context, size: size)
-        }
-
-        // Layer 9.45: Kiro ghosts
-        for k in kiroCreatures.values {
-            k.draw(context: &context, size: size)
-        }
-
-        for hermes in hermesCreatures.values { hermes.draw(context: &context, size: size) }
 
         // Layer 9.455: jar buddies on the near half of their orbit cross in
         // front of their creature (finishes and the count ride here too),
@@ -433,6 +472,33 @@ final class TerrariumRenderer {
         if lastState?.hasError == true {
             let rect = CGRect(origin: .zero, size: size)
             context.fill(Path(rect), with: .color(TerrariumColors.errorTint))
+        }
+    }
+
+    /// A soft shadow where a resting body meets the floor line, so residents
+    /// stand on the sand instead of hovering in front of it. It fades out as a
+    /// body rises, so swimmers cast nothing.
+    private func drawContactShadows(context: inout GraphicsContext, size: CGSize) {
+        let floorY = CGFloat(1 - TerrariumLayout.sandHeightFraction) * size.height
+        let aspect = canvasAspect
+        func shadow(x: Float, bottomY: Float, halfWidth: Float) {
+            let gap = Float(floorY / max(size.height, 1)) - bottomY
+            let presence = max(0, 1 - gap / 0.05)
+            guard presence > 0.01 else { return }
+            let w = CGFloat(halfWidth) * size.width * 1.9
+            let rect = CGRect(x: CGFloat(x) * size.width - w / 2, y: floorY - w * 0.09, width: w, height: w * 0.16)
+            context.fill(Path(ellipseIn: rect), with: .radialGradient(
+                Gradient(colors: [TerrariumColors.deepSea.opacity(0.55 * Double(presence)), TerrariumColors.deepSea.opacity(0)]),
+                center: CGPoint(x: rect.midX, y: rect.midY), startRadius: 0, endRadius: w / 2))
+        }
+        for resident in placedResidents {
+            shadow(x: resident.currentX, bottomY: resident.currentY + resident.spacingBottom * aspect,
+                   halfWidth: resident.spacingRadius)
+        }
+        if crayfish.visible {
+            let p = crayfish.currentPosition()
+            shadow(x: p.x, bottomY: p.y + TerrariumLayout.crayfishWidthFraction * CrayfishCreature.bottomFraction * aspect,
+                   halfWidth: TerrariumLayout.crayfishWidthFraction / 2)
         }
     }
 
@@ -527,6 +593,13 @@ final class TerrariumRenderer {
                             -(neighbour.center.y - pose.center.y) / canvasAspect / unit))
         }
         return room
+    }
+
+    /// Centre to the lowest drawn point of a placed resident, in width units.
+    func spacingBottom(of id: String) -> Float? {
+        let resident: (any PlacedResident)? = octopuses[id] ?? clouds[id] ?? opencodeCreatures[id]
+            ?? antigravityCreatures[id] ?? kiroCreatures[id]
+        return resident?.spacingBottom
     }
 
     func residentPose(_ id: String) -> (center: SIMD2<Float>, radius: Float)? {
@@ -1186,3 +1259,46 @@ final class TerrariumRenderer {
         }
     }
 }
+
+/// A resident the spacing pass may move: its own simulation stays its own,
+/// the renderer only writes `placement`.
+protocol PlacedResident: Creature {
+    var residentID: String { get }
+    var placement: ResidentPlacement { get set }
+    var simulationPosition: SIMD2<Float> { get }
+    var currentX: Float { get }
+    var currentY: Float { get }
+    /// Half the drawn width, in width units.
+    var spacingRadius: Float { get }
+    /// Centre to the lowest drawn point, in width units.
+    var spacingBottom: Float { get }
+}
+
+// Extents follow each draw(): the mark's drawn size at this creature's scale.
+extension OctopusCreature: PlacedResident {
+    var residentID: String { sessionId }
+    var spacingRadius: Float { TerrariumLayout.octopusBodyRadius * scale }
+    /// The robot's legs end at y 20 of its 24-unit box, drawn 2·radius wide.
+    var spacingBottom: Float { TerrariumLayout.octopusBodyRadius * scale * 2 * (20 - 12) / 24 }
+}
+extension CloudCreature: PlacedResident {
+    var residentID: String { sessionId }
+    var spacingRadius: Float { 0.060 * 1.28 / 2 * scale }
+    var spacingBottom: Float { 0.060 * 1.28 * 1.03 / 2 * scale }
+}
+extension OpenCodeCreature: PlacedResident {
+    var residentID: String { sessionId }
+    var spacingRadius: Float { 0.044 * 1.6 / 2 * scale }
+    var spacingBottom: Float { 0.044 * 1.6 * 1.02 / 2 * scale }
+}
+extension AntigravityCreature: PlacedResident {
+    var residentID: String { sessionId }
+    var spacingRadius: Float { 0.044 * scale }
+    var spacingBottom: Float { 0.044 * 1.03 * scale }
+}
+extension KiroCreature: PlacedResident {
+    var residentID: String { sessionId }
+    var spacingRadius: Float { 0.040 * scale }
+    var spacingBottom: Float { 0.040 * 1.03 * scale }
+}
+extension CrayfishCreature: Creature {}

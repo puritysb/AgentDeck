@@ -356,3 +356,36 @@ enum TerrariumTiming {
     static let foodLifetime: Float = 5.0
     static let foodEatRadius: Float = 0.03
 }
+
+// MARK: - Awaiting badge
+
+/// The one "needs you" mark every 2D resident wears: a small amber speech
+/// bubble on the body's upper-right shoulder. It used to be a large grey
+/// circle beside the body that covered the neighbour and read as a bubble
+/// from the bubble system. Amber is the only status allowed to pulse, and it
+/// pulses in brightness only (DESIGN.md §10 rule 4) — the shape holds still.
+enum TerrariumAwaitBadge {
+    static func draw(context: inout GraphicsContext, cx: CGFloat, halfWidth: CGFloat, top: CGFloat, time: Float) {
+        let r = min(14, max(6.5, halfWidth * 0.36))
+        // Beside the shoulder, below the name tag's row.
+        let center = CGPoint(x: cx + halfWidth + r * 0.3, y: top + r * 0.75)
+        let glow = 0.78 + 0.22 * Double(sin(time * 2.6) * 0.5 + 0.5)
+        let amber = DesignTokens.Session.awaiting
+
+        var bubble = Path(ellipseIn: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2))
+        // Tail toward the body, so the badge reads as the resident speaking.
+        bubble.move(to: CGPoint(x: center.x - r * 0.85, y: center.y - r * 0.05))
+        bubble.addLine(to: CGPoint(x: center.x - r * 1.45, y: center.y + r * 0.75))
+        bubble.addLine(to: CGPoint(x: center.x - r * 0.45, y: center.y + r * 0.78))
+        bubble.closeSubpath()
+
+        context.drawLayer { layer in
+            layer.addFilter(.shadow(color: amber.opacity(0.45 * glow), radius: r * 0.6))
+            layer.fill(bubble, with: .color(amber.opacity(glow)))
+        }
+        context.draw(
+            Text("?").font(.system(size: r * 1.25, weight: .heavy, design: .rounded))
+                .foregroundColor(TerrariumColors.deepSea),
+            at: CGPoint(x: center.x, y: center.y + r * 0.02))
+    }
+}

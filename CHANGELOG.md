@@ -57,6 +57,17 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
   supported iTerm2 tab or the running host app, and other sessions open in the
   Dashboard.
 
+- **macOS aquarium refresh.** Residents of different kinds no longer pile on
+  top of each other: a Claude robot, a Codex cloud and an OpenCode ring keep
+  their distance, name tags stay readable, and nearer residents paint over the
+  ones behind them. Resting residents stand on the sand line with a soft
+  shadow instead of sinking behind the timeline, and in 3D the camera frames
+  the bottom residents above it. A session that needs you wears a small amber
+  badge instead of a large grey bubble, the colored glow around working
+  residents is now pale food flakes, the neon tetras look like fish, the 3D
+  school is smaller and swims around residents and their tags, and the Claude
+  robot blinks.
+
 - **Android aquarium.** A session waiting for a CI result shows `WAIT`
   without a question mark. A CI wait is distinct from a request that
   needs your answer.
