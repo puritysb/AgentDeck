@@ -21,7 +21,7 @@ ten screenshots and three App Previews, the maximum App Store Connect accepts:
 [The replacement cut list](macos-230/media-cuts.json) records the two new previews
 for each language. The edits omit release numbers and callout rings, limit zoom
 to preserve text detail, and use the corresponding language for both Work views.
-The third preview, all 30 screenshots and build 13501 stayed the same.
+The new build replaces the first four screenshots and two localized previews per language. It keeps the third preview and the six remaining screenshots.
 Keep these files with their submission. To prepare new previews, run
 `python3 scripts/assemble-macos-230-media.py <raw-dir> store-notch store-aquarium`
 from the repository root. The [story](../../scripts/macos-230-media-story.json)
@@ -29,14 +29,11 @@ writes six localized videos to `dist/mac-previews/<locale>/` and records
 [source and output hashes](../../scripts/macos-evergreen-media-cuts.json).
 The raw takes stay local. Review the new files before selecting them for a release.
 
-Capture setup: the Debug macOS 2.3.0 candidate (`codex/agentdeck-2.3.0`,
-`ddfb51a14`) against the repository's loopback App Store demo feed, without
-`--relay-usage`, so the island reports Codex usage only, as the sandboxed app
-does on its own. The capture Mac (Mac Studio) has no built-in notch;
-`AGENTDECK_NOTCH_SIMULATE=1` draws the island where a built-in notch would be.
-The menu bar beside the island is blurred because it showed other apps' status
-items. Before upload, recheck the island on a physical MacBook against these
-frames and the submitted build, and record the readback on #806.
+The replacement capture runs on a Mac Studio with **Session island → Always Show**
+and a local demo feed. The external display has no camera cutout. The island
+shows the Codex usage bar, opens for a waiting session and leads to its request
+in Work. The web introduction also retains a simulated MacBook notch with
+two usage rows. The menu bar outside the island is masked in both edits.
 
 ## 2.0.0 selected submission set
 

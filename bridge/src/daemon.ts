@@ -22,7 +22,7 @@ const program = new Command();
 program
   .name('agentdeck')
   .description('AgentDeck daemon (legacy entry point — use `agentdeck daemon` instead)')
-  .version('2.3.1');
+  .version('2.3.2');
 
 program
   .command('start', { isDefault: true })

@@ -87,7 +87,7 @@ async function claudeOwners(id: string, rows: Map<number, Proc>): Promise<number
 
 // Claude Desktop keeps its local_ conversation ID separate from the CLI UUID
 // in hooks. Only Desktop's own explicit mapping is suitable for /continue.
-async function claudeDesktopSession(id: string): Promise<string | undefined> {
+export async function claudeDesktopSession(id: string): Promise<string | undefined> {
   const root = join(homedir(), 'Library/Application Support/Claude/claude-code-sessions');
   const dirs = async (dir: string) => (await readdir(dir, { withFileTypes: true }).catch(() => []))
     .filter(e => e.isDirectory() && uuid.test(e.name)).map(e => join(dir, e.name));

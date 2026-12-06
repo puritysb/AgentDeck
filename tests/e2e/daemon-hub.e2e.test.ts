@@ -390,6 +390,28 @@ describe.skipIf(DARWIN_BLOCKED)('daemon hub (real CLI process)', () => {
     } finally { client.close(); }
   });
 
+  it('resolves local island origins only from this daemon and a trusted hook header', async () => {
+    const sid = '019fc7c8-23b0-7aa1-bd65-8758d55a56e8';
+    const url = `http://127.0.0.1:${daemon.port}/local/session-origin?id=observed:codex:${sid}`;
+    const client = await connect(daemon.port);
+    try {
+      expect((await fetch(url)).status).toBe(404);
+      const payload = { ...SESSION, session_id: sid, thread_id: sid, agentdeck_pid: 42 };
+      const start = await postHook(daemon.port, 'codex_session_start', payload);
+      expect(start.ok).toBe(true);
+      const found = await waitFor('local session origin', async () => {
+        const response = await fetch(url);
+        return response.ok ? await response.json() : undefined;
+      });
+      expect(found).toMatchObject({ id: 'observed:codex:' + sid, pid: process.pid });
+      expect((await fetch(url, { headers: { Origin: 'https://example.org' } })).status).toBe(403);
+      await postHook(daemon.port, 'codex_session_end', payload);
+      expect((await fetch(url)).status).toBe(404);
+    } finally {
+      client.close();
+    }
+  });
+
   it('turns Claude hook events into the state stream and the persisted timeline', async () => {
     const client = await connect(daemon.port);
     try {

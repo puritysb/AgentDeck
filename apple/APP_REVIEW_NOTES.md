@@ -373,11 +373,10 @@ Claude Code hooks run `python3` / `curl` at the user's shell prompt, in their ow
 
 ### Bundled helpers
 
-On a MacBook with a notch, the summary appears by default and displays the live session roster. A user
-click can activate a running app identified from a local agent's process
-ancestry. Supported iTerm2 versions also accept the app's documented URL for
-revealing an existing tab. AgentDeck uses AppKit for these actions and falls
-back to its own Dashboard when it cannot identify a local destination.
+The island appears by default on a MacBook with a notch and optionally on any display.
+On click, AppKit can reveal a known iTerm2 pane, Codex thread or Claude chat in
+a running app, or activate the local agent's host. The active local connection
+supplies identifiers only. Unknown destinations open in AgentDeck's Dashboard.
 
 The App Store archive contains no `Contents/Helpers/`, no `Contents/Resources/node`, no `Contents/Resources/agentdeck-runtime`, and no `Contents/Resources/bridge/cli.js`. The sole binary is `Contents/MacOS/AgentDeck`; non-executable resources include the attributed CC BY-SA Japanese study pack. Every feature claimed on the product page is implemented by that Swift app and its sandbox-approved frameworks.
 

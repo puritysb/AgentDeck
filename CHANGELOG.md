@@ -45,6 +45,12 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## Unreleased
 
+## 2026-12-07 — npm 2.3.2
+
+- The Mac session island can return to a local session when the Node daemon
+  owns the connection. The lookup accepts only local requests and excludes
+  remote sessions. The Mac app checks the destination again on click.
+
 ## 2026-12-06 — Android 2.3.0
 
 - **Aquarium framing.** OpenClaw grows when there is room in the 3D aquarium.
@@ -69,9 +75,9 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
   finishes a long turn. While the island is shown it replaces the menu bar
   icon. Right-click it for Control Tower. In Settings, choose **Session island**
   → **Always Show** to use any monitor, including one without a notch.
-  **Automatic** follows the camera notch and **Off** keeps the menu bar icon. Selecting a session returns to a
-  supported iTerm2 tab or the running host app, and other sessions open in the
-  Dashboard.
+  **Automatic** follows the camera notch and **Off** keeps the menu bar icon. Selecting a session returns to an
+  identified Codex thread, Claude chat, iTerm2 pane or running host app.
+  Other sessions open in the Dashboard.
 
 - **macOS aquarium refresh.** Residents of different kinds no longer pile on
   top of each other: a Claude robot, a Codex cloud and an OpenCode ring keep

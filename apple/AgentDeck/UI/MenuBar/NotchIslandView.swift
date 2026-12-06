@@ -778,7 +778,7 @@ private struct NotchQuotaCard: View {
 private struct NotchSessionRow: View {
     let session: SessionInfo
     let reference: AttentionSessionReference
-    let daemonService: DaemonService
+    @ObservedObject var daemonService: DaemonService
     let busy: Bool
     let open: () -> Void
     let viewDashboard: () -> Void
@@ -839,10 +839,16 @@ private struct NotchSessionRow: View {
         .onHover { inside in withAnimation(.easeOut(duration: 0.12)) { hovered = inside } }
         .contextMenu { Button("View in Dashboard", action: viewDashboard) }
         .accessibilityHint(actionTitle)
-        .task(id: reference) {
+        .task(id: RowLookup(reference: reference, generation: daemonService.islandReceiverGeneration)) {
+            actionTitle = "Open"
             let destination = await NotchSessionDestination.resolve(reference, daemonService: daemonService)
             if !Task.isCancelled { actionTitle = destination?.title ?? "Dashboard" }
         }
+    }
+
+    private struct RowLookup: Equatable {
+        let reference: AttentionSessionReference
+        let generation: UInt64
     }
 
     private func subtitle(_ state: AgentConnectionState?) -> String {

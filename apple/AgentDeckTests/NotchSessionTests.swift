@@ -196,6 +196,89 @@ final class NotchSessionTests: XCTestCase {
         XCTAssertNil(workspace(extraHeader: "Origin: http://127.0.0.1:9120\r\n"))
     }
 
+    @DaemonActor
+    func testSwiftOwnerResolvesLocalHookAndRetiresItOnEnd() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let prior = ProcessInfo.processInfo.environment["AGENTDECK_DATA_DIR"]
+        setenv("AGENTDECK_DATA_DIR", root.path, 1)
+        defer {
+            if let prior { setenv("AGENTDECK_DATA_DIR", prior, 1) } else { unsetenv("AGENTDECK_DATA_DIR") }
+            try? FileManager.default.removeItem(at: root)
+        }
+        let daemon = try await DaemonServer(port: 19798, debug: false,
+            posture: DaemonPosture(loopbackOnly: true, noDeviceModules: true))
+        let http = HTTPServer()
+        await daemon.setupHTTPRoutes(using: http)
+        let id = UUID().uuidString.lowercased()
+        let terminal = "w0t0p1:" + UUID().uuidString
+        for event in ["SessionStart", "SessionEnd"] {
+            let request = HTTPServer.HTTPRequest(method: "POST", path: "/hooks/" + event,
+                headers: ["host": "127.0.0.1:19798", "x-agentdeck-pid": String(getpid()),
+                          "x-agentdeck-iterm-session": terminal],
+                body: try JSONSerialization.data(withJSONObject: ["session_id": id, "cwd": root.path]),
+                queryParams: [:], remoteIP: "127.0.0.1")
+            let response = await http.route(request)
+            XCTAssertEqual(response.status, 200)
+            for _ in 0..<100 {
+                if (daemon.localOriginForSession(id) != nil) == (event == "SessionStart") { break }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            if event == "SessionStart" {
+                guard case .host(let host, _) = daemon.localOriginForSession(id) else {
+                    return XCTFail("Missing local Swift origin")
+                }
+                XCTAssertEqual(host.identity.pid, getpid())
+                XCTAssertEqual(host.iTermSessionID, terminal)
+            } else {
+                XCTAssertNil(daemon.localOriginForSession(id))
+            }
+        }
+    }
+
+    func testIslandUsesOnlyTheReadyOwnerAndDiscardsSamePortHandoffs() throws {
+        func receiver(_ owner: DaemonOwnership, _ generation: UInt64, _ endpoint: String = "127.0.0.1:9120") -> IslandReceiver? {
+            IslandReceiver(owner, ready: "ws://127.0.0.1:9120", generation: generation, endpoint: endpoint)
+        }
+        let swift = try XCTUnwrap(receiver(.selfOwned, 1))
+        let node = try XCTUnwrap(receiver(.external, 2))
+        XCTAssertEqual(swift.owner, .selfOwned)
+        XCTAssertEqual(node.owner, .external)
+        XCTAssertNotEqual(swift, node)
+        XCTAssertNotEqual(node, receiver(.external, 3))
+        XCTAssertNotEqual(node, receiver(.selfOwned, 2))
+        XCTAssertNil(receiver(.none, 2))
+        XCTAssertNil(receiver(.external, 2, "127.0.0.1:9238"))
+        XCTAssertNil(IslandReceiver(.external, ready: "ws://example.org:9120", generation: 2, endpoint: "example.org:9120"))
+    }
+
+    func testExternalEvidenceMatchesTheRowAndPredatesNoProcess() throws {
+        let id = "observed:claude:" + UUID().uuidString
+        func response(_ time: Int64) -> IslandOriginResponse {
+            IslandOriginResponse(id: id, codexThread: nil, pid: Int(getpid()), observedAt: time,
+                                 iTermSessionID: nil, claudeChat: nil)
+        }
+        let current = response(Int64(Date().timeIntervalSince1970 * 1000))
+        XCTAssertNotNil(current.checked(for: id))
+        XCTAssertNil(current.checked(for: id + "x"))
+        XCTAssertNil(response(1).checked(for: id))
+        XCTAssertNil(response(Int64.max).checked(for: id))
+    }
+
+    @MainActor
+    func testDesktopRoutesRequireTheRightRunningHostAndStrictIdentifiers() {
+        let thread = UUID().uuidString
+        let claude = "com.anthropic.claudefordesktop"
+        let codex = "com.openai.codex"
+        XCTAssertEqual(NotchSessionDestination.desktopURL(bundle: codex, thread: thread)?.absoluteString,
+                       "codex://threads/" + thread)
+        XCTAssertEqual(NotchSessionDestination.desktopURL(bundle: claude, chat: "local_a-1")?.absoluteString,
+                       "claude://code/continue?session=local_a-1")
+        XCTAssertNil(NotchSessionDestination.desktopURL(bundle: claude, thread: thread))
+        XCTAssertNil(NotchSessionDestination.desktopURL(bundle: codex, thread: thread + "?prompt=test"))
+        XCTAssertNil(NotchSessionDestination.desktopURL(bundle: claude, chat: "local_a&command=unsafe"))
+    }
+
     @MainActor
     func testITermRouteOnlyRevealsAnExistingSessionID() {
         let id = "w2t1p0:4873DA91-3037-486A-965E-08060CD270CE"

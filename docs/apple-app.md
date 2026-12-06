@@ -76,7 +76,11 @@ When the notch island is unavailable or disabled, the app lives in the menu bar 
 
 In Settings, **Session island** defaults to **Automatic**. It uses the camera notch when available and otherwise keeps the menu bar icon. Choose **Always Show** to put the island at the top center of any display. Select **Main Display** to follow the system setting or choose a specific monitor. If that monitor disconnects, the island moves to the main display until it reconnects. The left wing shows sessions and the lead agent. The right wing shows available Codex usage and adds a Claude row when the Node daemon supplies it. Hover for detail, click for waiting sessions first and all available usage windows, or right-click for Control Tower. Brief notices identify a session needing attention or completing a long turn.
 
-Select a session to return to its identified iTerm2 tab or pane, its running host app, or the Dashboard when the destination cannot be identified. Exact iTerm2 destinations require version 3.7 or later and an updated local Claude or Codex hook. Codex records the identity on session start and may prompt for hook trust. The menu-bar item returns when you choose **Off**.
+Select a session to return to a known Codex thread, Claude desktop chat or iTerm2 pane (**Go to session**). **Open** with an app name brings that running app forward without promising a particular tab. **Dashboard** opens the session in Work when no local destination can be verified. A Claude desktop chat requires a unique mapping from its CLI session to its desktop record. Without that mapping the app can still activate a verified host.
+
+The same policy applies when Swift serves the roster, when the Mac app connects to Node, and when both processes run. The app asks only the owner of the selected local connection. It discards responses after a handoff, checks the roster again on click and never searches a second daemon for a matching ID. Older Node versions without local lookup, remote sessions and ambiguous hosts use Dashboard. The island itself requires the Mac app to be running.
+
+Exact iTerm2 destinations require version 3.7 or later and an updated local Claude or Codex hook. Codex records the identity on session start and may prompt for hook trust. The menu-bar item returns when you choose **Off**.
 
 ## Connect to Bridge
 

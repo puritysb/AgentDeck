@@ -49,17 +49,18 @@ Use your Mac or terminal on its own, then add the displays that fit your desk.
 
 ## Find the session that needs you
 
-[![A waiting session opens the Mac notch panel, with agent activity on the left and usage on the right](docs/media/current/agentdeck-230-mac-preview.gif)](https://puritysb.github.io/AgentDeck/#mac-230)
+[![The session island opens on an external display when an agent needs an answer](docs/media/current/agentdeck-230-mac-preview.gif)](https://puritysb.github.io/AgentDeck/#mac-230)
 
-Keep working while your agents run. When one needs an answer, the panel at
-your MacBook’s notch opens and puts waiting sessions first. Select a session
-to see its request in Work or return to its workspace. In the aquarium, an
-amber badge marks the same request.
+See live sessions and usage at your MacBook’s notch or at the top of any
+display. On a Mac without a notch, open **Settings → Dashboard → Session island**,
+choose **Always Show**, then pick a monitor. When an agent needs an answer,
+the island opens and lists waiting sessions first. Select a session to see
+its request in Work or return to a supported workspace.
 
 [Watch the one-minute overview](https://puritysb.github.io/AgentDeck/#mac-230) ·
 [Mac App Store](https://apps.apple.com/app/id6784822497?pt=128040795&ct=github-readme-202610&mt=8)
 
-*The demo uses example sessions and a simulated notch on an external display.
+*The demo shows example sessions, a simulated camera notch and the virtual island.
 The Node daemon supplies the Claude usage shown alongside Codex usage.*
 
 ## Answer a request and follow the result

@@ -5,14 +5,14 @@
       "locale": "en",
       "file": "dist/mac-previews/en/02-aquarium.mp4",
       "duration": 29.9,
-      "sha256": "32a2d804ca9cf094fd0753d784bef4016d5d190110d76343350443b2ac149d82",
+      "sha256": "d5b82934607000e6c6a095c6251e645846cde3e2053e251db51b8e19d0b7c58a",
       "cuts": [
         {
           "start": 0.0,
           "duration": 5.5,
-          "source": "raw:notch-store.mov",
-          "sourceStart": 48.0,
-          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "source": "raw:island.mov",
+          "sourceStart": 1.2,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
           "proof": "Refreshed 2D aquarium, full Dashboard"
         },
         {
@@ -66,9 +66,9 @@
         {
           "start": 26.5,
           "duration": 3.4,
-          "source": "raw:notch-store.mov",
-          "sourceStart": 24.0,
-          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "source": "raw:island.mov",
+          "sourceStart": 12,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
           "proof": "End card over live aquarium"
         }
       ]
@@ -78,14 +78,14 @@
       "locale": "ja",
       "file": "dist/mac-previews/ja/02-aquarium.mp4",
       "duration": 29.9,
-      "sha256": "856abcd609ccb44d80f6735d6c8102324bb9b5c1e8976b550407b7dee60ce586",
+      "sha256": "de6c325508e38092021176872cadb9cd848df402e6c9c43a1ac974b3da2b1f04",
       "cuts": [
         {
           "start": 0.0,
           "duration": 5.5,
-          "source": "raw:notch-store.mov",
-          "sourceStart": 48.0,
-          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "source": "raw:island.mov",
+          "sourceStart": 1.2,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
           "proof": "Refreshed 2D aquarium, full Dashboard"
         },
         {
@@ -139,9 +139,9 @@
         {
           "start": 26.5,
           "duration": 3.4,
-          "source": "raw:notch-store.mov",
-          "sourceStart": 24.0,
-          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "source": "raw:island.mov",
+          "sourceStart": 12,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
           "proof": "End card over live aquarium"
         }
       ]
@@ -151,14 +151,14 @@
       "locale": "ko",
       "file": "dist/mac-previews/ko/02-aquarium.mp4",
       "duration": 29.9,
-      "sha256": "91416578165796d48a2219b02c05eacc386c8c43f9f9f697acd524c4a3cf6569",
+      "sha256": "532ece3c4ab219b7f7deffa3e446f4841dd3dd70865358c88d780d1ddb1bd2a9",
       "cuts": [
         {
           "start": 0.0,
           "duration": 5.5,
-          "source": "raw:notch-store.mov",
-          "sourceStart": 48.0,
-          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "source": "raw:island.mov",
+          "sourceStart": 1.2,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
           "proof": "Refreshed 2D aquarium, full Dashboard"
         },
         {
@@ -212,9 +212,9 @@
         {
           "start": 26.5,
           "duration": 3.4,
-          "source": "raw:notch-store.mov",
-          "sourceStart": 24.0,
-          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "source": "raw:island.mov",
+          "sourceStart": 12,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
           "proof": "End card over live aquarium"
         }
       ]
@@ -224,70 +224,70 @@
       "locale": "en",
       "file": "dist/mac-previews/en/01-notch.mp4",
       "duration": 29.9,
-      "sha256": "54e4337feffbe386cdc18bf791db3fce4ac3919b5be3dc33a0a6078e1fa09d52",
+      "sha256": "d947e05105ff7c9e5c239d9597cb86602c81af684b73c40ea4efb031b6ac81f7",
       "cuts": [
         {
           "start": 0.0,
           "duration": 4.5,
-          "source": "raw:notch-store.mov",
-          "sourceStart": 0.4,
-          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
-          "proof": "Store demo feed: session marks fill the island as agents start"
+          "source": "raw:island.mov",
+          "sourceStart": 1.7,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
+          "proof": "Always Show on a Mac Studio, session dots and a single horizontal Codex usage bar"
         },
         {
           "start": 4.5,
           "duration": 4.0,
-          "source": "raw:notch-store.mov",
-          "sourceStart": 16.1,
-          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "source": "raw:island.mov",
+          "sourceStart": 7.95,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
           "proof": "Expanded island: Codex usage card and session rows"
         },
         {
           "start": 8.5,
           "duration": 3.0,
-          "source": "raw:work-jump.mov",
-          "sourceStart": 0.0,
-          "sourceSha256": "a8853c4d2680cd30fe50832cea9670faf7853e40d464c8674f93d19b00d830ae",
+          "source": "raw:island.mov",
+          "sourceStart": 15.9,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
           "proof": "The waiting session's creature carries the question badge"
         },
         {
           "start": 11.5,
           "duration": 1.5,
-          "source": "raw:work-jump.mov",
-          "sourceStart": 3.0,
-          "sourceSha256": "a8853c4d2680cd30fe50832cea9670faf7853e40d464c8674f93d19b00d830ae",
+          "source": "raw:island.mov",
+          "sourceStart": 18.9,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
           "proof": "Needs-you notice opens by itself"
         },
         {
           "start": 13.0,
           "duration": 1.0,
-          "source": "raw:work-jump2.mov",
-          "sourceStart": 0.9,
-          "sourceSha256": "2f1b824c4c6b2c5ecb1720fa0088f00d1e93a2b5be54be547fe6efff79781ed8",
+          "source": "raw:island.mov",
+          "sourceStart": 20.4,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
           "proof": "Panel lists the waiting session first; the row is chosen"
         },
         {
           "start": 14.0,
           "duration": 5.5,
-          "source": "raw:work-jump2.mov",
-          "sourceStart": 1.9,
-          "sourceSha256": "2f1b824c4c6b2c5ecb1720fa0088f00d1e93a2b5be54be547fe6efff79781ed8",
+          "source": "raw:island.mov",
+          "sourceStart": 21.4,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
           "proof": "Work opens on the waiting session's request, which then resumes"
         },
         {
           "start": 19.5,
           "duration": 7.0,
-          "source": "raw:notch-store.mov",
-          "sourceStart": 36.0,
-          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "source": "raw:island.mov",
+          "sourceStart": 12,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
           "proof": "Refreshed 2D aquarium composition"
         },
         {
           "start": 26.5,
           "duration": 3.4,
-          "source": "raw:notch-store.mov",
-          "sourceStart": 42.5,
-          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "source": "raw:island.mov",
+          "sourceStart": 12,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
           "proof": "End card over live aquarium"
         }
       ]
@@ -297,70 +297,70 @@
       "locale": "ja",
       "file": "dist/mac-previews/ja/01-notch.mp4",
       "duration": 29.9,
-      "sha256": "1e80810a354ee6a7273f22d833a655e01b5fdbb51ddadc22d8948a7c506e0b3b",
+      "sha256": "571f0b06b1d29998eced5a8ebfdb39b49c074e90aa1c1021c6890b16a8788b49",
       "cuts": [
         {
           "start": 0.0,
           "duration": 4.5,
-          "source": "raw:notch-store.mov",
-          "sourceStart": 0.4,
-          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
-          "proof": "Store demo feed: session marks fill the island as agents start"
+          "source": "raw:island.mov",
+          "sourceStart": 1.7,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
+          "proof": "Always Show on a Mac Studio, session dots and a single horizontal Codex usage bar"
         },
         {
           "start": 4.5,
           "duration": 4.0,
-          "source": "raw:notch-store.mov",
-          "sourceStart": 16.1,
-          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "source": "raw:island.mov",
+          "sourceStart": 7.95,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
           "proof": "Expanded island: Codex usage card and session rows"
         },
         {
           "start": 8.5,
           "duration": 3.0,
-          "source": "raw:work-jump.mov",
-          "sourceStart": 0.0,
-          "sourceSha256": "a8853c4d2680cd30fe50832cea9670faf7853e40d464c8674f93d19b00d830ae",
+          "source": "raw:island.mov",
+          "sourceStart": 15.9,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
           "proof": "The waiting session's creature carries the question badge"
         },
         {
           "start": 11.5,
           "duration": 1.5,
-          "source": "raw:work-jump.mov",
-          "sourceStart": 3.0,
-          "sourceSha256": "a8853c4d2680cd30fe50832cea9670faf7853e40d464c8674f93d19b00d830ae",
+          "source": "raw:island.mov",
+          "sourceStart": 18.9,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
           "proof": "Needs-you notice opens by itself"
         },
         {
           "start": 13.0,
           "duration": 1.0,
-          "source": "raw:work-jump2.mov",
-          "sourceStart": 0.9,
-          "sourceSha256": "2f1b824c4c6b2c5ecb1720fa0088f00d1e93a2b5be54be547fe6efff79781ed8",
+          "source": "raw:island.mov",
+          "sourceStart": 20.4,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
           "proof": "Panel lists the waiting session first; the row is chosen"
         },
         {
           "start": 14.0,
           "duration": 5.5,
-          "source": "raw:work-jump2.mov",
-          "sourceStart": 1.9,
-          "sourceSha256": "2f1b824c4c6b2c5ecb1720fa0088f00d1e93a2b5be54be547fe6efff79781ed8",
+          "source": "raw:island.mov",
+          "sourceStart": 21.4,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
           "proof": "Work opens on the waiting session's request, which then resumes"
         },
         {
           "start": 19.5,
           "duration": 7.0,
-          "source": "raw:notch-store.mov",
-          "sourceStart": 36.0,
-          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "source": "raw:island.mov",
+          "sourceStart": 12,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
           "proof": "Refreshed 2D aquarium composition"
         },
         {
           "start": 26.5,
           "duration": 3.4,
-          "source": "raw:notch-store.mov",
-          "sourceStart": 42.5,
-          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "source": "raw:island.mov",
+          "sourceStart": 12,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
           "proof": "End card over live aquarium"
         }
       ]
@@ -370,70 +370,70 @@
       "locale": "ko",
       "file": "dist/mac-previews/ko/01-notch.mp4",
       "duration": 29.9,
-      "sha256": "30ee016a70b09010aff9a5e48ded03820542d8a9fc02eddc7a4b2509c5c2ae28",
+      "sha256": "ba273cc88829f35a152a8e0a2345180678b2ca35c2d0872679b5edc4c8839e71",
       "cuts": [
         {
           "start": 0.0,
           "duration": 4.5,
-          "source": "raw:notch-store.mov",
-          "sourceStart": 0.4,
-          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
-          "proof": "Store demo feed: session marks fill the island as agents start"
+          "source": "raw:island.mov",
+          "sourceStart": 1.7,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
+          "proof": "Always Show on a Mac Studio, session dots and a single horizontal Codex usage bar"
         },
         {
           "start": 4.5,
           "duration": 4.0,
-          "source": "raw:notch-store.mov",
-          "sourceStart": 16.1,
-          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "source": "raw:island.mov",
+          "sourceStart": 7.95,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
           "proof": "Expanded island: Codex usage card and session rows"
         },
         {
           "start": 8.5,
           "duration": 3.0,
-          "source": "raw:work-jump.mov",
-          "sourceStart": 0.0,
-          "sourceSha256": "a8853c4d2680cd30fe50832cea9670faf7853e40d464c8674f93d19b00d830ae",
+          "source": "raw:island.mov",
+          "sourceStart": 15.9,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
           "proof": "The waiting session's creature carries the question badge"
         },
         {
           "start": 11.5,
           "duration": 1.5,
-          "source": "raw:work-jump.mov",
-          "sourceStart": 3.0,
-          "sourceSha256": "a8853c4d2680cd30fe50832cea9670faf7853e40d464c8674f93d19b00d830ae",
+          "source": "raw:island.mov",
+          "sourceStart": 18.9,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
           "proof": "Needs-you notice opens by itself"
         },
         {
           "start": 13.0,
           "duration": 1.0,
-          "source": "raw:work-jump2.mov",
-          "sourceStart": 0.9,
-          "sourceSha256": "2f1b824c4c6b2c5ecb1720fa0088f00d1e93a2b5be54be547fe6efff79781ed8",
+          "source": "raw:island.mov",
+          "sourceStart": 20.4,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
           "proof": "Panel lists the waiting session first; the row is chosen"
         },
         {
           "start": 14.0,
           "duration": 5.5,
-          "source": "raw:work-jump2.mov",
-          "sourceStart": 1.9,
-          "sourceSha256": "2f1b824c4c6b2c5ecb1720fa0088f00d1e93a2b5be54be547fe6efff79781ed8",
+          "source": "raw:island.mov",
+          "sourceStart": 21.4,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
           "proof": "Work opens on the waiting session's request, which then resumes"
         },
         {
           "start": 19.5,
           "duration": 7.0,
-          "source": "raw:notch-store.mov",
-          "sourceStart": 36.0,
-          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "source": "raw:island.mov",
+          "sourceStart": 12,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
           "proof": "Refreshed 2D aquarium composition"
         },
         {
           "start": 26.5,
           "duration": 3.4,
-          "source": "raw:notch-store.mov",
-          "sourceStart": 42.5,
-          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "source": "raw:island.mov",
+          "sourceStart": 12,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
           "proof": "End card over live aquarium"
         }
       ]
@@ -443,7 +443,7 @@
       "locale": "en",
       "file": "docs/media/current/agentdeck-230-mac.mp4",
       "duration": 60.0,
-      "sha256": "5fea84e76a38e8f282383ffdce6291f5731cbd455939e634281b96d70fb32a95",
+      "sha256": "4592b6169175cca9c4fb599b89ab3be678ae37eb37a4649eda9eff649194bbcb",
       "cuts": [
         {
           "start": 0.0,
@@ -472,41 +472,41 @@
         {
           "start": 17.0,
           "duration": 3.0,
-          "source": "raw:work-jump.mov",
-          "sourceStart": 0.0,
-          "sourceSha256": "a8853c4d2680cd30fe50832cea9670faf7853e40d464c8674f93d19b00d830ae",
+          "source": "raw:island.mov",
+          "sourceStart": 15.9,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
           "proof": "Store-feed take: the waiting creature"
         },
         {
           "start": 20.0,
           "duration": 1.5,
-          "source": "raw:work-jump.mov",
-          "sourceStart": 3.0,
-          "sourceSha256": "a8853c4d2680cd30fe50832cea9670faf7853e40d464c8674f93d19b00d830ae",
+          "source": "raw:island.mov",
+          "sourceStart": 18.9,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
           "proof": "Needs-you notice opens by itself"
         },
         {
           "start": 21.5,
           "duration": 1.0,
-          "source": "raw:work-jump2.mov",
-          "sourceStart": 0.9,
-          "sourceSha256": "2f1b824c4c6b2c5ecb1720fa0088f00d1e93a2b5be54be547fe6efff79781ed8",
+          "source": "raw:island.mov",
+          "sourceStart": 20.4,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
           "proof": "Panel lists the waiting session first; the row is chosen"
         },
         {
           "start": 22.5,
           "duration": 5.5,
-          "source": "raw:work-jump2.mov",
-          "sourceStart": 1.9,
-          "sourceSha256": "2f1b824c4c6b2c5ecb1720fa0088f00d1e93a2b5be54be547fe6efff79781ed8",
+          "source": "raw:island.mov",
+          "sourceStart": 21.4,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
           "proof": "Work opens on the waiting session's request, which then resumes"
         },
         {
           "start": 28.0,
           "duration": 7.5,
-          "source": "raw:notch-store.mov",
-          "sourceStart": 36.0,
-          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "source": "raw:island.mov",
+          "sourceStart": 12,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
           "proof": "Refreshed 2D aquarium composition"
         },
         {
@@ -544,13 +544,13 @@
         {
           "start": 55.5,
           "duration": 4.5,
-          "source": "raw:notch-store.mov",
-          "sourceStart": 24.0,
-          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "source": "raw:island.mov",
+          "sourceStart": 12,
+          "sourceSha256": "57e6a915f28e08f91c1d65ec0701fea3d585c14888c554b895d549c27a642f31",
           "proof": "End card"
         }
       ]
     }
   ],
-  "note": "macOS 2.3.0 media. Store previews use the default demo feed (Codex usage only, as the sandboxed app reports it alone); the web film uses --relay-usage takes, as the README and site describe the daemon product. Takes were recorded on a Mac Studio with AGENTDECK_NOTCH_SIMULATE=1, which draws the island at the built-in-notch position; a physical MacBook take is still pending. The menu bar beside the island is blurred."
+  "note": "The Mac Studio capture uses Always Show on an external display and example sessions. The web opening also demonstrates a simulated MacBook notch with Claude usage relayed by Node. The Store demo shows Codex only. The live display uses horizontal usage bars with either one or two providers."
 }
