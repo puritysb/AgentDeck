@@ -184,6 +184,20 @@ describe('short Mac introduction', () => {
   });
 });
 
+describe('macOS 2.3 introduction', () => {
+  it('links the 2.3 Mac video from the README and serves it with three caption tracks on demand', () => {
+    const html = section('mac-230');
+    expect(readme).toContain('https://puritysb.github.io/AgentDeck/#mac-230');
+    expect(overview.indexOf('id="mac-230"')).toBeLessThan(overview.indexOf('id="mac-intro"'));
+    const video = tags(html, 'video')[0]!;
+    expect(video).toHaveProperty('controls');
+    expect(video).not.toHaveProperty('autoplay');
+    expect(video.preload).toBe('none');
+    expect(tags(html, 'track').map(track => track.srclang)).toEqual(['en', 'ko', 'ja']);
+    for (const media of mediaReferences(html)) expect(statSync(join(ROOT, 'docs', media)).size).toBeGreaterThan(0);
+  });
+});
+
 describe('whole-product 2.0 introduction', () => {
   it('waits for metadata before a chapter click seeks an unloaded video', () => {
     const script = [...overview.matchAll(/<script>([\s\S]*?)<\/script>/g)]

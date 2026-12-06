@@ -47,6 +47,22 @@ Use your Mac or terminal on its own, then add the displays that fit your desk.
   <a href="https://puritysb.github.io/AgentDeck/design-system/">Design system</a>
 </p>
 
+## New in 2.3 · Your agents at the Mac notch
+
+[![AgentDeck 2.3 for Mac: session marks and Claude and Codex usage beside the notch, then the expanded island](docs/media/current/agentdeck-230-mac-preview.gif)](https://puritysb.github.io/AgentDeck/#mac-230)
+
+On a MacBook display with a camera notch, AgentDeck now grows out of the notch.
+Session marks sit on the left and Claude and Codex usage on the right, as two
+compact rows with each agent's creature. When a session needs you, the island
+opens by itself. Click to see every session and usage window, then jump to the
+waiting request in Work. The island replaces the menu bar icon while it is shown,
+and you can turn it off in Settings to return to the menu bar icon and Dashboard.
+The 2D aquarium was also refreshed: sessions keep their space, rest on the sand,
+and blink, and a small amber badge marks the one that is waiting.
+
+[Watch the 1-minute 2.3 Mac video](https://puritysb.github.io/AgentDeck/#mac-230) ·
+[Mac App Store](https://apps.apple.com/app/id6784822497?pt=128040795&ct=github-readme-202610&mt=8)
+
 ## AgentDeck · 2.0 product tour
 
 [![AgentDeck product tour: sessions, collaboration, usage, real answers, evaluation and devices](docs/media/current/agentdeck-200-product-tour-preview.gif)](https://puritysb.github.io/AgentDeck/#product-tour)

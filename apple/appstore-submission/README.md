@@ -3,6 +3,37 @@
 This directory contains prepared media and dated prior submission assets. Select
 the appropriate release set before uploading.
 
+## macOS 2.3.0 selected set: notch island and refreshed aquarium (prepared 2026-12-06)
+
+[Selection and SHA-256 provenance](media-2.3.0-selection.json) pins, per locale,
+ten screenshots and three App Previews, the maximum App Store Connect accepts:
+
+- Screenshots: four new 2.3.0 captures (`macos-230/screenshots/<locale>/macOS/`:
+  the notch notice, the expanded island, the waiting request in Work, and the
+  refreshed aquarium), followed by the four retained `macos-next` captures
+  (attention, devices, CI context, native attention) and the two released
+  2.1.1 Work captures. The new aquarium capture replaces `macos-next`
+  `01-aquarium`, which shows the earlier composition.
+- Previews: `macos-230/previews/<locale>/01-notch.mp4` and `02-aquarium.mp4`
+  (29.9 s each, localized captions), then the retained shared
+  `macos-next/previews/macOS/agentdeck-aquarium.mp4`.
+
+`scripts/assemble-macos-230-media.py` cuts, frames, zooms and captions the
+takes listed in `scripts/macos-230-media-story.json`;
+`scripts/frame-macos-230-screenshots.py` frames the stills. Neither draws
+product UI. The cut list with source hashes is
+[macos-230/media-cuts.json](macos-230/media-cuts.json). The raw takes stay
+local; their hashes are in the cut list.
+
+Capture setup: the Debug macOS 2.3.0 candidate (`codex/agentdeck-2.3.0`,
+`ddfb51a14`) against the repository's loopback App Store demo feed, without
+`--relay-usage`, so the island reports Codex usage only, as the sandboxed app
+does on its own. The capture Mac (Mac Studio) has no built-in notch;
+`AGENTDECK_NOTCH_SIMULATE=1` draws the island where a built-in notch would be.
+The menu bar beside the island is blurred because it showed other apps' status
+items. Before upload, recheck the island on a physical MacBook against these
+frames and the submitted build, and record the readback on #806.
+
 ## 2.0.0 selected submission set
 
 [Selection and SHA-256 provenance](media-2.0.0-selection.json) identifies the 36

@@ -94,6 +94,32 @@ describe('bounded Store media delivery', () => {
     expect(groups.filter((group: { preview: boolean; files: unknown[] }) => group.preview && group.files.length === 1)).toHaveLength(6);
     expect(() => selectedMedia('2.2.0', 'MAC_OS')).toThrow();
   });
+  it('pins the 2.3.0 Mac set with ten screenshots and three previews per locale', () => {
+    const groups = selectedMedia('2.3.0', 'MAC_OS');
+    const shots = groups.filter((group: { preview: boolean }) => !group.preview);
+    const previews = groups.filter((group: { preview: boolean }) => group.preview);
+    expect(shots.map((group: { locale: string }) => group.locale)).toEqual(['en-US', 'ko', 'ja']);
+    expect(shots.every((group: { files: { path: string }[] }) => group.files.length === 10
+      && group.files[0].path.endsWith('01-notch-needs-you.png'))).toBe(true);
+    for (const [group, locale] of previews.map((group: any, i: number) => [group, ['en', 'ko', 'ja'][i]])) {
+      // Localized notch and aquarium cuts first, then the shared aquarium preview.
+      expect(group.files.map((file: { path: string }) => file.path)).toEqual([
+        `apple/appstore-submission/macos-230/previews/${locale}/01-notch.mp4`,
+        `apple/appstore-submission/macos-230/previews/${locale}/02-aquarium.mp4`,
+        'apple/appstore-submission/macos-next/previews/macOS/agentdeck-aquarium.mp4',
+      ]);
+    }
+    expect(() => selectedMedia('2.3.0', 'IOS')).toThrow();
+  });
+  it('refuses more than three previews in one set', () => {
+    const f = fixture();
+    const file = 'apple/appstore-submission/previews/macOS/preview.mp4';
+    const sha256 = createHash('sha256').update('macOS').digest('hex');
+    const screenshots = ['en', 'ko', 'ja'].map(locale => ({ file, sha256, platform: 'macOS', locale }));
+    writeFileSync(join(f.root, 'apple/appstore-submission/media-2.3.0-selection.json'),
+      JSON.stringify({ version: '2.3.0', screenshots, previews: [1, 2, 3, 4].map(() => ({ file, sha256, platform: 'macOS', locale: 'en' })) }));
+    expect(() => selectedMedia('2.3.0', 'MAC_OS', f.root)).toThrow('preview count');
+  });
   it('refuses a Watch preview in a non-legacy selection', () => {
     const f = fixture();
     const watchFile = 'apple/appstore-submission/screenshots/en/Watch/1.png';

@@ -1,0 +1,270 @@
+{
+ "version": "2.3.0",
+ "baselineVersion": "2.2.4",
+ "captureCommit": "ddfb51a144012feb1ea5e41384fe896948da4ddb",
+ "counts": {
+  "en": {
+   "before": {
+    "screenshots": 7,
+    "previews": 1
+   },
+   "after": {
+    "screenshots": 10,
+    "previews": 3
+   }
+  },
+  "ko": {
+   "before": {
+    "screenshots": 7,
+    "previews": 1
+   },
+   "after": {
+    "screenshots": 10,
+    "previews": 3
+   }
+  },
+  "ja": {
+   "before": {
+    "screenshots": 7,
+    "previews": 1
+   },
+   "after": {
+    "screenshots": 10,
+    "previews": 3
+   }
+  }
+ },
+ "screenshots": [
+  {
+   "file": "apple/appstore-submission/macos-230/screenshots/en/macOS/01-notch-needs-you.png",
+   "sha256": "e5c89afcc714d4054a5dfe53c90226bbc02a18426a3cbc1aac58bf181802b909",
+   "platform": "macOS",
+   "locale": "en"
+  },
+  {
+   "file": "apple/appstore-submission/macos-230/screenshots/en/macOS/02-notch-panel.png",
+   "sha256": "a426342313ffc837d00c34de2521ee58318eb42c7ccb61e0ce4f5ab5d1cb15ae",
+   "platform": "macOS",
+   "locale": "en"
+  },
+  {
+   "file": "apple/appstore-submission/macos-230/screenshots/en/macOS/03-notch-work.png",
+   "sha256": "d753f730b5f409301e4aba5bacec9410e47d0b425de744e51f1d3157ff9b6421",
+   "platform": "macOS",
+   "locale": "en"
+  },
+  {
+   "file": "apple/appstore-submission/macos-230/screenshots/en/macOS/04-aquarium.png",
+   "sha256": "60c1595ff804d8d796fb3fde6d3780b85796800cd9ce48d21e1e1e5055bad59a",
+   "platform": "macOS",
+   "locale": "en"
+  },
+  {
+   "file": "apple/appstore-submission/macos-next/screenshots/en/macOS/02-attention.png",
+   "sha256": "b9cbfcedcf27b649e0be5959227d3debb837a82e0b67639774fe8d73c4d01207",
+   "platform": "macOS",
+   "locale": "en"
+  },
+  {
+   "file": "apple/appstore-submission/macos-next/screenshots/en/macOS/03-devices.png",
+   "sha256": "3957508f0ca7017120ed7757bffb0407eb12d1b7abb76c46e3e08a69c7e0b4bb",
+   "platform": "macOS",
+   "locale": "en"
+  },
+  {
+   "file": "apple/appstore-submission/macos-next/screenshots/en/macOS/04-ci-context.png",
+   "sha256": "ea8dbcb857f555905e1a9774e026dd80312d64681c67a5dc296c18e32aca5e34",
+   "platform": "macOS",
+   "locale": "en"
+  },
+  {
+   "file": "apple/appstore-submission/macos-next/screenshots/en/macOS/05-native-attention.png",
+   "sha256": "39388f9a58ef688fa880206b3f7cc7f475ebae7e820e28ed157bcb5eb6018e89",
+   "platform": "macOS",
+   "locale": "en"
+  },
+  {
+   "file": "apple/appstore-submission/2.1.1/screenshots/en/macOS/01-work-wide.png",
+   "sha256": "517fa813fa951452e7f74ede36b6b72d889e522213356443482850ba4ed4ee11",
+   "platform": "macOS",
+   "locale": "en"
+  },
+  {
+   "file": "apple/appstore-submission/2.1.1/screenshots/en/macOS/02-work-compact.png",
+   "sha256": "aedb89818ca65b802d211a4bd2823f745aef01c1743f3c0928e62bdb5aa29a3f",
+   "platform": "macOS",
+   "locale": "en"
+  },
+  {
+   "file": "apple/appstore-submission/macos-230/screenshots/ko/macOS/01-notch-needs-you.png",
+   "sha256": "98f18a1eb02cc05526313d94ea6d19a2fab73468eacd2b3e222629ee3e737c72",
+   "platform": "macOS",
+   "locale": "ko"
+  },
+  {
+   "file": "apple/appstore-submission/macos-230/screenshots/ko/macOS/02-notch-panel.png",
+   "sha256": "1a4dcc24e1a73970a1414763dcc92a1f63ac912c619ae3488ddd08a5bb16bf33",
+   "platform": "macOS",
+   "locale": "ko"
+  },
+  {
+   "file": "apple/appstore-submission/macos-230/screenshots/ko/macOS/03-notch-work.png",
+   "sha256": "6d07403d2f1cb30c59e4641ead7bbf7ced80c63f471be2b4b47eff8c31f633b9",
+   "platform": "macOS",
+   "locale": "ko"
+  },
+  {
+   "file": "apple/appstore-submission/macos-230/screenshots/ko/macOS/04-aquarium.png",
+   "sha256": "422c1ed12658d245c030e168e620ab2174c72f0d6918cdb52b2edebc41f77577",
+   "platform": "macOS",
+   "locale": "ko"
+  },
+  {
+   "file": "apple/appstore-submission/macos-next/screenshots/ko/macOS/02-attention.png",
+   "sha256": "42597a5bc00b66ed2ad0d7587194adb04cd22fd2bcd4dbbf37b2f294d3507b72",
+   "platform": "macOS",
+   "locale": "ko"
+  },
+  {
+   "file": "apple/appstore-submission/macos-next/screenshots/ko/macOS/03-devices.png",
+   "sha256": "3d670acecdcb52c88bc008ce7e25b4333d5114bbb56ebd3bdd9453d69a83742a",
+   "platform": "macOS",
+   "locale": "ko"
+  },
+  {
+   "file": "apple/appstore-submission/macos-next/screenshots/ko/macOS/04-ci-context.png",
+   "sha256": "4cb74647f69a9955982e97bf5d4c337d019ce2905648b398260006f7882d5b75",
+   "platform": "macOS",
+   "locale": "ko"
+  },
+  {
+   "file": "apple/appstore-submission/macos-next/screenshots/ko/macOS/05-native-attention.png",
+   "sha256": "8384fcdb56bbc0e7bb58148c7b0d89a806297e30d023547bdb15ca1b182adcc0",
+   "platform": "macOS",
+   "locale": "ko"
+  },
+  {
+   "file": "apple/appstore-submission/2.1.1/screenshots/ko/macOS/01-work-wide.png",
+   "sha256": "62fb0fc147c4eaf0038e0d9b5e86546c3f2441cb2d9fae72ec6ba69dc4c3702e",
+   "platform": "macOS",
+   "locale": "ko"
+  },
+  {
+   "file": "apple/appstore-submission/2.1.1/screenshots/ko/macOS/02-work-compact.png",
+   "sha256": "e1bf20a946078f72306ce58cc031081a6a0032ae7d98d4c9978caab04b575eb1",
+   "platform": "macOS",
+   "locale": "ko"
+  },
+  {
+   "file": "apple/appstore-submission/macos-230/screenshots/ja/macOS/01-notch-needs-you.png",
+   "sha256": "aa3e5bdfe4c85e876d3a3b57c2d49fa5aa25b3695009d83289282054ab061154",
+   "platform": "macOS",
+   "locale": "ja"
+  },
+  {
+   "file": "apple/appstore-submission/macos-230/screenshots/ja/macOS/02-notch-panel.png",
+   "sha256": "5a3bc8afe662d03ec2a7baa771f990436ea187b608763b0f77cd063d2b35fe16",
+   "platform": "macOS",
+   "locale": "ja"
+  },
+  {
+   "file": "apple/appstore-submission/macos-230/screenshots/ja/macOS/03-notch-work.png",
+   "sha256": "07c3110f2e4138f03484d6696aa7f3c001716ba7054d594d4343292191eac395",
+   "platform": "macOS",
+   "locale": "ja"
+  },
+  {
+   "file": "apple/appstore-submission/macos-230/screenshots/ja/macOS/04-aquarium.png",
+   "sha256": "8455fe5983fa03600f42345dff1179573e161d44137a944750605e3f61d51925",
+   "platform": "macOS",
+   "locale": "ja"
+  },
+  {
+   "file": "apple/appstore-submission/macos-next/screenshots/ja/macOS/02-attention.png",
+   "sha256": "1753fd08e2319dda9f844b33ee625b3c160cff92b81e8abf526ab0fae1e17746",
+   "platform": "macOS",
+   "locale": "ja"
+  },
+  {
+   "file": "apple/appstore-submission/macos-next/screenshots/ja/macOS/03-devices.png",
+   "sha256": "5df219bcc6c74ea050fcdda210a014627b498f985ac4566b3f013d69789ad359",
+   "platform": "macOS",
+   "locale": "ja"
+  },
+  {
+   "file": "apple/appstore-submission/macos-next/screenshots/ja/macOS/04-ci-context.png",
+   "sha256": "102c1058abec5fca673b957d85c0fd9b5186844f8817e8b70fefb83a16e4a482",
+   "platform": "macOS",
+   "locale": "ja"
+  },
+  {
+   "file": "apple/appstore-submission/macos-next/screenshots/ja/macOS/05-native-attention.png",
+   "sha256": "6d05520d7b2eaf341401992e0c1476722133f0c2e8119eba9d75f9f615abdbcd",
+   "platform": "macOS",
+   "locale": "ja"
+  },
+  {
+   "file": "apple/appstore-submission/2.1.1/screenshots/ja/macOS/01-work-wide.png",
+   "sha256": "5b098641c57e6a27d4bda4ab6f581d85a0e6d17352fe9c8033b9a89b20f0bdcd",
+   "platform": "macOS",
+   "locale": "ja"
+  },
+  {
+   "file": "apple/appstore-submission/2.1.1/screenshots/ja/macOS/02-work-compact.png",
+   "sha256": "16ef7def600c3567d886f73f3f9f9b83e6229dcb61b38d1b1df2de26fd5528df",
+   "platform": "macOS",
+   "locale": "ja"
+  }
+ ],
+ "previews": [
+  {
+   "file": "apple/appstore-submission/macos-230/previews/en/01-notch.mp4",
+   "sha256": "33a64e22d4b1d1aed01e2c2266c093df00c663a660d4d1a6d2e9abb67458b463",
+   "platform": "macOS",
+   "locale": "en"
+  },
+  {
+   "file": "apple/appstore-submission/macos-230/previews/en/02-aquarium.mp4",
+   "sha256": "74ec0b8fd621e189c3c24d7b3829563a9f61b4460fa860a910b611fd621c8838",
+   "platform": "macOS",
+   "locale": "en"
+  },
+  {
+   "file": "apple/appstore-submission/macos-230/previews/ko/01-notch.mp4",
+   "sha256": "5d9e268d25858aa07cb864853fbddbb7cc577ab995fa4f63f85093ff5e4a4a64",
+   "platform": "macOS",
+   "locale": "ko"
+  },
+  {
+   "file": "apple/appstore-submission/macos-230/previews/ko/02-aquarium.mp4",
+   "sha256": "6e22907a7bdb9b663fff78e1b939744d5e82d50e26f5abd69dfb67414ebd09d8",
+   "platform": "macOS",
+   "locale": "ko"
+  },
+  {
+   "file": "apple/appstore-submission/macos-230/previews/ja/01-notch.mp4",
+   "sha256": "baed0ab058adb0126f3f18296f8e4937f96776a991426c70ead7b3dd5d579002",
+   "platform": "macOS",
+   "locale": "ja"
+  },
+  {
+   "file": "apple/appstore-submission/macos-230/previews/ja/02-aquarium.mp4",
+   "sha256": "af1a4c3f0786445f319bbf2c9a74fd2aab20e05a5dbaf1de677508263a5fd37b",
+   "platform": "macOS",
+   "locale": "ja"
+  },
+  {
+   "file": "apple/appstore-submission/macos-next/previews/macOS/agentdeck-aquarium.mp4",
+   "sha256": "23943e725d3ada877be5fb51afab25435927c0917fedb7591dc3e2d27a57f9ee",
+   "platform": "macOS"
+  }
+ ],
+ "previewPosterTimeCode": "00:00:05:00",
+ "notes": [
+  "Ten screenshots and three previews per locale, the App Store Connect maximum.",
+  "Localized notch and aquarium previews come first; the shared macos-next aquarium preview is retained third.",
+  "New 2.3.0 captures replace macos-next 01-aquarium (earlier composition); the other macos-next and 2.1.1 captures are retained.",
+  "Captured with AGENTDECK_NOTCH_SIMULATE=1 on an external display; recheck on a physical MacBook before upload.",
+  "The baseline counts are from the macos-next candidate set; read back App Store Connect for the live 2.2.4 media before upload."
+ ]
+}

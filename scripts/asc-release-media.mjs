@@ -13,7 +13,8 @@ const id = value => { check(typeof value === 'string' && /^[a-zA-Z0-9-]+$/.test(
 export function hasSelectedMedia(version, platform) {
   return (version === '2.0.0' && ['MAC_OS', 'IOS'].includes(platform))
     || (version === '2.1.1' && platform === 'MAC_OS')
-    || (version === '2.2.0' && platform === 'IOS');
+    || (version === '2.2.0' && platform === 'IOS')
+    || (version === '2.3.0' && platform === 'MAC_OS');
 }
 
 /** Devices a non-legacy selection may name per platform. Watch has no App Preview slot. */
@@ -38,8 +39,10 @@ export function selectedMedia(version, platform, root = ROOT) {
     const rows = selection.screenshots.filter(s => s.locale === locale && s.platform === device);
     check(legacy ? rows.length === 4 : rows.length >= 1 && rows.length <= 10, 'Invalid selected screenshot count');
     for (const preview of device === 'Watch' ? [false] : [false, true]) {
-      const files = preview ? previews.filter(s => s.platform === device) : rows;
-      if (preview) check(legacy ? files.length === 1 : files.length <= 1, 'Invalid selected preview count');
+      // A preview row without a locale is shared by every locale; one with a
+      // locale (2.3.0 onward) belongs to that locale's set only.
+      const files = preview ? previews.filter(s => s.platform === device && (!s.locale || s.locale === locale)) : rows;
+      if (preview) check(legacy ? files.length === 1 : files.length <= 3, 'Invalid selected preview count');
       groups.push({ locale: locale === 'en' ? 'en-US' : locale, setType: preview ? 'appPreviewSets' : 'appScreenshotSets',
         assetType: preview ? 'appPreviews' : 'appScreenshots', displayField: preview ? 'previewType' : 'screenshotDisplayType',
         display: preview ? display : `APP_${display}`, preview,

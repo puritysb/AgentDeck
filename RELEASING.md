@@ -169,6 +169,12 @@ covers the setting, supported tab navigation and the menu-bar option.
 The sequence needs a fresh take on a MacBook with a built-in notch. The
 November 29 web draft below records the earlier Dashboard approval story.
 
+The December 6 media set fills the Mac listing to ten screenshots and three
+previews per locale and adds a 60-second web video; see the
+[2.3.0 selection](apple/appstore-submission/README.md#macos-230-selected-set-notch-island-and-refreshed-aquarium-prepared-2026-12-06).
+It was captured with the notch simulated on an external display, so the
+MacBook check above also covers its frames.
+
 ### Next release scope and introduction storyboard (2026-11-29 draft)
 
 Compare each channel with its last delivered artifact. The

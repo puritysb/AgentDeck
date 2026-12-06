@@ -5,6 +5,26 @@ They have not been uploaded or approved for a Store release. The older September
 1.5.0 captures and their delivery record remain in git history and
 [the 1.5.0 record](macos-1.5.0.md).
 
+## macOS 2.3.0 previews and web video (prepared 2026-12-06)
+
+Two localized 29.9-second Store previews and a 60-second web video were cut from
+three takes of the Debug 2.3.0 candidate with the notch simulated on an external
+display (see the [submission README](README.md#macos-230-selected-set-notch-island-and-refreshed-aquarium-prepared-2026-12-06)).
+Motion graphics are limited to camera moves, captions, callout rings and title
+cards; every frame of product UI comes from a capture.
+
+| Preview | Beats |
+| --- | --- |
+| `01-notch` | Push from the whole Dashboard into the island as session marks appear · expanded island with Codex usage and sessions · question badge on the waiting creature · the island opens by itself with **Needs you** · the panel lists the waiting session first · Work opens on its request, which then resumes · refreshed aquarium · end card |
+| `02-aquarium` | Whole Dashboard · pan across the creatures · question badge · session list, then Usage & Services with devices · released 2.1.1 Work captures (wide, compact) · end card |
+
+The web video (`docs/media/current/agentdeck-230-mac.mp4`) uses a take with
+`--relay-usage`, so the island shows Claude and Codex rows, and ends with the
+existing iPad 3D showcase and desk photographs. A Control Tower shot from that
+take was discarded because the activity report showed this Mac's real projects.
+
+Still pending: the iTerm2 hand-off below and a physical MacBook take.
+
 ## Notch mode for the next macOS release
 
 Use this 12-second opening in the web introduction. It also works as a
