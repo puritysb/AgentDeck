@@ -129,7 +129,7 @@ A user can identify a waiting session at the MacBook notch or on the deck, selec
 
 | Delivery channel | Last public release | Candidate and scope |
 | --- | --- | --- |
-| macOS App Store | 2.2.4 (13201) | **2.3.0**. Default-on notch island with sessions and usage, workspace navigation, aquarium composition and native Swift Gateway queue. Use a macOS-only archive and a fresh CI build number. |
+| macOS App Store | 2.2.4 (13201) | **2.3.0**. The replacement for pending macOS build 13501 keeps 2.3.0 and uses a new CI build number. It adds an optional session island on a selected external display to the existing notch, workspace navigation, aquarium and native Swift Gateway changes. No other platform needs a new build for this change. Use a macOS-only archive and a fresh CI build number. |
 | npm CLI and Node daemon | 2.1.6, all four packages | **2.3.0** for shared, hooks, bridge and setup together. Includes Gateway turn matching, observed Claude peer routing and updated terminal identity hooks. All four 2.3.0 registry lookups returned 404 at preparation. |
 | Elgato Marketplace | 2.1.1 (2.1.1.0 package) | **2.3.0.0**. Five profiles, voice routing disclosure, window focus, idle return and brighter OpenClaw detail. [Listing and media](marketplace/elgato/LISTING.md) |
 | Ulanzi Workshop | 2.1.1 | **2.3.0**. Shared LCD controls plus D200H GATEWAY. [Listing and media](marketplace/ulanzi/LISTING.md) |

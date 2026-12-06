@@ -84,9 +84,14 @@ struct RemoteObservationView: View {
                 Button("Enable sharing") { Task { await model.enableSharing() } }
                     .disabled(model.busy || model.writer.map { $0.intent != .none } == true)
             }
-            if model.writer.map({ $0.intent != .none }) == true {
-                Text("Remote cleanup pending").foregroundStyle(DesignTokens.Status.awaiting)
-                Button("Retry pending cleanup") { Task { await model.publishIfNeeded(force: true) } }.disabled(model.busy)
+            if let intent = model.writer?.intent, intent != .none {
+                Text(intent == .delete ? "Remote deletion pending" : "Stop sharing pending")
+                    .foregroundStyle(DesignTokens.Status.awaiting)
+                Text("Connect to iCloud with the Apple Account you used to share from this Mac.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button(intent == .delete ? "Retry remote deletion" : "Retry stopping sharing") {
+                    Task { await model.publishIfNeeded(force: true) }
+                }.disabled(model.busy)
             }
             if model.writer != nil {
                 Button("Delete remote data…", role: .destructive) { confirmDelete = true }

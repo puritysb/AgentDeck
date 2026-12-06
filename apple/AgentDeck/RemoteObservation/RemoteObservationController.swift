@@ -619,7 +619,7 @@ final class RemoteObservationController: ObservableObject {
         case .unverifiedAccount: return "iCloud identity could not be verified. Saved data is retained privately; retry when available."
         case .accountChanged: return "The iCloud account changed. Receiving is off and the old reader was cleared."
         case .pendingOriginalAccount: return "Pending stop, deletion or subscription cleanup belongs to the original iCloud account. Reconnect that account and retry cleanup first."
-        case .anotherPublisher: return "Another Mac owns the remote observation. Sharing is off; its data was preserved."
+        case .anotherPublisher: return "Another installation owns this shared status. It may be an earlier installation on this Mac. Sharing is off and the existing data is safe."
         case .unsupportedSchema: return "This remote observation needs a newer AgentDeck. The last readable observation is retained."
         case .operationUnsettled: return "An earlier cloud write has not settled. Cleanup remains pending and will be retried."
         default:

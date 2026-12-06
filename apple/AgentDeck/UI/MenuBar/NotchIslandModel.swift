@@ -263,6 +263,30 @@ enum NotchMode: Equatable {
     var isExpanded: Bool { self == .expanded }
 }
 
+enum SessionIslandMode: String {
+    case automatic, always, off
+}
+
+struct IslandDisplay: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let frame: CGRect
+    let menuBarHeight: CGFloat
+    let physical: NotchIslandGeometry?
+
+    /// The first screen is the system main display. Never persist the fallback.
+    static func placement(on displays: [Self], mode: SessionIslandMode,
+                          preferredID: String) -> NotchIslandGeometry? {
+        switch mode {
+        case .off: return nil
+        case .automatic: return displays.lazy.compactMap(\.physical).first
+        case .always:
+            guard let target = displays.first(where: { $0.id == preferredID }) ?? displays.first else { return nil }
+            return target.physical ?? NotchIslandGeometry(virtualOn: target.frame, menuBarHeight: target.menuBarHeight)
+        }
+    }
+}
+
 struct NotchIslandGeometry: Equatable {
     /// Camera housing in screen coordinates.
     let cutout: CGRect
@@ -282,6 +306,13 @@ struct NotchIslandGeometry: Equatable {
         guard wingWidth >= 40 else { return nil }
         let cutout = CGRect(x: left.maxX, y: screen.maxY - inset, width: right.minX - left.maxX, height: inset)
         self.init(cutout: cutout, screen: screen, wingWidth: wingWidth)
+    }
+
+    /// External displays need only a narrow gap between sessions and usage.
+    init(virtualOn screen: CGRect, menuBarHeight: CGFloat) {
+        let height = min(40, max(24, menuBarHeight))
+        let gap = CGRect(x: screen.midX - 4, y: screen.maxY - height, width: 8, height: height)
+        self.init(cutout: gap, screen: screen, wingWidth: 82)
     }
 
     /// A display without a camera housing, given a stand-in cutout. Used only by

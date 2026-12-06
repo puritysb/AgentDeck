@@ -67,9 +67,9 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
   when the Node daemon supplies it. Hover to see more, click to open sessions and
   every usage window, and get a brief notice when a session needs you or
   finishes a long turn. While the island is shown it replaces the menu bar
-  icon; right-click it for the Control Tower. The island is on by default; turn
-  off **Show session status at the notch** in Settings to keep the menu bar icon
-  and the Dashboard. Selecting a session returns to a
+  icon. Right-click it for Control Tower. In Settings, choose **Session island**
+  → **Always Show** to use any monitor, including one without a notch.
+  **Automatic** follows the camera notch and **Off** keeps the menu bar icon. Selecting a session returns to a
   supported iTerm2 tab or the running host app, and other sessions open in the
   Dashboard.
 

@@ -697,7 +697,7 @@ Contact: admin@foundby.kr
 NO ACCOUNT REQUIRED. Review on a clean Mac with only AgentDeck installed.
 
 NEW IN 2.3.0 — MACOS ONLY
-On a MacBook with a notch, the island is enabled by default. Hover for usage, click for sessions, or right-click for Control Tower. Disabling the setting or disconnecting the notch display restores the menu-bar item. Check Aquarium in the Dashboard. With a configured OpenClaw Gateway, dictate again after transcription to hear both replies when speech is enabled.
+On a MacBook with a notch, the island is enabled by default. Hover for usage, click for sessions, or right-click for Control Tower. On any Mac, open Settings, set Session island to Always Show and select a display. Off restores the menu bar icon. Check Aquarium in the Dashboard. With a configured OpenClaw Gateway, dictate again after transcription to hear both replies when speech is enabled.
 
 REMOTE MONITORING (INTRODUCED IN 2.2.0)
 Settings > Remote monitoring: optional sharing of encrypted work counts and attention updates to the user's private CloudKit database for the iPhone, iPad and Watch apps (same Apple Account; no AgentDeck server). Session/allowance details are a separate switch. No prompts, project names, paths or credentials are uploaded. Stop sharing and Delete remote data are durable offline. Off by default.

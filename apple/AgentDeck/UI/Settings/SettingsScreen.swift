@@ -4,6 +4,59 @@ import SwiftUI
 #if os(macOS)
 import CoreLocation
 
+private struct SessionIslandSettings: View {
+    @ObservedObject var preferences: AppPreferences
+    @State private var displays = IslandDisplay.connected
+
+    var body: some View {
+        Group {
+            Picker("Session island", selection: $preferences.islandMode) {
+                Text("Automatic").tag(SessionIslandMode.automatic)
+                Text("Always Show").tag(SessionIslandMode.always)
+                Text("Off").tag(SessionIslandMode.off)
+            }
+            .accessibilityIdentifier("session-island-mode")
+            if preferences.islandMode == .always {
+                Picker("Island display", selection: $preferences.islandDisplayID) {
+                    Text("Main Display").tag("")
+                    ForEach(displays) { display in
+                        Text(verbatim: display.name).tag(display.id)
+                    }
+                    if missingDisplay {
+                        Text("Disconnected display").tag(preferences.islandDisplayID)
+                    }
+                }
+                .accessibilityIdentifier("session-island-display")
+            }
+            Text(detail)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
+            displays = IslandDisplay.connected
+        }
+    }
+
+    private var missingDisplay: Bool {
+        !preferences.islandDisplayID.isEmpty && !displays.contains { $0.id == preferences.islandDisplayID }
+    }
+
+    private var detail: LocalizedStringKey {
+        switch preferences.islandMode {
+        case .off: return "Use the menu bar icon to open Control Tower."
+        case .automatic:
+            return displays.contains { $0.physical != nil }
+                ? "Sessions and usage appear beside the camera. Choose Always Show to use another display."
+                : "No camera notch detected. Choose Always Show to see sessions and usage on this Mac."
+        case .always:
+            return missingDisplay
+                ? "Using the main display until the selected display reconnects."
+                : "Click the island at the top of the display to see sessions. Right-click for Control Tower."
+        }
+    }
+}
+
 @MainActor
 private final class WeatherLocationPicker: NSObject, ObservableObject, @preconcurrency CLLocationManagerDelegate {
     private let manager = CLLocationManager()
@@ -1003,10 +1056,7 @@ struct SettingsScreen: View {
             Toggle("Play a separate sound for permission requests", isOn: $preferences.playPermissionWaitSound)
 
             Toggle("Open dashboard on launch", isOn: $preferences.openDashboardOnLaunch)
-            Toggle("Show session status at the notch", isOn: $preferences.showNotchSummary)
-            Text("On a display with a camera notch, sessions and Claude and Codex usage sit beside the camera and take the menu bar icon's place. Right-click the notch for the Control Tower. Turn this off to use the menu bar icon and the Dashboard instead. Other displays keep the menu bar icon.")
-                .font(.system(size: 10))
-                .foregroundStyle(TerrariumHUD.subtext)
+            SessionIslandSettings(preferences: preferences)
 
             Picker("Menu bar icon", selection: $preferences.menuBarIconStyle) {
                 ForEach(AppPreferences.MenuBarIconStyle.allCases) { style in

@@ -74,9 +74,9 @@ When the notch island is unavailable or disabled, the app lives in the menu bar 
 
 ## Session status at the notch
 
-On a MacBook with a built-in camera notch the island is on by default. The left wing shows sessions and the lead agent. The right wing shows available Codex usage and adds a Claude row when the Node daemon supplies it. Hover for detail, click for waiting sessions first and all available usage windows, or right-click for Control Tower. Brief notices identify a session needing attention or completing a long turn.
+In Settings, **Session island** defaults to **Automatic**. It uses the camera notch when available and otherwise keeps the menu bar icon. Choose **Always Show** to put the island at the top center of any display. Select **Main Display** to follow the system setting or choose a specific monitor. If that monitor disconnects, the island moves to the main display until it reconnects. The left wing shows sessions and the lead agent. The right wing shows available Codex usage and adds a Claude row when the Node daemon supplies it. Hover for detail, click for waiting sessions first and all available usage windows, or right-click for Control Tower. Brief notices identify a session needing attention or completing a long turn.
 
-Select a session to return to its identified iTerm2 tab or pane, its running host app, or the Dashboard when the destination cannot be identified. Exact iTerm2 destinations require version 3.7 or later and an updated local Claude or Codex hook. Codex records the identity on session start and may prompt for hook trust. The menu-bar item returns when the notch display is unavailable or **Show session status at the notch** is turned off.
+Select a session to return to its identified iTerm2 tab or pane, its running host app, or the Dashboard when the destination cannot be identified. Exact iTerm2 destinations require version 3.7 or later and an updated local Claude or Codex hook. Codex records the identity on session start and may prompt for hook trust. The menu-bar item returns when you choose **Off**.
 
 ## Connect to Bridge
 
@@ -121,6 +121,23 @@ may remain on your devices. On iPhone or iPad, **Remote settings → Stop
 receiving** clears that device's local summary and removes its notification
 subscription when it reaches iCloud. The Mac can continue sharing with your
 other devices.
+
+### Recover an interrupted sharing change
+
+Keep the original app data and open **Settings → Remote monitoring** on
+the Mac that started sharing. Reconnect to iCloud with the original Apple
+Account. **Stop sharing pending** means the Mac still needs to send the
+stopped state. **Remote deletion pending** means the next retry will remove
+the shared data and subscriptions. Retry the indicated operation only if
+you still intend it. A pending deletion also retries automatically.
+
+Reinstalling after moving local data aside can give the same Mac a new
+publisher identity. If the original installation still works, use it to
+finish the pending operation. To transfer ownership to a fresh installation,
+first decide whether to remove the previous remote history and subscriptions.
+Only the original owner can do that. If you only have a backup, preserve both
+copies of the app data. There is no automatic takeover or supported way to
+merge publisher records. Avoid deleting local session data to resolve this error.
 
 See the [privacy policy](https://puritysb.github.io/AgentDeck/#privacy) and the
 [technical description](apple-remote-observation.md) for data handling.

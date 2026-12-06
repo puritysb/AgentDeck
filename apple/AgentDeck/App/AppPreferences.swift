@@ -108,9 +108,17 @@ final class AppPreferences: ObservableObject, @unchecked Sendable {
         didSet { defaults.set(openDashboardOnLaunch, forKey: Keys.openDashboardOnLaunch) }
     }
     #if os(macOS)
-    @Published var showNotchSummary: Bool {
-        didSet { defaults.set(showNotchSummary, forKey: Keys.showNotchSummary) }
+    @Published var islandMode: SessionIslandMode {
+        didSet {
+            defaults.set(islandMode.rawValue, forKey: Keys.islandMode)
+            defaults.set(islandMode != .off, forKey: Keys.showNotchSummary)
+        }
     }
+    /// An empty ID follows the system main display, even when focus moves.
+    @Published var islandDisplayID: String {
+        didSet { defaults.set(islandDisplayID, forKey: Keys.islandDisplayID) }
+    }
+    var showNotchSummary: Bool { islandMode != .off }
     @Published var playPermissionWaitSound: Bool {
         didSet { defaults.set(playPermissionWaitSound, forKey: Keys.playPermissionWaitSound) }
     }
@@ -376,8 +384,10 @@ final class AppPreferences: ObservableObject, @unchecked Sendable {
         self.daemonNoDeviceModules = defaults.object(forKey: Keys.daemonNoDeviceModules) as? Bool ?? false
         self.openDashboardOnLaunch = defaults.object(forKey: Keys.openDashboardOnLaunch) as? Bool ?? true
         #if os(macOS)
-        // On by default; an explicit off (stored false) is kept.
-        self.showNotchSummary = defaults.object(forKey: Keys.showNotchSummary) as? Bool ?? true
+        let legacyEnabled = defaults.object(forKey: Keys.showNotchSummary) as? Bool ?? true
+        self.islandMode = SessionIslandMode(rawValue: defaults.string(forKey: Keys.islandMode) ?? "")
+            ?? (legacyEnabled ? .automatic : .off)
+        self.islandDisplayID = defaults.string(forKey: Keys.islandDisplayID) ?? ""
         self.playPermissionWaitSound = defaults.bool(forKey: Keys.playPermissionWaitSound)
         #endif
         self.menuBarIconStyle = MenuBarIconStyle(rawValue: defaults.string(forKey: Keys.menuBarIconStyle) ?? "") ?? .status
@@ -999,6 +1009,8 @@ final class AppPreferences: ObservableObject, @unchecked Sendable {
         static let daemonNoDeviceModules = "prefs.daemonNoDeviceModules"
         static let openDashboardOnLaunch = "prefs.openDashboardOnLaunch"
         #if os(macOS)
+        static let islandMode = "prefs.islandMode"
+        static let islandDisplayID = "prefs.islandDisplayID"
         static let showNotchSummary = "prefs.showNotchSummary"
         static let playPermissionWaitSound = "prefs.playPermissionWaitSound"
         #endif

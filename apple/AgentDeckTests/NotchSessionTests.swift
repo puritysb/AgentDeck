@@ -3,6 +3,56 @@ import XCTest
 @testable import AgentDeck
 
 final class NotchSessionTests: XCTestCase {
+    @MainActor
+    func testIslandSettingsMigrateAndRememberDisplay() throws {
+        let suite = "island-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func load() -> AppPreferences {
+            AppPreferences(defaults: defaults, apmeKeyStorage: nil, apmeSettingsURL: nil)
+        }
+        XCTAssertEqual(load().islandMode, .automatic)
+        defaults.set(false, forKey: "prefs.showNotchSummary")
+        XCTAssertEqual(load().islandMode, .off)
+        defaults.set(true, forKey: "prefs.showNotchSummary")
+        let prefs = load()
+        XCTAssertEqual(prefs.islandMode, .automatic)
+        prefs.islandMode = .always
+        prefs.islandDisplayID = "desk"
+        XCTAssertEqual(load().islandMode, .always)
+        XCTAssertEqual(load().islandDisplayID, "desk")
+    }
+
+    func testVirtualIslandMovesAndReturnsWithoutHidingThePhysicalNotch() throws {
+        let main = IslandDisplay(id: "main", name: "Panel", frame: CGRect(x: 0, y: 0, width: 2560, height: 1440),
+                                 menuBarHeight: 30, physical: nil)
+        let small = IslandDisplay(id: "desk", name: "Panel", frame: CGRect(x: -960, y: -540, width: 960, height: 540),
+                                  menuBarHeight: 0, physical: nil)
+        let camera = try XCTUnwrap(NotchIslandGeometry(screen: main.frame, inset: 32,
+            left: CGRect(x: 0, y: 1408, width: 1180, height: 32),
+            right: CGRect(x: 1380, y: 1408, width: 1180, height: 32)))
+        let laptop = IslandDisplay(id: "laptop", name: "Built-in", frame: main.frame,
+                                   menuBarHeight: 32, physical: camera)
+        func pick(_ displays: [IslandDisplay], _ mode: SessionIslandMode, _ id: String = "desk") -> NotchIslandGeometry? {
+            IslandDisplay.placement(on: displays, mode: mode, preferredID: id)
+        }
+        XCTAssertNil(pick([], .always))
+        XCTAssertNil(pick([main, small], .automatic))
+        XCTAssertNil(pick([laptop], .off))
+        XCTAssertEqual(pick([small, laptop], .automatic), camera)
+        XCTAssertEqual(pick([small, laptop], .always, "laptop"), camera)
+        XCTAssertEqual(pick([main], .always)?.cutout.midX, main.frame.midX)
+        XCTAssertEqual(pick([small, main], .always, "")?.cutout.midX, small.frame.midX)
+        let virtual = try XCTUnwrap(pick([main, small], .always))
+        XCTAssertEqual(virtual.menuBarHeight, 24)
+        for mode in [NotchMode.compact, .peek, .expanded] {
+            let frame = virtual.islandFrame(for: mode, content: .largest)
+            XCTAssertEqual(frame.midX, small.frame.midX)
+            XCTAssertEqual(frame.maxY, small.frame.maxY)
+            XCTAssertTrue(small.frame.contains(frame))
+        }
+    }
+
     func testWaitingBeforeWorkingAndOnlyLiveRowsCount() throws {
         let now = Date()
         let snapshot = AttentionSessionSnapshot(endpoint: "localhost:9120", sessions: [
