@@ -1,0 +1,556 @@
+{
+  "outputs": [
+    {
+      "film": "store-aquarium",
+      "locale": "en",
+      "file": "dist/mac-previews/en/02-aquarium.mp4",
+      "duration": 29.9,
+      "sha256": "32a2d804ca9cf094fd0753d784bef4016d5d190110d76343350443b2ac149d82",
+      "cuts": [
+        {
+          "start": 0.0,
+          "duration": 5.5,
+          "source": "raw:notch-store.mov",
+          "sourceStart": 48.0,
+          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "proof": "Refreshed 2D aquarium, full Dashboard"
+        },
+        {
+          "start": 5.5,
+          "duration": 5.0,
+          "source": "raw:notch-store.mov",
+          "sourceStart": 53.5,
+          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "proof": "Creatures per agent kind"
+        },
+        {
+          "start": 10.5,
+          "duration": 3.5,
+          "source": "raw:work-jump.mov",
+          "sourceStart": 0.2,
+          "sourceSha256": "a8853c4d2680cd30fe50832cea9670faf7853e40d464c8674f93d19b00d830ae",
+          "proof": "Question badge on the waiting session"
+        },
+        {
+          "start": 14.0,
+          "duration": 2.0,
+          "source": "raw:work-jump.mov",
+          "sourceStart": 0.0,
+          "sourceSha256": "a8853c4d2680cd30fe50832cea9670faf7853e40d464c8674f93d19b00d830ae",
+          "proof": "Dashboard session list"
+        },
+        {
+          "start": 16.0,
+          "duration": 2.0,
+          "source": "raw:work-jump.mov",
+          "sourceStart": 2.0,
+          "sourceSha256": "a8853c4d2680cd30fe50832cea9670faf7853e40d464c8674f93d19b00d830ae",
+          "proof": "Usage & Services with connected devices"
+        },
+        {
+          "start": 18.0,
+          "duration": 4.5,
+          "source": "repo:apple/appstore-submission/2.1.1/screenshots/en/macOS/01-work-wide.png",
+          "sourceStart": 0,
+          "sourceSha256": "517fa813fa951452e7f74ede36b6b72d889e522213356443482850ba4ed4ee11",
+          "proof": "Released 2.1.1 Work capture (wide)"
+        },
+        {
+          "start": 22.5,
+          "duration": 4.0,
+          "source": "repo:apple/appstore-submission/2.1.1/screenshots/en/macOS/02-work-compact.png",
+          "sourceStart": 0,
+          "sourceSha256": "aedb89818ca65b802d211a4bd2823f745aef01c1743f3c0928e62bdb5aa29a3f",
+          "proof": "Released 2.1.1 Work capture (compact)"
+        },
+        {
+          "start": 26.5,
+          "duration": 3.4,
+          "source": "raw:notch-store.mov",
+          "sourceStart": 24.0,
+          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "proof": "End card over live aquarium"
+        }
+      ]
+    },
+    {
+      "film": "store-aquarium",
+      "locale": "ja",
+      "file": "dist/mac-previews/ja/02-aquarium.mp4",
+      "duration": 29.9,
+      "sha256": "856abcd609ccb44d80f6735d6c8102324bb9b5c1e8976b550407b7dee60ce586",
+      "cuts": [
+        {
+          "start": 0.0,
+          "duration": 5.5,
+          "source": "raw:notch-store.mov",
+          "sourceStart": 48.0,
+          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "proof": "Refreshed 2D aquarium, full Dashboard"
+        },
+        {
+          "start": 5.5,
+          "duration": 5.0,
+          "source": "raw:notch-store.mov",
+          "sourceStart": 53.5,
+          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "proof": "Creatures per agent kind"
+        },
+        {
+          "start": 10.5,
+          "duration": 3.5,
+          "source": "raw:work-jump.mov",
+          "sourceStart": 0.2,
+          "sourceSha256": "a8853c4d2680cd30fe50832cea9670faf7853e40d464c8674f93d19b00d830ae",
+          "proof": "Question badge on the waiting session"
+        },
+        {
+          "start": 14.0,
+          "duration": 2.0,
+          "source": "raw:work-jump.mov",
+          "sourceStart": 0.0,
+          "sourceSha256": "a8853c4d2680cd30fe50832cea9670faf7853e40d464c8674f93d19b00d830ae",
+          "proof": "Dashboard session list"
+        },
+        {
+          "start": 16.0,
+          "duration": 2.0,
+          "source": "raw:work-jump.mov",
+          "sourceStart": 2.0,
+          "sourceSha256": "a8853c4d2680cd30fe50832cea9670faf7853e40d464c8674f93d19b00d830ae",
+          "proof": "Usage & Services with connected devices"
+        },
+        {
+          "start": 18.0,
+          "duration": 4.5,
+          "source": "repo:apple/appstore-submission/2.1.1/screenshots/ja/macOS/01-work-wide.png",
+          "sourceStart": 0,
+          "sourceSha256": "5b098641c57e6a27d4bda4ab6f581d85a0e6d17352fe9c8033b9a89b20f0bdcd",
+          "proof": "Released 2.1.1 Work capture (wide)"
+        },
+        {
+          "start": 22.5,
+          "duration": 4.0,
+          "source": "repo:apple/appstore-submission/2.1.1/screenshots/ja/macOS/02-work-compact.png",
+          "sourceStart": 0,
+          "sourceSha256": "16ef7def600c3567d886f73f3f9f9b83e6229dcb61b38d1b1df2de26fd5528df",
+          "proof": "Released 2.1.1 Work capture (compact)"
+        },
+        {
+          "start": 26.5,
+          "duration": 3.4,
+          "source": "raw:notch-store.mov",
+          "sourceStart": 24.0,
+          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "proof": "End card over live aquarium"
+        }
+      ]
+    },
+    {
+      "film": "store-aquarium",
+      "locale": "ko",
+      "file": "dist/mac-previews/ko/02-aquarium.mp4",
+      "duration": 29.9,
+      "sha256": "91416578165796d48a2219b02c05eacc386c8c43f9f9f697acd524c4a3cf6569",
+      "cuts": [
+        {
+          "start": 0.0,
+          "duration": 5.5,
+          "source": "raw:notch-store.mov",
+          "sourceStart": 48.0,
+          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "proof": "Refreshed 2D aquarium, full Dashboard"
+        },
+        {
+          "start": 5.5,
+          "duration": 5.0,
+          "source": "raw:notch-store.mov",
+          "sourceStart": 53.5,
+          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "proof": "Creatures per agent kind"
+        },
+        {
+          "start": 10.5,
+          "duration": 3.5,
+          "source": "raw:work-jump.mov",
+          "sourceStart": 0.2,
+          "sourceSha256": "a8853c4d2680cd30fe50832cea9670faf7853e40d464c8674f93d19b00d830ae",
+          "proof": "Question badge on the waiting session"
+        },
+        {
+          "start": 14.0,
+          "duration": 2.0,
+          "source": "raw:work-jump.mov",
+          "sourceStart": 0.0,
+          "sourceSha256": "a8853c4d2680cd30fe50832cea9670faf7853e40d464c8674f93d19b00d830ae",
+          "proof": "Dashboard session list"
+        },
+        {
+          "start": 16.0,
+          "duration": 2.0,
+          "source": "raw:work-jump.mov",
+          "sourceStart": 2.0,
+          "sourceSha256": "a8853c4d2680cd30fe50832cea9670faf7853e40d464c8674f93d19b00d830ae",
+          "proof": "Usage & Services with connected devices"
+        },
+        {
+          "start": 18.0,
+          "duration": 4.5,
+          "source": "repo:apple/appstore-submission/2.1.1/screenshots/ko/macOS/01-work-wide.png",
+          "sourceStart": 0,
+          "sourceSha256": "62fb0fc147c4eaf0038e0d9b5e86546c3f2441cb2d9fae72ec6ba69dc4c3702e",
+          "proof": "Released 2.1.1 Work capture (wide)"
+        },
+        {
+          "start": 22.5,
+          "duration": 4.0,
+          "source": "repo:apple/appstore-submission/2.1.1/screenshots/ko/macOS/02-work-compact.png",
+          "sourceStart": 0,
+          "sourceSha256": "e1bf20a946078f72306ce58cc031081a6a0032ae7d98d4c9978caab04b575eb1",
+          "proof": "Released 2.1.1 Work capture (compact)"
+        },
+        {
+          "start": 26.5,
+          "duration": 3.4,
+          "source": "raw:notch-store.mov",
+          "sourceStart": 24.0,
+          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "proof": "End card over live aquarium"
+        }
+      ]
+    },
+    {
+      "film": "store-notch",
+      "locale": "en",
+      "file": "dist/mac-previews/en/01-notch.mp4",
+      "duration": 29.9,
+      "sha256": "54e4337feffbe386cdc18bf791db3fce4ac3919b5be3dc33a0a6078e1fa09d52",
+      "cuts": [
+        {
+          "start": 0.0,
+          "duration": 4.5,
+          "source": "raw:notch-store.mov",
+          "sourceStart": 0.4,
+          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "proof": "Store demo feed: session marks fill the island as agents start"
+        },
+        {
+          "start": 4.5,
+          "duration": 4.0,
+          "source": "raw:notch-store.mov",
+          "sourceStart": 16.1,
+          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "proof": "Expanded island: Codex usage card and session rows"
+        },
+        {
+          "start": 8.5,
+          "duration": 3.0,
+          "source": "raw:work-jump.mov",
+          "sourceStart": 0.0,
+          "sourceSha256": "a8853c4d2680cd30fe50832cea9670faf7853e40d464c8674f93d19b00d830ae",
+          "proof": "The waiting session's creature carries the question badge"
+        },
+        {
+          "start": 11.5,
+          "duration": 1.5,
+          "source": "raw:work-jump.mov",
+          "sourceStart": 3.0,
+          "sourceSha256": "a8853c4d2680cd30fe50832cea9670faf7853e40d464c8674f93d19b00d830ae",
+          "proof": "Needs-you notice opens by itself"
+        },
+        {
+          "start": 13.0,
+          "duration": 1.0,
+          "source": "raw:work-jump2.mov",
+          "sourceStart": 0.9,
+          "sourceSha256": "2f1b824c4c6b2c5ecb1720fa0088f00d1e93a2b5be54be547fe6efff79781ed8",
+          "proof": "Panel lists the waiting session first; the row is chosen"
+        },
+        {
+          "start": 14.0,
+          "duration": 5.5,
+          "source": "raw:work-jump2.mov",
+          "sourceStart": 1.9,
+          "sourceSha256": "2f1b824c4c6b2c5ecb1720fa0088f00d1e93a2b5be54be547fe6efff79781ed8",
+          "proof": "Work opens on the waiting session's request, which then resumes"
+        },
+        {
+          "start": 19.5,
+          "duration": 7.0,
+          "source": "raw:notch-store.mov",
+          "sourceStart": 36.0,
+          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "proof": "Refreshed 2D aquarium composition"
+        },
+        {
+          "start": 26.5,
+          "duration": 3.4,
+          "source": "raw:notch-store.mov",
+          "sourceStart": 42.5,
+          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "proof": "End card over live aquarium"
+        }
+      ]
+    },
+    {
+      "film": "store-notch",
+      "locale": "ja",
+      "file": "dist/mac-previews/ja/01-notch.mp4",
+      "duration": 29.9,
+      "sha256": "1e80810a354ee6a7273f22d833a655e01b5fdbb51ddadc22d8948a7c506e0b3b",
+      "cuts": [
+        {
+          "start": 0.0,
+          "duration": 4.5,
+          "source": "raw:notch-store.mov",
+          "sourceStart": 0.4,
+          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "proof": "Store demo feed: session marks fill the island as agents start"
+        },
+        {
+          "start": 4.5,
+          "duration": 4.0,
+          "source": "raw:notch-store.mov",
+          "sourceStart": 16.1,
+          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "proof": "Expanded island: Codex usage card and session rows"
+        },
+        {
+          "start": 8.5,
+          "duration": 3.0,
+          "source": "raw:work-jump.mov",
+          "sourceStart": 0.0,
+          "sourceSha256": "a8853c4d2680cd30fe50832cea9670faf7853e40d464c8674f93d19b00d830ae",
+          "proof": "The waiting session's creature carries the question badge"
+        },
+        {
+          "start": 11.5,
+          "duration": 1.5,
+          "source": "raw:work-jump.mov",
+          "sourceStart": 3.0,
+          "sourceSha256": "a8853c4d2680cd30fe50832cea9670faf7853e40d464c8674f93d19b00d830ae",
+          "proof": "Needs-you notice opens by itself"
+        },
+        {
+          "start": 13.0,
+          "duration": 1.0,
+          "source": "raw:work-jump2.mov",
+          "sourceStart": 0.9,
+          "sourceSha256": "2f1b824c4c6b2c5ecb1720fa0088f00d1e93a2b5be54be547fe6efff79781ed8",
+          "proof": "Panel lists the waiting session first; the row is chosen"
+        },
+        {
+          "start": 14.0,
+          "duration": 5.5,
+          "source": "raw:work-jump2.mov",
+          "sourceStart": 1.9,
+          "sourceSha256": "2f1b824c4c6b2c5ecb1720fa0088f00d1e93a2b5be54be547fe6efff79781ed8",
+          "proof": "Work opens on the waiting session's request, which then resumes"
+        },
+        {
+          "start": 19.5,
+          "duration": 7.0,
+          "source": "raw:notch-store.mov",
+          "sourceStart": 36.0,
+          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "proof": "Refreshed 2D aquarium composition"
+        },
+        {
+          "start": 26.5,
+          "duration": 3.4,
+          "source": "raw:notch-store.mov",
+          "sourceStart": 42.5,
+          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "proof": "End card over live aquarium"
+        }
+      ]
+    },
+    {
+      "film": "store-notch",
+      "locale": "ko",
+      "file": "dist/mac-previews/ko/01-notch.mp4",
+      "duration": 29.9,
+      "sha256": "30ee016a70b09010aff9a5e48ded03820542d8a9fc02eddc7a4b2509c5c2ae28",
+      "cuts": [
+        {
+          "start": 0.0,
+          "duration": 4.5,
+          "source": "raw:notch-store.mov",
+          "sourceStart": 0.4,
+          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "proof": "Store demo feed: session marks fill the island as agents start"
+        },
+        {
+          "start": 4.5,
+          "duration": 4.0,
+          "source": "raw:notch-store.mov",
+          "sourceStart": 16.1,
+          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "proof": "Expanded island: Codex usage card and session rows"
+        },
+        {
+          "start": 8.5,
+          "duration": 3.0,
+          "source": "raw:work-jump.mov",
+          "sourceStart": 0.0,
+          "sourceSha256": "a8853c4d2680cd30fe50832cea9670faf7853e40d464c8674f93d19b00d830ae",
+          "proof": "The waiting session's creature carries the question badge"
+        },
+        {
+          "start": 11.5,
+          "duration": 1.5,
+          "source": "raw:work-jump.mov",
+          "sourceStart": 3.0,
+          "sourceSha256": "a8853c4d2680cd30fe50832cea9670faf7853e40d464c8674f93d19b00d830ae",
+          "proof": "Needs-you notice opens by itself"
+        },
+        {
+          "start": 13.0,
+          "duration": 1.0,
+          "source": "raw:work-jump2.mov",
+          "sourceStart": 0.9,
+          "sourceSha256": "2f1b824c4c6b2c5ecb1720fa0088f00d1e93a2b5be54be547fe6efff79781ed8",
+          "proof": "Panel lists the waiting session first; the row is chosen"
+        },
+        {
+          "start": 14.0,
+          "duration": 5.5,
+          "source": "raw:work-jump2.mov",
+          "sourceStart": 1.9,
+          "sourceSha256": "2f1b824c4c6b2c5ecb1720fa0088f00d1e93a2b5be54be547fe6efff79781ed8",
+          "proof": "Work opens on the waiting session's request, which then resumes"
+        },
+        {
+          "start": 19.5,
+          "duration": 7.0,
+          "source": "raw:notch-store.mov",
+          "sourceStart": 36.0,
+          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "proof": "Refreshed 2D aquarium composition"
+        },
+        {
+          "start": 26.5,
+          "duration": 3.4,
+          "source": "raw:notch-store.mov",
+          "sourceStart": 42.5,
+          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "proof": "End card over live aquarium"
+        }
+      ]
+    },
+    {
+      "film": "web-intro",
+      "locale": "en",
+      "file": "docs/media/current/agentdeck-230-mac.mp4",
+      "duration": 60.0,
+      "sha256": "5fea84e76a38e8f282383ffdce6291f5731cbd455939e634281b96d70fb32a95",
+      "cuts": [
+        {
+          "start": 0.0,
+          "duration": 4.0,
+          "source": "raw:web-notch.mov",
+          "sourceStart": 0.5,
+          "sourceSha256": "0ff99573ebb02186e3155e51de9bdbaae75792f1feb59bbb20afd00adebe0c66",
+          "proof": "Title over the relay-usage take"
+        },
+        {
+          "start": 4.0,
+          "duration": 6.0,
+          "source": "raw:web-notch.mov",
+          "sourceStart": 4.5,
+          "sourceSha256": "0ff99573ebb02186e3155e51de9bdbaae75792f1feb59bbb20afd00adebe0c66",
+          "proof": "Two usage rows (Claude, Codex) with each agent's creature"
+        },
+        {
+          "start": 10.0,
+          "duration": 7.0,
+          "source": "raw:web-notch.mov",
+          "sourceStart": 11.0,
+          "sourceSha256": "0ff99573ebb02186e3155e51de9bdbaae75792f1feb59bbb20afd00adebe0c66",
+          "proof": "Hover row, then the expanded island with Claude and Codex cards"
+        },
+        {
+          "start": 17.0,
+          "duration": 3.0,
+          "source": "raw:work-jump.mov",
+          "sourceStart": 0.0,
+          "sourceSha256": "a8853c4d2680cd30fe50832cea9670faf7853e40d464c8674f93d19b00d830ae",
+          "proof": "Store-feed take: the waiting creature"
+        },
+        {
+          "start": 20.0,
+          "duration": 1.5,
+          "source": "raw:work-jump.mov",
+          "sourceStart": 3.0,
+          "sourceSha256": "a8853c4d2680cd30fe50832cea9670faf7853e40d464c8674f93d19b00d830ae",
+          "proof": "Needs-you notice opens by itself"
+        },
+        {
+          "start": 21.5,
+          "duration": 1.0,
+          "source": "raw:work-jump2.mov",
+          "sourceStart": 0.9,
+          "sourceSha256": "2f1b824c4c6b2c5ecb1720fa0088f00d1e93a2b5be54be547fe6efff79781ed8",
+          "proof": "Panel lists the waiting session first; the row is chosen"
+        },
+        {
+          "start": 22.5,
+          "duration": 5.5,
+          "source": "raw:work-jump2.mov",
+          "sourceStart": 1.9,
+          "sourceSha256": "2f1b824c4c6b2c5ecb1720fa0088f00d1e93a2b5be54be547fe6efff79781ed8",
+          "proof": "Work opens on the waiting session's request, which then resumes"
+        },
+        {
+          "start": 28.0,
+          "duration": 7.5,
+          "source": "raw:notch-store.mov",
+          "sourceStart": 36.0,
+          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "proof": "Refreshed 2D aquarium composition"
+        },
+        {
+          "start": 35.5,
+          "duration": 5.0,
+          "source": "raw:notch-store.mov",
+          "sourceStart": 53.5,
+          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "proof": "Creatures per agent kind"
+        },
+        {
+          "start": 40.5,
+          "duration": 6.0,
+          "source": "repo:docs/media/aquarium-180-showcase.mp4",
+          "sourceStart": 6.0,
+          "sourceSha256": "3445404d3c5d4dc9c83be6f3886ce44ad772db029cfb13a38c31892bcf2c0fe7",
+          "proof": "Existing published iPad 3D aquarium showcase (docs/media)"
+        },
+        {
+          "start": 46.5,
+          "duration": 5.5,
+          "source": "repo:docs/media/setup-full.jpg",
+          "sourceStart": 0,
+          "sourceSha256": "0c0101e1d51148b0ab3a978bf72d54e2c7868cc6fe621451da6480b5f06b2b8e",
+          "proof": "Existing desk photograph, September 28, 2026"
+        },
+        {
+          "start": 52.0,
+          "duration": 3.5,
+          "source": "repo:docs/media/d200h-hero.jpg",
+          "sourceStart": 0,
+          "sourceSha256": "3c465ba4c5032f7d55d8ec59f16ff943bbb73b9655fee958675e5daef14e0e58",
+          "proof": "Existing Ulanzi D200H photograph (docs/media)"
+        },
+        {
+          "start": 55.5,
+          "duration": 4.5,
+          "source": "raw:notch-store.mov",
+          "sourceStart": 24.0,
+          "sourceSha256": "24bffd0793a18f7deefd6b9a3b9ef21b98e00a2f84db76df5ad6503c9fd0f6ee",
+          "proof": "End card"
+        }
+      ]
+    }
+  ],
+  "note": "macOS 2.3.0 media. Store previews use the default demo feed (Codex usage only, as the sandboxed app reports it alone); the web film uses --relay-usage takes, as the README and site describe the daemon product. Takes were recorded on a Mac Studio with AGENTDECK_NOTCH_SIMULATE=1, which draws the island at the built-in-notch position; a physical MacBook take is still pending. The menu bar beside the island is blurred."
+}
