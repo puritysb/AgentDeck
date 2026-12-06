@@ -18,12 +18,16 @@ ten screenshots and three App Previews, the maximum App Store Connect accepts:
   (29.9 s each, localized captions), then the retained shared
   `macos-next/previews/macOS/agentdeck-aquarium.mp4`.
 
-`scripts/assemble-macos-230-media.py` cuts, frames, zooms and captions the
-takes listed in `scripts/macos-230-media-story.json`;
-`scripts/frame-macos-230-screenshots.py` frames the stills. Neither draws
-product UI. The cut list with source hashes is
-[macos-230/media-cuts.json](macos-230/media-cuts.json). The raw takes stay
-local; their hashes are in the cut list.
+[The replacement cut list](macos-230/media-cuts.json) records the two new previews
+for each language. The edits omit release numbers and callout rings, limit zoom
+to preserve text detail, and use the corresponding language for both Work views.
+The third preview, all 30 screenshots and build 13501 stayed the same.
+Keep these files with their submission. To prepare new previews, run
+`python3 scripts/assemble-macos-230-media.py <raw-dir> store-notch store-aquarium`
+from the repository root. The [story](../../scripts/macos-230-media-story.json)
+writes six localized videos to `dist/mac-previews/<locale>/` and records
+[source and output hashes](../../scripts/macos-evergreen-media-cuts.json).
+The raw takes stay local. Review the new files before selecting them for a release.
 
 Capture setup: the Debug macOS 2.3.0 candidate (`codex/agentdeck-2.3.0`,
 `ddfb51a14`) against the repository's loopback App Store demo feed, without

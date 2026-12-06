@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Assemble the macOS 2.3.0 App Store previews and the web introduction.
+"""Assemble the Mac App Store previews and the web introduction.
 
 Developer media preparation only: nothing here uploads, submits or changes a
 version. Every moving picture is a real capture of the app (or an existing,
@@ -10,7 +10,7 @@ adds captions, callouts and title cards on top. It never draws product UI.
 
 <raw-dir> holds the original takes named in scripts/macos-230-media-story.json
 (`raw:` sources). `repo:` sources are committed AgentDeck media. Output paths
-come from the story; a cut list with source hashes is written beside them.
+and the cut list location come from the story. Store previews stay in dist/.
 """
 import hashlib
 import json
@@ -158,7 +158,8 @@ def frame_camera(src, keys, t, out_w, out_h):
     aspect = out_w / out_h
     # Fit the output aspect inside the source at zoom 1, then shrink by zoom.
     base_w = min(src.w, src.h * aspect)
-    cw = base_w / zoom
+    # Never stretch interface text past its native pixel count.
+    cw = min(base_w, max(out_w, base_w / zoom))
     ch = cw / aspect
     x = min(max(cx * src.w - cw / 2, 0), src.w - cw)
     y = min(max(cy * src.h - ch / 2, 0), src.h - ch)
@@ -291,12 +292,11 @@ def draw_callout(frame, rect_px, color, t, t0, t1, scale):
 
 
 def title_card(frame, spec, locale, t, dur, scale, assets):
-    """Darkened, blurred footage with the icon and a localized title."""
+    """Solid ink background with the icon and a localized title."""
     W, H = frame.size
     dim = ease_out(t / 0.5) if spec.get('fadeIn', True) else 1
     dim = min(dim, ease((dur - t) / 0.4)) if spec.get('fadeOut', True) else dim
-    back = frame.filter(ImageFilter.GaussianBlur(int(22 * scale)))
-    back = Image.blend(back, Image.new('RGB', (W, H), INK900), 0.68)
+    back = Image.new('RGB', (W, H), INK900)
     frame.paste(Image.blend(frame, back, dim))
     text = spec['text'][locale]
     icon = assets['icon'].resize((int(150 * scale),) * 2, Image.LANCZOS)
@@ -331,11 +331,11 @@ def progress_bar(frame, t, total, scale):
 def encode_cmd(out, film, w, h):
     if film.get('store'):
         # App Preview profile enforced by apple/scripts/validate-appstore-submission.sh.
-        v = ['-c:v', 'libx264', '-profile:v', 'high', '-level:v', '4.0', '-preset', 'slow',
+        v = ['-c:v', 'libx264', '-profile:v', 'high', '-level:v', '4.0', '-preset', 'slow', '-threads', '4',
              '-b:v', '11M', '-minrate', '11M', '-maxrate', '11M', '-bufsize', '22M',
              '-x264-params', 'nal-hrd=cbr:force-cfr=1']
     else:
-        v = ['-c:v', 'libx264', '-profile:v', 'high', '-preset', 'slow', '-crf', '20']
+        v = ['-c:v', 'libx264', '-profile:v', 'high', '-preset', 'slow', '-threads', '4', '-crf', '16']
     return (['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', '%dx%d' % (w, h),
              '-r', str(FPS), '-i', '-', '-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100',
              '-map', '0:v', '-map', '1:a', '-shortest'] + v +
@@ -354,14 +354,15 @@ def build(film_id, locale, raw_dir):
     total = sum(s['dur'] for s in film['segments'])
     enc = subprocess.Popen(encode_cmd(out, film, W, H), stdin=subprocess.PIPE)
     cuts, at, prev_tail = [], 0.0, None
-    eyebrow = film.get('eyebrow', 'AGENTDECK 2.3')
+    eyebrow = film.get('eyebrow', 'AGENTDECK')
     for seg in film['segments']:
-        path = source_path(raw_dir, seg['source'])
+        source = seg['source'].format(locale=locale)
+        path = source_path(raw_dir, source)
         is_still = path.lower().endswith(('.png', '.jpg', '.jpeg'))
         src = StillSource(path) if is_still else VideoSource(path, seg.get('start', 0), seg['dur'], seg.get('speed', 1.0))
         keys = seg.get('camera', [[0, 1, 0.5, 0.5]])
         n = int(round(seg['dur'] * FPS))
-        fade_in = seg.get('fadeIn', 0.4 if prev_tail is not None else 0)
+        fade_in = seg.get('fadeIn', 0)
         for i in range(n):
             t = i / FPS
             img = src.next()
@@ -390,7 +391,7 @@ def build(film_id, locale, raw_dir):
             last = frame
         src.close()
         prev_tail = last
-        cuts.append({'start': round(at, 3), 'duration': seg['dur'], 'source': seg['source'], 'sourceStart': seg.get('start', 0),
+        cuts.append({'start': round(at, 3), 'duration': seg['dur'], 'source': source, 'sourceStart': seg.get('start', 0),
                      'sourceSha256': sha(path), 'proof': seg.get('proof', '')})
         at += n / FPS
         print('  %s %s %-40s %5.2fs' % (film_id, locale, seg['source'][-40:], seg['dur']), flush=True)

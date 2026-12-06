@@ -1,6 +1,6 @@
 {
   "note": "macOS 2.3.0 media. Store previews use the default demo feed (Codex usage only, as the sandboxed app reports it alone); the web film uses --relay-usage takes, as the README and site describe the daemon product. Takes were recorded on a Mac Studio with AGENTDECK_NOTCH_SIMULATE=1, which draws the island at the built-in-notch position; a physical MacBook take is still pending. The menu bar beside the island is blurred.",
-  "cutList": "apple/appstore-submission/macos-230/media-cuts.json",
+  "cutList": "scripts/macos-evergreen-media-cuts.json",
   "films": {
     "store-notch": {
       "store": true,
@@ -13,7 +13,7 @@
         "ko",
         "ja"
       ],
-      "output": "apple/appstore-submission/macos-230/previews/{locale}/01-notch.mp4",
+      "output": "dist/mac-previews/{locale}/01-notch.mp4",
       "mask": {
         "menuBar": 0.0215,
         "keep": [
@@ -41,23 +41,10 @@
             ],
             [
               3.2,
-              4.2,
+              2.1,
               0.5,
               0.0
             ]
-          ],
-          "callouts": [
-            {
-              "rect": [
-                0.42,
-                0.0,
-                0.16,
-                0.021
-              ],
-              "t0": 3.0,
-              "t1": 4.45,
-              "color": "kelp"
-            }
           ],
           "captions": [
             {
@@ -65,7 +52,8 @@
               "t0": 1.4
             }
           ],
-          "proof": "Store demo feed: session marks fill the island as agents start"
+          "proof": "Store demo feed: session marks fill the island as agents start",
+          "fadeIn": 0
         },
         {
           "source": "raw:notch-store.mov",
@@ -74,19 +62,19 @@
           "camera": [
             [
               0,
-              2.6,
+              2.1,
               0.5,
               0.0
             ],
             [
               0.9,
-              2.8,
+              2.1,
               0.5,
               0.17
             ],
             [
               4.0,
-              2.7,
+              2.1,
               0.5,
               0.17
             ]
@@ -97,7 +85,8 @@
               "t0": 0.5
             }
           ],
-          "proof": "Expanded island: Codex usage card and session rows"
+          "proof": "Expanded island: Codex usage card and session rows",
+          "fadeIn": 0
         },
         {
           "source": "raw:work-jump.mov",
@@ -118,23 +107,10 @@
             ],
             [
               3.0,
-              3.6,
+              2.1,
               0.5,
-              0.0
+              0
             ]
-          ],
-          "callouts": [
-            {
-              "rect": [
-                0.145,
-                0.5,
-                0.11,
-                0.17
-              ],
-              "t0": 0.4,
-              "t1": 2.0,
-              "color": "amber"
-            }
           ],
           "captions": [
             {
@@ -143,7 +119,8 @@
               "t1": 5.8
             }
           ],
-          "proof": "The waiting session's creature carries the question badge"
+          "proof": "The waiting session's creature carries the question badge",
+          "fadeIn": 0
         },
         {
           "source": "raw:work-jump.mov",
@@ -153,29 +130,16 @@
           "camera": [
             [
               0,
-              3.6,
+              2.1,
               0.5,
-              0.0
+              0
             ],
             [
               1.5,
-              3.6,
+              2.1,
               0.5,
-              0.0
+              0
             ]
-          ],
-          "callouts": [
-            {
-              "rect": [
-                0.41,
-                0.0,
-                0.18,
-                0.068
-              ],
-              "t0": 0.1,
-              "t1": 1.45,
-              "color": "amber"
-            }
           ],
           "captions": [
             {
@@ -190,19 +154,19 @@
           "source": "raw:work-jump2.mov",
           "start": 0.9,
           "dur": 1.0,
-          "fadeIn": 0.25,
+          "fadeIn": 0,
           "camera": [
             [
               0,
-              3.0,
+              2.1,
               0.5,
-              0.15
+              0
             ],
             [
               1.0,
-              2.8,
+              2.1,
               0.5,
-              0.17
+              0
             ]
           ],
           "captions": [
@@ -218,13 +182,13 @@
           "source": "raw:work-jump2.mov",
           "start": 1.9,
           "dur": 5.5,
-          "fadeIn": 0.3,
+          "fadeIn": 0,
           "camera": [
             [
               0,
-              2.4,
+              2.1,
               0.5,
-              0.17
+              0
             ],
             [
               0.8,
@@ -238,19 +202,6 @@
               0.5,
               0.33
             ]
-          ],
-          "callouts": [
-            {
-              "rect": [
-                0.416,
-                0.136,
-                0.284,
-                0.095
-              ],
-              "t0": 0.5,
-              "t1": 1.5,
-              "color": "amber"
-            }
           ],
           "captions": [
             {
@@ -284,7 +235,8 @@
               "t0": 0.6
             }
           ],
-          "proof": "Refreshed 2D aquarium composition"
+          "proof": "Refreshed 2D aquarium composition",
+          "fadeIn": 0
         },
         {
           "source": "raw:notch-store.mov",
@@ -319,12 +271,15 @@
                 "sub": "すべてのエージェントを見渡し、待っているセッションにすぐ応答。"
               }
             },
-            "eyebrow": "AGENTDECK 2.3 · MAC",
+            "eyebrow": "MAC APP STORE",
             "fadeOut": false
           },
-          "proof": "End card over live aquarium"
+          "proof": "End card over live aquarium",
+          "fadeIn": 0
         }
-      ]
+      ],
+      "progress": false,
+      "eyebrow": "AGENTDECK"
     },
     "store-aquarium": {
       "store": true,
@@ -337,7 +292,7 @@
         "ko",
         "ja"
       ],
-      "output": "apple/appstore-submission/macos-230/previews/{locale}/02-aquarium.mp4",
+      "output": "dist/mac-previews/{locale}/02-aquarium.mp4",
       "mask": {
         "menuBar": 0.0215,
         "keep": [
@@ -370,7 +325,8 @@
               "t0": 0.5
             }
           ],
-          "proof": "Refreshed 2D aquarium, full Dashboard"
+          "proof": "Refreshed 2D aquarium, full Dashboard",
+          "fadeIn": 0
         },
         {
           "source": "raw:notch-store.mov",
@@ -396,7 +352,8 @@
               "t0": 0.4
             }
           ],
-          "proof": "Creatures per agent kind"
+          "proof": "Creatures per agent kind",
+          "fadeIn": 0
         },
         {
           "source": "raw:work-jump.mov",
@@ -405,29 +362,16 @@
           "camera": [
             [
               0,
-              2.4,
+              2.1,
               0.21,
               0.56
             ],
             [
               3.5,
-              2.2,
+              2.1,
               0.23,
               0.56
             ]
-          ],
-          "callouts": [
-            {
-              "rect": [
-                0.145,
-                0.5,
-                0.11,
-                0.17
-              ],
-              "t0": 0.5,
-              "t1": 3.3,
-              "color": "amber"
-            }
           ],
           "captions": [
             {
@@ -435,23 +379,24 @@
               "t0": 0.3
             }
           ],
-          "proof": "Question badge on the waiting session"
+          "proof": "Question badge on the waiting session",
+          "fadeIn": 0
         },
         {
           "source": "raw:work-jump.mov",
           "start": 0.0,
           "dur": 2.0,
-          "fadeIn": 0.35,
+          "fadeIn": 0,
           "camera": [
             [
               0,
-              3.2,
+              2.1,
               0.07,
               0.17
             ],
             [
               2.0,
-              3.3,
+              2.1,
               0.07,
               0.18
             ]
@@ -469,17 +414,17 @@
           "source": "raw:work-jump.mov",
           "start": 2.0,
           "dur": 2.0,
-          "fadeIn": 0.3,
+          "fadeIn": 0,
           "camera": [
             [
               0,
-              2.5,
+              2.1,
               0.92,
               0.22
             ],
             [
               2.0,
-              2.6,
+              2.1,
               0.92,
               0.24
             ]
@@ -494,55 +439,32 @@
           "proof": "Usage & Services with connected devices"
         },
         {
-          "source": "repo:apple/appstore-submission/2.1.1/screenshots/en/macOS/01-work-wide.png",
+          "source": "repo:apple/appstore-submission/2.1.1/screenshots/{locale}/macOS/01-work-wide.png",
           "dur": 4.5,
           "camera": [
             [
               0,
-              1.6,
+              1.0,
               0.5,
-              0.52
-            ],
-            [
-              4.5,
-              1.75,
-              0.5,
-              0.52
+              0.47
             ]
           ],
-          "captions": [
-            {
-              "key": "work.glance",
-              "t0": 0.4
-            }
-          ],
-          "proof": "Released 2.1.1 Work capture (wide)"
+          "proof": "Released 2.1.1 Work capture (wide)",
+          "fadeIn": 0
         },
         {
-          "source": "repo:apple/appstore-submission/2.1.1/screenshots/en/macOS/02-work-compact.png",
+          "source": "repo:apple/appstore-submission/2.1.1/screenshots/{locale}/macOS/02-work-compact.png",
           "dur": 4.0,
           "camera": [
             [
               0,
-              2.0,
-              0.71,
-              0.45
-            ],
-            [
-              4.0,
-              2.15,
-              0.71,
-              0.5
+              1.0,
+              0.5,
+              0.47
             ]
           ],
-          "captions": [
-            {
-              "key": "work.focus",
-              "t0": 0.4,
-              "at": "bl"
-            }
-          ],
-          "proof": "Released 2.1.1 Work capture (compact)"
+          "proof": "Released 2.1.1 Work capture (compact)",
+          "fadeIn": 0
         },
         {
           "source": "raw:notch-store.mov",
@@ -577,12 +499,15 @@
                 "sub": "ひとつの水槽で生きるエージェントたち。"
               }
             },
-            "eyebrow": "AGENTDECK 2.3 · MAC",
+            "eyebrow": "MAC APP STORE",
             "fadeOut": false
           },
-          "proof": "End card over live aquarium"
+          "proof": "End card over live aquarium",
+          "fadeIn": 0
         }
-      ]
+      ],
+      "progress": false,
+      "eyebrow": "AGENTDECK"
     },
     "web-intro": {
       "size": [
@@ -642,9 +567,11 @@
               }
             },
             "eyebrow": "AGENTDECK FOR MAC",
-            "fadeIn": false
+            "fadeIn": false,
+            "fadeOut": false
           },
-          "proof": "Title over the relay-usage take"
+          "proof": "Title over the relay-usage take",
+          "fadeIn": 0
         },
         {
           "source": "raw:web-notch.mov",
@@ -659,13 +586,13 @@
             ],
             [
               2.2,
-              5.0,
+              2.1,
               0.5,
               0.0
             ],
             [
               6.0,
-              5.2,
+              2.1,
               0.51,
               0.0
             ]
@@ -676,7 +603,8 @@
               "t0": 2.4
             }
           ],
-          "proof": "Two usage rows (Claude, Codex) with each agent's creature"
+          "proof": "Two usage rows (Claude, Codex) with each agent's creature",
+          "fadeIn": 0
         },
         {
           "source": "raw:web-notch.mov",
@@ -685,25 +613,25 @@
           "camera": [
             [
               0,
-              3.4,
+              2.1,
               0.5,
               0.0
             ],
             [
               2.2,
-              3.4,
+              2.1,
               0.5,
               0.0
             ],
             [
               3.0,
-              2.8,
+              2.1,
               0.5,
               0.17
             ],
             [
               7.0,
-              2.7,
+              2.1,
               0.5,
               0.17
             ]
@@ -714,7 +642,8 @@
               "t0": 2.6
             }
           ],
-          "proof": "Hover row, then the expanded island with Claude and Codex cards"
+          "proof": "Hover row, then the expanded island with Claude and Codex cards",
+          "fadeIn": 0
         },
         {
           "source": "raw:work-jump.mov",
@@ -735,9 +664,9 @@
             ],
             [
               3.0,
-              3.6,
+              2.1,
               0.5,
-              0.0
+              0
             ]
           ],
           "captions": [
@@ -747,7 +676,8 @@
               "t1": 5.8
             }
           ],
-          "proof": "Store-feed take: the waiting creature"
+          "proof": "Store-feed take: the waiting creature",
+          "fadeIn": 0
         },
         {
           "source": "raw:work-jump.mov",
@@ -757,15 +687,15 @@
           "camera": [
             [
               0,
-              3.6,
+              2.1,
               0.5,
-              0.0
+              0
             ],
             [
               1.5,
-              3.6,
+              2.1,
               0.5,
-              0.0
+              0
             ]
           ],
           "captions": [
@@ -781,19 +711,19 @@
           "source": "raw:work-jump2.mov",
           "start": 0.9,
           "dur": 1.0,
-          "fadeIn": 0.25,
+          "fadeIn": 0,
           "camera": [
             [
               0,
-              3.0,
+              2.1,
               0.5,
-              0.15
+              0
             ],
             [
               1.0,
-              2.8,
+              2.1,
               0.5,
-              0.17
+              0
             ]
           ],
           "captions": [
@@ -809,13 +739,13 @@
           "source": "raw:work-jump2.mov",
           "start": 1.9,
           "dur": 5.5,
-          "fadeIn": 0.3,
+          "fadeIn": 0,
           "camera": [
             [
               0,
-              2.4,
+              2.1,
               0.5,
-              0.17
+              0
             ],
             [
               0.8,
@@ -862,7 +792,8 @@
               "t0": 0.6
             }
           ],
-          "proof": "Refreshed 2D aquarium composition"
+          "proof": "Refreshed 2D aquarium composition",
+          "fadeIn": 0
         },
         {
           "source": "raw:notch-store.mov",
@@ -888,7 +819,8 @@
               "t0": 0.4
             }
           ],
-          "proof": "Creatures per agent kind"
+          "proof": "Creatures per agent kind",
+          "fadeIn": 0
         },
         {
           "source": "repo:docs/media/aquarium-180-showcase.mp4",
@@ -914,7 +846,8 @@
               "t0": 0.5
             }
           ],
-          "proof": "Existing published iPad 3D aquarium showcase (docs/media)"
+          "proof": "Existing published iPad 3D aquarium showcase (docs/media)",
+          "fadeIn": 0
         },
         {
           "source": "repo:docs/media/setup-full.jpg",
@@ -939,7 +872,8 @@
               "t0": 0.5
             }
           ],
-          "proof": "Existing desk photograph, September 28, 2026"
+          "proof": "Existing desk photograph, September 28, 2026",
+          "fadeIn": 0
         },
         {
           "source": "repo:docs/media/d200h-hero.jpg",
@@ -965,7 +899,8 @@
               "t1": 3.4
             }
           ],
-          "proof": "Existing Ulanzi D200H photograph (docs/media)"
+          "proof": "Existing Ulanzi D200H photograph (docs/media)",
+          "fadeIn": 0
         },
         {
           "source": "raw:notch-store.mov",
@@ -1003,7 +938,8 @@
             "eyebrow": "MAC APP STORE",
             "fadeOut": false
           },
-          "proof": "End card"
+          "proof": "End card",
+          "fadeIn": 0
         }
       ],
       "eyebrow": "AGENTDECK"
@@ -1120,34 +1056,6 @@
       "ja": {
         "title": "セッション・使用量・デバイス",
         "sub": "セッション、Codex の使用量、接続中のデバイスを水槽の横に。"
-      }
-    },
-    "work.glance": {
-      "en": {
-        "title": "Work at a glance",
-        "sub": "See the work list and the selected task together."
-      },
-      "ko": {
-        "title": "작업을 한눈에",
-        "sub": "작업 목록과 선택한 작업을 함께 봅니다."
-      },
-      "ja": {
-        "title": "作業をひと目で",
-        "sub": "作業リストと選択したタスクを並べて表示。"
-      }
-    },
-    "work.focus": {
-      "en": {
-        "title": "Focus on one task",
-        "sub": "Narrow windows open the selected task's details."
-      },
-      "ko": {
-        "title": "한 작업에 집중",
-        "sub": "좁은 창에서는 선택한 작업의 상세를 엽니다."
-      },
-      "ja": {
-        "title": "ひとつの作業に集中",
-        "sub": "幅の狭いウインドウでは選択した作業の詳細を表示。"
       }
     },
     "web.rows": {

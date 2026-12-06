@@ -219,37 +219,37 @@
  "previews": [
   {
    "file": "apple/appstore-submission/macos-230/previews/en/01-notch.mp4",
-   "sha256": "33a64e22d4b1d1aed01e2c2266c093df00c663a660d4d1a6d2e9abb67458b463",
+   "sha256": "54e4337feffbe386cdc18bf791db3fce4ac3919b5be3dc33a0a6078e1fa09d52",
    "platform": "macOS",
    "locale": "en"
   },
   {
    "file": "apple/appstore-submission/macos-230/previews/en/02-aquarium.mp4",
-   "sha256": "74ec0b8fd621e189c3c24d7b3829563a9f61b4460fa860a910b611fd621c8838",
+   "sha256": "32a2d804ca9cf094fd0753d784bef4016d5d190110d76343350443b2ac149d82",
    "platform": "macOS",
    "locale": "en"
   },
   {
    "file": "apple/appstore-submission/macos-230/previews/ko/01-notch.mp4",
-   "sha256": "5d9e268d25858aa07cb864853fbddbb7cc577ab995fa4f63f85093ff5e4a4a64",
+   "sha256": "30ee016a70b09010aff9a5e48ded03820542d8a9fc02eddc7a4b2509c5c2ae28",
    "platform": "macOS",
    "locale": "ko"
   },
   {
    "file": "apple/appstore-submission/macos-230/previews/ko/02-aquarium.mp4",
-   "sha256": "6e22907a7bdb9b663fff78e1b939744d5e82d50e26f5abd69dfb67414ebd09d8",
+   "sha256": "91416578165796d48a2219b02c05eacc386c8c43f9f9f697acd524c4a3cf6569",
    "platform": "macOS",
    "locale": "ko"
   },
   {
    "file": "apple/appstore-submission/macos-230/previews/ja/01-notch.mp4",
-   "sha256": "baed0ab058adb0126f3f18296f8e4937f96776a991426c70ead7b3dd5d579002",
+   "sha256": "1e80810a354ee6a7273f22d833a655e01b5fdbb51ddadc22d8948a7c506e0b3b",
    "platform": "macOS",
    "locale": "ja"
   },
   {
    "file": "apple/appstore-submission/macos-230/previews/ja/02-aquarium.mp4",
-   "sha256": "af1a4c3f0786445f319bbf2c9a74fd2aab20e05a5dbaf1de677508263a5fd37b",
+   "sha256": "856abcd609ccb44d80f6735d6c8102324bb9b5c1e8976b550407b7dee60ce586",
    "platform": "macOS",
    "locale": "ja"
   },

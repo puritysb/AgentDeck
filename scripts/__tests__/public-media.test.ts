@@ -263,10 +263,19 @@ describe('whole-product 2.0 introduction', () => {
 });
 
 describe('evergreen introduction and store galleries', () => {
-  it('keeps release titles and target rectangles out of the main introduction', () => {
-    const film = JSON.parse(read('scripts/macos-230-media-story.json')).films['web-intro'];
+  const story = JSON.parse(read('scripts/macos-230-media-story.json'));
+  it.each(['web-intro', 'store-notch', 'store-aquarium'])('keeps %s reusable across releases', id => {
+    const film = story.films[id];
     expect(film.eyebrow).toBe('AGENTDECK');
+    expect(film.progress).toBe(false);
     expect(JSON.stringify(film)).not.toMatch(/"callouts"|AGENTDECK \d+\.\d+/i);
+    const titles = film.segments.map(({ title }: { title?: unknown }) => title);
+    const copy = JSON.stringify([story.captions, ...titles]);
+    expect(copy).not.toMatch(/\b\d+\.\d+\b/);
+    if (film.store) expect(film.output).toMatch(/^dist\/mac-previews\//);
+  });
+
+  it('introduces the product by what it does', () => {
     expect(readme).not.toMatch(/^## .*\d+\.\d+/m);
     expect(overview).not.toMatch(/(?:New in |AgentDeck |新機能 · |の新機能)\d+\.\d+/i);
   });
