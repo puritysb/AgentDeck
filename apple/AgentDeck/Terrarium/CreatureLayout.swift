@@ -258,7 +258,7 @@ enum ResidentSpacing {
     /// a tag is wider than its body: side by side they keep this much room.
     static let rowClearance: Float = 1.6
     /// Gap kept between a resting body and the floor line, as a fraction of height.
-    static let floorMargin: Float = 0.006
+    static let floorMargin: Float = TerrariumRules.residentFloorMargin
     static let edgeMargin: Float = 0.03
     /// How fast spacing may move a body, in widths per second (faster than any swim).
     static let maxSpeed: Float = 1.2

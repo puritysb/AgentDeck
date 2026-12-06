@@ -6,7 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { TERRARIUM_RULES, ciCompanionSeed } from '../terrarium-rules.js';
+import { TERRARIUM_RULES, NATIVE_AQUARIUM_LAYOUT, ciCompanionSeed } from '../terrarium-rules.js';
 import { OUTPUTS } from '../../../scripts/generate-terrarium-rules.mjs';
 
 const repoRoot = fileURLToPath(new URL('../../..', import.meta.url));
@@ -47,7 +47,7 @@ describe('generated mirrors in sync', () => {
   for (const [rel, emit] of OUTPUTS) {
     it(`${rel} matches the SSOT`, () => {
       const onDisk = readFileSync(`${repoRoot}${rel}`, 'utf8');
-      expect(onDisk).toBe(emit(TERRARIUM_RULES));
+      expect(onDisk).toBe(emit({ ...TERRARIUM_RULES, ...NATIVE_AQUARIUM_LAYOUT }));
     });
   }
 });

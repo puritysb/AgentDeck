@@ -1,5 +1,7 @@
 """Verify credentials never precede peer checks and malformed TLS input fails closed."""
+import ast
 import asyncio
+import re
 import hashlib
 import json
 from pathlib import Path
@@ -12,6 +14,22 @@ from unittest.mock import patch
 sys.modules.setdefault("lvgl", types.ModuleType("lvgl"))
 sys.modules.setdefault("peripherals", types.ModuleType("peripherals"))
 from AgentDeck import tls_transport as transport
+
+
+class BundleTest(unittest.TestCase):
+    def test_manifest_covers_nested_imports_and_matches_wire_version(self):
+        root = Path(__file__).parent / "AgentDeck"
+        manifest = (root / "manifest.yml").read_text()
+        includes = set(re.findall(r"^    - (.+)$", manifest.split("files:", 1)[1], re.M))
+        self.assertEqual(includes, {p.name for p in root.glob("*.py")} | {"LICENSE", "resources"})
+        for name in includes:
+            self.assertTrue((root / name).exists(), name)
+            if name.endswith(".py"):
+                for node in ast.walk(ast.parse((root / name).read_text())):
+                    if isinstance(node, ast.ImportFrom) and node.level:
+                        self.assertIn(node.module + ".py", includes)
+        version = re.search(r"^  version: (.+)$", manifest, re.M).group(1)
+        self.assertIn('"clientVersion": "' + version + '"', (root / "transport.py").read_text())
 
 
 class Socket:

@@ -1138,19 +1138,19 @@ final class AquariumResidents {
     }
 
     static func bottomLayout(count: Int, aspect: Float) -> (positions: [SIMD3<Float>], size: Float, openClawSize: Float) {
-        guard count > 0 else { return ([], 0.85, 0.95) }
-        let width = min(6.2, max(1.6, 5.5 * aspect))
-        let columns = min(count, max(1, Int(ceil(sqrt(Float(count) * width / 4)))))
+        guard count > 0 else { return ([], 0.85, TerrariumRules.nativeOpenClawScale) }
+        let width = min(TerrariumRules.nativeFloorMaxWidth, max(TerrariumRules.nativeFloorMinWidth, TerrariumRules.nativeFloorWidthPerAspect * aspect))
+        let columns = min(count, max(1, Int(ceil(sqrt(Float(count) * width / TerrariumRules.nativeFloorColumnArea)))))
         let rows = (count + columns - 1) / columns
         let rise = min(0.48, 1.5 / Float(max(1, rows - 1)))
         let depth = min(1.4, 4 / Float(max(1, rows - 1)))
-        let capacity = min(width / Float(columns) * 0.40, 1.8 / sqrt(Float(count)))
+        let capacity = min(width / Float(columns) * TerrariumRules.nativeFloorCellScale, TerrariumRules.nativeFloorCrowdScale / sqrt(Float(count)))
         return ((0..<count).map { index in
             let row = index / columns
             let rowCount = min(columns, count - row * columns)
             return SIMD3<Float>((Float(index % columns) - Float(rowCount - 1) / 2) * width / Float(columns),
                                 0.95 + Float(row) * rise, 1.0 - Float(row) * depth)
-        }, min(0.85, capacity), min(0.95, capacity))
+        }, min(0.85, capacity), min(TerrariumRules.nativeOpenClawScale, capacity))
     }
 
     private func makeSubstrate() -> Entity {

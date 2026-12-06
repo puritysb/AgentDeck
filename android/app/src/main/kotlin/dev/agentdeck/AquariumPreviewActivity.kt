@@ -172,7 +172,7 @@ class AquariumSurface(context: Context) : FrameLayout(context), Choreographer.Fr
             backdrop = com.google.android.filament.Skybox.Builder()
                 .color(linear(water.red), linear(water.green), linear(water.blue), 1f).build(model.engine)
             model.scene.skybox = backdrop
-            model.camera.lookAt(0.0, 4.8, 14.0, 0.0, 1.65, -0.7, 0.0, 1.0, 0.0)
+            model.camera.lookAt(0.0, (TerrariumRules.NATIVE_CAMERA_TARGET_Y + TerrariumRules.NATIVE_CAMERA_RISE).toDouble(), 14.0, 0.0, TerrariumRules.NATIVE_CAMERA_TARGET_Y.toDouble(), -0.7, 0.0, 1.0, 0.0)
             model.engine.lightManager.setDirection(
                 model.engine.lightManager.getInstance(model.light), -0.5f, -1f, -0.6f)
             fillLight = IndirectLight.Builder().irradiance(1, floatArrayOf(0.8f, 0.9f, 1f))
@@ -267,8 +267,8 @@ class AquariumSurface(context: Context) : FrameLayout(context), Choreographer.Fr
             val targetDistance = if (viewingMode) TerrariumRules.NATIVE_VIEWING_DISTANCE else 1f
             val blend = if (reduceMotion) 1f else 1f - kotlin.math.exp(-dt / TerrariumRules.NATIVE_VIEWING_RESPONSE_SECONDS)
             viewingDistance += (targetDistance - viewingDistance) * blend
-            model.camera.lookAt(0.0, 1.65 + 3.15 * viewingDistance, -0.7 + 14.7 * viewingDistance,
-                0.0, 1.65, -0.7, 0.0, 1.0, 0.0)
+            model.camera.lookAt(0.0, TerrariumRules.NATIVE_CAMERA_TARGET_Y.toDouble() + TerrariumRules.NATIVE_CAMERA_RISE * viewingDistance, -0.7 + 14.7 * viewingDistance,
+                0.0, TerrariumRules.NATIVE_CAMERA_TARGET_Y.toDouble(), -0.7, 0.0, 1.0, 0.0)
             val aspect = width.toDouble() / height.coerceAtLeast(1)
             val fov = if (aspect > dev.agentdeck.terrarium.TerrariumRules.NATIVE_CAMERA_WIDE_ASPECT)
                 dev.agentdeck.terrarium.TerrariumRules.NATIVE_CAMERA_WIDE_FOV else dev.agentdeck.terrarium.TerrariumRules.NATIVE_CAMERA_FOV

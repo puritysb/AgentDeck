@@ -250,7 +250,7 @@ final class AquariumSceneState {
     func prepare(_ loaded: AquariumAssetLoader.Assets) throws {
         guard entities.isEmpty else { return }
         let camera = PerspectiveCamera()
-        camera.look(at: AquariumCameraRig.target, from: AquariumCameraRig.target + [0, 3.15, 14.7], relativeTo: nil)
+        camera.look(at: AquariumCameraRig.target, from: AquariumCameraRig.target + [0, TerrariumRules.nativeCameraRise, 14.7], relativeTo: nil)
         cameraRig.camera = camera
         residents.camera = camera
         let background = Entity()
@@ -434,7 +434,7 @@ final class AquariumCameraRig {
     /// Dashboard, so the frame is centred low enough that bottom residents
     /// stand above it instead of behind it (it was y 1.65, which put the
     /// robots' pedestals at 62–67% of the height, half under the strip).
-    static let target: SIMD3<Float> = [0, 0.85, -0.7]
+    static let target: SIMD3<Float> = [0, TerrariumRules.nativeCameraTargetY, -0.7]
     var camera: PerspectiveCamera?
     var viewing = false
     var reduceMotion = false
@@ -462,7 +462,7 @@ final class AquariumCameraRig {
         let target: Float = viewing ? TerrariumRules.nativeViewingDistance : 1
         let blend: Float = reduceMotion ? 1 : 1 - exp(-Float(min(seconds, 0.1)) / TerrariumRules.nativeViewingResponseSeconds)
         distanceScale += (target - distanceScale) * blend
-        camera?.look(at: Self.target, from: Self.target + [0, 3.15 * distanceScale, 14.7 * distanceScale], relativeTo: nil)
+        camera?.look(at: Self.target, from: Self.target + [0, TerrariumRules.nativeCameraRise * distanceScale, 14.7 * distanceScale], relativeTo: nil)
         return true
     }
 }
