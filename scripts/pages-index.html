@@ -320,6 +320,7 @@ html body :target { scroll-margin-block-start: 0; }
     background: var(--tide-100); border-top: 1px solid var(--tide-200); text-align: left;
   }
 
+  .more-tours > summary { cursor:pointer; font-weight:600; padding-block:var(--s-4); }
   .product-tour { margin-block:var(--s-8); }
   .product-tour .hero-shot { max-width:1280px; margin-inline:auto; }
   .product-tour video { aspect-ratio:16 / 9; }
@@ -565,19 +566,21 @@ html body :target { scroll-margin-block-start: 0; }
     </div>
 
     <section id="mac-230" class="product-tour" aria-labelledby="mac-230-title">
-      <h2 id="mac-230-title" data-i18n="mac230.h">New on Mac: your agents at the notch.</h2>
+      <h2 id="mac-230-title" data-i18n="mac230.h">Which session needs your attention?</h2>
       <figure class="hero-shot">
         <video controls playsinline preload="none" poster="media/current/agentdeck-230-mac-poster.jpg" width="1920" height="1080" aria-describedby="mac-230-caption">
           <source src="media/current/agentdeck-230-mac.mp4" type="video/mp4">
           <track kind="captions" src="media/current/agentdeck-230-mac.en.vtt" srclang="en" label="English">
           <track kind="captions" src="media/current/agentdeck-230-mac.ko.vtt" srclang="ko" label="한국어">
           <track kind="captions" src="media/current/agentdeck-230-mac.ja.vtt" srclang="ja" label="日本語">
-          <a href="media/current/agentdeck-230-mac.mp4" data-i18n="mac230.download">Download the AgentDeck 2.3 Mac video</a>
+          <a href="media/current/agentdeck-230-mac.mp4" data-i18n="mac230.download">Download the one-minute overview</a>
         </video>
-        <figcaption id="mac-230-caption" data-i18n="mac230.caption">1 minute · AgentDeck 2.3 for Mac: session marks and Claude and Codex usage beside the notch, a notice when a session waits, the jump to its request in Work, and the refreshed aquarium. The demo uses example sessions, a simulated notch on an external display and relayed Claude usage. Ends with existing iPad and desk footage. English, Korean and Japanese captions.</figcaption>
+        <figcaption id="mac-230-caption" data-i18n="mac230.caption">1 minute · Spot a waiting session at the MacBook notch, open its request in Work and follow progress in the aquarium. The demo uses example sessions, a simulated notch on an external display and Claude usage from the Node daemon.</figcaption>
       </figure>
     </section>
 
+    <details class="more-tours">
+      <summary data-i18n="more.tours">Watch a real request on Mac or explore the full workflow</summary>
     <section id="mac-intro" class="product-tour" aria-labelledby="mac-intro-title">
       <h2 id="mac-intro-title" data-i18n="intro.h">See a request, respond, and check the result.</h2>
       <figure class="hero-shot">
@@ -592,7 +595,7 @@ html body :target { scroll-margin-block-start: 0; }
     </section>
 
     <section id="product-tour" class="product-tour" aria-labelledby="tour-title">
-      <p class="kicker" data-i18n="tour.kicker">2.0 · Product tour</p>
+      <p class="kicker" data-i18n="tour.kicker">Product tour</p>
       <h2 id="tour-title" data-i18n="tour.h">See the whole AgentDeck workflow.</h2>
       <p class="section-lede" data-i18n="tour.p">Sessions, collaboration, usage, real choices and approvals, task review, and the screens that bring them onto your desk.</p>
       <figure class="hero-shot">
@@ -603,7 +606,7 @@ html body :target { scroll-margin-block-start: 0; }
           <track kind="captions" src="media/current/agentdeck-200-product-tour.ja.vtt" srclang="ja" label="日本語">
           <a href="media/current/agentdeck-200-product-tour.mp4">Download the product tour</a>
         </video>
-        <figcaption id="tour-caption" data-i18n="tour.caption">2 min 24 sec · Actual app UI, production renderer frames and labeled reference photographs. Most activity is fictional; the phone chapter records real local OpenCode execution. Recorded on 2.0 builds.</figcaption>
+        <figcaption id="tour-caption" data-i18n="tour.caption">2 min 24 sec · Actual app UI, production renderer frames and labeled reference photographs. Most activity is fictional; the phone chapter records real local OpenCode execution.</figcaption>
       </figure>
       <div class="tour-chapters" role="group" aria-labelledby="tour-title">
         <button class="btn btn-ghost" type="button" data-tour-seek="0.000" data-i18n="tour.overview">Overview</button>
@@ -621,6 +624,21 @@ html body :target { scroll-margin-block-start: 0; }
       <p class="section-lede"><a href="media/current/agentdeck-200-product-tour-cuts.json" data-i18n="tour.sources">Chapters and source record</a> · <a href="#controller-workflow" data-i18n="tour.detail">Choice and approval detail</a></p>
     </section>
 
+    </details>
+    <script>
+      // Preserve direct links from the README and earlier releases.
+      function revealTour() {
+        const target = document.getElementById(location.hash.slice(1));
+        const group = target?.closest('details.more-tours');
+        if (group && !group.open) {
+          group.open = true;
+          target.scrollIntoView();
+        }
+      }
+      addEventListener('hashchange', revealTour);
+      revealTour();
+    </script>
+
     <section id="controller-workflow" class="controller-workflow" aria-labelledby="workflow-title">
       <p class="kicker" data-i18n="workflow.kicker">Feature detail · Real local control</p>
       <h2 id="workflow-title" data-i18n="workflow.h">Follow the work. Respond with context.</h2>
@@ -633,7 +651,7 @@ html body :target { scroll-margin-block-start: 0; }
           <track kind="captions" src="media/current/agentdeck-200-workflow.ja.vtt" srclang="ja" label="日本語">
           <a href="media/current/agentdeck-200-workflow.mp4">Download the local-control recording</a>
         </video>
-        <figcaption id="workflow-caption" data-i18n="workflow.caption">Actual iPhone Simulator UI with a real local OpenCode session and fictional workspace. 25 seconds at original speed; cropped for readable controls. Recorded on a 2.0 build.</figcaption>
+        <figcaption id="workflow-caption" data-i18n="workflow.caption">Actual iPhone Simulator UI with a real local OpenCode session and fictional workspace. 25 seconds at original speed; cropped for readable controls.</figcaption>
       </figure>
       <p class="section-lede"><a href="media/current/agentdeck-200-iphone.mp4" data-i18n="workflow.full">Full native phone view →</a> · <a href="media/current/agentdeck-200-macos.mp4" data-i18n="workflow.mac">Native Mac view →</a> · <a href="#current-habitat" data-i18n="workflow.detail">Aquarium detail</a> · <a href="media/current/manifest.json" data-i18n="current.sources">Media sources</a></p>
     </section>
@@ -684,15 +702,15 @@ html body :target { scroll-margin-block-start: 0; }
           <h3 data-i18n="hub.h">Run AgentDeck</h3>
           <p data-i18n="hub.p">Choose the native Mac app, or use the CLI on macOS, Windows, and Linux.</p>
           <div class="access-actions">
-            <a class="btn btn-primary" href="https://apps.apple.com/app/id6784822497?pt=128040795&amp;ct=website-202610&amp;mt=8" data-i18n="hub.appstore">Mac App Store · 2.2.4</a>
-            <a class="btn btn-ghost" href="https://www.npmjs.com/package/@agentdeck/setup" data-i18n="hub.npm">CLI 2.1.6 · macOS / Windows / Linux</a>
+            <a class="btn btn-primary" href="https://apps.apple.com/app/id6784822497?pt=128040795&amp;ct=website-202610&amp;mt=8" data-i18n="hub.appstore">Mac App Store</a>
+            <a class="btn btn-ghost" href="https://www.npmjs.com/package/@agentdeck/setup" data-i18n="hub.npm">CLI · macOS / Windows / Linux</a>
             <a class="btn btn-ghost" href="hardware/#mac-secondary-display" data-i18n="hub.display">Mac dashboard on a second display</a>
           </div>
         </article>
         <article class="access-card">
           <span class="access-role" data-i18n="companion.role">Optional · Companion apps</span>
           <h3 data-i18n="companion.h">Keep sessions in view</h3>
-          <p data-i18n="companion.p">Connect iPhone, iPad, and Android to the hub over your local network. With AgentDeck 2.2.0, a Mac can also share a read-only activity summary over private iCloud to your iPhone, iPad, and Apple Watch.</p>
+          <p data-i18n="companion.p">Connect iPhone, iPad, and Android to the hub over your local network. A Mac can also share a read-only activity summary over private iCloud to your iPhone, iPad, and Apple Watch.</p>
           <div class="access-actions">
             <a class="btn btn-ghost" href="https://apps.apple.com/app/id6784822497?pt=128040795&amp;ct=website-202610&amp;mt=8" data-i18n="companion.apple">iPhone &amp; iPad</a>
             <a class="btn btn-ghost" href="https://play.google.com/store/apps/details?id=dev.agentdeck" data-i18n="companion.android">Android · Google Play</a>
@@ -751,7 +769,7 @@ html body :target { scroll-margin-block-start: 0; }
       <p data-i18n="usage.p">Claude, Codex, and z.ai/GLM usage where available, adapted to the display. Android GitHub APKs update wirelessly from Settings; store installs use their store.</p>
     </a>
     <a class="card" href="https://github.com/puritysb/AgentDeck/blob/master/docs/voice-setup.md#delivering-to-claude-code-in-any-terminal">
-      <div class="ci" data-i18n="voice.ci">New in 2.1 · Voice</div>
+      <div class="ci" data-i18n="voice.ci">Voice control</div>
       <h3 data-i18n="voice.h">Dictating to Claude Code</h3>
       <p data-i18n="voice.p">On a Mac using the CLI daemon, PEER VOICE / inbox first tells you before recording that Claude may receive the transcript as a teammate message. The key then shows whether Claude received it, is holding it for approval or refused it.</p>
     </a>
@@ -925,16 +943,17 @@ html body :target { scroll-margin-block-start: 0; }
   (function () {
     var I18N = {
       ko: {
-        "mac230.h": "Mac의 새 기능: 노치에서 보는 에이전트.",
-        "mac230.caption": "1분 · Mac용 AgentDeck 2.3: 노치 옆의 세션 표시와 Claude·Codex 사용량, 세션이 기다릴 때의 알림, Work에서 요청으로 바로 이동, 새로워진 수조. 예시 세션을 사용해 외부 디스플레이에서 노치를 재현했습니다. Claude 사용량은 Node 데몬에서 받아 표시했습니다. 마지막에 기존 iPad와 책상 영상을 담았습니다. 영어·한국어·일본어 자막을 제공합니다.",
-        "mac230.download": "AgentDeck 2.3 Mac 영상 다운로드",
+        "mac230.h": "지금 내 답을 기다리는 세션은 어디일까요?",
+        "mac230.caption": "1분 · MacBook 노치에서 답을 기다리는 세션을 찾고 Work에서 요청을 연 뒤 수족관에서 진행 상황을 확인합니다. 예시 세션을 사용해 외부 화면에 노치를 재현했습니다. Claude 사용량은 Node 데몬에서 가져옵니다.",
+        "mac230.download": "1분 소개 영상 다운로드",
+        "more.tours": "Mac에서 실제 요청에 응답하는 과정과 전체 사용 흐름 보기",
         "intro.h": "요청을 확인하고 응답한 뒤 결과를 봅니다.",
         "intro.caption": "52초 · Mac 대시보드에서 실제 로컬 OpenCode 테스트를 실행한 무음 영상입니다. 예시 세션을 화면에 표시했습니다. 한국어 문구와 영어·일본어 자막을 제공합니다.",
         "intro.download": "Mac 소개 영상 다운로드",
-        "tour.kicker": "2.0 · 제품 투어",
+        "tour.kicker": "제품 둘러보기",
         "tour.h": "AgentDeck의 전체 작업 흐름을 살펴보세요.",
         "tour.p": "세션·협업·사용량·실제 선택과 승인·작업 평가, 그리고 책상 위 여러 화면의 역할까지 보여 드립니다.",
-        "tour.caption": "2분 24초 · 실제 앱 UI·제품 렌더러 화면·출처가 표시된 참고 사진. 대부분 가상 활동이며, iPhone 장면은 실제 로컬 OpenCode 실행입니다. 2.0 빌드로 촬영했습니다.",
+        "tour.caption": "2분 24초 · 실제 앱 UI·제품 렌더러 화면·출처가 표시된 참고 사진. 대부분 가상 활동이며, iPhone 장면은 실제 로컬 OpenCode 실행입니다.",
         "tour.sources": "장면별 구성과 출처",
         "tour.detail": "선택·승인 상세 영상",
         "tour.overview": "전체 보기",
@@ -958,7 +977,7 @@ html body :target { scroll-margin-block-start: 0; }
         "workflow.kicker": "기능 상세 · 실제 로컬 제어",
         "workflow.h": "작업을 확인하고, 필요한 순간에 응답하세요.",
         "workflow.p": "에이전트의 작업 상태를 보고, 원래 질문을 읽고, 검사할 대상을 선택한 뒤 로컬 테스트를 한 번 승인합니다. 결과도 같은 로컬 연결로 돌아옵니다.",
-        "workflow.caption": "iPhone 시뮬레이터의 실제 앱 UI와 실제 로컬 OpenCode 세션 · 가상의 작업 공간. 원래 재생 속도 그대로 25초이며, 조작부를 읽기 쉽게 화면 일부를 잘랐습니다. 2.0 빌드로 촬영했습니다.",
+        "workflow.caption": "iPhone 시뮬레이터의 실제 앱 UI와 실제 로컬 OpenCode 세션 · 가상의 작업 공간. 원래 재생 속도 그대로 25초이며, 조작부를 읽기 쉽게 화면 일부를 잘랐습니다.",
         "workflow.full": "전체 휴대폰 화면 보기 →",
         "workflow.mac": "Mac 실제 화면 보기 →",
         "workflow.detail": "수족관 상세 보기",
@@ -986,7 +1005,7 @@ html body :target { scroll-margin-block-start: 0; }
         "usage.ci": "여러 기기에서",
         "usage.h": "필요한 정보를 가까이",
         "usage.p": "제공 가능한 Claude·Codex·z.ai/GLM 사용량을 화면에 맞게 표시합니다. Android GitHub APK는 설정에서 무선 업데이트하고, 스토어 설치본은 해당 스토어를 사용합니다.",
-        "voice.ci": "2.1 신기능 · 음성",
+        "voice.ci": "음성 제어",
         "voice.h": "덱에서 Claude Code에 말하기",
         "voice.p": "Mac에서 CLI 데몬을 쓸 때 PEER VOICE / inbox first가 보이면 Claude가 녹취를 동료 세션의 메시지로 받을 수 있다는 뜻입니다. 녹음 전에 이 경로를 확인할 수 있고, 전송 후에는 Claude의 수신 여부나 승인 대기, 거절 상태가 키에 표시됩니다.",
         'hero.kicker': 'AI 코딩 에이전트를 위한 피지컬 컨트롤 서피스',
@@ -999,11 +1018,11 @@ html body :target { scroll-margin-block-start: 0; }
         'hub.role': '1 · 컴퓨터 허브',
         'hub.h': 'AgentDeck 실행',
         'hub.p': '네이티브 Mac 앱을 사용하거나 macOS·Windows·Linux에서 CLI를 실행하세요.',
-        'hub.appstore': 'Mac App Store · 2.2.4',
-        'hub.npm': 'CLI 2.1.6 · macOS / Windows / Linux',
+        'hub.appstore': 'Mac App Store',
+        'hub.npm': 'CLI · macOS / Windows / Linux',
         'companion.role': '선택 · 컴패니언 앱',
         'companion.h': '어디서든 세션 확인',
-        'companion.p': 'iPhone·iPad·Android는 로컬 네트워크에서 허브에 연결합니다. AgentDeck 2.2.0부터는 Mac에서 개인 iCloud로 활동 요약을 공유하고 iPhone·iPad·Apple Watch에서 읽기 전용으로 볼 수 있습니다.',
+        'companion.p': 'iPhone·iPad·Android는 로컬 네트워크에서 허브에 연결합니다. Mac에서 개인 iCloud로 활동 요약을 공유하고 iPhone·iPad·Apple Watch에서 읽기 전용으로 볼 수 있습니다.',
         'companion.apple': 'iPhone · iPad',
         'companion.android': 'Android · Google Play',
         'companion.remote': 'iCloud 및 Watch 설정',
@@ -1053,16 +1072,17 @@ html body :target { scroll-margin-block-start: 0; }
         'policy.canonical': '개인정보 처리방침은 영어 원문이 정본입니다.'
       },
       ja: {
-        "mac230.h": "Mac の新機能：ノッチでエージェントを確認。",
-        "mac230.caption": "1分 · Mac 版 AgentDeck 2.3：ノッチ横のセッション表示と Claude・Codex の使用量、セッションが待機したときの通知、Work でのリクエストへの移動、新しくなった水槽。サンプルセッションを使い、外部ディスプレイでノッチを再現しました。Claude の使用量は Node デーモンから取得しています。最後に既存の iPad とデスクの映像を収録。英語・韓国語・日本語の字幕付き。",
-        "mac230.download": "AgentDeck 2.3 Mac 動画をダウンロード",
+        "mac230.h": "返事を待っているセッションはどれ？",
+        "mac230.caption": "1分 · MacBookのノッチで返事を待つセッションを見つけ、Workで依頼を開き、水槽で進み具合を確認します。サンプルセッションを使い、外部ディスプレイでノッチを再現しました。Claudeの使用量はNodeデーモンから取得しています。",
+        "mac230.download": "1分の紹介動画をダウンロード",
+        "more.tours": "Macでの実際の応答や一連の操作を見る",
         "intro.h": "リクエストを確認し、応答して結果を見る。",
         "intro.caption": "52秒 · Macのダッシュボードで実際にローカルのOpenCodeテストを実行した無音映像です。サンプルセッションを明示し、韓国語の画面テキストと英語・日本語の字幕を用意しています。",
         "intro.download": "Macの紹介映像をダウンロード",
-        "tour.kicker": "2.0 · 製品ツアー",
+        "tour.kicker": "製品ツアー",
         "tour.h": "AgentDeckの作業フロー全体を確認。",
         "tour.p": "セッション、協業、使用量、実際の選択と承認、作業レビュー、机上の各画面の役割まで紹介します。",
-        "tour.caption": "2分24秒 · 実アプリUI、製品レンダラー、出典付きの参考写真。大半は架空の活動で、iPhoneの章は実際のローカルOpenCode実行です。2.0ビルドで撮影しました。",
+        "tour.caption": "2分24秒 · 実アプリUI、製品レンダラー、出典付きの参考写真。大半は架空の活動で、iPhoneの章は実際のローカルOpenCode実行です。",
         "tour.sources": "章構成と出典",
         "tour.detail": "選択・承認の詳細",
         "tour.overview": "全体",
@@ -1086,7 +1106,7 @@ html body :target { scroll-margin-block-start: 0; }
         "workflow.kicker": "機能詳細 · 実際のローカル制御",
         "workflow.h": "作業を確認し、必要なときに応答。",
         "workflow.p": "エージェントの作業を確認し、元の質問を読んで対象を選び、ローカルテストを一度だけ承認します。結果も同じローカル接続で戻ります。",
-        "workflow.caption": "iPhoneシミュレータの実UIと実際のローカルOpenCodeセッション。架空の作業環境、元の速度で25秒。操作を読みやすくするため画面を切り抜いています。2.0ビルドで撮影しました。",
+        "workflow.caption": "iPhoneシミュレータの実UIと実際のローカルOpenCodeセッション。架空の作業環境、元の速度で25秒。操作を読みやすくするため画面を切り抜いています。",
         "workflow.full": "スマートフォンの全画面を見る →",
         "workflow.mac": "Macの実画面を見る →",
         "workflow.detail": "水槽の詳細を見る",
@@ -1114,7 +1134,7 @@ html body :target { scroll-margin-block-start: 0; }
         "usage.ci": "さまざまなデバイスで",
         "usage.h": "必要な情報を手元に",
         "usage.p": "利用可能なClaude・Codex・z.ai/GLM使用量を画面に合わせて表示。Android GitHub APKは設定から無線更新し、ストア版は各ストアで更新します。",
-        "voice.ci": "2.1の新機能 · 音声",
+        "voice.ci": "音声操作",
         "voice.h": "デッキからClaude Codeに話す",
         "voice.p": "MacでCLIデーモンを使う場合、録音前にPEER VOICE / inbox firstと表示されれば、Claudeには文字起こしがチームメイトからのメッセージとして届くことがあります。送信後は受信、承認待ち、拒否の状態がキーに表示されます。",
         'hero.kicker': 'AIコーディングエージェントのためのフィジカルコントロールサーフェス',
@@ -1127,11 +1147,11 @@ html body :target { scroll-margin-block-start: 0; }
         'hub.role': '1 · パソコンのハブ',
         'hub.h': 'AgentDeckを実行',
         'hub.p': 'ネイティブMacアプリ、またはmacOS・Windows・Linux対応のCLIを選べます。',
-        'hub.appstore': 'Mac App Store · 2.2.4',
-        'hub.npm': 'CLI 2.1.6 · macOS / Windows / Linux',
+        'hub.appstore': 'Mac App Store',
+        'hub.npm': 'CLI · macOS / Windows / Linux',
         'companion.role': 'オプション · コンパニオンアプリ',
         'companion.h': 'どこでもセッションを確認',
-        'companion.p': 'iPhone・iPad・Androidはローカルネットワーク経由でハブに接続します。AgentDeck 2.2.0では、MacからプライベートなiCloudにアクティビティの概要を共有し、iPhone・iPad・Apple Watchで読み取り専用の概要を確認できます。',
+        'companion.p': 'iPhone・iPad・Androidはローカルネットワーク経由でハブに接続します。MacからプライベートなiCloudにアクティビティの概要を共有し、iPhone・iPad・Apple Watchで読み取り専用の概要を確認できます。',
         'companion.apple': 'iPhone · iPad',
         'companion.android': 'Android · Google Play',
         'companion.remote': 'iCloudとWatchの設定',

@@ -1,10 +1,10 @@
 {
   "version": "2.3.0",
-  "state": "Local submission candidate",
+  "state": "Revised media for the submitted package",
   "package": {
     "file": "bound.serendipity.agentdeck.streamDeckPlugin",
-    "bytes": 838768,
-    "sha256": "d0f99877febc21204862adb0d79e6ad222b759e63f5dab66316dd59244a966a3"
+    "bytes": 839016,
+    "sha256": "1ab60a0ed7cddf4afae14b90e09ad2258d5abb9ccdcb29641959ce84f589a9ff"
   },
   "media": [
     {
@@ -14,8 +14,8 @@
         288,
         288
       ],
-      "sha256": "189ca0da4918c5d53c3b35eac875bc8204f0a13c6c15c8b80b886a15bd1498b6",
-      "source": "../2.0.0/app-icon-288.png"
+      "sha256": "021101e7e30524381a3d9b344ced0044f0f0bbdc0df14ebe145e629d49641608",
+      "source": "../../../scripts/generate-elgato-marketplace-assets.mts"
     },
     {
       "slot": "Thumbnail",
@@ -24,40 +24,50 @@
         1920,
         960
       ],
-      "sha256": "f56fb8de9f57526257681bd36dcdfdffa5ac07631185f25109e694d0e252b4fa",
-      "source": "../../drafts/2026-12-05-deck-controls/elgato/thumbnail.png"
+      "sha256": "003d27205e11435f172385b9936249f5bdb9d9143e7beb12a9a68a83f69e0322",
+      "source": "../../../scripts/generate-elgato-marketplace-assets.mts"
     },
     {
       "slot": "Gallery 1",
-      "file": "gallery-01-openclaw-controls.png",
+      "file": "gallery-01-session-keys.png",
       "pixels": [
         1920,
         960
       ],
-      "sha256": "9acaecf2e0660efbf8fc1f61a9d4900d581b2438206b0913eb8056cd984559c3",
-      "source": "../../drafts/2026-12-05-deck-controls/elgato/gallery-02-openclaw-controls.png"
+      "sha256": "2e07e550d774613974bb70445777b6f799635be5165e8c7e91fc295b0360a6cb",
+      "source": "../../../scripts/generate-elgato-marketplace-assets.mts"
     },
     {
       "slot": "Gallery 2",
-      "file": "gallery-02-three-decks.png",
+      "file": "gallery-02-answer.png",
       "pixels": [
         1920,
         960
       ],
-      "sha256": "d78f19dc7b9d96de6f7d257c8e791839336450ae34b2f59676b1afeed292af51",
-      "source": "../../drafts/2026-12-05-deck-controls/elgato/gallery-01-three-decks.png"
+      "sha256": "da9c2112a054f2099c57bc23dea1656709a55b8b485f90a37c26c7ac625fa8c8",
+      "source": "../../../scripts/generate-elgato-marketplace-assets.mts"
     },
     {
       "slot": "Gallery 3",
-      "file": "gallery-03-touch-strip.png",
+      "file": "gallery-03-dials.png",
       "pixels": [
         1920,
         960
       ],
-      "sha256": "ac5dfb5b717b95ad75744097a06a421cc692b647a9bfbc62b9df7cdcd460d629",
-      "source": "../../drafts/2026-12-05-deck-controls/elgato/gallery-03-touch-strip.png"
+      "sha256": "798acf97aeddc7ef2cff626cf22372c429f68829ffc40fcd08e0c94597d0e60a",
+      "source": "../../../scripts/generate-elgato-marketplace-assets.mts"
+    },
+    {
+      "slot": "Gallery video",
+      "file": "stream-deck.mp4",
+      "pixels": [
+        1920,
+        1080
+      ],
+      "sha256": "9183e251d116adca6f143d181c0c457b9e3083d01a3121c949e392e4bb76fbd9",
+      "source": "../../../scripts/generate-elgato-marketplace-assets.mts"
     }
   ],
   "referenceManifest": "../../references/2026-12-05-deck-controls/manifest.json",
-  "evidence": "The comparison pairs earlier physical photos with final key renders for the same example turn. The two marketplaces use separate plugins. The touch strip and the Ulanzi PEER VOICE and LOCATE close-ups are cropped from connected host previews."
+  "evidence": "Stream Deck and Stream Deck + in stream-deck-desk.jpg. The film follows an example test approval through the plugin renderer. The photograph shows the earlier layout. The renders show current controls."
 }

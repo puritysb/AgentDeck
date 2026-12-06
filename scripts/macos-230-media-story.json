@@ -592,7 +592,7 @@
       "locales": [
         "en"
       ],
-      "progress": true,
+      "progress": false,
       "output": "docs/media/current/agentdeck-230-mac.mp4",
       "vtt": "docs/media/current/agentdeck-230-mac.{locale}.vtt",
       "vttLocales": [
@@ -629,19 +629,19 @@
           "title": {
             "text": {
               "en": {
-                "title": "AgentDeck 2.3",
-                "sub": "Your agents, at the notch."
+                "title": "Which agent needs you?",
+                "sub": "See the request and return to the right session."
               },
               "ko": {
-                "title": "AgentDeck 2.3",
-                "sub": "이제 노치에서 에이전트를."
+                "title": "어느 에이전트가 기다리고 있을까요?",
+                "sub": "요청을 확인하고 해당 세션으로 바로 돌아가세요."
               },
               "ja": {
-                "title": "AgentDeck 2.3",
-                "sub": "エージェントを、ノッチに。"
+                "title": "返事を待っているのはどのエージェント？",
+                "sub": "リクエストを確認して、元のセッションに戻れます。"
               }
             },
-            "eyebrow": "NEW ON MAC",
+            "eyebrow": "AGENTDECK FOR MAC",
             "fadeIn": false
           },
           "proof": "Title over the relay-usage take"
@@ -669,19 +669,6 @@
               0.51,
               0.0
             ]
-          ],
-          "callouts": [
-            {
-              "rect": [
-                0.535,
-                0.0,
-                0.045,
-                0.021
-              ],
-              "t0": 3.0,
-              "t1": 5.9,
-              "color": "kelp"
-            }
           ],
           "captions": [
             {
@@ -723,7 +710,7 @@
           ],
           "captions": [
             {
-              "key": "notch.panel",
+              "key": "web.panel",
               "t0": 2.6
             }
           ],
@@ -753,22 +740,9 @@
               0.0
             ]
           ],
-          "callouts": [
-            {
-              "rect": [
-                0.145,
-                0.5,
-                0.11,
-                0.17
-              ],
-              "t0": 0.4,
-              "t1": 2.0,
-              "color": "amber"
-            }
-          ],
           "captions": [
             {
-              "key": "notch.needs",
+              "key": "web.needs",
               "t0": 0.3,
               "t1": 5.8
             }
@@ -794,22 +768,9 @@
               0.0
             ]
           ],
-          "callouts": [
-            {
-              "rect": [
-                0.41,
-                0.0,
-                0.18,
-                0.068
-              ],
-              "t0": 0.1,
-              "t1": 1.45,
-              "color": "amber"
-            }
-          ],
           "captions": [
             {
-              "key": "notch.needs",
+              "key": "web.needs",
               "t0": -1,
               "t1": 2.45
             }
@@ -837,7 +798,7 @@
           ],
           "captions": [
             {
-              "key": "notch.needs",
+              "key": "web.needs",
               "t0": -1,
               "t1": 0.95
             }
@@ -869,22 +830,9 @@
               0.33
             ]
           ],
-          "callouts": [
-            {
-              "rect": [
-                0.416,
-                0.136,
-                0.284,
-                0.095
-              ],
-              "t0": 0.5,
-              "t1": 1.5,
-              "color": "amber"
-            }
-          ],
           "captions": [
             {
-              "key": "notch.jump",
+              "key": "web.jump",
               "t0": 0.5
             }
           ],
@@ -910,7 +858,7 @@
           ],
           "captions": [
             {
-              "key": "aquarium.shared",
+              "key": "web.shared",
               "t0": 0.6
             }
           ],
@@ -936,7 +884,7 @@
           ],
           "captions": [
             {
-              "key": "aquarium.creature",
+              "key": "web.creature",
               "t0": 0.4
             }
           ],
@@ -1041,23 +989,24 @@
             "text": {
               "en": {
                 "title": "AgentDeck",
-                "sub": "Mac App Store · puritysb.github.io/AgentDeck"
+                "sub": "puritysb.github.io/AgentDeck"
               },
               "ko": {
                 "title": "AgentDeck",
-                "sub": "Mac App Store · puritysb.github.io/AgentDeck"
+                "sub": "puritysb.github.io/AgentDeck"
               },
               "ja": {
                 "title": "AgentDeck",
-                "sub": "Mac App Store · puritysb.github.io/AgentDeck"
+                "sub": "puritysb.github.io/AgentDeck"
               }
             },
-            "eyebrow": "AGENTDECK 2.3",
+            "eyebrow": "MAC APP STORE",
             "fadeOut": false
           },
           "proof": "End card"
         }
-      ]
+      ],
+      "eyebrow": "AGENTDECK"
     }
   },
   "captions": {
@@ -1203,44 +1152,114 @@
     },
     "web.rows": {
       "en": {
-        "title": "Claude and Codex usage in two rows",
-        "sub": "Each row carries its agent's creature."
+        "title": "Check usage at a glance",
+        "sub": "See Claude and Codex beside the notch."
       },
       "ko": {
-        "title": "Claude와 Codex 사용량을 두 줄로",
-        "sub": "줄마다 해당 에이전트의 크리처가 함께 보입니다."
+        "title": "사용량을 한눈에",
+        "sub": "노치 옆에서 Claude와 Codex 사용량을 확인하세요."
       },
       "ja": {
-        "title": "Claude と Codex の使用量を2行で",
-        "sub": "各行にエージェントのクリーチャー。"
+        "title": "使用量をひと目で確認",
+        "sub": "ノッチの横にClaudeとCodexの使用量が並びます。"
       }
     },
     "web.ipad": {
       "en": {
-        "title": "And in 3D on iPad",
-        "sub": "The same sessions, in the 3D aquarium."
+        "title": "Leave your Mac screen free",
+        "sub": "Follow the same sessions on iPad in 3D."
       },
       "ko": {
-        "title": "iPad에서는 3D로",
-        "sub": "같은 세션을 3D 수조에서."
+        "title": "Mac 화면은 작업에 집중",
+        "sub": "iPad의 3D 수조에서 같은 세션을 살펴보세요."
       },
       "ja": {
-        "title": "iPad では 3D で",
-        "sub": "同じセッションを 3D の水槽で。"
+        "title": "Macの画面は作業に使う",
+        "sub": "同じセッションをiPadの3D水槽で確認できます。"
       }
     },
     "web.desk": {
       "en": {
-        "title": "Across your whole desk",
-        "sub": "Stream Deck, Ulanzi, e-ink and LED displays follow the same sessions."
+        "title": "Put sessions on your desk",
+        "sub": "Check progress on a display or answer from a keypad."
       },
       "ko": {
-        "title": "책상 위 모든 기기로",
-        "sub": "Stream Deck, Ulanzi, e-ink, LED 디스플레이가 같은 세션을 따라갑니다."
+        "title": "책상에서도 이어지는 작업",
+        "sub": "디스플레이로 진행 상황을 보고 키패드로 요청에 답하세요."
       },
       "ja": {
-        "title": "デスクのあらゆるデバイスへ",
-        "sub": "Stream Deck、Ulanzi、電子ペーパー、LED が同じセッションを表示。"
+        "title": "デスクからセッションを確認",
+        "sub": "ディスプレイで進み具合を確認し、キーパッドから応答できます。"
+      }
+    },
+    "web.panel": {
+      "en": {
+        "title": "Find the session that needs you",
+        "sub": "Click the notch to see waiting sessions first."
+      },
+      "ko": {
+        "title": "대기 중인 세션부터 확인",
+        "sub": "노치를 누르면 응답이 필요한 세션이 맨 위에 표시됩니다."
+      },
+      "ja": {
+        "title": "返事を待つセッションを確認",
+        "sub": "ノッチをクリックすると、返事が必要なセッションが先頭に並びます。"
+      }
+    },
+    "web.needs": {
+      "en": {
+        "title": "Know when to step in",
+        "sub": "A request opens a notice above your work."
+      },
+      "ko": {
+        "title": "응답이 필요할 때만 확인",
+        "sub": "새 요청이 오면 화면 위에 알림이 펼쳐집니다."
+      },
+      "ja": {
+        "title": "応答が必要なときに気づける",
+        "sub": "リクエストが届くと画面上部に通知が開きます。"
+      }
+    },
+    "web.jump": {
+      "en": {
+        "title": "Go straight to the request",
+        "sub": "Select the session to open its question in Work."
+      },
+      "ko": {
+        "title": "질문이 있는 곳으로 바로 이동",
+        "sub": "세션을 선택하면 Work에서 해당 질문이 열립니다."
+      },
+      "ja": {
+        "title": "質問に直接移動",
+        "sub": "セッションを選ぶと、Workにその質問が表示されます。"
+      }
+    },
+    "web.shared": {
+      "en": {
+        "title": "Keep an eye on every session",
+        "sub": "An amber badge means a session needs you."
+      },
+      "ko": {
+        "title": "수조에서 전체 진행 상황 확인",
+        "sub": "응답을 기다리는 세션에는 호박색 배지가 나타납니다."
+      },
+      "ja": {
+        "title": "水槽で全体の進み具合を確認",
+        "sub": "返事を待つセッションには琥珀色のバッジが付きます。"
+      }
+    },
+    "web.creature": {
+      "en": {
+        "title": "Recognize each agent",
+        "sub": "Claude, Codex and OpenClaw each have their own creature."
+      },
+      "ko": {
+        "title": "크리처로 구별하는 에이전트",
+        "sub": "Claude, Codex, OpenClaw를 생김새로 구분하세요."
+      },
+      "ja": {
+        "title": "姿でエージェントを見分ける",
+        "sub": "Claude、Codex、OpenClawにはそれぞれの姿があります。"
       }
     }
   }
