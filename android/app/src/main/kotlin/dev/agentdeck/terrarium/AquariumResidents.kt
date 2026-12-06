@@ -18,6 +18,14 @@ import com.google.android.filament.utils.ModelViewer
 import java.nio.ByteBuffer
 import kotlin.math.*
 
+internal fun openClawScale(count: Int, aspect: Float): Float = with(TerrariumRules) {
+    if (count <= 0) return NATIVE_OPEN_CLAW_SCALE
+    val width = (NATIVE_FLOOR_WIDTH_PER_ASPECT * aspect).coerceIn(NATIVE_FLOOR_MIN_WIDTH, NATIVE_FLOOR_MAX_WIDTH)
+    val columns = ceil(sqrt(count * width / NATIVE_FLOOR_COLUMN_AREA)).toInt().coerceIn(1, count)
+    minOf(NATIVE_OPEN_CLAW_SCALE, width / columns * NATIVE_FLOOR_CELL_SCALE,
+        NATIVE_FLOOR_CROWD_SCALE / sqrt(count.toFloat()))
+}
+
 internal fun dotAquariumResident(dot: DotSurfaceSnapshot, now: Long): AquariumResident {
     val code=dot.effectiveCode(now)
     return AquariumResident("habitat:dot","dot",if(code==0) "Dot" else "Dot · "+DotSurfaceRules.compactLabels[code],
@@ -238,6 +246,7 @@ internal class AquariumResidents(private val context: Context, private val viewe
         val width = min(6f, max(2f, aspect * 4f))
         val baseScale = if (aspect < 1f) .60f else .78f
         val groundedCount = bodies.values.count { it.item.kind in setOf("claudecode", "openclaw", "hermes", "dot") }
+        val clawScale = openClawScale(groundedCount, aspect)
         val hasSharedHome=bodies.values.any { hasShell(it.item.kind) }
         val neighbourCount=bodies.values.count { it.item.kind=="claudecode" || it.item.kind=="openclaw" }
         val shellCount=bodies.values.count { hasShell(it.item.kind) && it.item.kind!="openclaw" }
@@ -271,7 +280,8 @@ internal class AquariumResidents(private val context: Context, private val viewe
             val hasShell = hasShell(body.item.kind)
             val floatingBerth=hasShell && body.item.kind!="openclaw"
             if (isHermes) scale *= 1.35f
-            if(grounded && !floatingBerth && hasSharedHome) scale=min(scale,TerrariumRules.HERMES_HOME_NEIGHBOUR_SIZE)
+            if (body.item.kind == "openclaw") scale = clawScale
+            else if (grounded && !floatingBerth && hasSharedHome) scale = min(scale, TerrariumRules.HERMES_HOME_NEIGHBOUR_SIZE)
             body.size = scale
             val index = if (grounded) groundIndex++ else waterIndex++
             val row = index / columns

@@ -45,6 +45,12 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## Unreleased
 
+## 2026-12-06 — Android 2.3.0
+
+- **Aquarium framing.** OpenClaw grows when there is room in the 3D aquarium.
+  The camera looks lower so you can see the residents near the sand.
+  In 2D, OpenClaw stays above the sand even when it rests.
+
 - **Android aquarium.** A session waiting for a CI result shows `WAIT`
   without a question mark. A CI wait is distinct from a request that
   needs your answer.

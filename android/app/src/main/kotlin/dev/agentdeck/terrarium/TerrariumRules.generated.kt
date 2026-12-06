@@ -123,6 +123,16 @@ object TerrariumRules {
     const val NATIVE_CAMERA_FOV = 38.0f
     const val NATIVE_CAMERA_WIDE_FOV = 32.0f
     const val NATIVE_VIEWING_DISTANCE = 0.82f
+    const val NATIVE_CAMERA_TARGET_Y = 0.85f
+    const val NATIVE_CAMERA_RISE = 3.15f
+    const val NATIVE_OPEN_CLAW_SCALE = 0.95f
+    const val NATIVE_FLOOR_MIN_WIDTH = 1.6f
+    const val NATIVE_FLOOR_MAX_WIDTH = 6.2f
+    const val NATIVE_FLOOR_WIDTH_PER_ASPECT = 5.5f
+    const val NATIVE_FLOOR_COLUMN_AREA = 4.0f
+    const val NATIVE_FLOOR_CELL_SCALE = 0.4f
+    const val NATIVE_FLOOR_CROWD_SCALE = 1.8f
+    const val RESIDENT_FLOOR_MARGIN = 0.006f
     const val NATIVE_VIEWING_RESPONSE_SECONDS = 0.18f
     const val NATIVE_WATER_TINT = 0.12f
     const val NATIVE_DEPTH_FADE_START = 0.4f

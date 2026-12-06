@@ -19,6 +19,7 @@ import dev.agentdeck.terrarium.CreatureGeometry
 import dev.agentdeck.terrarium.TerrariumColors
 import dev.agentdeck.terrarium.TerrariumLayout
 import dev.agentdeck.terrarium.TerrariumTiming
+import dev.agentdeck.terrarium.TerrariumRules
 import dev.agentdeck.terrarium.normalizeSvgArcFlags
 import kotlin.math.PI
 import kotlin.math.cos
@@ -87,32 +88,34 @@ class CrayfishCreature(
         }
 
         val effectiveCX: Float
-        val effectiveCY: Float
+        val animatedCY: Float
         when (visualState) {
             CrayfishVisualState.DORMANT -> {
                 effectiveCX = cx
-                effectiveCY = cy + bodyWidth * 0.3f
+                animatedCY = cy + bodyWidth * 0.3f
             }
             CrayfishVisualState.ROUTING -> {
                 effectiveCX = cx
-                effectiveCY = cy + sin(time * 3f) * bodyWidth * 0.05f
+                animatedCY = cy + sin(time * 3f) * bodyWidth * 0.05f
             }
             CrayfishVisualState.SITTING -> {
                 effectiveCX = cx
-                effectiveCY = cy + sin(time * 0.5f) * bodyWidth * 0.008f
+                animatedCY = cy + sin(time * 0.5f) * bodyWidth * 0.008f
             }
             CrayfishVisualState.SICK -> {
                 // Slow labored breathing — droops slightly lower
                 effectiveCX = cx
-                effectiveCY = cy + bodyWidth * 0.08f + sin(time * 0.7f) * bodyWidth * 0.02f
+                animatedCY = cy + bodyWidth * 0.08f + sin(time * 0.7f) * bodyWidth * 0.02f
             }
             else -> {
                 effectiveCX = cx
-                effectiveCY = cy
+                animatedCY = cy
             }
         }
 
         // Track current position for DataParticleSystem targeting
+        val floor = h * (1f - TerrariumLayout.SAND_HEIGHT_FRACTION - TerrariumRules.RESIDENT_FLOOR_MARGIN)
+        val effectiveCY = minOf(animatedCY, floor - bodyWidth * CreatureGeometry.openClawBottomFraction)
         currentXFraction = effectiveCX / w
         currentYFraction = effectiveCY / h
 

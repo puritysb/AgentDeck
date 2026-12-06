@@ -13,7 +13,7 @@
 // origin changes, re-port (or confirm no visual impact) and bump its pin in the
 // same commit. Note: Kotlin-side parser workarounds (e.g. normalizeSvgArcFlags)
 // don't change path geometry and only need a pin bump.
-// SYNC-HASH android/app/src/main/kotlin/dev/agentdeck/terrarium/CreatureGeometry.kt d2814a37171c40b66ea48baeae8371257c70bb8f
+// SYNC-HASH android/app/src/main/kotlin/dev/agentdeck/terrarium/CreatureGeometry.kt 559e318bae0e09941ddd0e3e5caa89c8d0b1f4eb
 // SYNC-HASH android/app/src/main/kotlin/dev/agentdeck/terrarium/creature/CloudCreature.kt ccf91203a69099cabb8b8968052c253201377dfe
 // Tucked Hermes body/tag visibility is mirrored by HermesCreature, outside these canonical paths.
 // SYNC-HASH android/app/src/main/kotlin/dev/agentdeck/terrarium/creature/OpenCodeCreature.kt 7c6f735b24dcf1803b351b58336d27886a6d146f
