@@ -49,7 +49,11 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
   without a question mark. A CI wait is distinct from a request that
   needs your answer.
 
-## 2026-12-06 — Apple 2.3.0 (macOS)
+## 2026-12-06 — Apple 2.3.0 (macOS, iOS and iPadOS)
+
+- **iPhone and iPad aquarium.** The 3D camera keeps the bottom dwellers in view.
+  OpenClaw has more room in small groups and scales down as the tank fills.
+  In 2D, residents spread out along the sand.
 
 - **macOS notch island.** On a MacBook display with a camera notch, AgentDeck
   grows out of the notch: the left side shows the lead agent and one mark per
