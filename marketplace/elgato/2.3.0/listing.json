@@ -1,0 +1,13 @@
+{
+  "name": "AgentDeck",
+  "version": "2.3.0.0",
+  "description": "Put a live AI session on each Stream Deck key. See which Claude Code, Codex, OpenCode or OpenClaw session needs you. Press its key to read the original question, choose an available answer or stop supported work. Other sessions show activity. After 60 seconds idle with nothing pending, the deck returns to the list.\n\nOn Mac, hold VOICE and speak into your Mac’s microphone. In OpenClaw, GATEWAY opens the dashboard and the creature beside BACK shows the current state. With a compatible AgentDeck daemon, record again after transcription to hear each prompt’s answer when spoken replies are on. For observed Claude Code, PEER VOICE / inbox first tells you before recording that Claude may receive a teammate message. Select a status-only Antigravity session to bring its window forward when AgentDeck can locate it.\n\nProfiles cover Stream Deck, Mini, XL, Stream Deck + and Stream Deck + XL. On the Plus models, four dials control volume, show usage or open the launcher.\n\nRequires Stream Deck 6.9 or later and the free AgentDeck daemon on the same computer. Use the AgentDeck Mac app or install the CLI with npx @agentdeck/setup on Mac or Windows. Available controls depend on the agent and daemon.\n\nAI assisted with development, the icon, copy and media layout. Gallery images use hardware photos, host captures and plugin renders.",
+  "releaseNotes": "OpenClaw keeps VOICE within reach during a reply. The brighter creature beside BACK shows routing or the current tool. On Mac with a compatible daemon, record the next prompt after transcription and hear a separate answer for each turn. Claude’s PEER VOICE key now identifies inbox delivery before recording. Select a supported status-only session to locate its window on Mac. The deck returns to the session list after 60 idle seconds with nothing pending.",
+  "autoPublish": false,
+  "links": {
+    "setup": "https://github.com/puritysb/AgentDeck#start-here",
+    "support": "https://github.com/puritysb/AgentDeck/issues",
+    "privacy": "https://puritysb.github.io/AgentDeck/#privacy",
+    "comparison": "https://puritysb.github.io/AgentDeck/#deck-controls"
+  }
+}

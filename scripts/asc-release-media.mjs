@@ -13,7 +13,8 @@ const id = value => { check(typeof value === 'string' && /^[a-zA-Z0-9-]+$/.test(
 export function hasSelectedMedia(version, platform) {
   return (version === '2.0.0' && ['MAC_OS', 'IOS'].includes(platform))
     || (version === '2.1.1' && platform === 'MAC_OS')
-    || (version === '2.2.0' && platform === 'IOS');
+    || (version === '2.2.0' && platform === 'IOS')
+    || (version === '2.3.0' && platform === 'MAC_OS');
 }
 
 /** Devices a non-legacy selection may name per platform. Watch has no App Preview slot. */
@@ -26,10 +27,20 @@ export function selectedMedia(version, platform, root = ROOT) {
     ? JSON.parse(fs.readFileSync(resolve(root, 'docs/media/current/manifest.json'))).storePreviewCandidates.files
     : selection.previews;
   const legacy = version === '2.0.0';
+  const localizedPreviews = version === '2.3.0';
   check(selection.version === version && Array.isArray(selection.screenshots) && Array.isArray(previews), 'Incomplete media selection');
   if (legacy) check(selection.screenshots.length === 36, 'Incomplete 2.0 media selection');
   else check(selection.screenshots.every(s => DEVICES[platform].includes(s.platform) && ['en', 'ko', 'ja'].includes(s.locale))
-    && previews.every(p => DEVICES[platform].includes(p.platform) && p.platform !== 'Watch'), 'Unexpected release media scope');
+    && previews.every(p => DEVICES[platform].includes(p.platform) && p.platform !== 'Watch'
+      && (p.locale == null || (localizedPreviews && ['en', 'ko', 'ja'].includes(p.locale)))), 'Unexpected release media scope');
+  if (localizedPreviews) {
+    // A missing locale must fail before draft replacement can remove existing assets.
+    check(previews.filter(p => p.locale == null).length === 1, 'Invalid shared preview count');
+    for (const locale of ['en', 'ko', 'ja']) {
+      check(previews.filter(p => p.locale === locale).length === 2, 'Invalid localized preview count');
+      check(selection.screenshots.filter(s => s.locale === locale).length === 10, 'Incomplete 2.3.0 screenshot set');
+    }
+  }
   const devices = legacy ? (platform === 'MAC_OS' ? ['macOS'] : ['iPhone', 'iPad'])
     : DEVICES[platform].filter(device => device !== 'Watch' || selection.screenshots.some(s => s.platform === 'Watch'));
   const groups = [];
@@ -38,8 +49,11 @@ export function selectedMedia(version, platform, root = ROOT) {
     const rows = selection.screenshots.filter(s => s.locale === locale && s.platform === device);
     check(legacy ? rows.length === 4 : rows.length >= 1 && rows.length <= 10, 'Invalid selected screenshot count');
     for (const preview of device === 'Watch' ? [false] : [false, true]) {
-      const files = preview ? previews.filter(s => s.platform === device) : rows;
-      if (preview) check(legacy ? files.length === 1 : files.length <= 1, 'Invalid selected preview count');
+      // A preview row without a locale is shared by every locale; one with a
+      // locale (2.3.0 onward) belongs to that locale's set only.
+      const files = preview ? previews.filter(s => s.platform === device && (!s.locale || s.locale === locale)) : rows;
+      if (preview && !localizedPreviews) check(legacy ? files.length === 1 : files.length <= 1, 'Invalid selected preview count');
+      check(new Set(files.map(file => file.file)).size === files.length, 'Duplicate selected media file');
       groups.push({ locale: locale === 'en' ? 'en-US' : locale, setType: preview ? 'appPreviewSets' : 'appScreenshotSets',
         assetType: preview ? 'appPreviews' : 'appScreenshots', displayField: preview ? 'previewType' : 'screenshotDisplayType',
         display: preview ? display : `APP_${display}`, preview,

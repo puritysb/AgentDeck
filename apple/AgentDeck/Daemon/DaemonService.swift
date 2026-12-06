@@ -1443,6 +1443,14 @@ final class DaemonService: ObservableObject {
         return codex + relayedZai(readyUrl)
     }
 
+    func localOriginForSession(_ reference: AttentionSessionReference) async -> LocalSessionOrigin? {
+        guard isSelfDaemon, let daemon = server as? DaemonServer, let readyUrl,
+              PairingCredential.endpoint(of: readyUrl) == reference.endpoint else { return nil }
+        let origin = await daemon.localOriginForSession(reference.sessionID)
+        guard isSelfDaemon, server === daemon, self.readyUrl == readyUrl else { return nil }
+        return origin
+    }
+
     // MARK: - Device Summary Refresh
 
     /// Refresh only the edited provider; keep sessions and devices connected.

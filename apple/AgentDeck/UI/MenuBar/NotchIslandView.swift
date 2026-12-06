@@ -1,0 +1,892 @@
+#if os(macOS)
+import AppKit
+import SwiftUI
+
+// The island is drawn in the camera housing's own black so the compact
+// silhouette reads as the hardware growing, not as a window beside it.
+// Colour inside it only ever means something: cyan activity, amber needs-you
+// (the only brightness pulse), the quota severity ramp, and brand marks.
+
+private enum Island {
+    static let surface = Color.black
+    static let text = DesignTokens.Tide.s50
+    static let subtext = DesignTokens.Tide.s50.opacity(0.62)
+    static let faint = DesignTokens.Tide.s50.opacity(0.38)
+    static let card = DesignTokens.Tide.s50.opacity(0.06)
+    static let cardHover = DesignTokens.Tide.s50.opacity(0.11)
+    static let hairline = DesignTokens.Tide.s50.opacity(0.08)
+    static let track = DesignTokens.Tide.s50.opacity(0.14)
+    static let working = DesignTokens.Session.working
+    static let awaiting = DesignTokens.Session.awaiting
+    static let idle = DesignTokens.Session.idle
+
+    static func color(_ state: AgentConnectionState?) -> Color {
+        guard let state else { return DesignTokens.Session.offline }
+        return StateColors.color(for: state)
+    }
+
+    static func radii(_ mode: NotchMode) -> (top: CGFloat, bottom: CGFloat) {
+        switch mode {
+        case .compact: (6, 10)
+        case .peek: (9, 16)
+        case .alert: (11, 22)
+        case .expanded: (13, 28)
+        }
+    }
+}
+
+// MARK: - Silhouette
+
+/// The camera housing's outline, extended: a full-width top edge, concave
+/// "shoulders" that melt into the menu bar, and rounded bottom corners.
+struct NotchIslandShape: Shape {
+    var topRadius: CGFloat
+    var bottomRadius: CGFloat
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(topRadius, bottomRadius) }
+        set { (topRadius, bottomRadius) = (newValue.first, newValue.second) }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let top = min(topRadius, rect.height / 2, rect.width / 4)
+        let bottom = min(bottomRadius, (rect.height - top) / 1.5, (rect.width - 2 * top) / 2)
+        let l = rect.minX, r = rect.maxX, t = rect.minY, b = rect.maxY
+        var p = Path()
+        p.move(to: CGPoint(x: l, y: t))
+        p.addLine(to: CGPoint(x: r, y: t))
+        // Right shoulder: concave, tangent to the top edge and the side.
+        p.addCurve(to: CGPoint(x: r - top, y: t + top),
+                   control1: CGPoint(x: r - top * 0.55, y: t),
+                   control2: CGPoint(x: r - top, y: t + top * 0.45))
+        p.addLine(to: CGPoint(x: r - top, y: b - bottom))
+        // Continuous (squircle-like) bottom corners.
+        p.addCurve(to: CGPoint(x: r - top - bottom, y: b),
+                   control1: CGPoint(x: r - top, y: b - bottom * 0.35),
+                   control2: CGPoint(x: r - top - bottom * 0.35, y: b))
+        p.addLine(to: CGPoint(x: l + top + bottom, y: b))
+        p.addCurve(to: CGPoint(x: l + top, y: b - bottom),
+                   control1: CGPoint(x: l + top + bottom * 0.35, y: b),
+                   control2: CGPoint(x: l + top, y: b - bottom * 0.35))
+        p.addLine(to: CGPoint(x: l + top, y: t + top))
+        p.addCurve(to: CGPoint(x: l, y: t),
+                   control1: CGPoint(x: l + top, y: t + top * 0.45),
+                   control2: CGPoint(x: l + top * 0.55, y: t))
+        p.closeSubpath()
+        return p
+    }
+}
+
+// MARK: - Root
+
+struct NotchIslandView: View {
+    @ObservedObject var stateHolder: AgentStateHolder
+    let daemonService: DaemonService
+    @ObservedObject var controller: NotchSessionPanel
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { time in
+            if let geometry = controller.geometry {
+                NotchIsland(
+                    geometry: geometry,
+                    mode: controller.mode,
+                    content: controller.content,
+                    hovering: controller.hovering,
+                    roster: NotchSessionRoster(snapshot: stateHolder.attentionSessionSnapshot, at: time.date),
+                    quota: NotchQuotaSummary(state: stateHolder.state, now: time.date),
+                    stateHolder: stateHolder,
+                    daemonService: daemonService,
+                    controller: controller)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+}
+
+private struct NotchIsland: View {
+    let geometry: NotchIslandGeometry
+    let mode: NotchMode
+    let content: NotchContentMetrics
+    let hovering: Bool
+    let roster: NotchSessionRoster?
+    let quota: NotchQuotaSummary
+    let stateHolder: AgentStateHolder
+    let daemonService: DaemonService
+    let controller: NotchSessionPanel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let size = geometry.size(for: mode, content: content)
+        let radii = Island.radii(mode)
+        let shape = NotchIslandShape(topRadius: radii.top, bottomRadius: radii.bottom)
+        let open = mode != .compact
+
+        VStack(spacing: 0) {
+            topRow(width: size.width, inset: radii.top)
+            modeBody(size: size, inset: radii.top)
+        }
+        .frame(width: size.width, height: size.height, alignment: .top)
+        .clipShape(shape)
+        .background {
+            // Drawn outside the clip so the shadow can fall onto the desktop.
+            shape.fill(Island.surface)
+                .overlay {
+                    // A hairline rim only once the island is wider than the hardware,
+                    // so the open surface has an edge against a black wallpaper.
+                    shape.stroke(Island.hairline, lineWidth: 1).opacity(open ? 1 : 0)
+                }
+                .shadow(color: Island.surface.opacity(open ? 0.55 : 0), radius: open ? 18 : 0, y: open ? 8 : 0)
+        }
+        .contentShape(shape)
+        .foregroundStyle(Island.text)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("AgentDeck session status")
+    }
+
+    // MARK: Top row: wings either side of the camera
+
+    private func topRow(width: CGFloat, inset: CGFloat) -> some View {
+        let wing = max(0, (width - geometry.cutout.width) / 2)
+        let wide = mode != .compact
+        // A tap gesture, not a Button: a Button re-delivers its action when the
+        // silhouette re-lays out under a click that is still being tracked.
+        return HStack(spacing: 0) {
+            NotchLeftWing(roster: roster, wide: wide, reduceMotion: reduceMotion)
+                .padding(.leading, inset + (wide ? 10 : 4))
+                .padding(.trailing, 4)
+                .frame(width: wing, alignment: .leading)
+            Color.clear.frame(width: geometry.cutout.width)
+            NotchRightWing(quota: quota, roster: roster, wide: wide)
+                .padding(.trailing, inset + (wide ? 10 : 4))
+                .padding(.leading, 4)
+                .frame(width: wing, alignment: .trailing)
+        }
+        .frame(height: geometry.menuBarHeight)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: topRowAction)
+        .contextMenu {
+            // What the menu bar item offered, now that the island stands in for it.
+            Button("Control Tower", action: controller.showControlTower)
+            Button("Open Dashboard", action: controller.openDashboard)
+            Divider()
+            Button("Settings…", action: controller.openSettings)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(.default, topRowAction)
+        .accessibilityLabel(summaryText)
+        .accessibilityHint(mode.isExpanded ? "Closes the session list" : "Opens the session list")
+    }
+
+    /// The wings always open or close the list; an alert's own card opens its session.
+    private func topRowAction() {
+        controller.toggle()
+    }
+
+    private var summaryText: String {
+        var parts: [String] = []
+        if let roster {
+            parts.append("\(roster.working) working, \(roster.waiting) waiting")
+        } else {
+            parts.append("Sessions unavailable")
+        }
+        if let headline = quota.headline {
+            parts.append("\(headline.label) quota \(Int(headline.usedPercent.rounded())) percent used")
+        }
+        return parts.joined(separator: ". ")
+    }
+
+    // MARK: Body below the menu bar
+
+    @ViewBuilder
+    private func modeBody(size: CGSize, inset: CGFloat) -> some View {
+        let horizontal = inset + 14
+        switch mode {
+        case .compact:
+            EmptyView()
+        case .peek:
+            NotchPeekRow(roster: roster, quota: quota)
+                .padding(.horizontal, horizontal)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .onTapGesture(perform: topRowAction)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction(.default, topRowAction)
+                .transition(Self.bodyTransition)
+        case .alert(let alert):
+            NotchAlertCard(alert: alert, reduceMotion: reduceMotion)
+                .padding(.horizontal, horizontal)
+                .padding(.bottom, 6)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .onTapGesture { open(alert.reference) }
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction(.default) { open(alert.reference) }
+                .id(alert.id)
+            .transition(Self.bodyTransition)
+        case .expanded:
+            NotchExpandedBody(roster: roster, quota: quota, stateHolder: stateHolder,
+                              daemonService: daemonService, controller: controller)
+                .padding(.horizontal, horizontal - 4)
+                .padding(.top, 6)
+                .padding(.bottom, 12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .transition(Self.bodyTransition)
+        }
+    }
+
+    /// Content arrives just after the silhouette starts growing, so the island
+    /// opens first and then fills; it leaves faster than the shape closes.
+    private static var bodyTransition: AnyTransition {
+        .asymmetric(
+            insertion: .opacity.combined(with: .scale(scale: 0.94, anchor: .top))
+                .combined(with: .offset(y: -6))
+                .animation(.spring(response: 0.38, dampingFraction: 0.86).delay(0.07)),
+            removal: .opacity.animation(.easeOut(duration: 0.1)))
+    }
+
+    private func open(_ reference: AttentionSessionReference) {
+        Task { @MainActor in
+            await NotchSessionDestination.navigate(
+                reference, stateHolder: stateHolder, daemonService: daemonService, dismiss: controller.dismiss)
+        }
+    }
+}
+
+// MARK: - Wings
+
+/// Who is doing what: the lead agent's mark inside a state ring, then one
+/// dot per live session.
+private struct NotchLeftWing: View {
+    let roster: NotchSessionRoster?
+    let wide: Bool
+    let reduceMotion: Bool
+
+    var body: some View {
+        HStack(spacing: 7) {
+            if let roster, let lead = roster.lead {
+                NotchAgentBadge(agentType: lead.agentType, state: NotchSessionRoster.state(lead),
+                                size: 18, reduceMotion: reduceMotion)
+                if wide || roster.rows.count <= 3 {
+                    NotchSessionDots(roster: roster, limit: wide ? 6 : 3, reduceMotion: reduceMotion)
+                } else {
+                    // A compact wing has room for three dots; past that, the count
+                    // of the most urgent group says more than a clipped row.
+                    let (value, color) = roster.waiting > 0 ? (roster.waiting, Island.awaiting)
+                        : roster.working > 0 ? (roster.working, Island.working) : (roster.rows.count, Island.subtext)
+                    Text("\(value)")
+                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(color)
+                        .contentTransition(.numericText(value: Double(value)))
+                }
+                if wide {
+                    Text(headline(roster))
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(roster.waiting > 0 ? Island.awaiting : Island.subtext)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .transition(.opacity.combined(with: .move(edge: .leading)))
+                }
+            } else if roster != nil {
+                // The open island explains an empty roster in its body.
+                Image(systemName: "water.waves")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Island.faint)
+            } else {
+                Image(systemName: "antenna.radiowaves.left.and.right.slash")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Island.faint)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func headline(_ roster: NotchSessionRoster) -> String {
+        if roster.waiting > 0 { return roster.waiting == 1 ? "Needs you" : "\(roster.waiting) need you" }
+        if roster.working > 0 { return "\(roster.working) working" }
+        return roster.rows.count == 1 ? "Idle" : "\(roster.rows.count) idle"
+    }
+}
+
+/// Quota for every provider in use, inside the menu bar's height. One provider
+/// gets a ring with its creature inside; two stack as half-height rows
+/// (Claude above Codex), each its creature in brand colour, a bar in the
+/// severity colour, and the percentage. Brand says whose; severity says how bad.
+private struct NotchRightWing: View {
+    let quota: NotchQuotaSummary
+    let roster: NotchSessionRoster?
+    let wide: Bool
+
+    var body: some View {
+        let providers = quota.wingProviders()
+        Group {
+            if providers.count >= 2 {
+                VStack(alignment: .trailing, spacing: 2) {
+                    ForEach(providers) { provider in
+                        if let window = provider.binding {
+                            NotchQuotaLine(provider: provider.agentType, window: window, wide: wide)
+                        }
+                    }
+                }
+                .transition(.opacity)
+            } else if let provider = providers.first, let window = provider.binding {
+                HStack(spacing: 5) {
+                    if wide {
+                        Text(window.label)
+                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(Island.faint)
+                            .transition(.opacity)
+                    }
+                    ZStack {
+                        NotchQuotaRing(window: window, size: 19, lineWidth: 2.4)
+                        SessionCreatureIcon(agentType: provider.agentType,
+                                            tint: SessionBrand.color(for: provider.agentType),
+                                            size: 9.5, contentInset: 0)
+                    }
+                    NotchPercent(window: window, size: 12)
+                }
+            } else if let roster, !roster.rows.isEmpty {
+                HStack(spacing: 4) {
+                    Text("\(roster.rows.count)")
+                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(Island.subtext)
+                        .contentTransition(.numericText(value: Double(roster.rows.count)))
+                    Image(systemName: "square.stack")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Island.faint)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityText(providers))
+    }
+
+    private func accessibilityText(_ providers: [NotchQuotaProvider]) -> String {
+        providers.compactMap { provider in
+            provider.binding.map { "\(provider.title) \($0.label) \(Int($0.usedPercent.rounded())) percent used" }
+        }.joined(separator: ", ")
+    }
+}
+
+/// One half-height quota row: creature, bar, percentage.
+private struct NotchQuotaLine: View {
+    let provider: String
+    let window: NotchQuotaWindow
+    let wide: Bool
+
+    var body: some View {
+        HStack(spacing: wide ? 5 : 3.5) {
+            SessionCreatureIcon(agentType: provider, tint: SessionBrand.color(for: provider),
+                                size: wide ? 11.5 : 10.5, contentInset: 0)
+            if wide {
+                Text(window.label)
+                    .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(Island.faint)
+                    .frame(width: 15, alignment: .leading)
+            }
+            NotchQuotaBar(window: window, height: wide ? 4 : 3.5)
+                .frame(width: wide ? 34 : 18)
+            NotchPercent(window: window, size: wide ? 10.5 : 9.5)
+                .frame(width: wide ? 28 : 22, alignment: .trailing)
+        }
+    }
+}
+
+private struct NotchPercent: View {
+    let window: NotchQuotaWindow
+    let size: CGFloat
+
+    var body: some View {
+        Text("\(Int(window.usedPercent.rounded()))%")
+            .font(.system(size: size, weight: .bold, design: .rounded))
+            .monospacedDigit()
+            .foregroundStyle(window.dimmed ? Island.faint : UsageSeverity.color(window.usedPercent))
+            .contentTransition(.numericText(value: window.usedPercent))
+            .lineLimit(1)
+            .fixedSize()
+    }
+}
+
+// MARK: - Building blocks
+
+/// An agent mark inside a ring that carries its state: a cyan arc that
+/// travels while working, an amber ring that breathes while it needs you.
+private struct NotchAgentBadge: View {
+    let agentType: String?
+    let state: AgentConnectionState?
+    let size: CGFloat
+    let reduceMotion: Bool
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Island.hairline, lineWidth: 1.5)
+            ring
+            SessionCreatureIcon(agentType: agentType, tint: SessionBrand.color(for: agentType),
+                                size: size * 0.62, contentInset: 0.5)
+        }
+        .frame(width: size, height: size)
+    }
+
+    @ViewBuilder
+    private var ring: some View {
+        if state?.isAwaiting == true {
+            if reduceMotion {
+                Circle().stroke(Island.awaiting, lineWidth: 1.8)
+            } else {
+                TimelineView(.animation(minimumInterval: 1 / 30)) { context in
+                    let phase = context.date.timeIntervalSinceReferenceDate
+                    let pulse = 0.55 + 0.45 * (0.5 + 0.5 * sin(phase * 2 * .pi / 1.6))
+                    Circle().stroke(Island.awaiting, lineWidth: 1.8)
+                        .opacity(pulse)
+                        .shadow(color: Island.awaiting.opacity(0.6 * pulse), radius: 3)
+                }
+            }
+        } else if state?.isActive == true {
+            if reduceMotion {
+                Circle().trim(from: 0, to: 0.7).stroke(Island.working, style: .init(lineWidth: 1.8, lineCap: .round))
+            } else {
+                TimelineView(.animation(minimumInterval: 1 / 30)) { context in
+                    let turn = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.4) / 1.4
+                    Circle()
+                        .trim(from: 0, to: 0.32)
+                        .stroke(AngularGradient(colors: [Island.working.opacity(0), Island.working],
+                                                center: .center, startAngle: .degrees(0), endAngle: .degrees(115)),
+                                style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+                        .rotationEffect(.degrees(turn * 360))
+                }
+            }
+        }
+    }
+}
+
+/// One dot per live session, ranked like the list. Only waiting dots pulse.
+private struct NotchSessionDots: View {
+    let roster: NotchSessionRoster
+    let limit: Int
+    let reduceMotion: Bool
+
+    var body: some View {
+        let shown = roster.rows.prefix(limit)
+        HStack(spacing: 3.5) {
+            ForEach(Array(shown), id: \.id) { row in
+                dot(NotchSessionRoster.state(row))
+                    .transition(.scale.combined(with: .opacity))
+            }
+            if roster.rows.count > limit {
+                Text("+\(roster.rows.count - limit)")
+                    .font(.system(size: 9, weight: .bold, design: .rounded))
+                    .foregroundStyle(Island.faint)
+                    .fixedSize()
+            }
+        }
+        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: roster.rows.map(\.id))
+    }
+
+    @ViewBuilder
+    private func dot(_ state: AgentConnectionState?) -> some View {
+        let color = Island.color(state)
+        if state?.isAwaiting == true, !reduceMotion {
+            TimelineView(.animation(minimumInterval: 1 / 30)) { context in
+                let phase = context.date.timeIntervalSinceReferenceDate
+                let pulse = 0.5 + 0.5 * (0.5 + 0.5 * sin(phase * 2 * .pi / 1.6))
+                Capsule().fill(color).opacity(pulse).frame(width: 5, height: 5)
+            }
+            .frame(width: 5, height: 5)
+        } else if state?.isActive == true {
+            // Working sessions read as a short bar so they stand out from idle dots
+            // without using brightness.
+            Capsule().fill(color).frame(width: 9, height: 5)
+        } else {
+            Capsule().fill(color.opacity(0.7)).frame(width: 5, height: 5)
+        }
+    }
+}
+
+private struct NotchQuotaRing: View {
+    let window: NotchQuotaWindow
+    let size: CGFloat
+    let lineWidth: CGFloat
+
+    var body: some View {
+        let color = window.dimmed ? Island.faint : UsageSeverity.color(window.usedPercent)
+        ZStack {
+            Circle().stroke(Island.track, lineWidth: lineWidth)
+            Circle()
+                .trim(from: 0, to: window.fraction)
+                .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .animation(.spring(response: 0.6, dampingFraction: 0.85), value: window.fraction)
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct NotchQuotaBar: View {
+    let window: NotchQuotaWindow
+    var height: CGFloat = 5
+
+    var body: some View {
+        let color = window.dimmed ? Island.faint : UsageSeverity.color(window.usedPercent)
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Island.card)
+                Capsule()
+                    .fill(LinearGradient(colors: [color.opacity(0.65), color], startPoint: .leading, endPoint: .trailing))
+                    .frame(width: max(height, proxy.size.width * window.fraction))
+                    .animation(.spring(response: 0.6, dampingFraction: 0.85), value: window.fraction)
+            }
+        }
+        .frame(height: height)
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Peek
+
+private struct NotchPeekRow: View {
+    let roster: NotchSessionRoster?
+    let quota: NotchQuotaSummary
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if let roster, let lead = roster.lead {
+                let state = NotchSessionRoster.state(lead)
+                HStack(spacing: 6) {
+                    Text(NotchSessionRoster.title(lead))
+                        .font(.system(size: 12, weight: .semibold))
+                        .lineLimit(1)
+                    Text(state?.sessionWords.label ?? "Offline")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Island.color(state))
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                .layoutPriority(1)
+            } else {
+                Text(roster == nil ? "Waiting for the session list" : "No live sessions")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Island.faint)
+            }
+            Spacer(minLength: 4)
+            if let window = quota.headline {
+                SessionCreatureIcon(agentType: window.provider, tint: SessionBrand.color(for: window.provider),
+                                    size: 11, contentInset: 0)
+                Group {
+                    if let note = window.note {
+                        Text("\(window.label) · \(note)")
+                    } else if let reset = formatResetTime(window.resetsAt) {
+                        Text("\(window.label) resets in \(reset)")
+                    }
+                }
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(Island.faint)
+                .lineLimit(1)
+                .fixedSize()
+            }
+            Image(systemName: "chevron.down")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(Island.faint)
+        }
+    }
+}
+
+// MARK: - Alert
+
+private struct NotchAlertCard: View {
+    let alert: NotchAlert
+    let reduceMotion: Bool
+
+    var body: some View {
+        let needsYou = alert.kind == .needsYou
+        HStack(spacing: 11) {
+            NotchAgentBadge(agentType: alert.agentType, state: needsYou ? alert.state : nil,
+                            size: 30, reduceMotion: reduceMotion)
+                .overlay(alignment: .bottomTrailing) {
+                    if !needsYou {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 11, weight: .bold))
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(Island.surface, DesignTokens.UI.ok)
+                            .offset(x: 3, y: 3)
+                            .transition(.scale)
+                    }
+                }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(alert.title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .lineLimit(1)
+                Text(alert.detail ?? (needsYou ? alert.state?.sessionWords.label ?? "Needs you" : "Finished its turn"))
+                    .font(.system(size: 11))
+                    .foregroundStyle(Island.subtext)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 6)
+            Text(needsYou ? (alert.state?.sessionWords.short ?? "RESPOND") : "DONE")
+                .font(.system(size: 10, weight: .bold))
+                .kerning(0.4)
+                .foregroundStyle(needsYou ? Island.awaiting : DesignTokens.UI.ok)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Capsule().fill((needsYou ? Island.awaiting : DesignTokens.UI.ok).opacity(0.16)))
+                .fixedSize()
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens the session")
+    }
+}
+
+// MARK: - Expanded
+
+private struct NotchExpandedBody: View {
+    let roster: NotchSessionRoster?
+    let quota: NotchQuotaSummary
+    let stateHolder: AgentStateHolder
+    let daemonService: DaemonService
+    let controller: NotchSessionPanel
+    @State private var navigation: Task<Void, Never>?
+    @State private var pending: AttentionSessionReference?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if !quota.isEmpty {
+                HStack(alignment: .top, spacing: 8) {
+                    ForEach(quota.providers.prefix(3)) { provider in
+                        NotchQuotaCard(provider: provider)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 8) {
+                Text("SESSIONS")
+                    .font(.system(size: 9.5, weight: .bold))
+                    .kerning(0.6)
+                    .foregroundStyle(Island.faint)
+                if let roster {
+                    counts(roster)
+                }
+                Spacer()
+                NotchPillButton(title: "Dashboard", systemImage: "macwindow", action: controller.openDashboard)
+                NotchPillButton(title: nil, systemImage: "slider.horizontal.3", action: controller.showControlTower)
+                    .help("Control Tower")
+                    .accessibilityLabel("Control Tower")
+                NotchPillButton(title: nil, systemImage: "gearshape", action: controller.openSettings)
+                    .help("Settings")
+                    .accessibilityLabel("Settings")
+            }
+            .padding(.horizontal, 4)
+            sessionList
+        }
+        .onDisappear { navigation?.cancel() }
+    }
+
+    private func counts(_ roster: NotchSessionRoster) -> some View {
+        HStack(spacing: 8) {
+            if roster.waiting > 0 { count(roster.waiting, "waiting", Island.awaiting) }
+            if roster.working > 0 { count(roster.working, "working", Island.working) }
+            if roster.idle > 0 { count(roster.idle, "idle", Island.idle) }
+        }
+    }
+
+    private func count(_ value: Int, _ label: String, _ color: Color) -> some View {
+        HStack(spacing: 3) {
+            Circle().fill(color).frame(width: 5, height: 5)
+            Text("\(value) \(label)")
+        }
+        .font(.system(size: 10, weight: .medium))
+        .foregroundStyle(Island.subtext)
+    }
+
+    @ViewBuilder
+    private var sessionList: some View {
+        if let roster, !roster.rows.isEmpty {
+            ScrollView {
+                LazyVStack(spacing: NotchContentMetrics.rowSpacing) {
+                    ForEach(Array(roster.rows.enumerated()), id: \.element.id) { index, session in
+                        let reference = AttentionSessionReference(endpoint: roster.endpoint, sessionID: session.id)
+                        NotchSessionRow(session: session, reference: reference, daemonService: daemonService,
+                                        busy: pending == reference) {
+                            navigate(to: reference)
+                        } viewDashboard: {
+                            navigate(to: reference, dashboardOnly: true)
+                        }
+                        .disabled(pending != nil)
+                        .transition(.opacity.combined(with: .offset(y: 8)))
+                        .animation(.spring(response: 0.4, dampingFraction: 0.85).delay(0.03 * Double(min(index, 6))),
+                                   value: roster.rows.count)
+                    }
+                }
+            }
+            .scrollIndicators(.never)
+            .scrollContentBackground(.hidden)
+        } else {
+            VStack(spacing: 6) {
+                Image(systemName: roster == nil ? "antenna.radiowaves.left.and.right.slash" : "water.waves")
+                    .font(.system(size: 18, weight: .medium))
+                Text(roster == nil ? "Waiting for a current session list" : "No live sessions")
+                    .font(.system(size: 11.5, weight: .medium))
+            }
+            .foregroundStyle(Island.faint)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func navigate(to reference: AttentionSessionReference, dashboardOnly: Bool = false) {
+        pending = reference
+        navigation = Task { @MainActor in
+            defer { pending = nil }
+            await NotchSessionDestination.navigate(
+                reference, stateHolder: stateHolder, daemonService: daemonService,
+                dashboardOnly: dashboardOnly, dismiss: controller.dismiss)
+        }
+    }
+}
+
+private struct NotchPillButton: View {
+    let title: String?
+    let systemImage: String
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: systemImage)
+                if let title { Text(title) }
+            }
+            .font(.system(size: 10.5, weight: .semibold))
+            .foregroundStyle(hovered ? Island.text : Island.subtext)
+            .padding(.horizontal, title == nil ? 6 : 8)
+            .frame(height: 20)
+            .background(Capsule().fill(hovered ? Island.cardHover : Island.card))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+    }
+}
+
+private struct NotchQuotaCard: View {
+    let provider: NotchQuotaProvider
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 5) {
+                SessionCreatureIcon(agentType: provider.agentType, tint: SessionBrand.color(for: provider.agentType),
+                                    size: 13, contentInset: 0.5)
+                Text(provider.title).font(.system(size: 11, weight: .semibold))
+                Spacer(minLength: 0)
+            }
+            ForEach(provider.windows) { window in
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 4) {
+                        Text(window.label)
+                            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(Island.faint)
+                        Spacer(minLength: 2)
+                        Text("\(Int(window.usedPercent.rounded()))%")
+                            .font(.system(size: 11, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(window.dimmed ? Island.faint : UsageSeverity.color(window.usedPercent))
+                            .contentTransition(.numericText(value: window.usedPercent))
+                    }
+                    NotchQuotaBar(window: window)
+                    if let note = window.note ?? (window.dimmed ? nil : formatResetTime(window.resetsAt).map { "resets in \($0)" }) {
+                        Text(note)
+                            .font(.system(size: 9))
+                            .foregroundStyle(Island.faint)
+                            .lineLimit(1)
+                    }
+                }
+            }
+        }
+        .padding(9)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Island.card))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct NotchSessionRow: View {
+    let session: SessionInfo
+    let reference: AttentionSessionReference
+    let daemonService: DaemonService
+    let busy: Bool
+    let open: () -> Void
+    let viewDashboard: () -> Void
+    @State private var actionTitle = "Open"
+    @State private var hovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let state = NotchSessionRoster.state(session)
+        Button(action: open) {
+            HStack(spacing: 10) {
+                NotchAgentBadge(agentType: session.agentType, state: state, size: 26, reduceMotion: reduceMotion)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(NotchSessionRoster.title(session))
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .lineLimit(1)
+                        Text(state?.sessionWords.short ?? "OFFLINE")
+                            .font(.system(size: 8.5, weight: .bold))
+                            .kerning(0.4)
+                            .foregroundStyle(Island.color(state))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(Capsule().fill(Island.color(state).opacity(0.15)))
+                            .fixedSize()
+                    }
+                    Text(subtitle(state))
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(state?.isAwaiting == true ? Island.text.opacity(0.85) : Island.subtext)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                if busy {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    HStack(spacing: 3) {
+                        Text(actionTitle)
+                        Image(systemName: "chevron.right")
+                    }
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(hovered ? Island.text : Island.faint)
+                }
+            }
+            .padding(.horizontal, 8)
+            .frame(height: NotchContentMetrics.rowHeight)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(hovered ? Island.cardHover : Island.card)
+                    .overlay {
+                        if state?.isAwaiting == true {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .stroke(Island.awaiting.opacity(0.35), lineWidth: 1)
+                        }
+                    })
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in withAnimation(.easeOut(duration: 0.12)) { hovered = inside } }
+        .contextMenu { Button("View in Dashboard", action: viewDashboard) }
+        .accessibilityHint(actionTitle)
+        .task(id: reference) {
+            let destination = await NotchSessionDestination.resolve(reference, daemonService: daemonService)
+            if !Task.isCancelled { actionTitle = destination?.title ?? "Dashboard" }
+        }
+    }
+
+    private func subtitle(_ state: AgentConnectionState?) -> String {
+        if state?.isAwaiting == true, let question = session.question, !question.isEmpty { return question }
+        var parts = [displayAgentLabel(session.agentType)]
+        if let model = session.modelName, !model.isEmpty { parts.append(displayShortModelName(model, maxLength: 18)) }
+        if state?.isActive == true, let tool = session.currentTool, !tool.isEmpty { parts.append(tool) }
+        return parts.joined(separator: " · ")
+    }
+}
+#endif

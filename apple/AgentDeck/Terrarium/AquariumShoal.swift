@@ -11,6 +11,10 @@ final class AquariumShoal {
         let strength: Float
         let radius: Float
     }
+    static let fishScale: Float = 0.68
+    /// A resident's name tag and status bar stand this far above its centre;
+    /// the school steers around that column, not only the body.
+    static let tagReach: Float = 1.5
     let root = Entity()
     private var fish: [Entity] = []
     private(set) var snail: Entity?
@@ -51,6 +55,8 @@ final class AquariumShoal {
         for index in 0..<14 {
             let entity = Entity()
             let model = template.clone(recursive: true)
+            // Smaller than a resident: the school is scenery, not a cast member.
+            model.scale *= Self.fishScale
             entity.addChild(model)
             root.addChild(entity)
             fish.append(entity)
@@ -109,10 +115,12 @@ final class AquariumShoal {
                 }
             }
             for resident in residents {
-                let offset = p - resident
+                // Nearest point on the column from the body up through its tag.
+                let nearest = resident + [0, min(Self.tagReach, max(0, p.y - resident.y)), 0]
+                let offset = p - nearest
                 let distance = simd_length(offset)
                 if distance < 1.25 {
-                    force += offset / max(0.08, distance) * (1.25 - distance) * 1.4
+                    force += offset / max(0.08, distance) * (1.25 - distance) * 1.8
                 }
             }
             alertness[i] = alarm

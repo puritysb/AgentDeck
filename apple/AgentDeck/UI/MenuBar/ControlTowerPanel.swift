@@ -132,6 +132,7 @@ struct ControlTowerPanel: View {
                         navigable: isFocused ? stateHolder.state.navigable : false,
                         respond: { index in respondToAwaiting(index, session: awaiting) }
                     )
+                    .contextMenu { sessionNavigationCommands(awaiting) }
                 } else {
                     CalmHeaderView(
                         sessionCount: sortedSessions.count,
@@ -721,6 +722,26 @@ struct ControlTowerPanel: View {
                             stateHolder.sendCommand(.focusSession(sessionId: session.id))
                         }
                     )
+                    .contextMenu { sessionNavigationCommands(session) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func sessionNavigationCommands(_ session: SessionInfo) -> some View {
+        if preferences.showNotchSummary, let snapshot = stateHolder.attentionSessionSnapshot,
+           snapshot.isFresh(), snapshot.sessions.contains(where: { $0.id == session.id && $0.alive }) {
+            let reference = AttentionSessionReference(endpoint: snapshot.endpoint, sessionID: session.id)
+            Button("Open session") {
+                Task {
+                    await NotchSessionDestination.navigate(reference, stateHolder: stateHolder, daemonService: daemonService)
+                }
+            }
+            Button("View in Dashboard") {
+                Task {
+                    await NotchSessionDestination.navigate(reference, stateHolder: stateHolder,
+                                                           daemonService: daemonService, dashboardOnly: true)
                 }
             }
         }

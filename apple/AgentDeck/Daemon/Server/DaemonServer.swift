@@ -771,6 +771,27 @@ struct JudgeBackendStatus: Sendable {
     let reason: String?
 }
 
+struct LocalSessionOrigin: Sendable {
+    let identity: ProcessEnumerator.LocalProcessIdentity
+    let iTermSessionID: String?
+}
+
+struct LocalWorkspaceHook: Sendable {
+    let pid: Int
+    let iTermSessionID: String?
+
+    init?(request: HTTPServer.HTTPRequest, daemonPort: Int) {
+        guard let pid = Int(request.headers["x-agentdeck-pid"] ?? ""), pid > 1,
+              AuthManager.shared.isLocalConnection(request.remoteIP),
+              request.headers["origin"] == nil,
+              LocalTrust.verdict(for: request, port: daemonPort) == .trusted else { return nil }
+        self.pid = pid
+        iTermSessionID = request.headers["x-agentdeck-iterm-session"].flatMap {
+            (1...128).contains($0.utf8.count) ? $0 : nil
+        }
+    }
+}
+
 /// The daemon runs on its own executor, NOT the main actor.
 ///
 /// It used to be `@MainActor` — inherited from the file's first commit, when
@@ -4330,6 +4351,7 @@ final class DaemonServer {
             // `X-AgentDeck-Pid: $PPID` — the posting shell's parent, i.e. the
             // agent process. The only session→process link this daemon has.
             let hookPid = Int(request.headers["x-agentdeck-pid"] ?? "")
+            let workspace = LocalWorkspaceHook(request: request, daemonPort: Int(daemonPort))
             guard let self else { return .json(["received": true]) }
             // Codex device approval (opt-in): the hold handler's twin of the
             // notification, answered by the hold alone and never ingested —
@@ -4345,7 +4367,9 @@ final class DaemonServer {
             if rawName == "PreToolUse" || rawName == "Stop",
                let payload = (try? JSONSerialization.jsonObject(with: bodyData)) as? [String: Any],
                CodexHookHarness.isCodexPayload(payload) {
-                Task { [weak self] in await self?.handleHookPost(rawName: rawName, body: bodyData, pid: hookPid) }
+                Task { [weak self] in
+                    await self?.handleHookPost(rawName: rawName, body: bodyData, pid: hookPid, workspace: workspace)
+                }
                 return .text("")
             }
             if rawName == "PreToolUse" {
@@ -4360,17 +4384,19 @@ final class DaemonServer {
                 // (removed 2026-05 for false attention) must never come back.
                 // handleHookPost runs inline (not fire-and-forget) so the gate's
                 // awaiting overlay writes AFTER the tool_start state update.
-                await self.handleHookPost(rawName: rawName, body: bodyData, pid: hookPid)
+                await self.handleHookPost(rawName: rawName, body: bodyData, pid: hookPid, workspace: workspace)
                 return await self.steerPreToolUse(body: bodyData)
             }
             if rawName == "Stop" {
                 // Turn-end directive queue: empty body ends the turn normally;
                 // a queued deck command returns {decision:"block", reason} so
                 // Claude continues with it. Ordered inline like PreToolUse.
-                await self.handleHookPost(rawName: rawName, body: bodyData, pid: hookPid)
+                await self.handleHookPost(rawName: rawName, body: bodyData, pid: hookPid, workspace: workspace)
                 return await self.steerStop(body: bodyData)
             }
-            Task { [weak self] in await self?.handleHookPost(rawName: rawName, body: bodyData, pid: hookPid) }
+            Task { [weak self] in
+                await self?.handleHookPost(rawName: rawName, body: bodyData, pid: hookPid, workspace: workspace)
+            }
             return .json(["received": true])
         }
         startCoordinationTick()
@@ -6513,7 +6539,7 @@ final class DaemonServer {
     }
 
 
-    private func handleHookEvent(_ incoming: [String: Any]) async {
+    private func handleHookEvent(_ incoming: [String: Any], workspace: LocalWorkspaceHook? = nil) async {
         guard let postedEvent = incoming["event"] as? String else { return }
         DaemonLogger.shared.debug("Hook", "Received: \(postedEvent)")
 
@@ -7171,6 +7197,21 @@ final class DaemonServer {
            let pid = json["agentdeck_pid"] as? Int, pid > 1 {
             observedHookProcessIDs[sessionId] = pid
         }
+        if let sessionId, pushedSessionsById[sessionId] != nil {
+            if event == "session_start" || event == "codex_session_start" {
+                localSessionOrigins.removeValue(forKey: sessionId)
+            }
+            if let workspace {
+                let previous = localSessionOrigins[sessionId]
+                let samePID = previous.map { Int($0.identity.pid) } == workspace.pid
+                let iTermSessionID = workspace.iTermSessionID ?? (samePID ? previous?.iTermSessionID : nil)
+                if !samePID || previous?.iTermSessionID != iTermSessionID {
+                    localSessionOrigins[sessionId] = ProcessEnumerator.localProcess(pid: workspace.pid).map {
+                        LocalSessionOrigin(identity: $0.identity, iTermSessionID: iTermSessionID)
+                    }
+                }
+            }
+        }
         if let sessionId, !isOpenCodeEvent {
             noteObservedAgentSettings(event: event, json: json, sessionId: sessionId, isCodex: isCodexEvent)
         }
@@ -7666,6 +7707,7 @@ final class DaemonServer {
     private func evictStaleHookSessions() async {
         let now = Date()
         defer { pruneCodexObservationOwnership(now: now) }
+        localSessionOrigins = localSessionOrigins.filter { pushedSessionsById[$0.key] != nil }
         let codexTerminalCutoff = now.addingTimeInterval(-Self.codexPostTerminalTTL)
 
         // Expire terminal tombstones so a thread id reused hours later isn't
@@ -7746,6 +7788,7 @@ final class DaemonServer {
             cachedSessions.removeAll { $0.id == sid }
             lastHookAtByPushedSession.removeValue(forKey: sid)
             openCodeWaits.removeValue(forKey: sid)
+            localSessionOrigins.removeValue(forKey: sid)
             observedHookProcessIDs.removeValue(forKey: sid)
             // Preserve the terminal timestamp as a tombstone: it is the only
             // signal that distinguishes a finished companion thread's late
@@ -7800,6 +7843,14 @@ final class DaemonServer {
     private var openCodeOwnership = OpenCodeObservationOwnership()
     private var openCodeWaits: [String: OpenCodeWaitState] = [:]
     private var claudeAttentionLifecycle = ClaudeAttentionLifecycle()
+    private var localSessionOrigins: [String: LocalSessionOrigin] = [:]
+
+    func localOriginForSession(_ id: String) -> LocalSessionOrigin? {
+        guard pushedSessionsById[id] != nil, let origin = localSessionOrigins[id],
+              ProcessEnumerator.localProcess(pid: Int(origin.identity.pid))?.identity == origin.identity else { return nil }
+        return origin
+    }
+
     private var observedHookProcessIDs: [String: Int] = [:]
     private var openCodeQuestionPollAt: [String: Date] = [:]
 
@@ -9930,11 +9981,11 @@ final class DaemonServer {
     /// Generic hook entry: deserialize the body and dispatch. All events
     /// (including PreToolUse) route here; the daemon no longer holds PreToolUse
     /// for a device gate.
-    private func handleHookPost(rawName: String, body: Data, pid: Int? = nil) async {
+    private func handleHookPost(rawName: String, body: Data, pid: Int?, workspace: LocalWorkspaceHook?) async {
         var json = (try? JSONSerialization.jsonObject(with: body) as? [String: Any]) ?? [:]
         json["event"] = Self.mapHookEventName(rawName)
         if let pid, pid > 1, json["agentdeck_pid"] == nil { json["agentdeck_pid"] = pid }
-        await handleHookEvent(json)
+        await handleHookEvent(json, workspace: workspace)
     }
 
     nonisolated static func mapHookEventName(_ rawName: String) -> String {

@@ -73,6 +73,7 @@ describe('PermissionRequest in the three co-owned hook writers', () => {
     // Only PreToolUse and Stop are request-response in any writer; a writer
     // branching on PermissionRequest would have drifted from the others.
     for (const source of Object.values(writers)) {
+      expect(source).toContain('X-AgentDeck-ITerm-Session: $ITERM');
       expect(source).not.toMatch(/eventName === 'PermissionRequest'|event == "PermissionRequest"/);
     }
   });
@@ -80,6 +81,7 @@ describe('PermissionRequest in the three co-owned hook writers', () => {
   it.skipIf(process.platform === 'win32')('prints nothing even when the daemon answers with a body', () => {
     const home = mkdtempSync(join(tmpdir(), 'agentdeck-permreq-'));
     try {
+      const iTermSessionID = 'w2t1p0:4873DA91-3037-486A-965E-08060CD270CE';
       const bin = join(home, 'bin');
       mkdirSync(bin);
       const capture = join(home, 'curl.log');
@@ -91,13 +93,17 @@ cat >/dev/null
 printf '%s' '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}'
 `);
       chmodSync(join(bin, 'curl'), 0o755);
-      const out = execFileSync('/bin/sh', ['-c', buildHookCommand('PermissionRequest')], {
-        env: { ...process.env, HOME: home, AGENTDECK_PORT: '19999', CAPTURE_FILE: capture, PATH: `${bin}:${process.env.PATH ?? '/usr/bin:/bin'}` },
+      const runHook = (iTerm: string) => execFileSync('/bin/sh', ['-c', buildHookCommand('PermissionRequest')], {
+        env: { ...process.env, HOME: home, AGENTDECK_PORT: '19999', ITERM_SESSION_ID: iTerm, CAPTURE_FILE: capture, PATH: `${bin}:${process.env.PATH ?? '/usr/bin:/bin'}` },
         input: JSON.stringify({ hook_event_name: 'PermissionRequest', session_id: 's', tool_name: 'Bash', tool_input: { command: 'rm -rf build' } }),
         encoding: 'utf8',
       });
-      expect(out).toBe('');
-      expect(readFileSync(capture, 'utf8')).toContain('http://127.0.0.1:19999/hooks/PermissionRequest');
+      expect(runHook(iTermSessionID)).toBe('');
+      expect(runHook('invalid\nadditional-header')).toBe('');
+      const sent = readFileSync(capture, 'utf8');
+      expect(sent).toContain('http://127.0.0.1:19999/hooks/PermissionRequest');
+      expect(sent).toContain('X-AgentDeck-ITerm-Session: ' + iTermSessionID);
+      expect(sent).not.toContain('additional-header');
     } finally { rmSync(home, { recursive: true, force: true }); }
   });
 });

@@ -7,6 +7,7 @@ PREVIEWS="$ROOT/apple/appstore-submission/previews"
 METADATA="$ROOT/docs/appstore-metadata-draft.md"
 MAC_211_MEDIA="$ROOT/apple/appstore-submission/2.1.1"
 MAC_NEXT_MEDIA="$ROOT/apple/appstore-submission/macos-next"
+MAC_230_MEDIA="$ROOT/apple/appstore-submission/macos-230"
 
 failures=0
 
@@ -67,6 +68,8 @@ for locale in en ko ja; do
   SCREENSHOTS="$MAC_211_MEDIA/screenshots/$locale"
   validate_platform "macOS" "2560x1600"
   SCREENSHOTS="$MAC_NEXT_MEDIA/screenshots/$locale"
+  validate_platform "macOS" "2560x1600"
+  SCREENSHOTS="$MAC_230_MEDIA/screenshots/$locale"
   validate_platform "macOS" "2560x1600"
 done
 
@@ -150,6 +153,11 @@ PREVIEWS="$MAC_211_MEDIA/previews"
 validate_previews "macOS" "1920x1080"
 PREVIEWS="$MAC_NEXT_MEDIA/previews"
 validate_previews "macOS" "1920x1080"
+# macOS 2.3.0 previews are localized: one directory per locale.
+PREVIEWS="$MAC_230_MEDIA/previews"
+for locale in en ko ja; do
+  validate_previews "$locale" "1920x1080"
+done
 
 next_selection="$MAC_NEXT_MEDIA/selection.json"
 if ! jq -e '
@@ -165,12 +173,29 @@ if ! (
 ); then
   fail "The next macOS media selection does not match the repository"
 fi
+mac230_selection="$ROOT/apple/appstore-submission/media-2.3.0-selection.json"
+if ! jq -e '
+  .version == "2.3.0" and
+    (.screenshots | length == 30 and
+      (group_by(.locale) | map([.[0].locale, length]) == [["en", 10], ["ja", 10], ["ko", 10]])) and
+    ([.previews[] | select(.locale == null)] | length == 1) and
+    ([.previews[] | select(.locale != null)] | group_by(.locale) | map([.[0].locale, length]) == [["en", 2], ["ja", 2], ["ko", 2]])
+' "$mac230_selection" >/dev/null; then
+  fail "The macOS 2.3.0 media selection requires ten screenshots and three previews per locale"
+fi
+if ! (
+  cd "$ROOT"
+  jq -r '(.screenshots + .previews)[] | "\(.sha256)  \(.file)"' "$mac230_selection" | shasum -a 256 -c - >/dev/null
+); then
+  fail "The macOS 2.3.0 media selection does not match the repository"
+fi
 if ! node --input-type=module -e '
   import { pathToFileURL } from "node:url";
   const module = await import(pathToFileURL(process.argv[1]));
   module.selectedMedia("2.1.1", "MAC_OS");
+  module.selectedMedia("2.3.0", "MAC_OS");
 ' "$ROOT/scripts/asc-release-media.mjs"; then
-  fail "The macOS 2.1.1 media selection does not match the repository"
+  fail "The macOS 2.1.1 or 2.3.0 delivery selection does not match the repository"
 fi
 
 metadata_errors=0

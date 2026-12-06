@@ -111,6 +111,25 @@ above and PR review own that judgment. After delivery, update the
 [README release table](README.md#releases) and the per-channel receipt from
 observed portal/artifact state; do not present a candidate as public.
 
+### 2.3.0 release decision — session navigation and deck control (2026-12-06)
+
+A user can identify a waiting session at the MacBook notch or on the deck, select its workspace and keep track of successive OpenClaw voice replies. This shared feature milestone includes the final notch island (`a222df3b3`) and the Mac aquarium composition (`9169cc331`). The two deck listings stay free and retain their existing IDs. This decision supersedes the unsubmitted 2.1.2 deck candidates and the proposed separate host patches. Root compatibility remains 2.0.0.
+
+| Delivery channel | Last public release | Candidate and scope |
+| --- | --- | --- |
+| macOS App Store | 2.2.4 (13201) | **2.3.0**. Default-on notch island with sessions and usage, workspace navigation, aquarium composition and native Swift Gateway queue. Use a macOS-only archive and a fresh CI build number. |
+| npm CLI and Node daemon | 2.1.6, all four packages | **2.3.0** for shared, hooks, bridge and setup together. Includes Gateway turn matching, observed Claude peer routing and updated terminal identity hooks. All four 2.3.0 registry lookups returned 404 at preparation. |
+| Elgato Marketplace | 2.1.1 (2.1.1.0 package) | **2.3.0.0**. Five profiles, voice routing disclosure, window focus, idle return and brighter OpenClaw detail. [Listing and media](marketplace/elgato/LISTING.md) |
+| Ulanzi Workshop | 2.1.1 | **2.3.0**. Shared LCD controls plus D200H GATEWAY. [Listing and media](marketplace/ulanzi/LISTING.md) |
+| iPhone, iPad and embedded Watch | 2.2.1 (13301) | Keep the public mobile train. The Apple project uses shared version mirrors on a delivery ref. Dispatch only the macOS workflow for this candidate. |
+| Android / Play and APK | 2.1.1 (Play 32) | Keep both routes on 2.1.1. The pending CI-wait display correction has a separate hardware check. |
+| ESP32 and TRMNL | 2.1.1 | Keep the existing firmware and flasher manifest. |
+| Vobot Mini Dock | 0.3.0 last Gallery approval | Keep the Gallery package. Display-state and alert changes have a separate acceptance scope. |
+
+Verify consecutive utterances on the installed Node host and on the signed standalone Mac host independently. Record which host receives each run and plays its final reply. The native Mac app uses its queued directive for observed Claude. The Node host can use the peer inbox. Exercise the notch on a physical MacBook, including display removal, switching the setting off, opening Control Tower and returning to an identified iTerm tab. Recheck Windows keypad controls and the four encoders in Elgato's DRM-processed package before public release. Make the supported hosts downloadable before promoting dependent deck features.
+
+[App Store Connect inventory](https://github.com/puritysb/AgentDeck/actions/runs/47536803691) · [npm baseline](https://github.com/puritysb/AgentDeck/releases/tag/npm-v2.1.6) · [firmware baseline](https://github.com/puritysb/AgentDeck/releases/tag/esp32-v2.1.1) · [Vobot approval](integrations/vobot/README.md#gallery-release)
+
 ### iOS and ESP32 patch release decision (2026-12-04)
 
 | Target | Public baseline | Existing candidate | Release candidate | Reason |
@@ -121,6 +140,43 @@ observed portal/artifact state; do not present a candidate as public.
 The [December 4 App Store Connect inventory](https://github.com/puritysb/AgentDeck/actions/runs/47164451139) confirms iOS 2.2.0 is the public version and macOS 2.2.4 is ready for sale. Use an iOS-only release ref for 2.2.1 because the Apple archive workflow matches its marketing version to the ref. The macOS public version remains 2.2.4.
 
 A development-signed build from `a4e98501b` received a Production CloudKit observation on an iPhone 14 Pro Max and Apple Watch Series 10. The iOS simulator passed 17 fold-layout and Watch-model tests. Physical Duo folding, Watch complication links, Smart Stack, offline recovery and the WatchConnectivity forwarding path were outside that result. ESP32 state transitions passed on TRMNL 7.5-inch, TTGO, NM-EPD-420, T-Embed and T-Display-S3-Pro. TRMNL and TTGO updated via OTA. The T-Embed and T-Display-S3-Pro lab OTA attempts failed and both booted the same candidate over USB. Panel refresh counters advanced on the two e-ink boards. Those counters do not establish visual legibility. TC001 was not part of the December 4 firmware update.
+
+### Next macOS release scope
+
+Schedule the on-by-default notch island and session navigation for the next Mac App
+Store release after 2.2.4. The proposed milestone adds a workflow from
+waiting-session status to the existing workspace on Mac. The December 6 release decision assigns this workflow to macOS 2.3.0. Before delivery, check the signed Release archive and exercise
+notch placement, the hidden status item and its return when the setting is off
+or the notch display is gone, the Control Tower from the island, an exact iTerm2 tab jump, app activation, and
+the Dashboard fallback on a Mac with a notch.
+
+A locally signed App Sandbox probe using the production destination code
+switched between two temporary tabs in iTerm2 3.7.9 and activated the running
+app when given only process evidence. The universal macOS Release build passed
+the App Store archive checks with a local verification signature. The validation
+Mac had external displays only. Physical notch placement still needs a MacBook
+check.
+
+#### macOS 2.3.0 introduction and delivery
+
+The web introduction follows a waiting session from the island to Work.
+The [12-second iTerm2 sequence](apple/appstore-submission/APP_PREVIEW_STORYBOARD.md#notch-mode-for-the-next-macos-release)
+is a separate storyboard awaiting a MacBook capture. The
+[localized What's New draft](docs/appstore-metadata-draft.md#prepared-macos-230-update-text)
+covers the setting, supported tab navigation and the menu-bar option.
+
+The [2.3.0 media selection](apple/appstore-submission/README.md#macos-230-selected-set-notch-island-and-refreshed-aquarium-prepared-2026-12-06)
+includes ten screenshots and three previews for each of English, Korean and
+Japanese. The Store captures show standalone Codex usage. The 60-second web
+video also shows relayed Claude usage. Compare the simulated notch with a
+physical MacBook before uploading and replace any frames that differ.
+
+[Signing run 47589478234](https://github.com/puritysb/AgentDeck/actions/runs/47589478234)
+exported macOS 2.3.0 build 13401 from `ddfb51a14` with upload disabled.
+Commit `20171408f` adds the media captured from that candidate. For delivery,
+run the macOS-only archive and upload from the final media-inclusive revision.
+Use that same revision, its new build number and its successful upload run for
+the App Store Connect preparation and submission checks.
 
 ### Next release scope and introduction storyboard (2026-11-29 draft)
 

@@ -49,6 +49,53 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
   without a question mark. A CI wait is distinct from a request that
   needs your answer.
 
+## 2026-12-06 — Apple 2.3.0 (macOS)
+
+- **macOS notch island.** On a MacBook display with a camera notch, AgentDeck
+  grows out of the notch: the left side shows the lead agent and one mark per
+  session. The right side shows available Codex usage and adds a Claude row
+  when the Node daemon supplies it. Hover to see more, click to open sessions and
+  every usage window, and get a brief notice when a session needs you or
+  finishes a long turn. While the island is shown it replaces the menu bar
+  icon; right-click it for the Control Tower. The island is on by default; turn
+  off **Show session status at the notch** in Settings to keep the menu bar icon
+  and the Dashboard. Selecting a session returns to a
+  supported iTerm2 tab or the running host app, and other sessions open in the
+  Dashboard.
+
+- **macOS aquarium refresh.** Residents of different kinds no longer pile on
+  top of each other: a Claude robot, a Codex cloud and an OpenCode ring keep
+  their distance, name tags stay readable, and nearer residents paint over the
+  ones behind them. Resting residents stand on the sand line with a soft
+  shadow instead of sinking behind the timeline, and in 3D the camera frames
+  the bottom residents above it. OpenClaw uses the available foreground space and still scales down on a crowded floor. A session that needs you wears a small amber
+  badge instead of a large grey bubble, the colored glow around working
+  residents is now pale food flakes, the neon tetras look like fish, the 3D
+  school is smaller and swims around residents and their tags, and the Claude
+  robot blinks.
+
+- With spoken replies on, dictate again to OpenClaw after transcription. The built-in daemon queues each turn and plays its matching Gateway reply.
+
+## 2026-12-06 — npm 2.3.0
+
+- On Mac, consecutive OpenClaw dictations are queued by Gateway run so each receives its own spoken answer.
+- Updated Claude and Codex hooks record terminal identity when available. Returning to a supported session can focus its original workspace. Observed Claude inbox delivery retains its teammate semantics.
+- Refresh enabled integrations after updating and restart OpenCode to load its updated observer.
+
+## 2026-12-06 — Stream Deck 2.3.0
+
+- OpenClaw shows its state or current tool on the brighter creature beside BACK. VOICE stays available during a reply. On Stream Deck Mini it moves one key left so STOP stays within reach.
+- On Mac, hold VOICE and speak into the Mac microphone. With a daemon that queues Gateway voice turns, you can record again after transcription and hear a separate reply for each prompt when speech is enabled.
+- Read the route before dictating to observed Claude Code. PEER VOICE / inbox first means Claude may receive the transcript as a teammate message. Select a supported status-only session such as Antigravity to bring its window forward when AgentDeck can identify it.
+- The deck returns to the session list after 60 uninterrupted seconds of idle time. Recording, open choices and pending work keep the detail view open.
+
+## 2026-12-06 — Ulanzi 2.3.0
+
+- On D200H, GATEWAY opens the OpenClaw dashboard from the fourth key on the top row. The brighter creature beside BACK shows routing or the current tool. MODEL, THINKING and VOICE stay accessible while OpenClaw works.
+- On Mac, hold VOICE and speak into the Mac microphone. With a daemon that queues Gateway voice turns, record again after transcription and hear each answer in order when speech is enabled.
+- PEER VOICE / inbox first identifies Claude Code's peer-inbox route before recording. Select a supported status-only Antigravity session to bring its window forward on Mac when AgentDeck can identify it.
+- Detail returns to the list after 60 uninterrupted idle seconds. Open choices, recording and pending work keep it open.
+
 ## 2026-12-04 — Apple 2.2.1 (iOS, iPadOS and Watch)
 
 - **iPhone Duo.** In book and tabletop positions, the Dashboard follows

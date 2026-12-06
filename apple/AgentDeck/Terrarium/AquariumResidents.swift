@@ -682,7 +682,9 @@ final class AquariumResidents {
                 }
                 if !onShell && hasSharedHome {
                     surface = Self.shellNeighbour(index: neighbours.firstIndex(of: item.id) ?? 0, count: neighbours.count, aspect: aspect)
-                    size = min(size, TerrariumRules.hermesHomeNeighbourSize)
+                    // OpenClaw is a foreground resident berthed beside the shell.
+                    // Fit its body and pedestal to the free slot together.
+                    size = item.kind == "openclaw" ? bottomLayout.openClawSize : min(size, TerrariumRules.hermesHomeNeighbourSize)
                 }
                 targets[item.id] = surface + [0, (onShell ? ((footHeights[item.kind] ?? 0.7) + 0.10) * (item.kind == "hermes" ? Self.hermesScale : 1) : (footHeights[item.kind] ?? 0.43)) * size, onShell ? size * 0.35 : 0]
                 // A broad, flat-topped substrate rock is fixed in habitat space.
@@ -1135,20 +1137,20 @@ final class AquariumResidents {
                 TerrariumRules.hermesHomeNeighbourZ - Float(index / 2) * TerrariumRules.hermesHomeNeighbourDepth]
     }
 
-    static func bottomLayout(count: Int, aspect: Float) -> (positions: [SIMD3<Float>], size: Float) {
-        guard count > 0 else { return ([], 0.85) }
+    static func bottomLayout(count: Int, aspect: Float) -> (positions: [SIMD3<Float>], size: Float, openClawSize: Float) {
+        guard count > 0 else { return ([], 0.85, 0.95) }
         let width = min(6.2, max(1.6, 5.5 * aspect))
         let columns = min(count, max(1, Int(ceil(sqrt(Float(count) * width / 4)))))
         let rows = (count + columns - 1) / columns
         let rise = min(0.48, 1.5 / Float(max(1, rows - 1)))
         let depth = min(1.4, 4 / Float(max(1, rows - 1)))
-        let size = min(0.85, width / Float(columns) * 0.40, 1.8 / sqrt(Float(count)))
+        let capacity = min(width / Float(columns) * 0.40, 1.8 / sqrt(Float(count)))
         return ((0..<count).map { index in
             let row = index / columns
             let rowCount = min(columns, count - row * columns)
             return SIMD3<Float>((Float(index % columns) - Float(rowCount - 1) / 2) * width / Float(columns),
                                 0.95 + Float(row) * rise, 1.0 - Float(row) * depth)
-        }, size)
+        }, min(0.85, capacity), min(0.95, capacity))
     }
 
     private func makeSubstrate() -> Entity {

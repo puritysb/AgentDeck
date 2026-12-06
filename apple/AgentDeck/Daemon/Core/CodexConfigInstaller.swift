@@ -453,8 +453,14 @@ enum CodexConfigInstaller {
     }
 
     private static func buildStdinPostSnippet(event: String) -> String {
-        (posixPortPreamble + [
-            "curl -sf --connect-timeout 0.2 --max-time 0.8 -X POST \"http://127.0.0.1:$PORT/hooks/\(event)\" -H 'Content-Type: application/json' -H \"X-AgentDeck-Pid: $PPID\" -d @- >/dev/null 2>&1 || true",
+        // Preserve the command hashes of the existing approval and turn hooks.
+        let capturesWorkspace = event == "codex_session_start"
+        let workspaceHeader = capturesWorkspace ? #" -H "X-AgentDeck-ITerm-Session: $ITERM""# : ""
+        let workspace = capturesWorkspace ? [
+            #"ITERM="${ITERM_SESSION_ID:-}"; case "$ITERM" in *[!A-Za-z0-9:-]*) ITERM="" ;; esac"#,
+        ] : []
+        return (posixPortPreamble + workspace + [
+            "curl -sf --connect-timeout 0.2 --max-time 0.8 -X POST \"http://127.0.0.1:$PORT/hooks/\(event)\" -H 'Content-Type: application/json' -H \"X-AgentDeck-Pid: $PPID\"\(workspaceHeader) -d @- >/dev/null 2>&1 || true",
         ]).joined(separator: "\n")
     }
 

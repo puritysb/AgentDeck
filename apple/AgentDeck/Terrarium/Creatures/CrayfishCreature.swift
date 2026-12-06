@@ -14,6 +14,11 @@ final class CrayfishCreature {
         "M21.193 9.753c2.574-.5 3.378 1.433 2.411 3.365-.58 1.159-1.476 1.361-2.342.96l-.011-.005a2.419 2.419 0 01-.114-.056l-.019-.01a2.751 2.751 0 01-.115-.067l-.023-.014c-.035-.022-.071-.044-.106-.068l-.05-.035c-.55-.388-1.062-1.007-1.44-1.76-.276-.647-.311-1.132-.174-1.472.176-.439.636-.639 1.23-.639.032-.011.066-.02.099-.03.08-.026.16-.05.238-.072l.117-.03a5.502 5.502 0 01.3-.067z",
     ]
     private lazy var bodyPaths = Self.bodyPathData.map(Self.parseSvgPath)
+    /// Centre to the tail fan's lowest point, as a fraction of the drawn width.
+    static let bottomFraction: Float = {
+        let maxY = bodyPathData.map { Float(parseSvgPath($0).boundingRect.maxY) }.max() ?? svgViewBox
+        return maxY / svgViewBox - 0.5
+    }()
 
     // MARK: - State
 
@@ -69,7 +74,7 @@ final class CrayfishCreature {
 
         // Effective position (state-dependent)
         let effectiveCX: Float
-        let effectiveCY: Float
+        var effectiveCY: Float
         switch visualState {
         case .dormant:
             effectiveCX = cx
@@ -87,6 +92,11 @@ final class CrayfishCreature {
             effectiveCX = cx
             effectiveCY = cy
         }
+
+        // The tail fan stands on the floor line, never inside the timeline below it.
+        let floorCY = h * (1 - TerrariumLayout.sandHeightFraction - ResidentSpacing.floorMargin)
+            - bodyWidth * Self.bottomFraction
+        effectiveCY = min(effectiveCY, floorCY)
 
         currentXFraction = effectiveCX / w
         currentYFraction = effectiveCY / h

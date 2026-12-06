@@ -40,6 +40,7 @@ struct AgentDeckApp: App {
     #if os(macOS)
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var daemonService: DaemonService
+    @StateObject private var notchSessionPanel = NotchSessionPanel()
     @Environment(\.openWindow) private var openWindow
 
     init() {
@@ -198,7 +199,10 @@ struct AgentDeckApp: App {
                 .keyboardShortcut(",", modifiers: .command)
             }
         }
-        MenuBarExtra {
+        // While the notch island is live it is AgentDeck's menu bar presence:
+        // the status item steps aside and comes back as soon as the island
+        // goes (setting off, or no display with a camera housing).
+        MenuBarExtra(isInserted: Binding(get: { !notchSessionPanel.absorbsMenuBarItem }, set: { _ in })) {
             ControlTowerPanel()
                 .environmentObject(stateHolder)
                 .environmentObject(daemonService)
@@ -213,6 +217,10 @@ struct AgentDeckApp: App {
                 guard !stateHolder.isInertHost else { return }
                 DockVisibilityController.shared.openDashboard = { openWindow(id: "dashboard") }
                 configureDaemonConnection()
+                // The island watches its own setting and the displays from here on,
+                // because this label is removed while the island stands in for it.
+                notchSessionPanel.start(stateHolder: stateHolder, daemonService: daemonService,
+                                        preferences: preferences, openWindow: openWindow)
             }
         }
         .menuBarExtraStyle(.window)

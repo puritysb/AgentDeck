@@ -727,6 +727,84 @@
         "height": 1080
       },
       "durationSeconds": 144.033333
+    },
+    {
+      "file": "agentdeck-230-mac.mp4",
+      "kind": "mixed-product-tour",
+      "capturedAt": "2026-12-06",
+      "fictionalWorkspace": true,
+      "sha256": "ee93838f1dcdb77021cff6d44a68044e499cce3f490a1b6b1f7226536b0eb300",
+      "bytes": 18621040,
+      "dimensions": {
+        "width": 1920,
+        "height": 1080
+      },
+      "evidence": "AgentDeck 2.3 Mac introduction: the notch island (session marks, Claude and Codex usage rows, the needs-you notice, the expanded island and the jump to Work) and the refreshed 2D aquarium, captured from the Debug 2.3.0 candidate against the loopback demo feed with --relay-usage and AGENTDECK_NOTCH_SIMULATE=1 on an external display; the menu bar beside the island is blurred. Ends with the archived iPad 3D showcase (docs/media/aquarium-180-showcase.mp4) and desk photographs (setup-full.jpg, d200h-hero.jpg). 60 seconds with a silent audio track.",
+      "storyboard": "scripts/macos-230-media-story.json",
+      "transformation": "Edited with scripts/assemble-macos-230-media.py: cuts, camera moves, captions, callouts and title cards over captured frames; cut list in apple/appstore-submission/macos-230/media-cuts.json."
+    },
+    {
+      "file": "agentdeck-230-mac-poster.jpg",
+      "kind": "native-app-capture",
+      "capturedAt": "2026-12-06",
+      "fictionalWorkspace": true,
+      "sha256": "f1c06c7cce34703d3210d16b8b8193abc48c3c3ac3ebc8e4c7da65522c9dcc98",
+      "bytes": 67862,
+      "dimensions": {
+        "width": 1280,
+        "height": 720
+      },
+      "evidence": "AgentDeck 2.3 Mac introduction: the notch island (session marks, Claude and Codex usage rows, the needs-you notice, the expanded island and the jump to Work) and the refreshed 2D aquarium, captured from the Debug 2.3.0 candidate against the loopback demo feed with --relay-usage and AGENTDECK_NOTCH_SIMULATE=1 on an external display; the menu bar beside the island is blurred. Ends with the archived iPad 3D showcase (docs/media/aquarium-180-showcase.mp4) and desk photographs (setup-full.jpg, d200h-hero.jpg). 60 seconds with a silent audio track.",
+      "storyboard": "scripts/macos-230-media-story.json",
+      "transformation": "Frame from the web cut at 00:13, downscaled."
+    },
+    {
+      "file": "agentdeck-230-mac-preview.gif",
+      "kind": "native-app-recording",
+      "capturedAt": "2026-12-06",
+      "fictionalWorkspace": true,
+      "sha256": "722ab73101cc52079edadc4e1713023ed7b0cdacbbbaea4651f32e3e56b7047c",
+      "bytes": 3505941,
+      "dimensions": {
+        "width": 720,
+        "height": 405
+      },
+      "evidence": "AgentDeck 2.3 Mac introduction: the notch island (session marks, Claude and Codex usage rows, the needs-you notice, the expanded island and the jump to Work) and the refreshed 2D aquarium, captured from the Debug 2.3.0 candidate against the loopback demo feed with --relay-usage and AGENTDECK_NOTCH_SIMULATE=1 on an external display; the menu bar beside the island is blurred. Ends with the archived iPad 3D showcase (docs/media/aquarium-180-showcase.mp4) and desk photographs (setup-full.jpg, d200h-hero.jpg). 60 seconds with a silent audio track.",
+      "storyboard": "scripts/macos-230-media-story.json",
+      "transformation": "00:04.6–00:13.6 of the web cut at 8 fps, 720 px wide."
+    },
+    {
+      "file": "agentdeck-230-mac.en.vtt",
+      "kind": "captions",
+      "capturedAt": "2026-12-06",
+      "fictionalWorkspace": true,
+      "sha256": "7e2490235c38d0c6d67a05b4f8214e58e61df077aecfd367c9d54b08bbecca5d",
+      "bytes": 1064,
+      "evidence": "AgentDeck 2.3 Mac introduction: the notch island (session marks, Claude and Codex usage rows, the needs-you notice, the expanded island and the jump to Work) and the refreshed 2D aquarium, captured from the Debug 2.3.0 candidate against the loopback demo feed with --relay-usage and AGENTDECK_NOTCH_SIMULATE=1 on an external display; the menu bar beside the island is blurred. Ends with the archived iPad 3D showcase (docs/media/aquarium-180-showcase.mp4) and desk photographs (setup-full.jpg, d200h-hero.jpg). 60 seconds with a silent audio track.",
+      "storyboard": "scripts/macos-230-media-story.json",
+      "transformation": "Generated from the story captions."
+    },
+    {
+      "file": "agentdeck-230-mac.ko.vtt",
+      "kind": "captions",
+      "capturedAt": "2026-12-06",
+      "fictionalWorkspace": true,
+      "sha256": "691485835b6dc66471066160ba456ed9fcc0ffd9f8a3c76d21052589b1fa1788",
+      "bytes": 1236,
+      "evidence": "AgentDeck 2.3 Mac introduction: the notch island (session marks, Claude and Codex usage rows, the needs-you notice, the expanded island and the jump to Work) and the refreshed 2D aquarium, captured from the Debug 2.3.0 candidate against the loopback demo feed with --relay-usage and AGENTDECK_NOTCH_SIMULATE=1 on an external display; the menu bar beside the island is blurred. Ends with the archived iPad 3D showcase (docs/media/aquarium-180-showcase.mp4) and desk photographs (setup-full.jpg, d200h-hero.jpg). 60 seconds with a silent audio track.",
+      "storyboard": "scripts/macos-230-media-story.json",
+      "transformation": "Generated from the story captions."
+    },
+    {
+      "file": "agentdeck-230-mac.ja.vtt",
+      "kind": "captions",
+      "capturedAt": "2026-12-06",
+      "fictionalWorkspace": true,
+      "sha256": "dbc465a4ab7e24112f012a9177d60af53422602c7a8571c250f240e093f9c3a3",
+      "bytes": 1280,
+      "evidence": "AgentDeck 2.3 Mac introduction: the notch island (session marks, Claude and Codex usage rows, the needs-you notice, the expanded island and the jump to Work) and the refreshed 2D aquarium, captured from the Debug 2.3.0 candidate against the loopback demo feed with --relay-usage and AGENTDECK_NOTCH_SIMULATE=1 on an external display; the menu bar beside the island is blurred. Ends with the archived iPad 3D showcase (docs/media/aquarium-180-showcase.mp4) and desk photographs (setup-full.jpg, d200h-hero.jpg). 60 seconds with a silent audio track.",
+      "storyboard": "scripts/macos-230-media-story.json",
+      "transformation": "Generated from the story captions."
     }
   ],
   "workflowCapture": {
