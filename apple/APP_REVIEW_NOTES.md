@@ -373,11 +373,10 @@ Claude Code hooks run `python3` / `curl` at the user's shell prompt, in their ow
 
 ### Bundled helpers
 
-On a MacBook with a notch, the summary appears by default and displays the live session roster. A user
-click can activate a running app identified from a local agent's process
-ancestry. Supported iTerm2 versions also accept the app's documented URL for
-revealing an existing tab. AgentDeck uses AppKit for these actions and falls
-back to its own Dashboard when it cannot identify a local destination.
+The island appears by default on a MacBook with a notch and optionally on any display.
+On click, AppKit can reveal a known iTerm2 pane, Codex thread or Claude chat in
+a running app, or activate the local agent's host. The active local connection
+supplies identifiers only. Unknown destinations open in AgentDeck's Dashboard.
 
 The App Store archive contains no `Contents/Helpers/`, no `Contents/Resources/node`, no `Contents/Resources/agentdeck-runtime`, and no `Contents/Resources/bridge/cli.js`. The sole binary is `Contents/MacOS/AgentDeck`; non-executable resources include the attributed CC BY-SA Japanese study pack. Every feature claimed on the product page is implemented by that Swift app and its sandbox-approved frameworks.
 
@@ -697,7 +696,7 @@ Contact: admin@foundby.kr
 NO ACCOUNT REQUIRED. Review on a clean Mac with only AgentDeck installed.
 
 NEW IN 2.3.0 — MACOS ONLY
-On a MacBook with a notch, the island is enabled by default. Hover for usage, click for sessions, or right-click for Control Tower. Disabling the setting or disconnecting the notch display restores the menu-bar item. Check Aquarium in the Dashboard. With a configured OpenClaw Gateway, dictate again after transcription to hear both replies when speech is enabled.
+On a MacBook with a notch, the island is enabled by default. Hover for usage, click for sessions, or right-click for Control Tower. On any Mac, open Settings, set Session island to Always Show and select a display. Off restores the menu bar icon. Check Aquarium in the Dashboard. With a configured OpenClaw Gateway, dictate again after transcription to hear both replies when speech is enabled.
 
 REMOTE MONITORING (INTRODUCED IN 2.2.0)
 Settings > Remote monitoring: optional sharing of encrypted work counts and attention updates to the user's private CloudKit database for the iPhone, iPad and Watch apps (same Apple Account; no AgentDeck server). Session/allowance details are a separate switch. No prompts, project names, paths or credentials are uploaded. Stop sharing and Delete remote data are durable offline. Off by default.

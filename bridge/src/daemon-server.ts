@@ -48,6 +48,7 @@ import { deliverOrientation, OrientationRequestError, parseEsp32Layout } from '.
 import { OpenClawAdapter } from './adapters/openclaw.js';
 import { BridgeLogStream } from './log-stream.js';
 import { distBuildId } from './daemon-build-identity.js';
+import { LocalSessionOrigins, trustedOriginRequest } from './local-session-origin.js';
 import { PassiveSessionObserver, antigravityBackgroundTasks, codexRolloutSummaryForSession, collectProcessInfo, type ProcInfo } from './passive-observer.js';
 import { AntigravityBackgroundFeed } from './antigravity-background.js';
 import { claudeBackgroundRoleForHook, isClaudeSpareHook, isParkedClaudeSession, parkedClaudeSessionId } from './claude-spare-hooks.js';
@@ -1910,6 +1911,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
   // the rest of startup finishes. A later `const` would leave that window
   // throwing on the temporal dead zone.
   const passiveSessionObserver = new PassiveSessionObserver();
+  const localOrigins = new LocalSessionOrigins();
   const claudeInbox = new ClaudeInbox();
   let observedDeliveryStopped = false;
   const voiceDeliveryGenerations = new Map<string, string>();
@@ -2283,6 +2285,19 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     }
     const parsedUrl = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
     const pathname = parsedUrl.pathname;
+
+    if (req.method === 'GET' && pathname === '/local/session-origin') {
+      if (!trustedOriginRequest(req)) {
+        res.writeHead(403); res.end(); return;
+      }
+      const id = parsedUrl.searchParams.get('id') ?? '';
+      void localOrigins.lookup(id).catch(() => undefined).then(origin => {
+        if (res.destroyed) return;
+        res.writeHead(origin ? 200 : 404, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify(origin ?? {}));
+      });
+      return;
+    }
 
     // Full health — only reachable same-machine or with a valid pairing token
     // (the LAN gate above serves unauthenticated peers buildPublicHealth
@@ -3823,6 +3838,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
           return;
         }
         const { boundary, agentType: hookAgentType } = classifyObservedHookEvent(eventName, mapped);
+        if (trustedOriginRequest(req)) {
+          localOrigins.note(hookAgentType, json.session_id, boundary, headerPid, req.headers['x-agentdeck-iterm-session']);
+        }
         if (hookAgentType === 'claude-code' && isLocalConnection(req.socket.remoteAddress ?? '') && localTrustOf(req) === 'trusted') {
           claudeInbox.note(json.session_id, Number(json.agentdeck_pid), req.headers['x-agentdeck-inbox'], json.transcript_path, boundary === 'session_end');
         }
@@ -6197,6 +6215,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     });
     // Feed the pin store's liveness tracking (lastSeenAt → TTL GC) and the
     // /sessions/order prefix resolver with the observed ids this pass produced.
+    localOrigins.update(observed, passiveSessionObserver.processSnapshot().capturedAt,
+      new Set([...localIds, ...remote.map(s => s.id), ...relayedIds]));
     lastObservedRosterIds = observed.map((s) => s.id);
     sessionOrder.noteSeen(lastObservedRosterIds);
     // SSOT: inject iff Gateway is authenticated (gatewayConnected). Reachability

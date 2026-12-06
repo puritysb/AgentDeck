@@ -75,6 +75,31 @@ Daemon owns port **9120** (default, fallback to 9121+ if occupied by non-daemon)
 
 `~/.agentdeck/daemon.json` stores `{ port, pid, startedAt, httpPort? }` for local client discovery (written on daemon bind, removed on shutdown). Remote clients discover via mDNS (daemon only advertises `_agentdeck._tcp`).
 
+### Session island navigation by owner
+
+The Mac app draws the island. A click uses the selected connection's current
+local receiver, including its actual fallback port. It never searches other
+ports by session ID.
+
+| Running processes | Evidence used by the island |
+| --- | --- |
+| Swift app with its embedded daemon | The in-process server checks the live row, trusted local hook and same-user process start time. |
+| Node daemon alone | No island UI runs. Node can answer a local origin lookup for a session it observes. |
+| Mac app and Node, connected to Node | Node 2.3.2 or later answers the lookup. The Mac app checks the session and process again before navigation. |
+| Both running on separate ports, connected to Swift | Use only the Swift server. Ignore rows from the other port. |
+| Disconnect, restart or handoff | Discard late responses, even if the port is reused. Recompute destinations when the next receiver becomes ready. |
+
+Node's read-only `GET /local/session-origin?id=…` accepts a trusted loopback
+request without a browser origin or Fetch Metadata site header. A pairing token
+does not extend access. Only locally observed rows qualify. The response carries
+identifiers and process evidence, never commands, paths or URLs. The Mac app
+constructs links for a known running app. An exact iTerm2 pane needs a matching
+hook, a Codex thread needs a desktop identity, and a Claude chat needs one
+matching non-archived desktop record and a verified Claude host. Swift without
+that record can still activate the host. Unknown locations, remote rows,
+unavailable lookups and older Node releases retain the Dashboard action.
+The click checks the live roster again. An expired row cannot redirect the user.
+
 ### Preferred port vs actual port
 
 두 개는 다른 사실이고, 섞으면 폴백이 영구화된다.

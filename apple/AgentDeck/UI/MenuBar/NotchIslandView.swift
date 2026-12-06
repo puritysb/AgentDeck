@@ -322,7 +322,7 @@ private struct NotchRightWing: View {
     var body: some View {
         let providers = quota.wingProviders()
         Group {
-            if providers.count >= 2 {
+            if !providers.isEmpty {
                 VStack(alignment: .trailing, spacing: 2) {
                     ForEach(providers) { provider in
                         if let window = provider.binding {
@@ -331,22 +331,6 @@ private struct NotchRightWing: View {
                     }
                 }
                 .transition(.opacity)
-            } else if let provider = providers.first, let window = provider.binding {
-                HStack(spacing: 5) {
-                    if wide {
-                        Text(window.label)
-                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(Island.faint)
-                            .transition(.opacity)
-                    }
-                    ZStack {
-                        NotchQuotaRing(window: window, size: 19, lineWidth: 2.4)
-                        SessionCreatureIcon(agentType: provider.agentType,
-                                            tint: SessionBrand.color(for: provider.agentType),
-                                            size: 9.5, contentInset: 0)
-                    }
-                    NotchPercent(window: window, size: 12)
-                }
             } else if let roster, !roster.rows.isEmpty {
                 HStack(spacing: 4) {
                     Text("\(roster.rows.count)")
@@ -386,7 +370,7 @@ private struct NotchQuotaLine: View {
                 Text(window.label)
                     .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
                     .foregroundStyle(Island.faint)
-                    .frame(width: 15, alignment: .leading)
+                    .frame(width: 20, alignment: .leading)
             }
             NotchQuotaBar(window: window, height: wide ? 4 : 3.5)
                 .frame(width: wide ? 34 : 18)
@@ -503,26 +487,6 @@ private struct NotchSessionDots: View {
         } else {
             Capsule().fill(color.opacity(0.7)).frame(width: 5, height: 5)
         }
-    }
-}
-
-private struct NotchQuotaRing: View {
-    let window: NotchQuotaWindow
-    let size: CGFloat
-    let lineWidth: CGFloat
-
-    var body: some View {
-        let color = window.dimmed ? Island.faint : UsageSeverity.color(window.usedPercent)
-        ZStack {
-            Circle().stroke(Island.track, lineWidth: lineWidth)
-            Circle()
-                .trim(from: 0, to: window.fraction)
-                .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-                .animation(.spring(response: 0.6, dampingFraction: 0.85), value: window.fraction)
-        }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
     }
 }
 
@@ -814,7 +778,7 @@ private struct NotchQuotaCard: View {
 private struct NotchSessionRow: View {
     let session: SessionInfo
     let reference: AttentionSessionReference
-    let daemonService: DaemonService
+    @ObservedObject var daemonService: DaemonService
     let busy: Bool
     let open: () -> Void
     let viewDashboard: () -> Void
@@ -875,10 +839,16 @@ private struct NotchSessionRow: View {
         .onHover { inside in withAnimation(.easeOut(duration: 0.12)) { hovered = inside } }
         .contextMenu { Button("View in Dashboard", action: viewDashboard) }
         .accessibilityHint(actionTitle)
-        .task(id: reference) {
+        .task(id: RowLookup(reference: reference, generation: daemonService.islandReceiverGeneration)) {
+            actionTitle = "Open"
             let destination = await NotchSessionDestination.resolve(reference, daemonService: daemonService)
             if !Task.isCancelled { actionTitle = destination?.title ?? "Dashboard" }
         }
+    }
+
+    private struct RowLookup: Equatable {
+        let reference: AttentionSessionReference
+        let generation: UInt64
     }
 
     private func subtitle(_ state: AgentConnectionState?) -> String {

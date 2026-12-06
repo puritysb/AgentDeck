@@ -41,6 +41,7 @@ struct AgentDeckApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var daemonService: DaemonService
     @StateObject private var notchSessionPanel = NotchSessionPanel()
+    @State private var menuBarInserted = true
     @Environment(\.openWindow) private var openWindow
 
     init() {
@@ -201,8 +202,8 @@ struct AgentDeckApp: App {
         }
         // While the notch island is live it is AgentDeck's menu bar presence:
         // the status item steps aside and comes back as soon as the island
-        // goes (setting off, or no display with a camera housing).
-        MenuBarExtra(isInserted: Binding(get: { !notchSessionPanel.absorbsMenuBarItem }, set: { _ in })) {
+        // goes (Off or no eligible display in Automatic).
+        MenuBarExtra(isInserted: $menuBarInserted) {
             ControlTowerPanel()
                 .environmentObject(stateHolder)
                 .environmentObject(daemonService)
@@ -220,7 +221,7 @@ struct AgentDeckApp: App {
                 // The island watches its own setting and the displays from here on,
                 // because this label is removed while the island stands in for it.
                 notchSessionPanel.start(stateHolder: stateHolder, daemonService: daemonService,
-                                        preferences: preferences, openWindow: openWindow)
+                                        preferences: preferences, openWindow: openWindow, menuBar: $menuBarInserted)
             }
         }
         .menuBarExtraStyle(.window)

@@ -8,8 +8,8 @@ They have not been uploaded or approved for a Store release. The older September
 ## macOS 2.3.0 previews and web video (prepared 2026-12-06)
 
 Two localized 29.9-second Store previews and a 60-second web video were cut from
-three takes of the Debug 2.3.0 candidate with the notch simulated on an external
-display (see the [submission README](README.md#macos-230-selected-set-notch-island-and-refreshed-aquarium-prepared-2026-12-06)).
+actual Mac Studio recordings with the virtual island on an external
+display and a simulated MacBook notch in the web introduction (see the [submission README](README.md#macos-230-selected-set-notch-island-and-refreshed-aquarium-prepared-2026-12-06)).
 The first submission used callout rings. The replacement previews guide the viewer with
 camera moves and captions. They omit version numbers and cut directly between
 screens so text stays legible. A 2.1× zoom on the 4096 × 2304 captures keeps at
@@ -25,15 +25,14 @@ The web video (`docs/media/current/agentdeck-230-mac.mp4`) uses a take with
 existing iPad 3D showcase and desk photographs. A Control Tower shot from that
 take was discarded because the activity report showed this Mac's real projects.
 
-Still pending: the iTerm2 hand-off below and a physical MacBook take.
+The following optional iTerm2 scene is separate from the external-display demo.
 
 ## Notch mode for the next macOS release
 
 Use this 12-second opening in the web introduction. It also works as a
 standalone community clip. Capture on a MacBook with a built-in notch using the
 signed macOS candidate, its built-in daemon and a fictional local Claude Code
-session in iTerm2 3.7 or later. Keep **Show session status at the notch** on (the
-default) and use the updated local hook to identify the original tab.
+session in iTerm2 3.7 or later. Keep **Session island** set to **Automatic** and use the updated local hook to identify the original tab.
 
 | Time | Shot | Caption (EN / KO) |
 | --- | --- | --- |

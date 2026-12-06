@@ -3,6 +3,56 @@ import XCTest
 @testable import AgentDeck
 
 final class NotchSessionTests: XCTestCase {
+    @MainActor
+    func testIslandSettingsMigrateAndRememberDisplay() throws {
+        let suite = "island-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func load() -> AppPreferences {
+            AppPreferences(defaults: defaults, apmeKeyStorage: nil, apmeSettingsURL: nil)
+        }
+        XCTAssertEqual(load().islandMode, .automatic)
+        defaults.set(false, forKey: "prefs.showNotchSummary")
+        XCTAssertEqual(load().islandMode, .off)
+        defaults.set(true, forKey: "prefs.showNotchSummary")
+        let prefs = load()
+        XCTAssertEqual(prefs.islandMode, .automatic)
+        prefs.islandMode = .always
+        prefs.islandDisplayID = "desk"
+        XCTAssertEqual(load().islandMode, .always)
+        XCTAssertEqual(load().islandDisplayID, "desk")
+    }
+
+    func testVirtualIslandMovesAndReturnsWithoutHidingThePhysicalNotch() throws {
+        let main = IslandDisplay(id: "main", name: "Panel", frame: CGRect(x: 0, y: 0, width: 2560, height: 1440),
+                                 menuBarHeight: 30, physical: nil)
+        let small = IslandDisplay(id: "desk", name: "Panel", frame: CGRect(x: -960, y: -540, width: 960, height: 540),
+                                  menuBarHeight: 0, physical: nil)
+        let camera = try XCTUnwrap(NotchIslandGeometry(screen: main.frame, inset: 32,
+            left: CGRect(x: 0, y: 1408, width: 1180, height: 32),
+            right: CGRect(x: 1380, y: 1408, width: 1180, height: 32)))
+        let laptop = IslandDisplay(id: "laptop", name: "Built-in", frame: main.frame,
+                                   menuBarHeight: 32, physical: camera)
+        func pick(_ displays: [IslandDisplay], _ mode: SessionIslandMode, _ id: String = "desk") -> NotchIslandGeometry? {
+            IslandDisplay.placement(on: displays, mode: mode, preferredID: id)
+        }
+        XCTAssertNil(pick([], .always))
+        XCTAssertNil(pick([main, small], .automatic))
+        XCTAssertNil(pick([laptop], .off))
+        XCTAssertEqual(pick([small, laptop], .automatic), camera)
+        XCTAssertEqual(pick([small, laptop], .always, "laptop"), camera)
+        XCTAssertEqual(pick([main], .always)?.cutout.midX, main.frame.midX)
+        XCTAssertEqual(pick([small, main], .always, "")?.cutout.midX, small.frame.midX)
+        let virtual = try XCTUnwrap(pick([main, small], .always))
+        XCTAssertEqual(virtual.menuBarHeight, 24)
+        for mode in [NotchMode.compact, .peek, .expanded] {
+            let frame = virtual.islandFrame(for: mode, content: .largest)
+            XCTAssertEqual(frame.midX, small.frame.midX)
+            XCTAssertEqual(frame.maxY, small.frame.maxY)
+            XCTAssertTrue(small.frame.contains(frame))
+        }
+    }
+
     func testWaitingBeforeWorkingAndOnlyLiveRowsCount() throws {
         let now = Date()
         let snapshot = AttentionSessionSnapshot(endpoint: "localhost:9120", sessions: [
@@ -144,6 +194,89 @@ final class NotchSessionTests: XCTestCase {
         XCTAssertEqual(workspace()?.iTermSessionID, id)
         XCTAssertNil(workspace(from: "192.0.2.20"))
         XCTAssertNil(workspace(extraHeader: "Origin: http://127.0.0.1:9120\r\n"))
+    }
+
+    @DaemonActor
+    func testSwiftOwnerResolvesLocalHookAndRetiresItOnEnd() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let prior = ProcessInfo.processInfo.environment["AGENTDECK_DATA_DIR"]
+        setenv("AGENTDECK_DATA_DIR", root.path, 1)
+        defer {
+            if let prior { setenv("AGENTDECK_DATA_DIR", prior, 1) } else { unsetenv("AGENTDECK_DATA_DIR") }
+            try? FileManager.default.removeItem(at: root)
+        }
+        let daemon = try await DaemonServer(port: 19798, debug: false,
+            posture: DaemonPosture(loopbackOnly: true, noDeviceModules: true))
+        let http = HTTPServer()
+        await daemon.setupHTTPRoutes(using: http)
+        let id = UUID().uuidString.lowercased()
+        let terminal = "w0t0p1:" + UUID().uuidString
+        for event in ["SessionStart", "SessionEnd"] {
+            let request = HTTPServer.HTTPRequest(method: "POST", path: "/hooks/" + event,
+                headers: ["host": "127.0.0.1:19798", "x-agentdeck-pid": String(getpid()),
+                          "x-agentdeck-iterm-session": terminal],
+                body: try JSONSerialization.data(withJSONObject: ["session_id": id, "cwd": root.path]),
+                queryParams: [:], remoteIP: "127.0.0.1")
+            let response = await http.route(request)
+            XCTAssertEqual(response.status, 200)
+            for _ in 0..<100 {
+                if (daemon.localOriginForSession(id) != nil) == (event == "SessionStart") { break }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            if event == "SessionStart" {
+                guard case .host(let host, _) = daemon.localOriginForSession(id) else {
+                    return XCTFail("Missing local Swift origin")
+                }
+                XCTAssertEqual(host.identity.pid, getpid())
+                XCTAssertEqual(host.iTermSessionID, terminal)
+            } else {
+                XCTAssertNil(daemon.localOriginForSession(id))
+            }
+        }
+    }
+
+    func testIslandUsesOnlyTheReadyOwnerAndDiscardsSamePortHandoffs() throws {
+        func receiver(_ owner: DaemonOwnership, _ generation: UInt64, _ endpoint: String = "127.0.0.1:9120") -> IslandReceiver? {
+            IslandReceiver(owner, ready: "ws://127.0.0.1:9120", generation: generation, endpoint: endpoint)
+        }
+        let swift = try XCTUnwrap(receiver(.selfOwned, 1))
+        let node = try XCTUnwrap(receiver(.external, 2))
+        XCTAssertEqual(swift.owner, .selfOwned)
+        XCTAssertEqual(node.owner, .external)
+        XCTAssertNotEqual(swift, node)
+        XCTAssertNotEqual(node, receiver(.external, 3))
+        XCTAssertNotEqual(node, receiver(.selfOwned, 2))
+        XCTAssertNil(receiver(.none, 2))
+        XCTAssertNil(receiver(.external, 2, "127.0.0.1:9238"))
+        XCTAssertNil(IslandReceiver(.external, ready: "ws://example.org:9120", generation: 2, endpoint: "example.org:9120"))
+    }
+
+    func testExternalEvidenceMatchesTheRowAndPredatesNoProcess() throws {
+        let id = "observed:claude:" + UUID().uuidString
+        func response(_ time: Int64) -> IslandOriginResponse {
+            IslandOriginResponse(id: id, codexThread: nil, pid: Int(getpid()), observedAt: time,
+                                 iTermSessionID: nil, claudeChat: nil)
+        }
+        let current = response(Int64(Date().timeIntervalSince1970 * 1000))
+        XCTAssertNotNil(current.checked(for: id))
+        XCTAssertNil(current.checked(for: id + "x"))
+        XCTAssertNil(response(1).checked(for: id))
+        XCTAssertNil(response(Int64.max).checked(for: id))
+    }
+
+    @MainActor
+    func testDesktopRoutesRequireTheRightRunningHostAndStrictIdentifiers() {
+        let thread = UUID().uuidString
+        let claude = "com.anthropic.claudefordesktop"
+        let codex = "com.openai.codex"
+        XCTAssertEqual(NotchSessionDestination.desktopURL(bundle: codex, thread: thread)?.absoluteString,
+                       "codex://threads/" + thread)
+        XCTAssertEqual(NotchSessionDestination.desktopURL(bundle: claude, chat: "local_a-1")?.absoluteString,
+                       "claude://code/continue?session=local_a-1")
+        XCTAssertNil(NotchSessionDestination.desktopURL(bundle: claude, thread: thread))
+        XCTAssertNil(NotchSessionDestination.desktopURL(bundle: codex, thread: thread + "?prompt=test"))
+        XCTAssertNil(NotchSessionDestination.desktopURL(bundle: claude, chat: "local_a&command=unsafe"))
     }
 
     @MainActor

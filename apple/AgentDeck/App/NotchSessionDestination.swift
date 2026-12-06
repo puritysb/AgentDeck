@@ -30,8 +30,14 @@ struct NotchSessionDestination {
     }
 
     static func resolve(_ reference: AttentionSessionReference, daemonService: DaemonService) async -> Self? {
-        guard let origin = await daemonService.localOriginForSession(reference),
-              !Task.isCancelled,
+        guard let source = await daemonService.localOriginForSession(reference), !Task.isCancelled else { return nil }
+        if case .codex(let thread) = source {
+            let apps = NSRunningApplication.runningApplications(withBundleIdentifier: "com.openai.codex")
+                .filter { !$0.isTerminated && $0.activationPolicy == .regular }
+            guard apps.count == 1, let app = apps.first else { return nil }
+            return Self(app: app, sessionURL: desktopURL(bundle: app.bundleIdentifier, thread: thread))
+        }
+        guard case .host(let origin, let chat) = source,
               let initial = ProcessEnumerator.localProcess(pid: Int(origin.identity.pid)),
               initial.identity == origin.identity else { return nil }
         var process = initial
@@ -44,7 +50,9 @@ struct NotchSessionDestination {
             if let app = NSRunningApplication(processIdentifier: process.identity.pid),
                app.activationPolicy == .regular, !app.isTerminated,
                app.processIdentifier != ProcessInfo.processInfo.processIdentifier {
-                return Self(app: app, sessionURL: iTermSessionURL(app: app, sessionID: origin.iTermSessionID))
+                let link = iTermSessionURL(app: app, sessionID: origin.iTermSessionID)
+                    ?? desktopURL(bundle: app.bundleIdentifier, chat: chat)
+                return Self(app: app, sessionURL: link)
             }
             guard let parent = ProcessEnumerator.localProcess(pid: Int(process.parentPID)),
                   parent.identity.pid != process.identity.pid,
@@ -64,6 +72,17 @@ struct NotchSessionDestination {
             }
         }
         return app.activate(options: [])
+    }
+
+    static func desktopURL(bundle: String?, thread: String? = nil, chat: String? = nil) -> URL? {
+        if bundle == "com.openai.codex", let thread, UUID(uuidString: thread) != nil {
+            return URL(string: "codex://threads/" + thread)
+        }
+        if bundle == "com.anthropic.claudefordesktop", let chat,
+           chat.range(of: #"\Alocal_[a-zA-Z0-9-]{1,64}\z"#, options: .regularExpression) != nil {
+            return URL(string: "claude://code/continue?session=" + chat)
+        }
+        return nil
     }
 
     private static func iTermSessionURL(app: NSRunningApplication,

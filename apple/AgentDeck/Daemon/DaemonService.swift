@@ -32,6 +32,77 @@ import ServiceManagement
 import Combine
 import IOKit
 
+/// Each request belongs to exactly one ready receiver, including a restart on the same port.
+struct IslandReceiver: Equatable {
+    let owner: DaemonOwnership
+    let port: UInt16
+    let generation: UInt64
+
+    init?(_ owner: DaemonOwnership, ready: String?, generation: UInt64, endpoint: String) {
+        guard owner != .none, let ready, let url = URL(string: ready),
+              url.host == "127.0.0.1", url.scheme == "ws",
+              let number = url.port, let port = UInt16(exactly: number), port > 0,
+              PairingCredential.endpoint(of: ready) == endpoint else { return nil }
+        self.owner = owner
+        self.port = port
+        self.generation = generation
+    }
+}
+
+private final class IslandNoRedirect: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                    completionHandler: @escaping @Sendable (URLRequest?) -> Void) { completionHandler(nil) }
+}
+
+struct IslandOriginResponse: Decodable {
+    let id: String
+    let codexThread: String?
+    let pid: Int?
+    let observedAt: Int64?
+    let iTermSessionID: String?
+    let claudeChat: String?
+
+    func checked(for requested: String) -> IslandOrigin? {
+        guard id == requested, id.hasPrefix("observed:") else { return nil }
+        if let codexThread {
+            guard id == "observed:codex-app:" + codexThread, UUID(uuidString: codexThread) != nil else { return nil }
+            return .codex(codexThread)
+        }
+        guard let pid, let observedAt, let process = ProcessEnumerator.localProcess(pid: pid) else { return nil }
+        let capture = Date(timeIntervalSince1970: Double(observedAt) / 1000)
+        guard capture <= Date(), process.identity.startedAt <= capture else { return nil }
+        return .host(LocalSessionOrigin(identity: process.identity, iTermSessionID: iTermSessionID),
+                     id.hasPrefix("observed:claude:") ? claudeChat : nil)
+    }
+
+    static func fetch(_ id: String, port: UInt16) async -> IslandOrigin? {
+        var parts = URLComponents()
+        parts.scheme = "http"
+        parts.host = "127.0.0.1"
+        parts.port = Int(port)
+        parts.path = "/local/session-origin"
+        parts.queryItems = [URLQueryItem(name: "id", value: id)]
+        guard let url = parts.url else { return nil }
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForResource = 1.5
+        config.urlCache = nil
+        config.httpCookieStorage = nil
+        config.connectionProxyDictionary = [:]
+        let client = URLSession(configuration: config, delegate: IslandNoRedirect(), delegateQueue: nil)
+        defer { client.invalidateAndCancel() }
+        guard let (data, response) = try? await client.data(from: url),
+              (response as? HTTPURLResponse)?.statusCode == 200, data.count <= 4096,
+              let value = try? JSONDecoder().decode(Self.self, from: data) else { return nil }
+        return value.checked(for: id)
+    }
+}
+
+enum IslandOrigin: Sendable {
+    case codex(String)
+    case host(LocalSessionOrigin, String?)
+}
+
 /// Manages the daemon lifecycle within the main app process.
 /// On macOS, starts WS server, mDNS, hook server, etc. as part of the app.
 @MainActor
@@ -124,8 +195,12 @@ final class DaemonService: ObservableObject {
     private var localTeardownTask: Task<Void, Never>?
 
     private var isStarting = false
+    @Published private(set) var islandReceiverGeneration: UInt64 = 0
     private var readyUrl: String? {
-        didSet { onLocalReceiverChanged?(readyLocalPort) }
+        didSet {
+            islandReceiverGeneration &+= 1
+            onLocalReceiverChanged?(readyLocalPort)
+        }
     }
     private var healthMonitorTask: Task<Void, Never>?
     private var externalAttachRetryTask: Task<Void, Never>?
@@ -1443,11 +1518,24 @@ final class DaemonService: ObservableObject {
         return codex + relayedZai(readyUrl)
     }
 
-    func localOriginForSession(_ reference: AttentionSessionReference) async -> LocalSessionOrigin? {
-        guard isSelfDaemon, let daemon = server as? DaemonServer, let readyUrl,
-              PairingCredential.endpoint(of: readyUrl) == reference.endpoint else { return nil }
-        let origin = await daemon.localOriginForSession(reference.sessionID)
-        guard isSelfDaemon, server === daemon, self.readyUrl == readyUrl else { return nil }
+    func localOriginForSession(_ reference: AttentionSessionReference) async -> IslandOrigin? {
+        func receiver() -> IslandReceiver? {
+            IslandReceiver(ownership, ready: readyUrl, generation: islandReceiverGeneration, endpoint: reference.endpoint)
+        }
+        guard let initial = receiver() else { return nil }
+        let origin: IslandOrigin?
+        switch initial.owner {
+        case .none: return nil
+        case .selfOwned:
+            guard isSelfDaemon, let daemon = server as? DaemonServer else { return nil }
+            origin = await daemon.localOriginForSession(reference.sessionID)
+            guard server === daemon else { return nil }
+        case .external:
+            let generation = externalAttachGeneration
+            origin = await IslandOriginResponse.fetch(reference.sessionID, port: initial.port)
+            guard externalAttachGeneration == generation else { return nil }
+        }
+        guard !Task.isCancelled, receiver() == initial else { return nil }
         return origin
     }
 

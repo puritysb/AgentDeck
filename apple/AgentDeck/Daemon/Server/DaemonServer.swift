@@ -7203,7 +7203,8 @@ final class DaemonServer {
             }
             if let workspace {
                 let previous = localSessionOrigins[sessionId]
-                let samePID = previous.map { Int($0.identity.pid) } == workspace.pid
+                let identity = ProcessEnumerator.localProcess(pid: workspace.pid)?.identity
+                let samePID = identity != nil && previous?.identity == identity
                 let iTermSessionID = workspace.iTermSessionID ?? (samePID ? previous?.iTermSessionID : nil)
                 if !samePID || previous?.iTermSessionID != iTermSessionID {
                     localSessionOrigins[sessionId] = ProcessEnumerator.localProcess(pid: workspace.pid).map {
@@ -7845,10 +7846,14 @@ final class DaemonServer {
     private var claudeAttentionLifecycle = ClaudeAttentionLifecycle()
     private var localSessionOrigins: [String: LocalSessionOrigin] = [:]
 
-    func localOriginForSession(_ id: String) -> LocalSessionOrigin? {
-        guard pushedSessionsById[id] != nil, let origin = localSessionOrigins[id],
+    func localOriginForSession(_ id: String) -> IslandOrigin? {
+        guard let row = pushedSessionsById[id], let origin = localSessionOrigins[id],
               ProcessEnumerator.localProcess(pid: Int(origin.identity.pid))?.identity == origin.identity else { return nil }
-        return origin
+        if row.agentType == Self.codexAppAgentType, id.hasPrefix("codex:") {
+            let thread = String(id.dropFirst("codex:".count))
+            if UUID(uuidString: thread) != nil { return .codex(thread) }
+        }
+        return .host(origin, nil)
     }
 
     private var observedHookProcessIDs: [String: Int] = [:]

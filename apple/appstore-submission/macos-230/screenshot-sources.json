@@ -1,86 +1,86 @@
 [
   {
     "file": "apple/appstore-submission/macos-230/screenshots/en/macOS/01-notch-needs-you.png",
-    "source": "st-19.2.png",
-    "sourceSha256": "9d228c88b22c001b38804c03ca44338081b438328b5f1b38b1cc85cb082f5107",
-    "sha256": "e5c89afcc714d4054a5dfe53c90226bbc02a18426a3cbc1aac58bf181802b909",
+    "source": "virtual-notice.png",
+    "sourceSha256": "55bbc7fff8a640bb90b4bdaca55f4c123f0e16f98c771f452578dd194c93d857",
+    "sha256": "b605f0ce8f23bfa6119f98ce06f25f82efa0f44bd20613bfe616dfd5e029d437",
     "locale": "en"
   },
   {
     "file": "apple/appstore-submission/macos-230/screenshots/en/macOS/02-notch-panel.png",
-    "source": "dry-needs-you-panel.png",
-    "sourceSha256": "6e4e8d780c8c8d00d46af91b957561544a68eb1d11b103bc741df67a02710931",
-    "sha256": "a426342313ffc837d00c34de2521ee58318eb42c7ccb61e0ce4f5ab5d1cb15ae",
+    "source": "virtual-wait.png",
+    "sourceSha256": "372fd70cb8b4da6707e3227021961faf19c470432696ff363d6da11eccedfd80",
+    "sha256": "8669006c052a57e0e7bf4bbae20d98e341703a5fc6af948ce9c26eef4ac78007",
     "locale": "en"
   },
   {
     "file": "apple/appstore-submission/macos-230/screenshots/en/macOS/03-notch-work.png",
-    "source": "work-jump2-2.3.png",
-    "sourceSha256": "0e3bd446099f78dda6030b090e6277ac6a9f7293326938877b8937c2abce504c",
-    "sha256": "d753f730b5f409301e4aba5bacec9410e47d0b425de744e51f1d3157ff9b6421",
+    "source": "virtual-work.png",
+    "sourceSha256": "9ed7c857e885cd61e500724c7fa25bf984ec517ec23d261ee977fd5de38391a0",
+    "sha256": "d7b09bf8c22cfa85370f39432c3a91d734d926326f9117e1171c1b91cc0f0054",
     "locale": "en"
   },
   {
     "file": "apple/appstore-submission/macos-230/screenshots/en/macOS/04-aquarium.png",
     "source": "st-26.5.png",
     "sourceSha256": "a564d7141558b3efb506cc132b30644a8d2faeea730490e3990d6d0c53c20b54",
-    "sha256": "60c1595ff804d8d796fb3fde6d3780b85796800cd9ce48d21e1e1e5055bad59a",
+    "sha256": "1801b014894414cc17bb93c754af4e5ea5b43e5dae5b023b55e38d36dbb259d1",
     "locale": "en"
   },
   {
     "file": "apple/appstore-submission/macos-230/screenshots/ko/macOS/01-notch-needs-you.png",
-    "source": "st-19.2.png",
-    "sourceSha256": "9d228c88b22c001b38804c03ca44338081b438328b5f1b38b1cc85cb082f5107",
-    "sha256": "98f18a1eb02cc05526313d94ea6d19a2fab73468eacd2b3e222629ee3e737c72",
+    "source": "virtual-notice.png",
+    "sourceSha256": "55bbc7fff8a640bb90b4bdaca55f4c123f0e16f98c771f452578dd194c93d857",
+    "sha256": "5e83c9733bea38568619b21d9117463d505ec6b6aea6e532ca93aba4b54a2cef",
     "locale": "ko"
   },
   {
     "file": "apple/appstore-submission/macos-230/screenshots/ko/macOS/02-notch-panel.png",
-    "source": "dry-needs-you-panel.png",
-    "sourceSha256": "6e4e8d780c8c8d00d46af91b957561544a68eb1d11b103bc741df67a02710931",
-    "sha256": "1a4dcc24e1a73970a1414763dcc92a1f63ac912c619ae3488ddd08a5bb16bf33",
+    "source": "virtual-wait.png",
+    "sourceSha256": "372fd70cb8b4da6707e3227021961faf19c470432696ff363d6da11eccedfd80",
+    "sha256": "fd2218d3898175f695163a839c8d1fa4eb3b0823027ed00d96892c0c118b0e9c",
     "locale": "ko"
   },
   {
     "file": "apple/appstore-submission/macos-230/screenshots/ko/macOS/03-notch-work.png",
-    "source": "work-jump2-2.3.png",
-    "sourceSha256": "0e3bd446099f78dda6030b090e6277ac6a9f7293326938877b8937c2abce504c",
-    "sha256": "6d07403d2f1cb30c59e4641ead7bbf7ced80c63f471be2b4b47eff8c31f633b9",
+    "source": "virtual-work.png",
+    "sourceSha256": "9ed7c857e885cd61e500724c7fa25bf984ec517ec23d261ee977fd5de38391a0",
+    "sha256": "f5d869769d49bd2a5e54750cd76fd670d48d6f56606abbec9d423b7eb930a016",
     "locale": "ko"
   },
   {
     "file": "apple/appstore-submission/macos-230/screenshots/ko/macOS/04-aquarium.png",
     "source": "st-26.5.png",
     "sourceSha256": "a564d7141558b3efb506cc132b30644a8d2faeea730490e3990d6d0c53c20b54",
-    "sha256": "422c1ed12658d245c030e168e620ab2174c72f0d6918cdb52b2edebc41f77577",
+    "sha256": "8d8dff15163d25d976be789679d82acb11c1961badb8c5821902e2e73ed3db39",
     "locale": "ko"
   },
   {
     "file": "apple/appstore-submission/macos-230/screenshots/ja/macOS/01-notch-needs-you.png",
-    "source": "st-19.2.png",
-    "sourceSha256": "9d228c88b22c001b38804c03ca44338081b438328b5f1b38b1cc85cb082f5107",
-    "sha256": "aa3e5bdfe4c85e876d3a3b57c2d49fa5aa25b3695009d83289282054ab061154",
+    "source": "virtual-notice.png",
+    "sourceSha256": "55bbc7fff8a640bb90b4bdaca55f4c123f0e16f98c771f452578dd194c93d857",
+    "sha256": "9a19f161036b8e10a134e2792dd37700865932b6f4359f3264c135708f9f50f0",
     "locale": "ja"
   },
   {
     "file": "apple/appstore-submission/macos-230/screenshots/ja/macOS/02-notch-panel.png",
-    "source": "dry-needs-you-panel.png",
-    "sourceSha256": "6e4e8d780c8c8d00d46af91b957561544a68eb1d11b103bc741df67a02710931",
-    "sha256": "5a3bc8afe662d03ec2a7baa771f990436ea187b608763b0f77cd063d2b35fe16",
+    "source": "virtual-wait.png",
+    "sourceSha256": "372fd70cb8b4da6707e3227021961faf19c470432696ff363d6da11eccedfd80",
+    "sha256": "dbbb45b72cebb62e76c16da32a65836606ed1d4c04a6e912ee25b01c244eb13c",
     "locale": "ja"
   },
   {
     "file": "apple/appstore-submission/macos-230/screenshots/ja/macOS/03-notch-work.png",
-    "source": "work-jump2-2.3.png",
-    "sourceSha256": "0e3bd446099f78dda6030b090e6277ac6a9f7293326938877b8937c2abce504c",
-    "sha256": "07c3110f2e4138f03484d6696aa7f3c001716ba7054d594d4343292191eac395",
+    "source": "virtual-work.png",
+    "sourceSha256": "9ed7c857e885cd61e500724c7fa25bf984ec517ec23d261ee977fd5de38391a0",
+    "sha256": "09a1c87a6ba4a4a4179b899e6f0cd545c586155cc898c859e41796fdecb2c5b6",
     "locale": "ja"
   },
   {
     "file": "apple/appstore-submission/macos-230/screenshots/ja/macOS/04-aquarium.png",
     "source": "st-26.5.png",
     "sourceSha256": "a564d7141558b3efb506cc132b30644a8d2faeea730490e3990d6d0c53c20b54",
-    "sha256": "8455fe5983fa03600f42345dff1179573e161d44137a944750605e3f61d51925",
+    "sha256": "7eb79086b9c608b9649b0d4020d56c7e56b8f9c9e8a9f9182fd3816992338ed6",
     "locale": "ja"
   }
 ]

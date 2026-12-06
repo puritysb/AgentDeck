@@ -1404,6 +1404,7 @@
         "bridge/src/__tests__/ws-server-auth.test.ts",
         "bridge/src/__tests__/transport-auth-policy.test.ts",
         "bridge/src/__tests__/local-trust-*.test.ts",
+        "bridge/src/__tests__/local-session-origin.test.ts",
         "bridge/src/__tests__/setup-status.test.ts",
         "shared/src/__tests__/local-trust*.test.ts",
         "shared/src/__tests__/pairing-code*.test.ts",

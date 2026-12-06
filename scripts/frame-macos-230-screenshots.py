@@ -23,9 +23,9 @@ W, H = 2560, 1600
 MASK = {'menuBar': 0.0215, 'keep': [0.40, 0.60]}
 SHOTS = [
     # name, raw file, crop (normalized x0, y0, x1, y1), caption key
-    ('01-notch-needs-you', 'st-19.2.png', (0.325, 0.0, 0.675, 0.27), 'notch.needs'),
-    ('02-notch-panel', 'dry-needs-you-panel.png', (0.30, 0.0, 0.70, 0.33), 'notch.panel'),
-    ('03-notch-work', 'work-jump2-2.3.png', (0.27, 0.05, 0.73, 0.62), 'notch.jump'),
+    ('01-notch-needs-you', 'virtual-notice.png', (0.325, 0.0, 0.675, 0.27), 'notch.needs'),
+    ('02-notch-panel', 'virtual-wait.png', (0.30, 0.0, 0.70, 0.33), 'notch.panel'),
+    ('03-notch-work', 'virtual-work.png', (0.27, 0.05, 0.73, 0.62), 'notch.jump'),
     ('04-aquarium', 'st-26.5.png', (0.0, 0.0215, 1.0, 1.0), 'aquarium.shared'),
 ]
 
@@ -59,7 +59,7 @@ def frame(raw_dir, name, raw, crop, key, locale):
     d = ImageDraw.Draw(canvas)
     d.rounded_rectangle((x, y, x + shot.width - 1, y + shot.height - 1), radius=26, outline=(60, 96, 92), width=2)
     text = A.STORY['captions'][key][locale]
-    d.text((100, 96), 'AGENTDECK 2.3', font=A.font('en', True, 38), fill=A.KELP300)
+    d.text((100, 96), 'AGENTDECK', font=A.font('en', True, 38), fill=A.KELP300)
     d.text((100, 150), text['title'], font=A.font(locale, True, 84), fill=A.TIDE50)
     d.text((100, 272), text['sub'], font=A.font(locale, False, 42), fill=A.TIDE300)
     return canvas

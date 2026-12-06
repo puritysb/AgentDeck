@@ -3,6 +3,23 @@ import AppKit
 import Combine
 import SwiftUI
 
+extension IslandDisplay {
+    @MainActor static var connected: [Self] {
+        let screens = NSScreen.screens
+        return screens.enumerated().map { index, screen in
+            let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+            let uuid = number.flatMap { CGDisplayCreateUUIDFromDisplayID($0.uint32Value)?.takeRetainedValue() }
+            let id = uuid.map { CFUUIDCreateString(nil, $0) as String } ?? "screen-\(number?.intValue ?? index)"
+            let name = screen.localizedName
+            let duplicate = screens.filter { $0.localizedName == name }.count > 1
+            let physical = NotchIslandGeometry(screen: screen.frame, inset: screen.safeAreaInsets.top,
+                                                left: screen.auxiliaryTopLeftArea, right: screen.auxiliaryTopRightArea)
+            return Self(id: id, name: duplicate ? "\(name) (\(index + 1))" : name, frame: screen.frame,
+                        menuBarHeight: screen.frame.maxY - screen.visibleFrame.maxY, physical: physical)
+        }
+    }
+}
+
 /// Owns the notch island window and its mode.
 ///
 /// The window is created once at the largest size any mode needs and never
@@ -17,8 +34,8 @@ final class NotchSessionPanel: ObservableObject {
     @Published private(set) var hovering = false
     /// Drives the expanded island's height and its hit area.
     @Published private(set) var content = NotchContentMetrics()
-    /// True while the island is on screen; the menu bar status item steps aside.
-    @Published private(set) var absorbsMenuBarItem = false
+    // Keep this binding after the label disappears so the menu can return.
+    private var menuBar: Binding<Bool>?
 
     var expanded: Bool { mode.isExpanded }
 
@@ -33,7 +50,6 @@ final class NotchSessionPanel: ObservableObject {
     private weak var daemonService: DaemonService?
     private var preferences: AppPreferences?
     private(set) var openWindow: OpenWindowAction?
-    private var enabled = false
 
     // MARK: Placement
 
@@ -41,19 +57,16 @@ final class NotchSessionPanel: ObservableObject {
     /// the island follows its setting and the attached displays by itself: the
     /// label it was started from is removed while the island stands in for it.
     func start(stateHolder: AgentStateHolder, daemonService: DaemonService,
-               preferences: AppPreferences, openWindow: OpenWindowAction) {
+               preferences: AppPreferences, openWindow: OpenWindowAction, menuBar: Binding<Bool>) {
         guard lifecycle.isEmpty else { return }
         self.stateHolder = stateHolder
         self.daemonService = daemonService
         self.preferences = preferences
         self.openWindow = openWindow
-        preferences.$showNotchSummary
-            .removeDuplicates()
+        self.menuBar = menuBar
+        preferences.$islandMode.combineLatest(preferences.$islandDisplayID)
             .receive(on: RunLoop.main)
-            .sink { [weak self] enabled in
-                self?.enabled = enabled
-                self?.refreshPlacement()
-            }
+            .sink { [weak self] _ in self?.refreshPlacement() }
             .store(in: &lifecycle)
         NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
             .receive(on: RunLoop.main)
@@ -63,20 +76,17 @@ final class NotchSessionPanel: ObservableObject {
 
     private func refreshPlacement() {
         guard let stateHolder, let daemonService, !stateHolder.isInertHost else { return }
-        update(enabled: enabled, stateHolder: stateHolder, daemonService: daemonService)
-    }
-
-    func update(enabled: Bool, stateHolder: AgentStateHolder, daemonService: DaemonService) {
-        guard enabled, let placement = Self.placement() else {
+        guard let preferences, let placement = Self.placement(preferences) else {
             teardown()
             return
         }
-        self.stateHolder = stateHolder
-        self.daemonService = daemonService
         guard placement != geometry || panel == nil else { return }
         geometry = placement
         if let panel {
+            controlTower?.close()
+            dismiss()
             panel.setFrame(placement.windowFrame, display: true)
+            panel.orderFrontRegardless()
             pointerMoved()
             return
         }
@@ -108,18 +118,18 @@ final class NotchSessionPanel: ObservableObject {
         }
         self.panel = panel
         panel.orderFrontRegardless()
-        absorbsMenuBarItem = true
+        menuBar?.wrappedValue = false
         startMonitoring()
+        pointerMoved()
         stateSubscription = stateHolder.$state
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.observeRoster() }
     }
 
-    private static func placement() -> NotchIslandGeometry? {
-        let real = NSScreen.screens.lazy.compactMap {
-            NotchIslandGeometry(screen: $0.frame, inset: $0.safeAreaInsets.top,
-                                left: $0.auxiliaryTopLeftArea, right: $0.auxiliaryTopRightArea)
-        }.first
+    private static func placement(_ preferences: AppPreferences) -> NotchIslandGeometry? {
+        guard preferences.islandMode != .off else { return nil }
+        let real = IslandDisplay.placement(on: IslandDisplay.connected, mode: preferences.islandMode,
+                                           preferredID: preferences.islandDisplayID)
         #if DEBUG
         // Capture builds on a display without a camera housing can still lay
         // the island out over a stand-in cutout.
@@ -135,7 +145,7 @@ final class NotchSessionPanel: ObservableObject {
     private func teardown() {
         controlTower?.close()
         controlTower = nil
-        absorbsMenuBarItem = false
+        menuBar?.wrappedValue = true
         stopMonitoring()
         pending?.cancel()
         stateSubscription = nil
