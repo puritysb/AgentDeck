@@ -733,8 +733,8 @@
       "kind": "mixed-product-tour",
       "capturedAt": "2026-12-06",
       "fictionalWorkspace": true,
-      "sha256": "4dbea74358c0e66b6a2c184cee2958119550bcff84e3dcbe30dab4a89b1a5c05",
-      "bytes": 18616275,
+      "sha256": "5fea84e76a38e8f282383ffdce6291f5731cbd455939e634281b96d70fb32a95",
+      "bytes": 27076208,
       "dimensions": {
         "width": 1920,
         "height": 1080
@@ -748,8 +748,8 @@
       "kind": "native-app-capture",
       "capturedAt": "2026-12-06",
       "fictionalWorkspace": true,
-      "sha256": "683e97da5c45cc728e0a3b4c40a82df5e43e85bbfa3c6ed13f0cff3221bc6937",
-      "bytes": 79293,
+      "sha256": "83226e7892040ceb0c4cfe156a3f612b84e947cdf29147daf3702d89a0f8cd01",
+      "bytes": 81262,
       "dimensions": {
         "width": 1280,
         "height": 720
@@ -763,8 +763,8 @@
       "kind": "native-app-recording",
       "capturedAt": "2026-12-06",
       "fictionalWorkspace": true,
-      "sha256": "31d2fcc118b6d8760cb510a3f0979753a15f34d3f700f6caf2d3dd5f5b254fa7",
-      "bytes": 2798572,
+      "sha256": "ee3da2f21c81a60e691197a7672b24eacc57948ac214d58ee599f00b7786859c",
+      "bytes": 2916926,
       "dimensions": {
         "width": 720,
         "height": 405

@@ -10,8 +10,10 @@ They have not been uploaded or approved for a Store release. The older September
 Two localized 29.9-second Store previews and a 60-second web video were cut from
 three takes of the Debug 2.3.0 candidate with the notch simulated on an external
 display (see the [submission README](README.md#macos-230-selected-set-notch-island-and-refreshed-aquarium-prepared-2026-12-06)).
-Motion graphics are limited to camera moves, captions, callout rings and title
-cards; every frame of product UI comes from a capture.
+The submitted cuts used callout rings. The reusable edits guide the viewer with
+camera moves and captions. They omit version numbers and cut directly between
+screens so text stays legible. A 2.1× zoom on the 4096 × 2304 captures keeps at
+least 1920 × 1080 source pixels in view. The menu bar remains masked for privacy.
 
 | Preview | Beats |
 | --- | --- |
