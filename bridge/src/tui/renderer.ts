@@ -43,6 +43,8 @@ export interface ViewState {
   follow: boolean;
   /** Narrow layout: the one panel on screen. */
   tab: ViewTab;
+  /** Reef view: the aquarium fills the body (key `z`). */
+  reef?: boolean;
 }
 
 export function defaultView(): ViewState {
@@ -76,15 +78,16 @@ function clamp(n: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, n));
 }
 
-function geometry(cols: number, rows: number): Geometry {
+function geometry(cols: number, rows: number, reef = false): Geometry {
   const layout = getLayout(cols, rows);
   const bodyH = rows - 4; // content rows: minus header, top border, bottom border, footer
   const showAq = shouldShowTerrarium(cols, rows);
+  if (reef && cols >= 40) return { layout, widths: [cols - 2], bodyH, aquarium: { width: cols - 2, height: bodyH } };
   if (layout === 'wide') {
     const left = clamp(Math.floor(cols * 0.30), 36, 54);
     const right = clamp(Math.floor(cols * 0.24), 32, 42);
     const center = cols - left - right - 4;
-    const h = clamp(Math.round(bodyH * (rows >= 40 ? 0.46 : 0.40)), 6, 20);
+    const h = clamp(Math.round(bodyH * (rows >= 40 ? 0.5 : 0.42)), 6, 24);
     return { layout, widths: [left, center, right], bodyH, aquarium: showAq ? { width: center, height: h } : null };
   }
   if (layout === 'standard') {
@@ -97,8 +100,8 @@ function geometry(cols: number, rows: number): Geometry {
 }
 
 /** The terrarium size the dashboard should render for this screen. */
-export function aquariumSize(cols: number, rows: number): { width: number; height: number } | null {
-  return geometry(cols, rows).aquarium;
+export function aquariumSize(cols: number, rows: number, reef = false): { width: number; height: number } | null {
+  return geometry(cols, rows, reef).aquarium;
 }
 
 // ===== Column compositor =====
@@ -271,7 +274,7 @@ function renderFooter(state: DashboardState, view: ViewState, layout: LayoutMode
   const needsYou = buildRoster(state).some(c => c.tone === 'awaiting');
   if (layout === 'narrow') {
     const next = needsYou ? `${toneColor('awaiting_permission')}n needs you${RESET}${ink.faint}  ` : '';
-    return ` ${ink.faint}${truncText(`${next}tab panel  \u2191\u2193  \u23CE detail  f follow  ? help  q quit`, cols - 2)}${RESET}`;
+    return ` ${ink.faint}${truncText(`${next}tab panel  \u2191\u2193  \u23CE detail  f follow  z reef  ? help  q quit`, cols - 2)}${RESET}`;
   }
   // The terminal's own strength is the keyboard: one key reaches the request.
   if (needsYou) hints.push(`${toneColor('awaiting_permission')}n needs you${RESET}${ink.faint}`);
@@ -280,7 +283,7 @@ function renderFooter(state: DashboardState, view: ViewState, layout: LayoutMode
   hints.push(`⏎ ${view.detail ? 'close' : 'detail'}`);
   hints.push(`f ${view.follow ? 'all activity' : 'follow'}`);
   if (state.sessions.length > 0) hints.push('1-9 switch');
-  hints.push('? help', 'q quit');
+  hints.push(view.reef ? 'z panels' : 'z reef', '? help', 'q quit');
   return ` ${ink.faint}${truncText(hints.join('   '), cols - 2)}${RESET}`;
 }
 
@@ -771,6 +774,7 @@ function renderHelpOverlay(cols: number, rows: number): string {
     ' enter      session detail: question, options, CI, subagents',
     ' n          next session that needs you, with its detail open',
     ' f          follow: activity for the selected session only',
+    ' z          reef view: the aquarium fills the screen',
     ' 1-9        connect to a numbered managed session',
     ' Esc        close help or detail',
     '',
@@ -797,11 +801,9 @@ function renderHelpOverlay(cols: number, rows: number): string {
 
 // ===== Main render =====
 
-function flush(lines: string[], cols: number, rows: number): string {
+function flush(lines: string[], _cols: number, rows: number): string {
   let output = '';
-  for (let i = 0; i < rows; i++) {
-    output += cursor.moveTo(i + 1, 1) + screenCodes.clearLine + (lines[i] !== undefined ? padRight(truncText(lines[i]!, cols), cols) : '');
-  }
+  for (let i = 0; i < rows; i++) output += cursor.moveTo(i + 1, 1) + screenCodes.clearLine + (lines[i] ?? '');
   return output;
 }
 
@@ -821,14 +823,30 @@ export function renderDashboard(
   if (cols < 40 || rows < 10) {
     return cursor.moveTo(1, 1) + screenCodes.clear + `Resize terminal to at least 40×10 (current: ${cols}×${rows})`;
   }
-  const g = geometry(cols, rows);
+  return flush(renderDashboardRows(state, cols, rows, terrariumLines, frame, scrollOffset, view), cols, rows);
+}
+
+/**
+ * The dashboard as exactly `rows` padded screen rows, for the cell differ.
+ * Callers handle the help overlay and the too-small message themselves.
+ */
+export function renderDashboardRows(
+  state: DashboardState, cols: number, rows: number,
+  terrariumLines: string[], frame: number, scrollOffset: number,
+  view: ViewState = defaultView(),
+): string[] {
+  const g = geometry(cols, rows, view.reef);
   const cards = buildRoster(state);
   if (!view.selectedId || !cards.some(c => c.id === view.selectedId)) view.selectedId = cards[0]?.id;
   const card = selectedCard(cards, view);
   const out: string[] = [renderHeader(state, cards, cols, frame)];
   const activityFocused = view.focus === 'activity';
 
-  if (g.layout === 'wide') {
+  if (view.reef && g.aquarium && g.widths.length === 1) {
+    const counts = rosterCounts(cards);
+    const reefTitle = title('REEF', `${counts.total} session${counts.total === 1 ? '' : 's'} · z to return`);
+    out.push(...compose([{ width: g.widths[0]!, sections: [{ title: reefTitle, lines: terrariumLines, want: g.bodyH, min: 1, fixed: true }] }], g.bodyH));
+  } else if (g.layout === 'wide') {
     const [lw, cw, rw] = g.widths as [number, number, number];
     const left = [sessionsSection(state, cards, view, lw, g.bodyH, frame)];
     const center: Section[] = [];
@@ -885,7 +903,7 @@ export function renderDashboard(
     out.push(...compose([{ width: w, sections }], bodyH));
   }
   out.push(renderFooter(state, view, g.layout, cols));
-  return flush(out, cols, rows);
+  return Array.from({ length: rows }, (_, i) => out[i] !== undefined ? padRight(truncText(out[i]!, cols), cols) : ' '.repeat(cols));
 }
 
 function rightSections(state: DashboardState, width: number, budget = Infinity): Section[] {

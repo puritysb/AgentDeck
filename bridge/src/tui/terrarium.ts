@@ -1,19 +1,33 @@
 /**
- * TUI Terrarium — canonical colored-cell aquarium animation.
- * Creature behavior matches Android/iOS/ESP32:
- * - IDLE/SLEEPING: octopus rests on sea floor (touching sand), gentle bob
- * - PROCESSING: octopus swims upward with starburst, tetra school converges
- * - AWAITING: octopus mid-water with "?" bubble
- * - Crayfish: larger than octopus, right side, heartbeat(sitting)/active(routing)
- * - Tetra: 2 schools (5 each), Lissajous centers, boids cohesion
- * - Scaling: small (default) / large (2×) based on terminal size
+ * TUI Terrarium — a living reef drawn into terminal cells.
+ *
+ * Rendering (see reef-canvas.ts): every cell is two truecolor pixels, so the
+ * tank is `cols × rows*2` pixels, with one glyph layer on top for bubbles,
+ * sparks and name tags. The scene is simulated in seconds, not frames, so the
+ * dashboard may draw at any rate.
+ *
+ * Back to front: water gradient with a moving surface, drifting light shafts,
+ * a far rock ridge, swaying kelp and an anemone, rippled sand with caustics,
+ * marine snow, rising bubbles, a neon-tetra shoal (boids), and the agents.
+ *
+ * Agents keep their canonical marks (OFFICIAL_DOT_GLYPHS, area sampled — never
+ * redrawn by hand) and share one behaviour grammar (DESIGN.md §6.4):
+ * - idle: rests on the sand over its own shadow, now and then a small hop that
+ *   puffs silt; disconnected rests dim and grey
+ * - working: swims a slow patrol in open water with a cyan glow, a cyan
+ *   orbiting spark and a bubble trail; the shoal is drawn toward it
+ * - needs you: rises to mid-water, amber halo breathing, a solid amber `!`
+ * - OpenClaw gateway crayfish keeps its floor territory on the right
+ *   (TERRARIUM_RULES.crayfish); routing lifts it with signal rings
+ * Agents share the floor left of the crayfish's clear line, evenly spaced.
  */
 
-import { fg, bg, RESET, DIM, BOLD, colors, sgr } from './ansi.js';
-import { TERRARIUM_RULES, UI, agentBrandColor, type AgentType } from '@agentdeck/shared';
+import { terminalCaps } from './ansi.js';
+import { TERRARIUM_RULES, UI, Coral, Kelp, agentBrandColor, type AgentType } from '@agentdeck/shared';
 import { OFFICIAL_DOT_GLYPHS, OFFICIAL_DOT_GLYPH_SIZE, OFFICIAL_STANDARD_FEATURES } from '../pixoo/official-dot-glyphs.generated.js';
+import { ReefCanvas, desaturate, hexRGB, mix, scale, type RGB } from './reef-canvas.js';
 
-// ===== Sprite Scaling =====
+// ===== Canonical sprite sampling =====
 
 type SpriteScale = 'small' | 'large' | 'xlarge';
 
@@ -21,45 +35,32 @@ export const TUI_SPRITE_SCALE_RULES = [
   { scale: 'xlarge', minWidth: 160, minHeight: 35 },
   { scale: 'large', minWidth: 100, minHeight: 20 },
 ] as const;
-function getSpriteScale(width: number, height: number): SpriteScale {
-  return TUI_SPRITE_SCALE_RULES.find(rule => width >= rule.minWidth && height >= rule.minHeight)?.scale ?? 'small';
-}
 
-// Existing terminal footprints are retained. Two colored half-block samples per
-// cell preserve original materials; tiny details are area sampled, never enlarged
-// into invented eyes. A terminal cell cannot independently color 8 braille dots.
+// Cell footprints of the canonical half-block sprites. The live aquarium sizes
+// its creatures from the tank instead; these remain the source the native
+// Device Preview mirror is generated from (scripts/generate-tui-creatures.mjs).
 const TERMINAL_FOOTPRINTS = {
   claudeCode: { small: [7, 2], large: [14, 3], xlarge: [21, 4] },
   codex: { small: [5, 2], large: [10, 4], xlarge: [15, 6] },
   openClaw: { small: [8, 2], large: [16, 4], xlarge: [24, 6] },
   openCode: { small: [5, 3], large: [5, 5], xlarge: [6, 7] },
-  // Square marks sampled at the Codex footprint. Native previews mirror only
-  // the four creatures above (scripts/generate-tui-creatures.mjs).
   antigravity: { small: [5, 2], large: [10, 4], xlarge: [15, 6] },
   kiro: { small: [5, 2], large: [10, 4], xlarge: [15, 6] },
   hermes: { small: [5, 2], large: [10, 4], xlarge: [15, 6] },
 } as const;
-const GLYPH_AGENT: Record<keyof typeof TERMINAL_FOOTPRINTS, string> = {
+type GlyphKey = keyof typeof TERMINAL_FOOTPRINTS;
+const GLYPH_AGENT: Record<GlyphKey, string> = {
   claudeCode: 'claude-code', codex: 'codex-cli', openClaw: 'openclaw', openCode: 'opencode',
   antigravity: 'antigravity', kiro: 'kiro-cli', hermes: 'hermes',
 };
 interface TerminalPixel { rgb: number[]; alpha: number; }
 interface TerminalCell { char: string; top: TerminalPixel | null; bottom: TerminalPixel | null; }
 interface TerminalSprite { braille: string[]; cells: TerminalCell[][]; color: string; }
-export interface OctopusInstance { id: string; x: number; y: number; homeX: number; state: string; name?: string; phaseOffset: number; }
-export interface JellyfishInstance { id: string; x: number; y: number; homeX: number; state: string; name?: string; phaseOffset: number; }
-interface CrayfishState { visible: boolean; routing: boolean; sick: boolean; x: number; y: number; name?: string; }
 
-export function canonicalTerminalSprite(glyph: string, scale: SpriteScale, color: string): TerminalSprite {
-  if (!Object.hasOwn(TERMINAL_FOOTPRINTS, glyph)) return { braille: [], cells: [], color };
-  const key = glyph as keyof typeof TERMINAL_FOOTPRINTS;
-  const [cols, rows] = TERMINAL_FOOTPRINTS[key][scale];
+/** Premultiplied canonical mark with its semantic feature layers composited. */
+function canonicalLayers(key: GlyphKey, rgb: number[]): { alpha: number[]; channels: number[][] } {
   const n = OFFICIAL_DOT_GLYPH_SIZE;
-  const hex = agentBrandColor(GLYPH_AGENT[key] as AgentType);
-  const sourceRGB = color.match(/38;2;(\d+);(\d+);(\d+)m/);
-  const rgb = sourceRGB ? sourceRGB.slice(1).map(Number) : [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
   const mask = OFFICIAL_DOT_GLYPHS[key];
-  // Premultiplied sourceRGBA, followed by the exact semantic feature contours.
   const alpha = Array.from(mask, a => a / 255);
   const channels = alpha.map(a => rgb.map(c => c * a));
   for (const layer of OFFICIAL_STANDARD_FEATURES[key]) for (let y = 0; y < layer.height; y++) for (let x = 0; x < layer.width; x++) {
@@ -67,9 +68,14 @@ export function canonicalTerminalSprite(glyph: string, scale: SpriteScale, color
     channels[i] = channels[i].map((c, channel) => c * (1 - a) + layer.rgb[channel] * a);
     alpha[i] = alpha[i] * (1 - a) + a;
   }
-  const side = Math.min(cols, rows * 2), left = Math.floor((cols - side) / 2), top = Math.floor((rows * 2 - side) / 2);
-  const sample = (x: number, y: number): TerminalPixel | null => {
-    x -= left; y -= top;
+  return { alpha, channels };
+}
+
+/** Area-sample the canonical mark into a `side × side` pixel square. */
+function areaSampler(key: GlyphKey, rgb: number[], side: number) {
+  const n = OFFICIAL_DOT_GLYPH_SIZE;
+  const { alpha, channels } = canonicalLayers(key, rgb);
+  return (x: number, y: number): TerminalPixel | null => {
     if (x < 0 || y < 0 || x >= side || y >= side) return null;
     const x0 = x * n / side, x1 = (x + 1) * n / side, y0 = y * n / side, y1 = (y + 1) * n / side;
     const sum = [0, 0, 0]; let a = 0;
@@ -81,37 +87,143 @@ export function canonicalTerminalSprite(glyph: string, scale: SpriteScale, color
     if (a === 0) return null;
     return { rgb: sum.map(c => c / a), alpha: Math.min(1, a / ((x1 - x0) * (y1 - y0))) };
   };
+}
+
+function glyphRGB(key: GlyphKey, color: string): number[] {
+  const hex = agentBrandColor(GLYPH_AGENT[key] as AgentType);
+  const sourceRGB = color.match(/38;2;(\d+);(\d+);(\d+)m/);
+  return sourceRGB ? sourceRGB.slice(1).map(Number) : [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+}
+
+export function canonicalTerminalSprite(glyph: string, scale: SpriteScale, color: string): TerminalSprite {
+  if (!Object.hasOwn(TERMINAL_FOOTPRINTS, glyph)) return { braille: [], cells: [], color };
+  const key = glyph as GlyphKey;
+  const [cols, rows] = TERMINAL_FOOTPRINTS[key][scale];
+  const side = Math.min(cols, rows * 2), left = Math.floor((cols - side) / 2), top = Math.floor((rows * 2 - side) / 2);
+  const sampleSquare = areaSampler(key, glyphRGB(key, color), side);
+  const sample = (x: number, y: number) => sampleSquare(x - left, y - top);
   const cells = Array.from({ length: rows }, (_, row) => Array.from({ length: cols }, (_, col) => {
     const upper = sample(col, row * 2), lower = sample(col, row * 2 + 1);
     return { char: upper ? '▀' : lower ? '▄' : ' ', top: upper, bottom: lower };
   }));
   return { braille: cells.map(row => row.map(c => c.char).join('')), cells, color };
 }
-function renderOctopus(inst: OctopusInstance, _frame: number, scale: SpriteScale): TerminalSprite {
-  return canonicalTerminalSprite('claudeCode', scale, inst.state === 'disconnected' ? DIM + colors.octopus : colors.octopus);
-}
-function renderJellyfish(inst: JellyfishInstance, frame: number, scale: SpriteScale): TerminalSprite {
-  const color = inst.state === 'disconnected' ? DIM + colors.jellyfish : inst.state === 'processing' && Math.sin((frame + inst.phaseOffset) * .2) > 0 ? colors.jellyfishGlow : colors.jellyfish;
-  return canonicalTerminalSprite('codex', scale, color);
-}
-function renderCrayfish(state: CrayfishState, frame: number, scale: SpriteScale): TerminalSprite {
-  const t = frame % 50, pulse = t < 5 || (t > 8 && t < 13);
-  const color = state.sick ? DIM + fg(180, 140, 140) : state.routing || pulse ? colors.crayfish : DIM + colors.crayfish;
-  return canonicalTerminalSprite('openClaw', scale, color);
+
+/** Body colours of the marks in the tank (unchanged from the cell sprites). */
+const BODY_RGB: Record<GlyphKey, RGB> = {
+  claudeCode: [192, 112, 88],
+  codex: [99, 102, 241],
+  openClaw: [255, 77, 77],
+  openCode: [241, 236, 236],
+  antigravity: hexRGB(agentBrandColor('antigravity' as AgentType)),
+  kiro: hexRGB(agentBrandColor('kiro-cli' as AgentType)),
+  hermes: hexRGB(agentBrandColor('hermes' as AgentType)),
+};
+
+type PixelSprite = Array<Array<TerminalPixel | null>>;
+const spriteCache = new Map<string, PixelSprite>();
+function pixelSprite(key: GlyphKey, side: number): PixelSprite {
+  const id = `${key}:${side}`;
+  let sprite = spriteCache.get(id);
+  if (!sprite) {
+    const sample = areaSampler(key, BODY_RGB[key], side);
+    sprite = Array.from({ length: side }, (_, y) => Array.from({ length: side }, (_, x) => sample(x, y)));
+    spriteCache.set(id, sprite);
+  }
+  return sprite;
 }
 
-// Creature status grammar (DESIGN.md §6.4): input-needed is a solid amber
-// `!`, working adds a cyan geometric spark. Colour stays redundant with shape.
-function tokenFg(hex: string): string {
-  return fg(parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16));
-}
-const ATTN_BADGE = tokenFg(UI.attn);
-const WORK_SPARK = tokenFg(UI.cyan);
+// ===== Palette =====
 
-// ===== Neon Tetra =====
+const P = {
+  surface: [58, 120, 150] as RGB,
+  shallow: [22, 70, 100] as RGB,
+  mid: hexRGB(UI.waterMid),
+  deep: [6, 18, 32] as RGB,
+  shaft: [46, 92, 96] as RGB,
+  foam: [170, 222, 240] as RGB,
+  sand: [168, 146, 104] as RGB,
+  sandDark: [96, 82, 60] as RGB,
+  sandLit: [222, 204, 160] as RGB,
+  caustic: [80, 96, 80] as RGB,
+  rockFar: [16, 44, 60] as RGB,
+  rock: [58, 74, 82] as RGB,
+  rockLit: [104, 126, 128] as RGB,
+  kelpDark: hexRGB(Kelp.s700),
+  kelp: hexRGB(Kelp.s500),
+  kelpLit: hexRGB(Kelp.s300),
+  anemone: hexRGB(Coral.s500),
+  anemoneTip: [255, 170, 140] as RGB,
+  tetraNeon: [0, 200, 255] as RGB,
+  tetraRed: [235, 70, 60] as RGB,
+  tetraSilver: [170, 186, 196] as RGB,
+  bubble: [160, 214, 240] as RGB,
+  snow: [120, 150, 160] as RGB,
+  cyan: hexRGB(UI.cyan),
+  attn: hexRGB(UI.attn),
+  tagText: hexRGB(UI.hudText),
+  tagSub: hexRGB(UI.hudSubtext),
+  tagBg: [6, 14, 22] as RGB,
+  error: hexRGB(UI.error),
+  voiceListen: [0, 220, 220] as RGB,
+  voiceSpeak: [80, 220, 80] as RGB,
+  voiceThink: [220, 180, 50] as RGB,
+};
 
-interface Fish { x: number; y: number; vx: number; vy: number; }
+// ===== Model =====
+
+interface Fish { x: number; y: number; vx: number; vy: number; phase: number; }
 interface FishSchool { fish: Fish[]; centerX: number; centerY: number; }
+interface Bubble { x: number; y: number; char: string; speed: number; size: number; wobble: number; }
+interface Silt { x: number; y: number; vx: number; vy: number; life: number; }
+
+interface CreatureBase {
+  id: string; x: number; y: number; homeX: number; state: string; name?: string; phaseOffset: number;
+  vx?: number; vy?: number;
+  /** Seconds until the next idle hop; and the hop clock while one runs. */
+  nextHop?: number; hop?: number;
+  /** Seconds until the next trail bubble while working. */
+  trail?: number;
+}
+export type OctopusInstance = CreatureBase;
+export type JellyfishInstance = CreatureBase;
+export type OpenCodeInstance = CreatureBase;
+export type ResidentGlyph = 'antigravity' | 'kiro' | 'hermes';
+export interface ResidentInstance extends CreatureBase { glyph: ResidentGlyph; }
+interface CrayfishState {
+  visible: boolean; routing: boolean; sick: boolean; x: number; y: number; name?: string;
+  vy?: number; homeX?: number;
+}
+
+interface TerrariumContext {
+  /** Simulation clock in seconds. */
+  time: number;
+  bubbles: Bubble[];
+  silt: Silt[];
+  schools: FishSchool[];
+  octopi: OctopusInstance[];
+  jellyfish: JellyfishInstance[];
+  opencode: OpenCodeInstance[];
+  residents: ResidentInstance[];
+  crayfish: CrayfishState;
+  voiceAssistantState: string;
+  /** Pixel aspect of the last rendered tank (width / pixel height). */
+  aspect: number;
+}
+
+const RESIDENT_GLYPH: Record<string, ResidentGlyph> = {
+  antigravity: 'antigravity', 'kiro-cli': 'kiro', 'kiro-ide': 'kiro', hermes: 'hermes',
+};
+
+/** Normalized depth of the sand line (pixel rows below it are seabed). */
+const SAND_Y = 0.86;
+const BUBBLE_CHARS = ['°', '∘', 'o', '○'];
+const MAX_BUBBLES = 48;
+
+function newBubble(x: number, y: number, size = Math.random()): Bubble {
+  const s = Math.min(3, Math.floor(size * 4));
+  return { x, y, size: s, char: BUBBLE_CHARS[s]!, speed: 0.05 + s * 0.025 + Math.random() * 0.03, wobble: Math.random() * 6.28 };
+}
 
 function initSchool(count: number, seed: number): FishSchool {
   const fish: Fish[] = [];
@@ -120,253 +232,85 @@ function initSchool(count: number, seed: number): FishSchool {
     fish.push({
       x: 0.4 + seed * 0.2 + Math.cos(angle) * 0.08,
       y: 0.3 + Math.sin(angle) * 0.06,
-      vx: (seed % 2 === 0 ? 1 : -1) * (0.003 + Math.random() * 0.002),
-      vy: (Math.random() - 0.5) * 0.002,
+      vx: (seed % 2 === 0 ? 1 : -1) * (0.03 + Math.random() * 0.02),
+      vy: (Math.random() - 0.5) * 0.02,
+      phase: Math.random() * 6.28,
     });
   }
   return { fish, centerX: 0.4 + seed * 0.2, centerY: 0.3 + seed * 0.1 };
 }
 
-function updateSchool(
-  school: FishSchool, frame: number, seed: number,
-  attractTarget?: { x: number; y: number },
-): void {
-  const t = frame * 0.015;
-  school.centerX = 0.3 + 0.25 * Math.sin(t * (1.0 + seed * 0.4));
-  school.centerY = 0.2 + 0.18 * Math.cos(t * (0.7 + seed * 0.3));
-
-  for (const f of school.fish) {
-    let targetX = school.centerX;
-    let targetY = school.centerY;
-    if (attractTarget) {
-      targetX = targetX * 0.7 + attractTarget.x * 0.3;
-      targetY = targetY * 0.7 + attractTarget.y * 0.3;
-    }
-    f.vx += (targetX - f.x) * 0.008;
-    f.vy += (targetY - f.y) * 0.008;
-    for (const other of school.fish) {
-      if (other === f) continue;
-      const sx = f.x - other.x, sy = f.y - other.y;
-      const dist = Math.sqrt(sx * sx + sy * sy);
-      if (dist < 0.05 && dist > 0) {
-        f.vx += (sx / dist) * 0.002;
-        f.vy += (sy / dist) * 0.002;
-      }
-    }
-    const speed = Math.sqrt(f.vx * f.vx + f.vy * f.vy);
-    if (speed > 0.008) { f.vx = (f.vx / speed) * 0.008; f.vy = (f.vy / speed) * 0.008; }
-    f.x += f.vx; f.y += f.vy;
-    if (f.x > 0.92) { f.x = 0.92; f.vx *= -0.5; }
-    if (f.x < 0.03) { f.x = 0.03; f.vx *= -0.5; }
-    if (f.y > 0.62) { f.y = 0.62; f.vy *= -0.5; }
-    if (f.y < 0.08) { f.y = 0.08; f.vy *= -0.5; }
-  }
-}
-
-// ===== Environment =====
-
-const WAVE_CHARS = ['~', '\u2248', '\u223F', '~', '\u2248'];
-const BUBBLE_CHARS = ['\u00B0', '\u00B7', '\u25CB', '\u25E6'];
-
-interface Bubble { x: number; y: number; char: string; speed: number; }
-
-// ===== OpenCode — Canonical Hollow Vertical Ring =====
-
-export interface OpenCodeInstance {
-  id: string;
-  x: number;
-  y: number;
-  homeX: number;
-  state: string;
-  name?: string;
-  phaseOffset: number;
-}
-
-function renderOpenCode(inst: OpenCodeInstance, frame: number, scale: SpriteScale): TerminalSprite & { lines: string[] } {
-  const sleeping = inst.state === 'sleeping' || inst.state === 'paused';
-  const color = sleeping ? DIM + fg(160, 158, 158) : inst.state === 'processing' && ((frame + inst.phaseOffset) % 30 < 15) ? fg(207, 206, 205) : fg(241, 236, 236);
-  const sprite = canonicalTerminalSprite('openCode', scale, color);
-  return { ...sprite, lines: sprite.braille };
-}
-
-interface TerrariumContext {
-  bubbles: Bubble[];
-  schools: FishSchool[];
-  octopi: OctopusInstance[];
-  jellyfish: JellyfishInstance[];
-  opencode: OpenCodeInstance[];
-  residents: ResidentInstance[];
-  crayfish: CrayfishState;
-  voiceAssistantState: string;
-}
-
-/**
- * Agents whose creature is their canonical mark drawn as-is: Antigravity, Kiro
- * and Hermes. Before these existed the TUI drew nothing for them (the correct
- * polarity for an UNKNOWN agent, wrong for a known one).
- */
-export type ResidentGlyph = 'antigravity' | 'kiro' | 'hermes';
-export interface ResidentInstance {
-  id: string; glyph: ResidentGlyph; x: number; y: number; homeX: number;
-  state: string; name?: string; phaseOffset: number;
-}
-const RESIDENT_GLYPH: Record<string, ResidentGlyph> = {
-  antigravity: 'antigravity', 'kiro-cli': 'kiro', 'kiro-ide': 'kiro', hermes: 'hermes',
-};
-
 export function initTerrarium(): TerrariumContext {
   const bubbles: Bubble[] = [];
-  for (let i = 0; i < 8; i++) {
-    bubbles.push({
-      x: 0.1 + Math.random() * 0.8,
-      y: 0.3 + Math.random() * 0.6,
-      char: BUBBLE_CHARS[Math.floor(Math.random() * BUBBLE_CHARS.length)],
-      speed: 0.008 + Math.random() * 0.015,
-    });
-  }
+  for (let i = 0; i < 8; i++) bubbles.push(newBubble(0.1 + Math.random() * 0.8, 0.3 + Math.random() * 0.55));
   return {
+    time: 0,
     bubbles,
-    schools: [initSchool(5, 0), initSchool(5, 1)],
+    silt: [],
+    schools: [initSchool(6, 0), initSchool(5, 1)],
     octopi: [],
     jellyfish: [],
     opencode: [],
     residents: [],
-    crayfish: { visible: false, routing: false, sick: false, x: 0.75, y: 0.88 },
+    crayfish: { visible: false, routing: false, sick: false, x: TERRARIUM_RULES.crayfish.homeX, y: 1 },
     voiceAssistantState: 'disabled',
+    aspect: 3,
   };
 }
 
-export function updateTerrarium(ctx: TerrariumContext, frame: number): void {
-  for (const b of ctx.bubbles) {
-    b.y -= b.speed;
-    b.x += Math.sin(frame * 0.1 + b.x * 10) * 0.003;
-    if (b.y < 0.02) {
-      b.y = 0.85 + Math.random() * 0.1;
-      b.x = 0.1 + Math.random() * 0.8;
-    }
-  }
+// ===== Session → creature binding =====
 
-  // Attract target: processing octopus > processing jellyfish > routing crayfish > none
-  const activeOct = ctx.octopi.find(o => o.state === 'processing');
-  const activeJelly = ctx.jellyfish.find(j => j.state === 'processing');
-  let attractTarget: { x: number; y: number } | undefined;
-  if (activeOct) {
-    attractTarget = { x: activeOct.x, y: activeOct.y };
-  } else if (activeJelly) {
-    attractTarget = { x: activeJelly.x, y: activeJelly.y };
-  } else if (ctx.crayfish.visible && ctx.crayfish.routing) {
-    attractTarget = { x: ctx.crayfish.x, y: ctx.crayfish.y };
-  }
-  for (let i = 0; i < ctx.schools.length; i++) {
-    updateSchool(ctx.schools[i], frame, i, attractTarget);
-  }
+type SessionLike = { id?: string; state: string; name?: string; agentType?: string };
 
-  // Animate octopi Y — IDLE touches the floor (0.88), PROCESSING swims up
-  for (const oct of ctx.octopi) {
-    // Target Y: idle/disconnected/sleeping → floor, processing → swimming, awaiting → mid
-    const targetY = oct.state === 'processing' ? 0.30 :
-                    oct.state.startsWith('awaiting') ? 0.50 :
-                    0.88; // idle, disconnected → flush with sand
-    oct.y += (targetY - oct.y) * 0.05;
-    // Bob: small for idle (resting), larger for swimming
-    const bobAmp = oct.state === 'processing' ? 0.02 : 0.005;
-    const bobFreq = oct.state === 'processing' ? 0.15 : 0.04;
-    oct.y += Math.sin((frame + oct.phaseOffset) * bobFreq) * bobAmp;
-  }
-
-  // Animate jellyfish — near surface when processing, floor when idle
-  for (const jf of ctx.jellyfish) {
-    const isProcessing = jf.state === 'processing';
-    const targetY = isProcessing ? 0.10 :
-                    jf.state.startsWith('awaiting') ? 0.50 :
-                    0.85;
-    jf.y += (targetY - jf.y) * 0.03;
-    const bobAmp = isProcessing ? 0.015 : 0.01;
-    const bobFreq = isProcessing ? 0.12 : 0.03;
-    jf.y += Math.sin((frame + jf.phaseOffset) * bobFreq) * bobAmp;
-    // Processing: wide side-to-side drift near surface
-    const driftAmp = isProcessing ? 0.06 : 0.002;
-    const driftSpeed = isProcessing ? 0.02 : 0.02;
-    jf.x += Math.sin((frame + jf.phaseOffset) * driftSpeed) * driftAmp;
-    // Cap the drift at the crayfish clear anchor — idle jellyfish also sink
-    // to the floor and 0.65 reached into the crayfish claws (left edge ~0.64).
-    jf.x = Math.max(0.08, Math.min(TERRARIUM_RULES.crayfish.clearMaxX, jf.x));
-  }
-
-  // OpenCode Y — same state-Y mapping as octopus
-  for (const oc of ctx.opencode) {
-    const targetY = oc.state === 'processing' ? 0.30 :
-                    oc.state.startsWith('awaiting') ? 0.50 : 0.88;
-    oc.y += (targetY - oc.y) * 0.04;
-    if (oc.state === 'processing') {
-      oc.y += Math.sin((frame + oc.phaseOffset) * 0.08) * 0.006;
-    }
-  }
-
-  // Mark residents — same state→depth grammar as the octopus, gentle drift.
-  for (const r of ctx.residents) {
-    const working = r.state === 'processing';
-    const targetY = working ? 0.32 : r.state.startsWith('awaiting') ? 0.50 : 0.86;
-    r.y += (targetY - r.y) * 0.04;
-    r.y += Math.sin((frame + r.phaseOffset) * (working ? 0.12 : 0.04)) * (working ? 0.012 : 0.004);
-    const drift = working ? Math.sin((frame + r.phaseOffset) * 0.03) * 0.04 : 0;
-    r.x = Math.max(0.06, Math.min(TERRARIUM_RULES.crayfish.clearMaxX, r.homeX + drift));
-  }
-
-  // Crayfish Y: routing swims up, sitting rests on floor
-  const crayfishTargetY = ctx.crayfish.routing ? 0.50 : 0.85;
-  ctx.crayfish.y += (crayfishTargetY - ctx.crayfish.y) * 0.04;
+function displayNames(list: SessionLike[]): string[] {
+  const counts = new Map<string, number>();
+  for (const s of list) counts.set(s.name || '', (counts.get(s.name || '') || 0) + 1);
+  const seq = new Map<string, number>();
+  return list.map(s => {
+    const base = s.name || '';
+    const n = (seq.get(base) || 0) + 1;
+    seq.set(base, n);
+    return (counts.get(base) || 0) > 1 ? `${base} #${n}` : base;
+  });
 }
 
-export function setOctopi(
-  ctx: TerrariumContext,
-  sessions: Array<{ id?: string; state: string; name?: string; agentType?: string }>,
-): void {
-  // Allow-list, not a deny-list. Spelled the other way round this read
-  // "everything that isn't one of these five is a Claude octopus", so every
-  // agent added after it was written swam as Claude: antigravity and both Kiro
-  // types were drawn with Claude's creature in the TUI aquarium. A wrong
-  // identity is worse than a missing one — an unknown agent renders as nothing
-  // here, which is the documented polarity (AGENTS.md, "An unknown agentType
-  // renders as nothing or as a neutral default — never as another agent").
-  // Mirrors `isOctopusAgent` (Swift) / `isOctopusAgentType` (Kotlin) and
-  // `CODING_AGENTS` in bridge/src/pixoo/pixoo-renderer.ts.
-  const octSessions = sessions.filter(s => (s.agentType as string) === 'claude-code');
-  const count = octSessions.length;
-  // Count name occurrences to number duplicates
-  const nameCounts = new Map<string, number>();
-  for (const s of octSessions) {
-    const n = s.name || '';
-    nameCounts.set(n, (nameCounts.get(n) || 0) + 1);
-  }
-  const nameSeq = new Map<string, number>();
-  const newOctopi: OctopusInstance[] = [];
-  for (let i = 0; i < count; i++) {
-    const s = octSessions[i];
-    const sid = s.id || `oct-${i}`;
-    const baseName = s.name || '';
-    const seq = (nameSeq.get(baseName) || 0) + 1;
-    nameSeq.set(baseName, seq);
-    const displayName = (nameCounts.get(baseName) || 0) > 1
-      ? `${baseName} #${seq}` : baseName;
-    const homeX = count === 1 ? 0.28 : 0.12 + (i * 0.40) / Math.max(1, count - 1);
-    const existing = ctx.octopi.find(o => o.id === sid);
-    if (existing) {
-      existing.state = s.state;
-      existing.name = displayName || undefined;
-      existing.homeX = homeX;
-      existing.x = homeX;
-      newOctopi.push(existing);
-    } else {
-      newOctopi.push({
-        id: sid,
-        x: homeX, y: 0.88, homeX,
-        state: s.state, name: displayName || undefined,
-        phaseOffset: Math.floor(Math.random() * 40),
-      });
+function bind<T extends CreatureBase>(existing: T[], list: SessionLike[], prefix: string, make: (s: SessionLike, i: number) => Partial<T>): T[] {
+  const names = displayNames(list);
+  return list.map((s, i) => {
+    const id = s.id || `${prefix}-${i}`;
+    const prior = existing.find(o => o.id === id);
+    const extra = make(s, i);
+    if (prior) {
+      Object.assign(prior, extra, { state: s.state, name: names[i] || undefined });
+      return prior;
     }
-  }
-  ctx.octopi = newOctopi;
+    // x < 0: not placed yet — the next update puts it at its floor home.
+    return {
+      id, x: -1, y: 1, homeX: 0.3, state: s.state, name: names[i] || undefined,
+      phaseOffset: Math.floor(Math.random() * 40), vx: 0, vy: 0, nextHop: 6 + Math.random() * 14, hop: 0, trail: 0,
+      ...extra,
+    } as T;
+  });
+}
+
+export function setOctopi(ctx: TerrariumContext, sessions: SessionLike[]): void {
+  // Allow-list, not a deny-list: every agent added later once swam as Claude.
+  // An unknown agent renders as nothing (AGENTS.md wire semantics). Mirrors
+  // `isOctopusAgent` (Swift) / `isOctopusAgentType` (Kotlin).
+  ctx.octopi = bind(ctx.octopi, sessions.filter(s => (s.agentType as string) === 'claude-code'), 'oct', () => ({}));
+}
+
+export function setJellyfish(ctx: TerrariumContext, sessions: SessionLike[]): void {
+  ctx.jellyfish = bind(ctx.jellyfish, sessions.filter(s => s.agentType === 'codex-cli' || s.agentType === 'codex-app'), 'jf', () => ({}));
+}
+
+export function setOpenCode(ctx: TerrariumContext, sessions: SessionLike[]): void {
+  ctx.opencode = bind(ctx.opencode, sessions.filter(s => s.agentType === 'opencode'), 'oc', () => ({}));
+}
+
+export function setResidents(ctx: TerrariumContext, sessions: SessionLike[]): void {
+  ctx.residents = bind(ctx.residents, sessions.filter(s => RESIDENT_GLYPH[s.agentType ?? ''] !== undefined), 'res',
+    s => ({ glyph: RESIDENT_GLYPH[s.agentType!]! }));
 }
 
 export function setCrayfish(ctx: TerrariumContext, visible: boolean, routing: boolean, name?: string, sick?: boolean): void {
@@ -376,521 +320,543 @@ export function setCrayfish(ctx: TerrariumContext, visible: boolean, routing: bo
   if (name !== undefined) ctx.crayfish.name = name;
 }
 
-export function setJellyfish(
-  ctx: TerrariumContext,
-  sessions: Array<{ id?: string; state: string; name?: string; agentType?: string }>,
-): void {
-  const jellySessions = sessions.filter(s => (s.agentType as string) === 'codex-cli' || (s.agentType as string) === 'codex-app');
-  const count = jellySessions.length;
-  const nameCounts = new Map<string, number>();
-  for (const s of jellySessions) {
-    const n = s.name || '';
-    nameCounts.set(n, (nameCounts.get(n) || 0) + 1);
-  }
-  const nameSeq = new Map<string, number>();
-  const newJellyfish: JellyfishInstance[] = [];
-  for (let i = 0; i < count; i++) {
-    const s = jellySessions[i];
-    const sid = s.id || `jf-${i}`;
-    const baseName = s.name || '';
-    const seq = (nameSeq.get(baseName) || 0) + 1;
-    nameSeq.set(baseName, seq);
-    const displayName = (nameCounts.get(baseName) || 0) > 1
-      ? `${baseName} #${seq}` : baseName;
-    // Jellyfish home: right of center, between octopi and crayfish
-    const homeX = count === 1 ? 0.50 : 0.38 + (i * 0.25) / Math.max(1, count - 1);
-    const existing = ctx.jellyfish.find(j => j.id === sid);
-    if (existing) {
-      existing.state = s.state;
-      existing.name = displayName || undefined;
-      existing.homeX = homeX;
-      existing.x = homeX;
-      newJellyfish.push(existing);
-    } else {
-      newJellyfish.push({
-        id: sid,
-        x: homeX, y: 0.55, homeX,
-        state: s.state, name: displayName || undefined,
-        phaseOffset: Math.floor(Math.random() * 60),
-      });
-    }
-  }
-  ctx.jellyfish = newJellyfish;
-}
-
-export function setOpenCode(
-  ctx: TerrariumContext,
-  sessions: Array<{ id?: string; state: string; name?: string; agentType?: string }>,
-): void {
-  const ocSessions = sessions.filter(s => (s.agentType as string) === 'opencode');
-  const count = ocSessions.length;
-  const nameCounts = new Map<string, number>();
-  for (const s of ocSessions) { const n = s.name || ''; nameCounts.set(n, (nameCounts.get(n) || 0) + 1); }
-  const nameSeq = new Map<string, number>();
-  const newOc: OpenCodeInstance[] = [];
-  for (let i = 0; i < count; i++) {
-    const s = ocSessions[i];
-    const sid = s.id || `oc-${i}`;
-    const baseName = s.name || '';
-    const seq = (nameSeq.get(baseName) || 0) + 1;
-    nameSeq.set(baseName, seq);
-    const displayName = (nameCounts.get(baseName) || 0) > 1 ? `${baseName} #${seq}` : baseName;
-    // Idle OpenCode sinks to the floor at homeX — keep the anchor clear of the
-    // crayfish territory (cross-platform rule, shared/src/terrarium-rules.ts).
-    const homeX = Math.min(
-      TERRARIUM_RULES.crayfish.clearMaxX,
-      count === 1 ? 0.55 : 0.48 + (i * 0.20) / Math.max(1, count - 1),
-    );
-    const existing = ctx.opencode.find(o => o.id === sid);
-    if (existing) {
-      existing.state = s.state; existing.name = displayName || undefined;
-      existing.homeX = homeX; existing.x = homeX;
-      newOc.push(existing);
-    } else {
-      newOc.push({ id: sid, x: homeX, y: 0.88, homeX, state: s.state, name: displayName || undefined, phaseOffset: Math.floor(Math.random() * 40) });
-    }
-  }
-  ctx.opencode = newOc;
-}
-
-export function setResidents(
-  ctx: TerrariumContext,
-  sessions: Array<{ id?: string; state: string; name?: string; agentType?: string }>,
-): void {
-  const list = sessions.filter(s => RESIDENT_GLYPH[s.agentType ?? ''] !== undefined);
-  const count = list.length;
-  const next: ResidentInstance[] = [];
-  for (let i = 0; i < count; i++) {
-    const s = list[i]!;
-    const sid = s.id || `res-${i}`;
-    // Spread across the open water left of the crayfish's floor territory.
-    const homeX = Math.min(
-      TERRARIUM_RULES.crayfish.clearMaxX,
-      count === 1 ? 0.40 : 0.16 + (i * 0.44) / Math.max(1, count - 1),
-    );
-    const glyph = RESIDENT_GLYPH[s.agentType!]!;
-    const existing = ctx.residents.find(r => r.id === sid);
-    if (existing) {
-      Object.assign(existing, { glyph, state: s.state, name: s.name || undefined, homeX });
-      next.push(existing);
-    } else {
-      next.push({ id: sid, glyph, x: homeX, y: 0.86, homeX, state: s.state, name: s.name || undefined, phaseOffset: Math.floor(Math.random() * 40) });
-    }
-  }
-  ctx.residents = next;
-}
-
 export function setVoiceAssistantState(ctx: TerrariumContext, state: string): void {
   ctx.voiceAssistantState = state;
 }
 
-// ===== Render Frame =====
-
-function stripAnsiCodes(text: string): string {
-  return text.replace(/\x1b\[[0-9;]*m/g, '');
+interface Mover { c: CreatureBase; key: GlyphKey; }
+function movers(ctx: TerrariumContext): Mover[] {
+  return [
+    ...ctx.octopi.map(c => ({ c, key: 'claudeCode' as GlyphKey })),
+    ...ctx.jellyfish.map(c => ({ c, key: 'codex' as GlyphKey })),
+    ...ctx.opencode.map(c => ({ c, key: 'openCode' as GlyphKey })),
+    ...ctx.residents.map(c => ({ c, key: c.glyph as GlyphKey })),
+  ];
 }
 
-/** Priority for tag placement: needs-you, working, then quiet. */
+const isWorking = (s: string) => s === 'processing';
+const isAwaiting = (s: string) => s.startsWith('awaiting');
+const isOffline = (s: string) => s === 'disconnected';
+
+// ===== Simulation =====
+
+/**
+ * Advance the reef by `dt` seconds. `frame` is kept for callers that count
+ * ticks; only `dt` moves the simulation.
+ */
+export function updateTerrarium(ctx: TerrariumContext, _frame: number, dt = 0.1): void {
+  dt = Math.max(0, Math.min(0.25, dt));
+  ctx.time += dt;
+  const t = ctx.time;
+  const all = movers(ctx);
+
+  // Floor homes: one even spread over the open sand left of the crayfish's
+  // clear line (TERRARIUM_RULES.crayfish.clearMaxX), whatever the species mix.
+  const lo = 0.1, hi = ctx.crayfish.visible ? TERRARIUM_RULES.crayfish.clearMaxX : 0.9;
+  all.forEach(({ c }, i) => { c.homeX = all.length === 1 ? Math.min(hi, 0.34) : lo + (i + 0.5) * (hi - lo) / all.length; });
+
+  for (const { c } of all) {
+    if (c.x < 0) c.x = c.homeX;
+    const phase = c.phaseOffset * 0.37;
+    let tx = c.homeX, ty = 1, k = 2.2, damp = 2.6;
+    if (isWorking(c.state)) {
+      tx = c.homeX + 0.09 * Math.sin(t * 0.33 + phase) + 0.03 * Math.sin(t * 0.9 + phase * 2);
+      ty = 0.3 + 0.1 * Math.sin(t * 0.52 + phase * 1.7);
+      k = 1.4; damp = 1.8;
+    } else if (isAwaiting(c.state)) {
+      tx = c.homeX; ty = 0.46 + 0.02 * Math.sin(t * 1.4 + phase);
+      k = 2.6; damp = 3;
+    }
+    tx = Math.max(0.06, Math.min(0.94, tx));
+    c.vx = ((c.vx ?? 0) + ((tx - c.x) * k - (c.vx ?? 0) * damp) * dt);
+    c.vy = ((c.vy ?? 0) + ((ty - c.y) * k - (c.vy ?? 0) * damp) * dt);
+    c.x += c.vx * dt;
+    c.y = Math.min(1, c.y + c.vy * dt);
+
+    // Idle hop: a short lift off the sand that ends in a puff of silt.
+    const resting = !isWorking(c.state) && !isAwaiting(c.state) && !isOffline(c.state) && c.y > 0.97;
+    if ((c.hop ?? 0) > 0) {
+      c.hop = (c.hop ?? 0) + dt;
+      if (c.hop > 1.1) {
+        c.hop = 0;
+        for (let i = 0; i < 6; i++) ctx.silt.push({ x: c.x + (Math.random() - 0.5) * 0.04, y: SAND_Y - 0.01, vx: (Math.random() - 0.5) * 0.12, vy: -0.05 - Math.random() * 0.08, life: 1.2 + Math.random() });
+      }
+    } else if (resting) {
+      c.nextHop = (c.nextHop ?? 10) - dt;
+      if (c.nextHop <= 0) { c.hop = dt; c.nextHop = 9 + Math.random() * 16; }
+    }
+
+    // Working: a trail of small bubbles from the top of the body.
+    if (isWorking(c.state)) {
+      c.trail = (c.trail ?? 0) - dt;
+      if (c.trail <= 0 && ctx.bubbles.length < MAX_BUBBLES) {
+        ctx.bubbles.push(newBubble(c.x + (Math.random() - 0.5) * 0.02, c.y - 0.12, Math.random() * 0.5));
+        c.trail = 0.35 + Math.random() * 0.4;
+      }
+    }
+  }
+
+  // Keep bodies from stacking: horizontal separation.
+  for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+    const a = all[i]!.c, b = all[j]!.c;
+    const dx = b.x - a.x, dy = b.y - a.y;
+    if (Math.abs(dx) < 0.07 && Math.abs(dy) < 0.25) {
+      const push = (0.07 - Math.abs(dx)) * 1.5 * dt * (dx >= 0 ? 1 : -1);
+      a.x -= push; b.x += push;
+    }
+  }
+
+  // Crayfish: floor at its home, lifted while routing.
+  const cf = ctx.crayfish;
+  const cfTarget = cf.routing ? 0.5 : 1;
+  cf.vy = (cf.vy ?? 0) + ((cfTarget - cf.y) * 1.8 - (cf.vy ?? 0) * 2.4) * dt;
+  cf.y = Math.min(1, cf.y + cf.vy * dt);
+  cf.x = TERRARIUM_RULES.crayfish.homeX + (cf.routing ? 0.02 * Math.sin(t * 0.7) : 0);
+
+  // Bubbles rise, wobble and pop at the surface; the vent keeps a slow supply.
+  for (const b of ctx.bubbles) {
+    b.y -= b.speed * dt;
+    b.x += Math.sin(t * 2.2 + b.wobble) * 0.008 * dt * 3;
+  }
+  ctx.bubbles = ctx.bubbles.filter(b => b.y > 0.05);
+  const ambient = ctx.bubbles.length;
+  if (ambient < 8 || (ambient < 14 && Math.random() < dt * 0.9)) {
+    const vent = Math.random() < 0.6 ? 0.9 : 0.06;
+    ctx.bubbles.push(newBubble(vent + (Math.random() - 0.5) * 0.02, SAND_Y - 0.02));
+  }
+
+  for (const s of ctx.silt) {
+    s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 0.06 * dt; s.vx *= 1 - dt; s.life -= dt;
+  }
+  ctx.silt = ctx.silt.filter(s => s.life > 0 && s.y < SAND_Y);
+
+  // Shoal: boids (cohesion, separation, alignment) around a wandering centre,
+  // drawn toward whichever agent is working and away from every body.
+  const attract = all.find(m => isWorking(m.c.state))?.c ?? (cf.visible && cf.routing ? cf : undefined);
+  const aspect = ctx.aspect;
+  for (let si = 0; si < ctx.schools.length; si++) {
+    const school = ctx.schools[si]!;
+    school.centerX = 0.5 + 0.34 * Math.sin(t * 0.07 * (1 + si * 0.5) + si * 2);
+    school.centerY = 0.32 + 0.16 * Math.cos(t * 0.11 * (0.8 + si * 0.4) + si);
+    let tx = school.centerX, ty = school.centerY;
+    if (attract) { tx = tx * 0.6 + attract.x * 0.4; ty = ty * 0.6 + (attract.y - 0.12) * 0.4; }
+    let avx = 0, avy = 0;
+    for (const f of school.fish) { avx += f.vx; avy += f.vy; }
+    avx /= school.fish.length; avy /= school.fish.length;
+    for (const f of school.fish) {
+      let ax = (tx - f.x) * 0.25 + (avx - f.vx) * 0.6;
+      let ay = (ty - f.y) * 0.25 + (avy - f.vy) * 0.6;
+      for (const o of school.fish) {
+        if (o === f) continue;
+        const sx = (f.x - o.x) * aspect, sy = f.y - o.y;
+        const d = Math.hypot(sx, sy);
+        if (d > 0 && d < 0.16) { ax += (sx / d) * 0.5 * (1 - d / 0.16) / aspect; ay += (sy / d) * 0.5 * (1 - d / 0.16); }
+      }
+      for (const { c } of all) {
+        const sx = (f.x - c.x) * aspect, sy = f.y - (Math.min(c.y, 1) - 0.1);
+        const d = Math.hypot(sx, sy);
+        if (d > 0 && d < 0.22) { ax += (sx / d) * 0.6 / aspect; ay += (sy / d) * 0.6; }
+      }
+      f.vx += ax * dt; f.vy += ay * dt;
+      const sp = Math.hypot(f.vx * aspect, f.vy);
+      const max = 0.32, min = 0.08;
+      if (sp > max) { f.vx *= max / sp; f.vy *= max / sp; }
+      if (sp < min && sp > 0) { f.vx *= min / sp; f.vy *= min / sp; }
+      f.x += f.vx * dt / aspect * 0.6; f.y += f.vy * dt * 0.6;
+      if (f.x > 0.96) { f.x = 0.96; f.vx = -Math.abs(f.vx); }
+      if (f.x < 0.04) { f.x = 0.04; f.vx = Math.abs(f.vx); }
+      if (f.y > 0.72) { f.y = 0.72; f.vy = -Math.abs(f.vy); }
+      if (f.y < 0.12) { f.y = 0.12; f.vy = Math.abs(f.vy); }
+    }
+  }
+}
+
+// ===== Rendering =====
+
+function hash(n: number): number {
+  const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+  return s - Math.floor(s);
+}
+
+interface Env { W: number; H: number; sandTop: Int16Array; }
+
+function sandLine(W: number, H: number): Int16Array {
+  const top = new Int16Array(W);
+  const base = H * SAND_Y;
+  for (let x = 0; x < W; x++) {
+    top[x] = Math.round(base + Math.sin(x * 0.045 + 1.3) * H * 0.025 + Math.sin(x * 0.13) * 0.6);
+  }
+  return top;
+}
+
+function drawWater(cv: ReefCanvas, env: Env, t: number): void {
+  const { W, H } = env;
+  for (let x = 0; x < W; x++) {
+    const surf = 1 + Math.round(Math.sin(x * 0.3 + t * 1.7) * 0.55 + Math.sin(x * 0.11 - t * 0.9) * 0.45);
+    for (let y = 0; y < H; y++) {
+      const d = y / H;
+      let c: RGB = d < 0.45 ? mix(P.shallow, P.mid, d / 0.45) : mix(P.mid, P.deep, Math.min(1, (d - 0.45) / 0.55));
+      if (y < surf) c = mix(P.surface, P.shallow, y / Math.max(1, surf));
+      cv.set(x, y, c);
+      if (y === surf) {
+        const sparkle = Math.sin(x * 0.9 + t * 3.1) * Math.sin(x * 0.23 - t * 1.3);
+        cv.blend(x, y, P.foam, 0.28 + Math.max(0, sparkle) * 0.45);
+      }
+    }
+  }
+  // Light shafts: three slanted bands drifting slowly, fading with depth.
+  t = Math.floor(t * 2) / 2;
+  for (let k = 0; k < 3; k++) {
+    const center = W * (0.2 + 0.3 * k) + Math.sin(t * 0.13 + k * 2.1) * W * 0.08;
+    const width = Math.max(3, W * (0.04 + 0.02 * Math.sin(t * 0.21 + k)));
+    const strength = 0.32 + 0.14 * Math.sin(t * 0.37 + k * 1.7);
+    for (let y = 0; y < H; y++) {
+      const fade = Math.pow(1 - y / H, 1.6) * strength;
+      const cx = center + y * 0.55;
+      for (let x = Math.floor(cx - width); x <= Math.ceil(cx + width); x++) {
+        const u = 1 - Math.abs(x - cx) / width;
+        if (u > 0) cv.add(x, y, P.shaft, u * u * fade);
+      }
+    }
+  }
+}
+
+function drawRidge(cv: ReefCanvas, env: Env): void {
+  const { W, H, sandTop } = env;
+  for (let x = 0; x < W; x++) {
+    const h = H * (0.1 + 0.07 * Math.sin(x * 0.05 + 2) + 0.05 * Math.sin(x * 0.017 + 4) + 0.02 * Math.sin(x * 0.21));
+    const top = Math.round(sandTop[x]! - h);
+    for (let y = Math.max(0, top); y < sandTop[x]!; y++) cv.blend(x, y, P.rockFar, 0.7);
+  }
+}
+
+function drawSand(cv: ReefCanvas, env: Env, t: number): void {
+  const { W, H, sandTop } = env;
+  for (let x = 0; x < W; x++) {
+    const top = sandTop[x]!;
+    const crest = sandTop[x]! < (sandTop[x - 1] ?? top) || (sandTop[x]! < (sandTop[x + 1] ?? top));
+    for (let y = top; y < H; y++) {
+      const depth = (y - top) / Math.max(1, H - top);
+      const grain = hash(x * 7.3 + y * 13.1) * 0.16 - 0.08;
+      let c = mix(P.sand, P.sandDark, Math.min(1, depth * 0.9 + grain + 0.1));
+      if (y === top) c = crest ? P.sandLit : mix(P.sand, P.sandLit, 0.35);
+      cv.set(x, y, c);
+      // Caustics: interfering ripples of light on the top of the seabed.
+      if (y <= top + 1) {
+        const v = Math.sin(x * 0.42 + t * 1.3) + Math.sin(x * 0.17 - t * 0.8 + y) + Math.sin((x + y * 3) * 0.29 + t * 1.9);
+        if (v > 1.5) cv.add(x, y, P.caustic, (v - 1.5) * 0.9);
+      }
+    }
+  }
+  // A rock on the sand, lit from above.
+  const rx = Math.round(W * 0.9), rw = Math.max(3, Math.round(W * 0.05)), rh = Math.max(2, Math.round(H * 0.1));
+  for (let dx = -rw; dx <= rw; dx++) {
+    const x = rx + dx;
+    if (x < 0 || x >= W) continue;
+    const h = Math.round(rh * Math.sqrt(Math.max(0, 1 - (dx / rw) ** 2)));
+    const base = sandTop[x]!;
+    for (let y = base - h; y <= base; y++) cv.set(x, y, y === base - h ? P.rockLit : mix(P.rock, P.rockFar, (y - (base - h)) / Math.max(1, h) * 0.5));
+  }
+}
+
+function drawKelp(cv: ReefCanvas, env: Env, t: number, bodies: Array<{ x: number; y: number }>): void {
+  const { W, H, sandTop } = env;
+  const strands = [0.025, 0.055, 0.075, 0.955, 0.975];
+  strands.forEach((fx, k) => {
+    const rootX = Math.round(fx * W);
+    if (rootX < 0 || rootX >= W) return;
+    const len = Math.round(H * (0.42 + 0.22 * hash(k + 3)));
+    let x = rootX, y = sandTop[rootX]!;
+    let angle = 0;
+    for (let i = 0; i < len; i++) {
+      const along = i / len;
+      angle = Math.sin(t * 0.8 + k * 1.3 - i * 0.18) * 0.5 * along;
+      for (const b of bodies) {
+        const dx = x - b.x, dy = y - b.y;
+        if (Math.abs(dx) < 6 && Math.abs(dy) < 6) angle += Math.sign(dx || 1) * 0.35 * (1 - Math.abs(dx) / 6);
+      }
+      x += Math.sin(angle);
+      y -= Math.cos(angle) * 0.9;
+      const c = mix(P.kelpDark, i % 4 < 2 ? P.kelp : P.kelpLit, along * 0.9);
+      cv.set(x, y, c);
+      if (i % 3 === 1 && i > 1) cv.set(x + (i % 6 === 1 ? 1 : -1), y, mix(c, P.kelpLit, 0.25));
+    }
+  });
+}
+
+function drawAnemone(cv: ReefCanvas, env: Env, t: number): void {
+  const { W, H, sandTop } = env;
+  const cx = Math.round(W * 0.15);
+  if (cx >= W) return;
+  const base = sandTop[cx]!;
+  const len = Math.max(2, Math.round(H * 0.18));
+  for (let k = -4; k <= 4; k++) {
+    let x = cx + k * 0.9, y = base;
+    for (let i = 0; i < len; i++) {
+      const a = k * 0.16 + Math.sin(t * 1.1 + k * 0.7 - i * 0.5) * 0.35 * (i / len);
+      x += Math.sin(a) * 0.9; y -= Math.cos(a) * 0.9;
+      cv.set(x, y, mix(P.anemone, P.anemoneTip, i / len));
+    }
+  }
+  for (let dx = -2; dx <= 2; dx++) cv.set(cx + dx, base, mix(P.anemone, P.sandDark, 0.4));
+}
+
+function drawShoal(cv: ReefCanvas, ctx: TerrariumContext, env: Env, t: number): void {
+  const { W, H } = env;
+  for (const school of ctx.schools) for (const f of school.fish) {
+    const x = Math.round(f.x * W), y = Math.round(f.y * H);
+    const dir = f.vx >= 0 ? 1 : -1;
+    const tail = Math.sin(t * 9 + f.phase) > 0 ? 0 : 1;
+    // A neon tetra in four pixels: silver head, neon stripe, red tail-root,
+    // and a tail that flicks between the two pixel rows.
+    cv.set(x + dir, y, P.tetraSilver);
+    cv.set(x, y, P.tetraNeon);
+    cv.set(x - dir, y, P.tetraNeon);
+    cv.set(x - 2 * dir, y, P.tetraRed);
+    cv.blend(x - 3 * dir, y + tail, P.tetraRed, 0.55);
+  }
+}
+
+function drawParticles(cv: ReefCanvas, ctx: TerrariumContext, env: Env, t: number, slow: number): void {
+  const { W, H } = env;
+  // Marine snow: stateless drifting specks.
+  const n = Math.round((W * H) / 260);
+  for (let i = 0; i < n; i++) {
+    const x = ((hash(i) + slow * 0.004 * (0.5 + hash(i + 9))) % 1) * W;
+    const y = ((hash(i + 3) + slow * 0.012 * (0.4 + hash(i + 5))) % 1) * H * SAND_Y;
+    cv.glyphPx(x, y, { ch: '·', rgb: mix(P.snow, P.deep, 0.3 + hash(i + 1) * 0.4), z: 1 });
+  }
+  for (const s of ctx.silt) {
+    cv.glyphPx(s.x * W, s.y * H, { ch: s.life > 0.8 ? '∙' : '·', rgb: mix(P.sandLit, P.deep, 1 - Math.min(1, s.life)), z: 2 });
+  }
+  for (const b of ctx.bubbles) {
+    cv.glyphPx(b.x * W, b.y * H, { ch: b.char, rgb: mix(P.bubble, P.foam, b.size / 3), z: 3 });
+  }
+}
+
+interface Placed { cx: number; cy: number; top: number; bottom: number; left: number; right: number; side: number; }
+
+function drawGlow(cv: ReefCanvas, cx: number, cy: number, r: number, c: RGB, k: number): void {
+  for (let y = Math.floor(cy - r); y <= Math.ceil(cy + r); y++) for (let x = Math.floor(cx - r * 1.2); x <= Math.ceil(cx + r * 1.2); x++) {
+    const d = Math.hypot((x - cx) / 1.2, y - cy) / r;
+    if (d < 1) cv.add(x, y, c, (1 - d) * (1 - d) * k);
+  }
+}
+
+function drawCreature(
+  cv: ReefCanvas, env: Env, key: GlyphKey, side: number, nx: number, ny: number, lift: number,
+  look: { dim?: number; grey?: number; glow?: RGB; glowK?: number; halo?: RGB; haloK?: number },
+): Placed {
+  const { W, H, sandTop } = env;
+  const cx = nx * W;
+  const col = Math.max(0, Math.min(W - 1, Math.round(cx)));
+  const floor = sandTop[col]! + Math.round(side * 0.12);
+  let bottom = Math.min(ny * H + side / 2, floor);
+  bottom -= lift;
+  const top = Math.round(bottom - side);
+  const left = Math.round(cx - side / 2);
+  const cy = top + side / 2;
+
+  // Shadow on the sand: darker and tighter the closer the body is.
+  const alt = Math.max(0, (floor - (top + side)) / H);
+  const sw = side * (0.55 + alt * 1.2), sk = 0.5 * Math.max(0, 1 - alt * 3);
+  for (let x = Math.floor(cx - sw); x <= Math.ceil(cx + sw); x++) {
+    if (x < 0 || x >= W) continue;
+    const u = 1 - Math.abs(x - cx) / sw;
+    if (u <= 0) continue;
+    for (let y = sandTop[x]!; y <= sandTop[x]! + 1; y++) cv.blend(x, y, [0, 0, 0], u * sk);
+  }
+  if (look.glow) drawGlow(cv, cx, cy, side * 1.1, look.glow, look.glowK ?? 0.4);
+  if (look.halo) drawGlow(cv, cx, cy, side * 0.95, look.halo, look.haloK ?? 0.4);
+
+  const sprite = pixelSprite(key, side);
+  for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
+    const p = sprite[y]![x];
+    if (!p) continue;
+    let c: RGB = [p.rgb[0]!, p.rgb[1]!, p.rgb[2]!];
+    if (look.grey) c = desaturate(c, look.grey);
+    if (look.dim) c = scale(c, 1 - look.dim);
+    cv.blend(left + x, top + y, c, Math.min(1, p.alpha * 1.15), true);
+  }
+  return { cx, cy, top, bottom: top + side - 1, left, right: left + side - 1, side };
+}
+
+interface Label { text: string; at: Placed; tone: RGB; dot: string; rank: number; }
+
+function placeLabel(cv: ReefCanvas, l: Label): void {
+  const name = l.text.length > 14 ? l.text.slice(0, 13) + '…' : l.text;
+  const text = `${l.dot} ${name}`;
+  const startCol = Math.round(l.at.cx - text.length / 2);
+  const rows = [Math.floor(l.at.top / 2) - 1, Math.floor(l.at.bottom / 2) + 1];
+  for (const row of rows) {
+    if (row < 0 || row >= cv.rows) continue;
+    const s = Math.max(0, Math.min(cv.width - text.length, startCol));
+    let ok = true;
+    for (let i = 0; i < text.length; i++) {
+      const g = cv.glyphAt(s + i, row);
+      if (cv.cellHasBody(s + i, row) || (g && g.z >= 10)) { ok = false; break; }
+    }
+    if (!ok) continue;
+    for (let i = 0; i < text.length; i++) {
+      const under = mix(cv.get(s + i, row * 2), cv.get(s + i, row * 2 + 1), 0.5);
+      cv.glyph(s + i, row, {
+        ch: text[i]!, rgb: i === 0 ? l.tone : P.tagText, bold: i === 0, bg: mix(under, P.tagBg, 0.7), z: 10,
+      });
+    }
+    return;
+  }
+}
+
+/** Tag priority: needs-you, working, then quiet (DESIGN.md §6.4). */
 function labelRank(state: string): number {
-  return state.startsWith('awaiting') ? 0 : state === 'processing' ? 1 : 2;
+  return isAwaiting(state) ? 0 : isWorking(state) ? 1 : 2;
 }
 
-function placeLabel(
-  chars: string[], charColors: string[], charBackgrounds: string[], taken: boolean[],
-  text: string, centerX: number, color: string,
-): void {
-  const plain = stripAnsiCodes(text);
-  const startX = centerX - Math.floor(plain.length / 2);
-  for (let i = 0; i < plain.length; i++) {
-    const px = startX + i;
-    if (px < 0 || px >= chars.length || taken[px]) return;
-    // A creature cell (half-block body) is never covered by a tag.
-    if (chars[px] === '\u2580' || chars[px] === '\u2584' || charBackgrounds[px]) return;
-  }
-  for (let i = 0; i < plain.length; i++) {
-    const px = startX + i;
-    chars[px] = plain[i]!;
-    charColors[px] = color;
-    taken[px] = true;
-  }
+function tone(state: string): { rgb: RGB; dot: string } {
+  if (isAwaiting(state)) return { rgb: P.attn, dot: '◆' };
+  if (isWorking(state)) return { rgb: P.cyan, dot: '●' };
+  if (isOffline(state)) return { rgb: hexRGB(UI.idleDark), dot: '○' };
+  return { rgb: hexRGB(UI.idle), dot: '○' };
 }
 
-export function renderTerrariumFrame(
-  ctx: TerrariumContext, width: number, height: number, frame: number,
-): string[] {
-  if (height < 3 || width < 20) return [];
-  const scale = getSpriteScale(width, height);
-  const scaleFactor = scale === 'xlarge' ? 3 : scale === 'large' ? 2 : 1;
-  const lines: string[] = [];
-  const octopusSprites = ctx.octopi.map(o => renderOctopus(o, frame, scale));
-  const codexSprites = ctx.jellyfish.map(o => renderJellyfish(o, frame, scale));
-  const openCodeSprites = ctx.opencode.map(o => renderOpenCode(o, frame, scale));
-  const residentSprites = ctx.residents.map(r => canonicalTerminalSprite(r.glyph, scale, r.state === 'disconnected' ? DIM : ''));
-  const clawSprite = renderCrayfish(ctx.crayfish, frame, scale);
-  const sandRow = height - 2; // sand starts at this row
+function creatureSide(W: number, H: number, count: number): number {
+  const byHeight = Math.round(H * 0.3);
+  const byWidth = Math.floor((W * 0.7) / Math.max(1, count + 1));
+  return Math.max(4, Math.min(16, byHeight, Math.max(4, byWidth)));
+}
 
-  for (let row = 0; row < height; row++) {
-    const t = row / height;
-    const r = Math.floor(10 + t * 20);
-    const g = Math.floor(22 + t * 36);
-    const bv = Math.floor(40 + t * 55);
-    const bgColor = bg(r, g, bv);
-    const chars: string[] = new Array(width).fill(' ');
-    const charColors: string[] = new Array(width).fill('');
-    const charBackgrounds: string[] = new Array(width).fill('');
-    // Name tags are collected and drawn after every creature (DESIGN.md §6.4:
-    // one post-creature pass, priority order, a tag never hides a body).
-    const labels: Array<{ text: string; x: number; color: string; rank: number }> = [];
-    const placeCell = (px: number, cell: TerminalCell, color: string) => {
-      if (px < 0 || px >= width || (!cell.top && !cell.bottom)) return;
-      const paint = (p: TerminalPixel) => p.rgb.map((c, i) => Math.round(c * p.alpha + [r, g, bv][i] * (1 - p.alpha)));
-      const upper = cell.top ? paint(cell.top) : null, lower = cell.bottom ? paint(cell.bottom) : null;
-      const foreground = upper ?? lower!;
-      chars[px] = cell.char;
-      charColors[px] = sgr(22) + (color.includes(DIM) ? DIM : '') + fg(foreground[0], foreground[1], foreground[2]);
-      charBackgrounds[px] = upper && lower ? bg(lower[0], lower[1], lower[2]) : '';
-    };
+export function renderTerrariumFrame(ctx: TerrariumContext, width: number, height: number, _frame = 0): string[] {
+  return renderTerrariumScene(ctx, width, height).lines;
+}
 
-    // Water surface wave (row 0)
-    if (row === 0) {
-      for (let x = 0; x < width; x++) {
-        chars[x] = WAVE_CHARS[(x + frame) % WAVE_CHARS.length];
-        charColors[x] = fg(100, 149, 237);
+export interface TerrariumScene {
+  lines: string[];
+  /** Pixel boxes of every drawn creature (`crayfish` for the gateway). */
+  bodies: Array<{ id: string; top: number; bottom: number; left: number; right: number }>;
+  /** Pixel row of the sand surface per column. */
+  sandTop: ArrayLike<number>;
+  canvas: ReefCanvas | null;
+}
+
+export function renderTerrariumScene(ctx: TerrariumContext, width: number, height: number): TerrariumScene {
+  const bodiesOut: TerrariumScene['bodies'] = [];
+  if (height < 3 || width < 20) return { lines: [], bodies: bodiesOut, sandTop: [], canvas: null };
+  const t = ctx.time;
+  const cv = new ReefCanvas(width, height);
+  const H = cv.height;
+  const env: Env = { W: width, H, sandTop: sandLine(width, H) };
+  ctx.aspect = width / H;
+
+  const all = movers(ctx);
+  const side = creatureSide(width, H, all.length + (ctx.crayfish.visible ? 1 : 0));
+  const bodies = all.map(({ c }) => ({ x: c.x * width, y: Math.min(c.y * H, H * SAND_Y - side / 2) }));
+  if (ctx.crayfish.visible) bodies.push({ x: ctx.crayfish.x * width, y: ctx.crayfish.y * H });
+
+  // Ambient light (surface, shafts, caustics) and plants move slowly; stepping
+  // their clock at 6 Hz looks the same and keeps most water cells unchanged
+  // between frames, which is what the cell differ streams.
+  const slow = Math.floor(t * 6) / 6;
+  drawWater(cv, env, slow);
+  drawRidge(cv, env);
+  drawKelp(cv, env, slow, bodies);
+  drawSand(cv, env, slow);
+  drawAnemone(cv, env, slow);
+  drawShoal(cv, ctx, env, t);
+
+  const labels: Label[] = [];
+  const pulse = 0.5 + 0.5 * Math.sin(t * 3.2);
+
+  // Crayfish first: it sits behind the agents that swim over its territory.
+  if (ctx.crayfish.visible) {
+    const cf = ctx.crayfish;
+    const cside = Math.round(side * 1.3);
+    const beat = (t % 2.5) < 0.18 || ((t % 2.5) > 0.36 && (t % 2.5) < 0.54);
+    const at = drawCreature(cv, env, 'openClaw', cside, cf.x, cf.y, 0, cf.sick
+      ? { grey: 0.6, dim: 0.25 }
+      : { dim: cf.routing || beat ? 0 : 0.18, glow: cf.routing ? hexRGB('#ff4d4d') : undefined, glowK: 0.25 });
+    if (cf.routing) {
+      for (let k = 0; k < 3; k++) {
+        const r = cside * 0.7 + ((t * 7 + k * cside * 0.8) % (cside * 2.4));
+        const fade = 1 - (r - cside * 0.7) / (cside * 2.4);
+        for (let a = 0; a < 28; a++) {
+          const ang = Math.PI + (a / 27) * Math.PI;
+          cv.blend(at.cx + Math.cos(ang) * r * 1.3, at.cy + Math.sin(ang) * r * 0.75, [255, 110, 110], fade * 0.55);
+        }
+      }
+      for (let d = 0; d < 4; d++) {
+        const ang = (d / 4) * Math.PI * 2 + t * 1.8;
+        cv.glyphPx(at.cx + Math.cos(ang) * cside * 1.4, at.cy + Math.sin(ang) * cside * 0.7, { ch: '✦', rgb: P.tetraNeon, z: 5 });
       }
     }
-
-    // Sand/gravel bottom (last 2 rows)
-    if (row >= sandRow) {
-      for (let x = 0; x < width; x++) {
-        const sandChars = row === height - 1 ? '░▒░░░░▒▒░░' : '░░░░▒░░░░░';
-        chars[x] = sandChars[(x * 7 + 3) % sandChars.length];
-        charColors[x] = colors.sand;
-      }
-    }
-
-    // Seaweed
-    if (row >= height - 5 && row < sandRow) {
-      const positions = [0.04, 0.10, 0.18, 0.85, 0.92, 0.97];
-      for (const pos of positions) {
-        const sx = Math.floor(pos * width);
-        if (sx >= 0 && sx < width) {
-          const depth = sandRow - row;
-          if (depth <= 1) chars[sx] = '\u2502';
-          else chars[sx] = Math.sin(frame * 0.05 + pos * 15) > 0 ? '\u2571' : '\u2572';
-          charColors[sx] = colors.seaweed;
-        }
-      }
-    }
-
-    // Bubbles
-    for (const b of ctx.bubbles) {
-      const bx = Math.floor(b.x * width);
-      const by = Math.floor(b.y * height);
-      if (by === row && bx >= 0 && bx < width) {
-        chars[bx] = b.char;
-        charColors[bx] = colors.bubble;
-      }
-    }
-
-    // Fish (scale-aware: small=3, large=5, xlarge=7 chars)
-    for (const school of ctx.schools) {
-      for (const f of school.fish) {
-        const fx = Math.floor(f.x * width);
-        const fy = Math.floor(f.y * height);
-        const fishStrs = scale === 'xlarge'
-          ? (f.vx > 0 ? '>>><>>>' : '<<<><<<')
-          : scale === 'large'
-          ? (f.vx > 0 ? '>><>>' : '<<><>')
-          : (f.vx > 0 ? '><>' : '<><');
-        const fishLen = fishStrs.length;
-        const midIdx = Math.floor(fishLen / 2);
-        if (fy === row && fx >= 1 && fx < width - fishLen + 1) {
-          for (let c = 0; c < fishLen; c++) {
-            if (fx + c < width) {
-              chars[fx + c] = fishStrs[c];
-              charColors[fx + c] = c === midIdx ? colors.tetraStripe : colors.tetraNeon;
-            }
-          }
-        }
-      }
-    }
-
-    // Octopi (scale-aware braille)
-    for (const [index, oct] of ctx.octopi.entries()) {
-      const { braille, color, cells } = octopusSprites[index];
-      const octHalfW = Math.floor(braille[0]?.length / 2) || 3;
-      const ox = Math.floor(oct.x * width) - octHalfW;
-      const oy = Math.floor(oct.y * height) - Math.floor(braille.length / 2);
-      for (let br = 0; br < braille.length; br++) {
-        if (oy + br === row) {
-          for (let bc = 0; bc < braille[br].length; bc++) {
-            const px = ox + bc;
-            if (px >= 0 && px < width) {
-              placeCell(px, cells[br][bc], color);
-            }
-          }
-        }
-      }
-      // Name tag — directly above braille sprite
-      if (oct.name && oy - 1 === row) {
-        const name = oct.name.length > 12 ? oct.name.slice(0, 11) + '\u2026' : oct.name;
-        labels.push({ text: name, x: Math.floor(oct.x * width), color: fg(180, 180, 180), rank: labelRank(oct.state) });
-      }
-      // "?" bubble — below sprite (not on name tag row, to avoid overlap)
-      if (oct.state.startsWith('awaiting') && oy + braille.length === row) {
-        const qx = Math.floor(oct.x * width) + octHalfW + 1;
-        if (qx >= 0 && qx < width) { chars[qx] = '!'; charColors[qx] = BOLD + ATTN_BADGE; }
-      }
-      // Voice assistant indicator — above active octopus (first octopus or processing one)
-      if (ctx.voiceAssistantState !== 'disabled' && ctx.voiceAssistantState !== 'idle') {
-        const isVoiceTarget = ctx.octopi.length <= 1 || oct === ctx.octopi.find(o => o.state === 'processing') || oct === ctx.octopi[0];
-        if (isVoiceTarget) {
-          if (ctx.voiceAssistantState === 'listening') {
-            // Musical note above octopus
-            if (oy - 1 === row) {
-              const mX = Math.floor(oct.x * width) + octHalfW + 2;
-              if (mX >= 0 && mX < width) { chars[mX] = '\u266A'; charColors[mX] = fg(0, 220, 220); }
-            }
-            // Expanding listening circles (radio wave visualization)
-            for (let ring = 0; ring < 2; ring++) {
-              const ringPhase = (frame * 0.15 + ring * 2.5) % 5;
-              const radius = (1.5 + ringPhase) * scaleFactor * 0.6;
-              for (let p = 0; p < 6; p++) {
-                const angle = (p / 6) * Math.PI * 2;
-                const px = Math.floor(oct.x * width + Math.cos(angle) * radius);
-                const py = Math.floor(oct.y * height + Math.sin(angle) * radius * 0.5);
-                if (py === row && px >= 0 && px < width && chars[px] === ' ') {
-                  chars[px] = '\u00B7'; charColors[px] = fg(0, 200, 200);
-                }
-              }
-            }
-          } else if (ctx.voiceAssistantState === 'processing') {
-            // Animated "..." dots above octopus
-            if (oy - 1 === row) {
-              const dotCount = (Math.floor(frame / 5) % 3) + 1;
-              const dots = '.'.repeat(dotCount);
-              const dX = Math.floor(oct.x * width) + octHalfW + 2;
-              for (let d = 0; d < dots.length; d++) {
-                const px = dX + d;
-                if (px >= 0 && px < width) { chars[px] = '.'; charColors[px] = fg(220, 180, 50); }
-              }
-            }
-          } else if (ctx.voiceAssistantState === 'speaking') {
-            // Musical double note above octopus
-            if (oy - 1 === row) {
-              const mX = Math.floor(oct.x * width) + octHalfW + 2;
-              if (mX >= 0 && mX < width) { chars[mX] = '\u266C'; charColors[mX] = fg(50, 220, 50); }
-            }
-            // Wave pattern around octopus
-            for (let w = 0; w < 4; w++) {
-              const wAngle = (w / 4) * Math.PI * 2 + frame * 0.2;
-              const wR = (2.0 + Math.sin(frame * 0.1) * 0.5) * scaleFactor * 0.5;
-              const px = Math.floor(oct.x * width + Math.cos(wAngle) * wR);
-              const py = Math.floor(oct.y * height + Math.sin(wAngle) * wR * 0.5);
-              if (py === row && px >= 0 && px < width && chars[px] === ' ') {
-                chars[px] = '\u223F'; charColors[px] = fg(50, 200, 50);
-              }
-            }
-          }
-        }
-      }
-      // Starburst particles
-      if (oct.state === 'processing') {
-        const burstR = (2 + (frame % 8) * 0.3) * (scaleFactor * 0.75);
-        for (let p = 0; p < 6; p++) {
-          const angle = (p / 6) * Math.PI * 2 + frame * 0.15;
-          const px = Math.floor(oct.x * width + Math.cos(angle) * burstR);
-          const py = Math.floor(oct.y * height + Math.sin(angle) * burstR * 0.5);
-          // Sparks fill open water only — never over a name tag or a body.
-          if (py === row && px >= 0 && px < width && chars[px] === ' ') {
-            chars[px] = '\u2727'; charColors[px] = WORK_SPARK;
-          }
-        }
-      }
-    }
-
-    // Jellyfish (scale-aware braille)
-    for (const [index, jf] of ctx.jellyfish.entries()) {
-      const { braille, color, cells } = codexSprites[index];
-      const jfHalfW = Math.floor(braille[0]?.length / 2) || 3;
-      const jx = Math.floor(jf.x * width) - jfHalfW;
-      const jy = Math.floor(jf.y * height) - Math.floor(braille.length / 2);
-      for (let br = 0; br < braille.length; br++) {
-        if (jy + br === row) {
-          for (let bc = 0; bc < braille[br].length; bc++) {
-            const px = jx + bc;
-            if (px >= 0 && px < width) {
-              placeCell(px, cells[br][bc], color);
-            }
-          }
-        }
-      }
-      // Name tag
-      if (jf.name && jy - 1 === row) {
-        const name = jf.name.length > 12 ? jf.name.slice(0, 11) + '\u2026' : jf.name;
-        labels.push({ text: name, x: Math.floor(jf.x * width), color: fg(180, 180, 180), rank: labelRank(jf.state) });
-      }
-      // "?" bubble when awaiting
-      if (jf.state.startsWith('awaiting') && jy + braille.length === row) {
-        const qx = Math.floor(jf.x * width) + jfHalfW + 1;
-        if (qx >= 0 && qx < width) { chars[qx] = '!'; charColors[qx] = BOLD + ATTN_BADGE; }
-      }
-      // Bioluminescent glow particles when processing
-      if (jf.state === 'processing') {
-        const glowR = (1.5 + Math.sin(frame * 0.1) * 0.5) * (scaleFactor * 0.75);
-        for (let p = 0; p < 4; p++) {
-          const angle = (p / 4) * Math.PI * 2 + frame * 0.08;
-          const px = Math.floor(jf.x * width + Math.cos(angle) * glowR);
-          const py = Math.floor(jf.y * height + Math.sin(angle) * glowR * 0.6);
-          if (py === row && px >= 0 && px < width && chars[px] === ' ') {
-            chars[px] = '\u2022'; // •
-            charColors[px] = colors.jellyfishGlow;
-          }
-        }
-      }
-    }
-
-    // OpenCode (single-color hollow vertical ring)
-    for (const [index, oc] of ctx.opencode.entries()) {
-      const { lines, color, cells } = openCodeSprites[index];
-      const ocHalfW = Math.floor((lines[0]?.replace(/\x1b\[[^m]*m/g, '').length ?? 5) / 2);
-      const ox = Math.floor(oc.x * width) - ocHalfW;
-      const oy = Math.floor(oc.y * height) - Math.floor(lines.length / 2);
-      for (let lr = 0; lr < lines.length; lr++) {
-        if (oy + lr === row) {
-          const stripped = lines[lr].replace(/\x1b\[[^m]*m/g, '');
-          for (let ci = 0; ci < stripped.length; ci++) {
-            const px = ox + ci;
-            if (px >= 0 && px < width) {
-              placeCell(px, cells[lr][ci], color);
-            }
-          }
-        }
-      }
-      if (oc.name && oy - 1 === row) {
-        const name = oc.name.length > 12 ? oc.name.slice(0, 11) + '\u2026' : oc.name;
-        labels.push({ text: name, x: Math.floor(oc.x * width), color: fg(180, 180, 180), rank: labelRank(oc.state) });
-      }
-      if (oc.state.startsWith('awaiting') && oy + lines.length === row) {
-        const qx = Math.floor(oc.x * width) + ocHalfW + 1;
-        if (qx >= 0 && qx < width) { chars[qx] = '!'; charColors[qx] = BOLD + ATTN_BADGE; }
-      }
-    }
-
-    // Mark residents (Antigravity, Kiro, Hermes)
-    for (const [index, res] of ctx.residents.entries()) {
-      const { braille, color, cells } = residentSprites[index]!;
-      const halfW = Math.floor((braille[0]?.length ?? 5) / 2);
-      const rx = Math.floor(res.x * width) - halfW;
-      const ry = Math.floor(res.y * height) - Math.floor(braille.length / 2);
-      for (let br = 0; br < braille.length; br++) {
-        if (ry + br !== row) continue;
-        for (let bc = 0; bc < braille[br]!.length; bc++) {
-          const px = rx + bc;
-          if (px >= 0 && px < width) placeCell(px, cells[br]![bc]!, color);
-        }
-      }
-      if (res.name && ry - 1 === row) {
-        const name = res.name.length > 12 ? res.name.slice(0, 11) + '\u2026' : res.name;
-        labels.push({ text: name, x: Math.floor(res.x * width), color: fg(180, 180, 180), rank: labelRank(res.state) });
-      }
-      if (res.state.startsWith('awaiting') && ry + braille.length === row) {
-        const qx = Math.floor(res.x * width) + halfW + 1;
-        if (qx >= 0 && qx < width) { chars[qx] = '!'; charColors[qx] = BOLD + ATTN_BADGE; }
-      }
-      if (res.state === 'processing') {
-        const r = (1.6 + (frame % 10) * 0.2) * (scaleFactor * 0.75);
-        for (let p = 0; p < 4; p++) {
-          const angle = (p / 4) * Math.PI * 2 + frame * 0.12;
-          const px = Math.floor(res.x * width + Math.cos(angle) * r);
-          const py = Math.floor(res.y * height + Math.sin(angle) * r * 0.5);
-          if (py === row && px >= 0 && px < width && chars[px] === ' ') { chars[px] = '\u2727'; charColors[px] = WORK_SPARK; }
-        }
-      }
-    }
-
-    // Crayfish (scale-aware braille)
-    if (ctx.crayfish.visible) {
-      const { braille, color, cells } = clawSprite;
-      const cfHalfW = Math.floor(braille[0]?.length / 2) || 4;
-      const cx = Math.floor(ctx.crayfish.x * width) - cfHalfW;
-      const cy = Math.floor(ctx.crayfish.y * height) - Math.floor(braille.length / 2);
-      for (let br = 0; br < braille.length; br++) {
-        if (cy + br === row) {
-          for (let bc = 0; bc < braille[br].length; bc++) {
-            const px = cx + bc;
-            if (px >= 0 && px < width) {
-              placeCell(px, cells[br][bc], color);
-            }
-          }
-        }
-      }
-      // Crayfish name tag — directly above braille sprite
-      const cfBaseName = ctx.crayfish.name || 'OpenClaw';
-      const cfName = ctx.crayfish.sick ? `\u26A0 ${cfBaseName}` : cfBaseName;
-      const cfNameColor = ctx.crayfish.sick ? fg(200, 120, 120) : fg(180, 180, 180);
-      if (cy - 1 === row) {
-        labels.push({ text: cfName, x: Math.floor(ctx.crayfish.x * width), color: cfNameColor, rank: ctx.crayfish.sick ? 0 : ctx.crayfish.routing ? 1 : 2 });
-      }
-
-      // Signal wave rings + orbiting dots when ROUTING
-      if (ctx.crayfish.routing) {
-        const cfCenterX = ctx.crayfish.x * width;
-        const cfCenterY = ctx.crayfish.y * height;
-        const waveScale = scaleFactor * 0.75;
-        const waveChars = ['\u25E6', '\u00B7', '\u2219']; // ◦ · ∙
-
-        // 3 concentric signal wave rings, expanding outward
-        for (let ring = 0; ring < 3; ring++) {
-          const ringPhase = (frame * 0.12 + ring * 2.1) % 6;
-          const radius = (2 + ringPhase) * waveScale;
-          // Semi-circle (upper half — signals radiate upward/outward)
-          for (let p = 0; p < 8; p++) {
-            const angle = (p / 8) * Math.PI + Math.PI; // upper semicircle
-            const px = Math.floor(cfCenterX + Math.cos(angle) * radius);
-            const py = Math.floor(cfCenterY + Math.sin(angle) * radius * 0.5);
-            if (py === row && px >= 0 && px < width && chars[px] === ' ') {
-              chars[px] = waveChars[ring];
-              // Fade opacity with distance
-              const fade = Math.max(0, 1 - ringPhase / 6);
-              const r = Math.floor(255 * fade);
-              const g = Math.floor(107 * fade);
-              const b = Math.floor(107 * fade);
-              charColors[px] = fg(Math.max(r, 60), Math.max(g, 30), Math.max(b, 30));
-            }
-          }
-        }
-
-        // 4 orbiting signal dots (cyan ✦ — contrasts with octopus gold ✧)
-        for (let d = 0; d < 4; d++) {
-          const orbitAngle = (d / 4) * Math.PI * 2 + frame * 0.2;
-          const orbitRx = (3.5 + Math.sin(frame * 0.08) * 0.5) * waveScale;
-          const orbitRy = (1.8 + Math.cos(frame * 0.08) * 0.3) * waveScale;
-          const px = Math.floor(cfCenterX + Math.cos(orbitAngle) * orbitRx);
-          const py = Math.floor(cfCenterY + Math.sin(orbitAngle) * orbitRy);
-          if (py === row && px >= 0 && px < width && chars[px] === ' ') {
-            chars[px] = '\u2726'; // ✦
-            charColors[px] = colors.tetraNeon;
-          }
-        }
-      }
-    }
-
-    // Tags last: most urgent first; a tag yields to bodies and to a tag
-    // already placed, but is drawn over water, fish, bubbles and sparks.
-    labels.sort((a, b) => a.rank - b.rank);
-    const taken = new Array<boolean>(width).fill(false);
-    for (const l of labels) placeLabel(chars, charColors, charBackgrounds, taken, l.text, l.x, l.color);
-
-    // Build line
-    let line = bgColor;
-    for (let x = 0; x < width; x++) {
-      line += (charColors[x] || '') + charBackgrounds[x] + chars[x];
-      if (charBackgrounds[x]) line += bgColor;
-      if (charColors[x].includes(DIM) || charColors[x].includes(BOLD)) line += sgr(22);
-    }
-    line += RESET;
-    lines.push(line);
+    const name = cf.name || 'OpenClaw';
+    bodiesOut.push({ id: 'crayfish', top: at.top, bottom: at.bottom, left: at.left, right: at.right });
+    labels.push({ text: cf.sick ? `⚠ ${name}` : name, at, tone: cf.sick ? P.error : cf.routing ? P.cyan : hexRGB(UI.idle), dot: cf.sick ? '◆' : cf.routing ? '●' : '○', rank: cf.sick ? 0 : cf.routing ? 1 : 2 });
   }
-  return lines;
+
+  // Agents: quiet ones first so the active ones draw on top.
+  const order = [...all].sort((a, b) => labelRank(b.c.state) - labelRank(a.c.state));
+  const voiceOn = ctx.voiceAssistantState !== 'disabled' && ctx.voiceAssistantState !== 'idle';
+  const voiceTarget = ctx.octopi.find(o => isWorking(o.state)) ?? ctx.octopi[0];
+  for (const { c, key } of order) {
+    const working = isWorking(c.state), awaiting = isAwaiting(c.state), offline = isOffline(c.state);
+    const lift = c.hop ? Math.round(Math.sin(Math.PI * Math.min(1, c.hop / 1.1)) * side * 0.6) : 0;
+    const bob = working ? Math.sin(t * 2.4 + c.phaseOffset) * 1.2 : awaiting ? Math.sin(t * 1.6 + c.phaseOffset) * 0.8 : 0;
+    const at = drawCreature(cv, env, key, side, c.x, c.y + bob / H, lift, offline
+      ? { grey: 0.7, dim: 0.45 }
+      : working ? { glow: P.cyan, glowK: 0.32 }
+      : awaiting ? { halo: P.attn, haloK: 0.18 + 0.3 * pulse }
+      : {});
+
+    bodiesOut.push({ id: c.id, top: at.top, bottom: at.bottom, left: at.left, right: at.right });
+    if (working) {
+      // Working spark: a cyan geometric orbit (DESIGN.md §6.4).
+      for (let p = 0; p < 3; p++) {
+        const ang = (p / 3) * Math.PI * 2 + t * 1.6 + c.phaseOffset;
+        cv.glyphPx(at.cx + Math.cos(ang) * side * 0.95, at.cy + Math.sin(ang) * side * 0.55, { ch: p === 0 ? '✦' : '✧', rgb: P.cyan, z: 5 });
+      }
+    }
+    if (awaiting) {
+      const row = Math.floor(at.top / 2);
+      const placed = cv.glyph(Math.round(at.right + 2), row, { ch: '!', rgb: P.attn, bold: true, z: 12 })
+        || cv.glyph(Math.round(at.left - 2), row, { ch: '!', rgb: P.attn, bold: true, z: 12 });
+      if (!placed) cv.glyph(Math.round(at.cx), Math.floor(at.bottom / 2) + 1, { ch: '!', rgb: P.attn, bold: true, z: 12 });
+    }
+    if (voiceOn && c === voiceTarget) drawVoice(cv, ctx.voiceAssistantState, at, t);
+    if (c.name && (cv.rows >= 12 || labelRank(c.state) < 2)) {
+      const tn = tone(c.state);
+      labels.push({ text: c.name, at, tone: tn.rgb, dot: tn.dot, rank: labelRank(c.state) });
+    }
+  }
+
+  drawParticles(cv, ctx, env, t, slow);
+
+  // Tags last, most urgent first; a tag never covers a body or another tag.
+  labels.sort((a, b) => a.rank - b.rank);
+  for (const l of labels) placeLabel(cv, l);
+
+  return { lines: cv.toLines(terminalCaps.trueColor), bodies: bodiesOut, sandTop: env.sandTop, canvas: cv };
+}
+
+function drawVoice(cv: ReefCanvas, state: string, at: Placed, t: number): void {
+  const row = Math.floor(at.top / 2) - 1;
+  const col = Math.round(at.right + 2);
+  if (state === 'listening') {
+    for (let k = 0; k < 2; k++) {
+      const r = at.side * 0.7 + ((t * 5 + k * at.side) % (at.side * 2));
+      for (let a = 0; a < 24; a++) {
+        const ang = (a / 24) * Math.PI * 2;
+        cv.blend(at.cx + Math.cos(ang) * r * 1.3, at.cy + Math.sin(ang) * r * 0.7, P.voiceListen, 0.35 * (1 - (r - at.side * 0.7) / (at.side * 2)));
+      }
+    }
+    cv.glyph(col, row, { ch: '♪', rgb: P.voiceListen, z: 6 });
+  } else if (state === 'processing') {
+    const n = (Math.floor(t * 3) % 3) + 1;
+    for (let i = 0; i < n; i++) cv.glyph(col + i, row, { ch: '.', rgb: P.voiceThink, z: 6 });
+  } else if (state === 'speaking') {
+    cv.glyph(col, row - (Math.floor(t * 2) % 2), { ch: '♫', rgb: P.voiceSpeak, z: 6 });
+    for (let w = 0; w < 4; w++) {
+      const ang = (w / 4) * Math.PI * 2 + t * 2;
+      cv.glyphPx(at.cx + Math.cos(ang) * at.side * 1.1, at.cy + Math.sin(ang) * at.side * 0.6, { ch: '∿', rgb: P.voiceSpeak, z: 6 });
+    }
+  }
 }

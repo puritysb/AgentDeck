@@ -14,8 +14,9 @@ import type { TimelineEntry } from '@agentdeck/shared';
 import { listActive, findDaemonPort, findDaemonPortAsync, DAEMON_DEFAULT_PORT } from '../session-registry.js';
 import { Screen } from './screen.js';
 import {
-  renderDashboard, aquariumSize, defaultView, followTarget, type ViewState, type ViewTab,
+  renderDashboard, renderDashboardRows, aquariumSize, defaultView, followTarget, type ViewState, type ViewTab,
 } from './renderer.js';
+import { FrameDiff } from './frame-diff.js';
 import { buildRoster, buildTimelineRows } from './model.js';
 import {
   initTerrarium, updateTerrarium, setOctopi, setJellyfish, setOpenCode, setCrayfish,
@@ -83,6 +84,16 @@ export function applyStateUpdate(state: DashboardState, e: StateUpdateEvent): vo
 
 // ===== Dashboard =====
 
+/**
+ * Animation rate. 20 fps locally; 10 over SSH, where every frame crosses the
+ * network. `AGENTDECK_TUI_FPS` (1–60) overrides both.
+ */
+export function tuiFps(env: NodeJS.ProcessEnv = process.env): number {
+  const forced = Number(env.AGENTDECK_TUI_FPS);
+  if (Number.isFinite(forced) && forced >= 1) return Math.min(60, Math.round(forced));
+  return env.SSH_CONNECTION || env.SSH_TTY ? 10 : 20;
+}
+
 export async function startDashboard(opts: DashboardOptions): Promise<void> {
   // Check TTY
   if (!process.stdout.isTTY) {
@@ -148,13 +159,13 @@ export async function startDashboard(opts: DashboardOptions): Promise<void> {
   let ws: WebSocket | null = null;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let terrariumTimer: ReturnType<typeof setInterval> | null = null;
-  let renderTimer: ReturnType<typeof setInterval> | null = null;
 
   // Screen
   const screen = new Screen({
-    onResize: () => render(),
+    onResize: () => { diff.invalidate(); screen.write('\x1b[2J'); render(); },
     onKey: handleKey,
   });
+  const diff = new FrameDiff();
 
   function render(): void {
     const { cols, rows } = screen;
@@ -193,15 +204,21 @@ export async function startDashboard(opts: DashboardOptions): Promise<void> {
     setCrayfish(terrCtx, state.gatewayAvailable || !!ocSibling, state.crayfishRouting, ocSibling?.projectName, state.gatewayHasError);
 
     // Render terrarium at the size the layout reserves for it.
-    const aq = aquariumSize(cols, rows);
+    const aq = aquariumSize(cols, rows, view.reef);
     let terrLines: string[] = [];
     if (aq) {
       setVoiceAssistantState(terrCtx, state.voiceAssistantState);
       terrLines = renderTerrariumFrame(terrCtx, aq.width, aq.height, frame);
     }
 
-    const output = renderDashboard(state, cols, rows, terrLines, frame, scrollOffset, view);
-    screen.write(output);
+    if (state.helpVisible || cols < 40 || rows < 10) {
+      // Full-screen overlays are positioned writes; repaint them whole.
+      diff.invalidate();
+      screen.write(renderDashboard(state, cols, rows, terrLines, frame, scrollOffset, view));
+      return;
+    }
+    const out = diff.render(renderDashboardRows(state, cols, rows, terrLines, frame, scrollOffset, view), cols);
+    if (out) screen.write(out);
   }
 
   const TABS: ViewTab[] = ['sessions', 'usage', 'activity', 'devices'];
@@ -265,6 +282,9 @@ export async function startDashboard(opts: DashboardOptions): Promise<void> {
         }
         break;
       }
+      case 'z':
+        view.reef = !view.reef;
+        break;
       case 'f':
         view.follow = !view.follow;
         scrollOffset = 0;
@@ -287,7 +307,6 @@ export async function startDashboard(opts: DashboardOptions): Promise<void> {
 
   function shutdown(): void {
     if (terrariumTimer) clearInterval(terrariumTimer);
-    if (renderTimer) clearInterval(renderTimer);
     if (reconnectTimer) clearTimeout(reconnectTimer);
     clearActivityTimer();
     closeSocket();
@@ -539,16 +558,19 @@ export async function startDashboard(opts: DashboardOptions): Promise<void> {
 
   screen.enter();
 
-  // Terrarium animation loop (10fps)
+  // One loop: advance the reef by real elapsed time and draw. Only changed
+  // cells reach the terminal (FrameDiff), so panels that did not change cost
+  // nothing. `frame` stays a 10 Hz tick for the panels' spinner and pulse.
+  const fps = tuiFps();
+  const started = Date.now();
+  let last = started;
   terrariumTimer = setInterval(() => {
-    frame++;
-    updateTerrarium(terrCtx, frame);
-  }, 100);
-
-  // Render loop (4fps for info panels, terrarium updates via frame counter)
-  renderTimer = setInterval(() => {
+    const now = Date.now();
+    updateTerrarium(terrCtx, frame, (now - last) / 1000);
+    last = now;
+    frame = Math.floor((now - started) / 100);
     render();
-  }, 250);
+  }, Math.round(1000 / fps));
 
   // Initial render
   render();

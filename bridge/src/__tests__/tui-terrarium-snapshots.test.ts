@@ -1,5 +1,5 @@
 /**
- * Snapshot tests for TUI terrarium braille rendering.
+ * Behaviour tests for the TUI reef (terrarium) renderer.
  * Tests the exported API functions: initTerrarium, setOctopi, setCrayfish,
  * setJellyfish, updateTerrarium, renderTerrariumFrame.
  *
@@ -17,6 +17,8 @@ let setOpenCode: TerrariumModule['setOpenCode'];
 let updateTerrarium: TerrariumModule['updateTerrarium'];
 let renderTerrariumFrame: TerrariumModule['renderTerrariumFrame'];
 let canonicalTerminalSprite: TerrariumModule['canonicalTerminalSprite'];
+let renderTerrariumScene: TerrariumModule['renderTerrariumScene'];
+let setResidents: TerrariumModule['setResidents'];
 
 let randomIndex = 0;
 const RANDOM_SEQ = [
@@ -53,6 +55,8 @@ beforeAll(async () => {
   updateTerrarium = terrarium.updateTerrarium;
   renderTerrariumFrame = terrarium.renderTerrariumFrame;
   canonicalTerminalSprite = terrarium.canonicalTerminalSprite;
+  renderTerrariumScene = terrarium.renderTerrariumScene;
+  setResidents = terrarium.setResidents;
 });
 
 beforeEach(() => {
@@ -81,7 +85,7 @@ describe('TUI terrarium snapshots', () => {
     expect(ctx.jellyfish).toHaveLength(0);
     expect(ctx.crayfish.visible).toBe(false);
     expect(ctx.bubbles.length).toBeGreaterThan(0);
-    expect(ctx.schools).toHaveLength(2);
+    expect(ctx.schools.length).toBeGreaterThan(0);
   });
 
   it('setOctopi configures octopus instances', () => {
@@ -131,66 +135,105 @@ describe('TUI terrarium snapshots', () => {
     expect(ctx.jellyfish[0].name).toBe('Codex');
   });
 
-  it('renderTerrariumFrame empty terrarium (small)', () => {
-    const ctx = initTerrarium();
-    updateTerrarium(ctx, 0);
-    const lines = renderTerrariumFrame(ctx, 60, 15, 0);
-    expect(lines).toHaveLength(15);
-    expect(lines).toMatchSnapshot();
-  });
+  const plain = (lines: string[]) => lines.map(l => l.replace(/\x1b\[[0-9;]*m/g, ''));
+  const settle = (ctx: ReturnType<typeof initTerrarium>, seconds: number) => {
+    for (let i = 0; i < seconds * 20; i++) updateTerrarium(ctx, i, 0.05);
+  };
 
-  it('renderTerrariumFrame empty terrarium (large)', () => {
-    const ctx = initTerrarium();
-    updateTerrarium(ctx, 0);
-    const lines = renderTerrariumFrame(ctx, 120, 25, 0);
-    expect(lines).toHaveLength(25);
-    expect(lines).toMatchSnapshot();
-  });
-
-  it('renderTerrariumFrame with idle octopus', () => {
-    const ctx = initTerrarium();
-    setOctopi(ctx, [{ id: 'a', state: 'idle', name: 'Test', agentType: 'claude-code' }]);
-    updateTerrarium(ctx, 0);
-    const lines = renderTerrariumFrame(ctx, 80, 20, 0);
-    expect(lines.length).toBeGreaterThan(0);
-    expect(lines).toMatchSnapshot();
-  });
-
-  it('renderTerrariumFrame with processing octopus', () => {
+  it('fills every row edge to edge at every tank size', () => {
     const ctx = initTerrarium();
     setOctopi(ctx, [{ id: 'a', state: 'processing', name: 'AgentDeck', agentType: 'claude-code' }]);
-    updateTerrarium(ctx, 10);
-    const lines = renderTerrariumFrame(ctx, 80, 20, 10);
-    expect(lines).toMatchSnapshot();
-  });
-
-  it('renderTerrariumFrame with routing crayfish', () => {
-    const ctx = initTerrarium();
     setCrayfish(ctx, true, true, 'OpenClaw');
-    updateTerrarium(ctx, 5);
-    const lines = renderTerrariumFrame(ctx, 80, 20, 5);
-    expect(lines).toMatchSnapshot();
+    settle(ctx, 3);
+    for (const [w, h] of [[34, 5], [60, 15], [120, 25], [200, 50]]) {
+      const lines = plain(renderTerrariumFrame(ctx, w, h, 0));
+      expect(lines).toHaveLength(h);
+      for (const line of lines) expect([...line].length).toBe(w);
+    }
   });
 
-  it('renderTerrariumFrame with sick crayfish', () => {
+  it('rests an idle agent on the sand and lifts a working one into open water', () => {
     const ctx = initTerrarium();
+    setOctopi(ctx, [
+      { id: 'idle', state: 'idle', name: 'rest', agentType: 'claude-code' },
+      { id: 'work', state: 'processing', name: 'swim', agentType: 'claude-code' },
+    ]);
+    settle(ctx, 12);
+    const scene = renderTerrariumScene(ctx, 120, 24);
+    const idle = scene.bodies.find(b => b.id === 'idle')!;
+    const work = scene.bodies.find(b => b.id === 'work')!;
+    const floor = scene.sandTop[Math.round((idle.left + idle.right) / 2)]!;
+    expect(Math.abs(idle.bottom - floor)).toBeLessThanOrEqual(3);
+    expect(work.bottom).toBeLessThan(idle.top);
+  });
+
+  it('marks needs-you with a solid amber "!" and the crayfish keeps its right-hand territory', () => {
+    const ctx = initTerrarium();
+    setJellyfish(ctx, [{ id: 'q', state: 'awaiting_permission', name: 'ask', agentType: 'codex-cli' }]);
+    setCrayfish(ctx, true, false, 'Gateway');
+    settle(ctx, 8);
+    const scene = renderTerrariumScene(ctx, 120, 24);
+    const text = plain(scene.lines).join('\n');
+    expect(text).toContain('!');
+    expect(text).not.toContain('?');
+    const cf = scene.bodies.find(b => b.id === 'crayfish')!;
+    const ask = scene.bodies.find(b => b.id === 'q')!;
+    expect((cf.left + cf.right) / 2 / 120).toBeGreaterThan(0.7);
+    expect(ask.right / 120).toBeLessThan(0.7);
+  });
+
+  it('never lets a tag, spark or bubble cover a body cell', () => {
+    const ctx = initTerrarium();
+    const sessions = Array.from({ length: 6 }, (_, i) => ({ id: `s${i}`, state: ['idle', 'processing', 'awaiting_option'][i % 3]!, name: `session-${i}`, agentType: 'claude-code' }));
+    setOctopi(ctx, sessions);
+    setCrayfish(ctx, true, true, 'OpenClaw');
+    settle(ctx, 6);
+    const scene = renderTerrariumScene(ctx, 100, 20);
+    const cv = scene.canvas!;
+    for (let row = 0; row < cv.rows; row++) for (let col = 0; col < cv.width; col++) {
+      const g = cv.glyphAt(col, row);
+      if (g && g.ch !== '!') expect(cv.cellHasBody(col, row)).toBe(false);
+    }
+  });
+
+  it('greys out a disconnected agent and flags a sick gateway in its tag', () => {
+    const ctx = initTerrarium();
+    setOpenCode(ctx, [{ id: 'oc', state: 'disconnected', name: 'OpenCode', agentType: 'opencode' }]);
     setCrayfish(ctx, true, false, 'Gateway', true);
-    updateTerrarium(ctx, 0);
-    const lines = renderTerrariumFrame(ctx, 80, 20, 0);
-    expect(lines).toMatchSnapshot();
+    settle(ctx, 4);
+    const text = plain(renderTerrariumFrame(ctx, 100, 20, 0)).join('\n');
+    expect(text).toContain('⚠ Gateway');
+    expect(text).toContain('OpenCode');
   });
 
-  it('renderTerrariumFrame with OpenCode hollow ring', () => {
+  it('draws only what the agent allow-lists name: an unknown agent gets no creature', () => {
     const ctx = initTerrarium();
-    setOpenCode(ctx, [{ id: 'oc1', state: 'idle', name: 'OpenCode', agentType: 'opencode' }]);
-    updateTerrarium(ctx, 0);
-    const plain = renderTerrariumFrame(ctx, 80, 20, 0)
-      .join('\n')
-      .replace(/\x1b\[[0-9;]*m/g, '');
+    const sessions = [{ id: 'x', state: 'processing', name: 'Future', agentType: 'some-2027-agent' }];
+    setOctopi(ctx, sessions); setJellyfish(ctx, sessions); setOpenCode(ctx, sessions); setResidents(ctx, sessions);
+    settle(ctx, 2);
+    expect(renderTerrariumScene(ctx, 100, 20).bodies).toHaveLength(0);
+  });
 
-    expect(plain).toContain('▀');
-    expect(plain).toContain('▄');
-    expect(plain).not.toContain('│┌─┐│');
+  it('stays inside its frame budget: render time and streamed bytes', async () => {
+    const { FrameDiff } = await import('../tui/frame-diff.js');
+    const ctx = initTerrarium();
+    setOctopi(ctx, [{ id: 'a', state: 'processing', name: 'AgentDeck', agentType: 'claude-code' }, { id: 'b', state: 'idle', name: 'blog', agentType: 'claude-code' }]);
+    setJellyfish(ctx, [{ id: 'c', state: 'awaiting_permission', name: 'codex', agentType: 'codex-cli' }]);
+    setCrayfish(ctx, true, true, 'OpenClaw');
+    settle(ctx, 4);
+    const diff = new FrameDiff();
+    const full = diff.render(renderTerrariumFrame(ctx, 120, 24, 0), 120).length;
+    let streamed = 0;
+    const t0 = performance.now();
+    for (let i = 0; i < 40; i++) {
+      updateTerrarium(ctx, i, 0.05);
+      streamed += diff.render(renderTerrariumFrame(ctx, 120, 24, 0), 120).length;
+    }
+    const perFrameMs = (performance.now() - t0) / 40;
+    // 20 fps leaves 50 ms; a loaded CI host still has to fit comfortably.
+    expect(perFrameMs).toBeLessThan(25);
+    // The differ must send well under a full repaint per animated frame.
+    expect(streamed / 40).toBeLessThan(full * 0.6);
   });
 
   it('renderTerrariumFrame too small returns empty', () => {

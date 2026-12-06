@@ -9,7 +9,7 @@
 // Sync pin — verified by `scripts/check-preview-mirror-sync.mjs` (CI). When the
 // origin changes, re-port (or confirm no visual impact given the deliberate
 // simplifications below) and bump the pin in the same commit.
-// SYNC-HASH bridge/src/tui/terrarium.ts 8c2841861fc5d5656c151d31554b1fa200ced47b
+// SYNC-HASH bridge/src/tui/terrarium.ts 3a667c5cc074485fdd262e532ff1beab0537f01a
 //
 // Scope / deliberate simplifications (vs the TS original):
 //   - The four canonical TUI creatures use generated colored half-cells,
@@ -19,6 +19,11 @@
 //     positions and fish positions are seeded from (index + frame).
 //   - No voice/starburst/signal-wave particle systems. First-pass preview.
 //   - Fixed 60×20 grid (the TS "small" scale). Resizing supported via config.
+//   - Since the 2026-12 reef renderer (truecolor pixel canvas, light shafts,
+//     kelp, sand, boids shoal, state-driven agent motion) the terminal draws
+//     far more than this preview. The canonical cell sprites are unchanged
+//     (`canonicalTerminalSprite` still generates TuiCanonicalCells), so the
+//     creatures here still match their marks; the environment does not.
 //
 // NOTE: the existing `TerrariumRenderer` class in `apple/AgentDeck/Terrarium/`
 // is a *Canvas-drawing* aquarium renderer used by the production Dashboard —
