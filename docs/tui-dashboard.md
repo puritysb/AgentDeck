@@ -1,14 +1,14 @@
 ---
 id: spec.tui-dashboard
 title: TUI Dashboard
-description: The terminal dashboard surface — terrarium rendering, sprites, and adaptive layout breakpoints.
+description: The terminal dashboard surface — reef rendering, agent behaviour, frame output, and adaptive layout breakpoints.
 category: Specs
 locale: en
 canonical: true
 status: stable
 owner: Bridge maintainers
-reviewed: 2026-07-21
-revision: 2026-07-21
+reviewed: 2026-12-06
+revision: 2026-12-06
 source_of_truth: docs/tui-dashboard.md
 validators: [pnpm test]
 ---
@@ -21,39 +21,76 @@ validators: [pnpm test]
 - `ansi.ts` — ANSI helpers
 - `gauge.ts` — Unicode block gauge
 - `screen.ts` — alternate buffer, raw stdin
-- `terrarium.ts` — braille aquarium animation
+- `reef-canvas.ts` — the aquarium framebuffer: two truecolor pixels per cell (`▀`), one glyph layer, body ownership
+- `terrarium.ts` — reef simulation and scene (water, light, plants, sand, shoal, agents)
+- `frame-diff.ts` — cell-level frame differ with synchronized output
 - `renderer.ts` — adaptive layout
 - `dashboard.ts` — WS client + state + render loop
 
 ## Responsive layouts
 
 Three responsive layouts: wide (120+), standard (80-119), narrow (60-79).
+`z` toggles the **reef view**, where the aquarium fills the body between the
+header and the footer at any width.
 
-## Terrarium
+## Render loop and output
 
-3-tier sprite scaling (small=1×/large=2×/xlarge=3× via `scaleGridN()`; thresholds: large 100×20, xlarge 160×35).
+One loop advances the simulation by real elapsed seconds and draws the whole
+dashboard: 20 fps locally, 10 fps over SSH (`SSH_CONNECTION`/`SSH_TTY`), and
+`AGENTDECK_TUI_FPS` (1-60) overrides both. `frame-diff.ts` parses each row into
+cells and writes only the changed runs, each from a reset style, inside DEC
+mode 2026 synchronized output, so static panels cost nothing per frame. Panels
+keep a 10 Hz `frame` tick for their spinner and the amber pulse.
 
-### Sprite sizes
+Ambient layers move on a coarse clock (surface, caustics and plants at 6 Hz,
+light shafts at 2 Hz, marine snow at 6 Hz) because each cell they touch is
+streamed again. Measured on a 158×41 full-screen reef: a full frame is about
+75 KB, the average diffed frame about 11 KB.
 
-- Braille octopus: small 14×5→7×2, large 28×10→14×3, xlarge 42×15→21×4
-- Crayfish: small 16×8→8×2, large 32×16→16×4, xlarge 48×24→24×6
-- Neon tetra: small 3ch, large 5ch, xlarge 7ch
-- Jellyfish/Codex CLI: small 10×8→5×2, large 20×16→10×4, xlarge 30×24→15×6; 6-lobe cloud shape matching Codex icon, indigo #6366F1, glow #A5B4FC
-- OpenCode: single-color hollow vertical ring matching the canonical evenodd logo geometry; no nested inner square or shaded fill
-- Kiro (`kiro-cli` and `kiro-ide` share one sprite — one agent behind two front ends): ghost glyph `\U0001F47B`, letter key `K`, violet. The two ids are never split, and an agent the TUI does not know still gets a neutral fallback rather than another agent's sprite
-- Hermes (`hermes`, the opt-in observer): the session list shows Hermes CLI's own caduceus `\u2624` (letter key `H`) in white, the dark-screen form of the upstream Nous girl. The TUI aquarium draws no Hermes sprite, as it draws none for Kiro or Antigravity
+## Reef (terrarium)
 
-### Crayfish ROUTING
+The tank is `cols × rows*2` pixels. Back to front: water gradient with a moving
+surface line, three drifting light shafts, a far rock ridge, swaying kelp and an
+anemone, rippled sand with lit crests and caustics, a rock, a neon-tetra shoal
+(boids: cohesion, alignment, separation, avoiding bodies), then the agents,
+then marine snow, silt and bubbles as glyphs, then name tags. Without truecolor
+the canvas falls back to the xterm-256 colour cube.
 
-Signal wave rings (3 concentric `◦·∙` semicircles) + orbiting cyan `✦` dots.
+### Agents
 
-### Naming
+Every agent is its canonical mark (`OFFICIAL_DOT_GLYPHS` with its feature
+layers), area-sampled to a square sized from the tank (`H×0.3`, 4-16 px, and
+narrower when many share the tank); the gateway crayfish is 1.3× that. Marks
+are never redrawn by hand, and an unknown `agentType` gets no creature.
 
-Octopus name tag + crayfish name tag directly above sprite (`oy-1`). Multi-session octopi matched by session `id` (not `name`) — same-project sessions numbered `#1 #2`.
+| State | Behaviour |
+|---|---|
+| idle | rests on the sand over its own shadow; every 9-25 s a short hop that puffs silt |
+| working | slow patrol in open water, cyan glow, cyan orbiting `✦✧` spark, bubble trail; the shoal is drawn toward it |
+| needs you | rises to mid-water, amber halo breathing (the only pulse), solid amber `!` |
+| disconnected | rests on the sand, grey and dim |
 
-### Tetra attraction priority
+All agents share one even spread of floor homes left of
+`TERRARIUM_RULES.crayfish.clearMaxX` (the whole width when no gateway is
+shown), with horizontal separation so bodies do not stack. The crayfish keeps
+`TERRARIUM_RULES.crayfish.homeX`; routing lifts it with expanding signal rings
+and orbiting cyan `✦`, a sick gateway is grey with `⚠` in its tag.
 
-Processing octopus > processing jellyfish > routing crayfish > none.
+### Name tags
+
+Drawn after everything else, most urgent first (needs you, working, quiet), on
+a dark pill above the body (below it when there is no room), led by a state
+mark (`◆` needs you, `●` working, `○` quiet). A tag never covers a body or
+another tag; in tanks under 12 rows only working and waiting agents are tagged.
+A body drawn later clears sparks and tags under it; the `!` badge stays.
+Same-project sessions are numbered `#1 #2`.
+
+### Native preview
+
+`TUITerrariumRenderer.swift` (Device Preview) is a deliberately simplified
+mirror; it keeps the canonical cell sprites generated from
+`canonicalTerminalSprite` (`scripts/generate-tui-creatures.mjs`) and does not
+draw the reef environment.
 
 ## Sessions & status
 
@@ -74,4 +111,3 @@ Processing octopus > processing jellyfish > routing crayfish > none.
 - Status split: LIMITS|MODELS (E-ink style)
 - Downstream summary from daemon `moduleHealth` (Serial/ESP32, Pixoo, D200H, ADB)
 - Local timeline generation from `state_update` events (`receivingBridgeTimeline` flag for bridge event dedup)
-- 10fps terrarium, 4fps panels
