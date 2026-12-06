@@ -16,7 +16,7 @@ Workshop for AgentDeck), which shows Version 1.8.1, D200/D200H/D200X, Category A
 Links in the README, install guide, roadmap, Pages index and `@agentdeck/setup`
 point to the new id; dated records below keep the id they observed.
 
-## 2.1.2 — prepared locally for review (2026-12-06)
+## 2.3.0 — prepared locally for review (2026-12-06)
 
 Open the existing AgentDeck work in the Workshop and upload
 `com.ulanzi.ulanzistudio.agentdeck.ulanziPlugin.zip` as the main file. After
@@ -24,7 +24,7 @@ upload, set category AI, select D200, D200H and D200X LCD keys, and select
 Windows and both Mac options. The uploader has reset these fields before.
 Set the seven localized descriptions and the update note, then attach the square
 cover and three 3:2 banners in order.
-[Form fields and update note](2.1.2/listing.json) · [Seven listing translations](2.1.2/listing-locales.json) · [Image order, dimensions and ZIP SHA-256](2.1.2/media-selection.json)
+[Form fields and update note](2.3.0/listing.json) · [Seven listing translations](2.3.0/listing-locales.json) · [Image order, dimensions and ZIP SHA-256](2.3.0/media-selection.json)
 
 The second banner compares the D200H with the two Elgato decks. The third shows
 the Claude peer-inbox notice and the Antigravity locate key on the D200H.

@@ -62,7 +62,7 @@ timeline. Open Settings from the dashboard's gear icon or menu.
 
 ## macOS Menu Bar Popup
 
-On macOS the app always lives in the menu bar — one click reveals the full topology without taking over a window.
+When the notch island is unavailable or disabled, the app lives in the menu bar — one click reveals the full topology without taking over a window.
 
 <p align="center">
   <img src="media/macos-menubar-popup.png" width="720" alt="AgentDeck macOS menu bar popup — session list, Jump To quick actions, and UPSTREAM/DOWNSTREAM topology over the Dashboard aquarium">
@@ -74,18 +74,9 @@ On macOS the app always lives in the menu bar — one click reveals the full top
 
 ## Session status at the notch
 
-Enable **Show session status at the notch** in AgentDeck settings. On a Mac
-with a built-in notch, the summary beneath it shows how many sessions are
-working or waiting for you. Click it to see the sessions that need your
-response first.
+On a MacBook with a built-in camera notch the island is on by default. The left wing shows sessions and the lead agent. The right wing shows Claude and Codex usage. Hover for detail, click for waiting sessions first and all available usage windows, or right-click for Control Tower. Brief notices identify a session needing attention or completing a long turn.
 
-Click a session to return to its running app. With a supported version of
-iTerm2 (3.7 or later), AgentDeck can bring the specific tab or pane forward
-once the updated local Claude Code or Codex hooks report its iTerm2 session ID.
-For Codex, this happens on session start. Codex may ask you to trust the updated hook.
-If the session has no known local app, it opens in the Dashboard. On displays
-without a notch, open the AgentDeck menu bar popup and use **Open session** in
-the session’s context menu.
+Select a session to return to its identified iTerm2 tab or pane, its running host app, or the Dashboard when the destination cannot be identified. Exact iTerm2 destinations require version 3.7 or later and an updated local Claude or Codex hook. Codex records the identity on session start and may prompt for hook trust. The menu-bar item returns when the notch display is unavailable or **Show session status at the notch** is turned off.
 
 ## Connect to Bridge
 

@@ -1,10 +1,10 @@
 {
-  "version": "2.1.2",
+  "version": "2.3.0",
   "state": "Local submission candidate",
   "package": {
     "file": "bound.serendipity.agentdeck.streamDeckPlugin",
-    "bytes": 838781,
-    "sha256": "650fa539201ef10755230b09ee8166d85b65eafd6203e8ca57f1bfb70923c53b"
+    "bytes": 838768,
+    "sha256": "d0f99877febc21204862adb0d79e6ad222b759e63f5dab66316dd59244a966a3"
   },
   "media": [
     {

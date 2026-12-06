@@ -1,6 +1,7 @@
 #if os(macOS)
 import XCTest
 import SwiftUI
+import RealityKit
 import simd
 @testable import AgentDeck
 
@@ -9,6 +10,27 @@ import simd
 /// timeline begins, and nearer bodies paint over farther ones.
 @MainActor
 final class AquariumCompositionTests: XCTestCase {
+    func testOpenClawUsesForegroundSizeButStillFitsCrowdedFloor() async throws {
+        let scene = AquariumResidents()
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "3d-residents", withExtension: "usdz"))
+        let library = try await Entity(contentsOf: url)
+        scene.loadTemplates(library)
+        scene.animate = false
+        var state = TerrariumState()
+        state.crayfishVisible = true
+        state.crayfishState = .routing
+        scene.sync(state, aspect: 1.6)
+        let crayfish = try XCTUnwrap(scene.residents["crayfish"])
+        let source = try XCTUnwrap(library.findEntity(named: "resident_openclaw"))
+        let body = try XCTUnwrap(crayfish.findEntity(named: "body"))
+        let fullWidth = source.visualBounds(relativeTo: nil).extents.x
+        XCTAssertEqual(body.visualBounds(relativeTo: scene.root).extents.x, fullWidth * 0.95, accuracy: 0.02)
+
+        let crowded = AquariumResidents.bottomLayout(count: 8, aspect: 0.6)
+        XCTAssertEqual(crowded.openClawSize, crowded.size, accuracy: 0.001)
+        XCTAssertLessThan(crowded.openClawSize, 0.75)
+    }
+
     private static let floorY = 1 - TerrariumLayout.sandHeightFraction
 
     private static func dashboard(_ rows: [(id: String, name: String, agent: String, state: String)]) throws -> TerrariumState {

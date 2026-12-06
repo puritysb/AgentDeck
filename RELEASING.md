@@ -111,47 +111,24 @@ above and PR review own that judgment. After delivery, update the
 [README release table](README.md#releases) and the per-channel receipt from
 observed portal/artifact state; do not present a candidate as public.
 
-### Free deck update across platforms (2026-12-06)
+### 2.3.0 release decision — session navigation and deck control (2026-12-06)
 
-Both deck plugins remain free under their existing product identities. Plan this delivery around two alternative hosts and two deck packages. A user installs one host (the Node daemon or the standalone Mac app) and the plugin for their hardware. Keep the compatibility anchor at 2.0.0.
+A user can identify a waiting session at the MacBook notch or on the deck, select its workspace and keep track of successive OpenClaw voice replies. This shared feature milestone includes the final notch island (`a222df3b3`) and the Mac aquarium composition (`9169cc331`). The two deck listings stay free and retain their existing IDs. This decision supersedes the unsubmitted 2.1.2 deck candidates and the proposed separate host patches. Root compatibility remains 2.0.0.
 
-| Channel | Last delivered | Next candidate | Scope and delivery decision |
-| --- | --- | --- | --- |
-| npm CLI and daemon | 2.1.6 on all four registry packages | **2.1.7**, proposed | Ship the existing dictation and session-control fixes first. The Node daemon matches each final Gateway reply to its voice turn and handles the observed Claude peer route. Include the OpenCode integration update and dependency fixes since 2.1.6. Publish hooks, shared, bridge and setup in lockstep. |
-| Standalone macOS | 2.2.4 on the Mac App Store (build 13201) | **2.2.5**, proposed for deck fixes | The native Swift daemon also needs the Gateway queue. Use the integrated deck changes through `b4bd29e94` as the scope baseline. Test the exact signed Store build independently of Node, including its native Claude delivery path. |
-| Elgato Stream Deck and Plus families | Marketplace 2.1.1, package 2.1.1.0 | **2.1.2.0**, packaged | Existing controls gain the route notice, session-window focus, idle return and clearer OpenClaw keys. SDK 3 and five bundled profiles are included. Keep automatic publication off for the four-dial check on the DRM-processed package. |
-| Ulanzi LCD keys | Workshop 2.1.1 | **2.1.2**, packaged | The D200H gains GATEWAY, the same route notice and window focus, readable key states and idle return. The physical readback covers D200H. This release adds no encoder support. |
-| iPhone, iPad and embedded Watch | **2.2.1** on the App Store (build 13301) | Hold at 2.2.1 | The folding Dashboard and Watch changes from the December 4 plan have shipped. The handheld and Watch apps do not host deck dictation. |
-| Android (Play and signed APK) | **2.1.1**, Play code 32 and GitHub 2.1.1 | **2.1.2** only if the Android correction ships later | Since the Android tag, the aquarium and e-ink CI-wait presentation changed alongside generated and build files. Check the corrected display on LCD and e-ink hardware in a separate Android patch. |
-| ESP32 / TRMNL | **2.1.1** firmware release | Hold at 2.1.1 | The December 4 display patch is public. There is no firmware source delta under `esp32/` between its tag and the integrated deck fixes. |
-| Vobot Mini Dock | **0.3.0** last Gallery approval | Defer | Full-screen attention and display-state work have separate hardware and Gallery acceptance. The deck update introduces no Vobot package requirement. |
+| Delivery channel | Last public release | Candidate and scope |
+| --- | --- | --- |
+| macOS App Store | 2.2.4 (13201) | **2.3.0**. Default-on notch island with sessions and usage, workspace navigation, aquarium composition and native Swift Gateway queue. Use a macOS-only archive and a fresh CI build number. |
+| npm CLI and Node daemon | 2.1.6, all four packages | **2.3.0** for shared, hooks, bridge and setup together. Includes Gateway turn matching, observed Claude peer routing and updated terminal identity hooks. All four 2.3.0 registry lookups returned 404 at preparation. |
+| Elgato Marketplace | 2.1.1 (2.1.1.0 package) | **2.3.0.0**. Five profiles, voice routing disclosure, window focus, idle return and brighter OpenClaw detail. [Listing and media](marketplace/elgato/LISTING.md) |
+| Ulanzi Workshop | 2.1.1 | **2.3.0**. Shared LCD controls plus D200H GATEWAY. [Listing and media](marketplace/ulanzi/LISTING.md) |
+| iPhone, iPad and embedded Watch | 2.2.1 (13301) | Keep the public mobile train. The Apple project uses shared version mirrors on a delivery ref. Dispatch only the macOS workflow for this candidate. |
+| Android / Play and APK | 2.1.1 (Play 32) | Keep both routes on 2.1.1. The pending CI-wait display correction has a separate hardware check. |
+| ESP32 and TRMNL | 2.1.1 | Keep the existing firmware and flasher manifest. |
+| Vobot Mini Dock | 0.3.0 last Gallery approval | Keep the Gallery package. Display-state and alert changes have a separate acceptance scope. |
 
-**Mac notch scope.** The local work at `101a31570` and its introduction at `706f3511d` add a new workflow: selecting a waiting session from the notch to bring its workspace forward. Plan **2.3.0** as the next shared feature milestone if that workflow ships. If the notch passes its physical MacBook and signed-archive checks before the deck patch is cut, combine both in one macOS 2.3.0 and drop the proposed 2.2.5. Otherwise ship the smaller 2.2.5 from the deck baseline first. Avoid building the patch from a ref that already includes the notch. Neither plan requires renumbering the other channels or shipping the experimental Dot product.
+Verify consecutive utterances on the installed Node host and on the signed standalone Mac host independently. Record which host receives each run and plays its final reply. The native Mac app uses its queued directive for observed Claude. The Node host can use the peer inbox. Exercise the notch on a physical MacBook, including display removal, switching the setting off, opening Control Tower and returning to an identified iTerm tab. Recheck Windows keypad controls and the four encoders in Elgato's DRM-processed package before public release. Make the supported hosts downloadable before promoting dependent deck features.
 
-**Delivery order.** Check packaged npm on supported Node lines and reproduce two consecutive utterances on the installed Node host and on the signed standalone Mac host separately. With spoken replies on, start the second recording after the first transcription and verify that each run receives and plays its own reply. Check the advertised Claude route on each host. Record the first downloadable host versions that pass, then use those exact minimums in the store copy. The earlier physical test used a development daemon. Publish the two free deck updates for the supported hosts; check Windows keypad controls separately from Mac-only microphone and window features. Store submission and public availability are separate steps.
-
-**Evidence.** The December 6 App Store Connect inventory and public storefronts agree on macOS 2.2.4 and iOS 2.2.1. The four registry latest records reported 2.1.6 and all four 2.1.7 lookups returned 404 on December 6. For the plugins, GitHub's last public release is 2.1.0 for each channel; the store receipts establish the later 2.1.1 baseline. The prepared 2.1.2 packages come from `92009761`. The prior December 4 table below records the decision at that time.
-[Apple Store inventory](https://github.com/puritysb/AgentDeck/actions/runs/47536803691) · [Mac App Store](https://apps.apple.com/us/app/agentdeck-dashboard/id6784822497?platform=mac) · [iPhone/iPad App Store](https://apps.apple.com/us/app/agentdeck-dashboard/id6784822497) · [npm release](https://github.com/puritysb/AgentDeck/releases/tag/npm-v2.1.6) · [Android release](https://github.com/puritysb/AgentDeck/releases/tag/android-v2.1.1) · [firmware release](https://github.com/puritysb/AgentDeck/releases/tag/esp32-v2.1.1) · [Vobot Gallery record](integrations/vobot/README.md#gallery-release)
-
-### Stream Deck and Ulanzi submission candidates (2026-12-06)
-
-| Channel | Last public readback | Previously submitted | Local candidate | Scope |
-| --- | --- | --- | --- | --- |
-| Elgato Marketplace | 2.1.1, released November 24 | 2.1.1.0 | 2.1.2.0 | Patch for the existing voice, session detail and focus controls |
-| Ulanzi Studio Workshop | 2.1.1, verified December 6 | 2.1.1 | 2.1.2 | Same patch for LCD keys, including the D200H GATEWAY key |
-
-Both candidates use the deck changes merged in [#864](https://github.com/puritysb/AgentDeck/pull/864).
-They keep the OpenClaw controls accessible during a turn, disclose Claude's dictation route
-and return to the list after 60 seconds of confirmed idle time. Window focus and host-microphone
-capture are Mac features. Matching OpenClaw replies to individual runs requires companion
-daemon support. The December 5 physical checks used a development daemon. A plugin update
-alone does not deliver that daemon or the OpenCode TUI integration.
-
-Preparation covers the two plugin packages, store media, descriptions and update notes.
-Before upload, check each portal's version floor. For Elgato, keep auto-publication off
-and check all four assigned dials on the DRM-processed build before publication.
-[Elgato product](https://marketplace.elgato.com/product/agentdeck-dce3806b-176e-40f2-be7d-e029bec0f464) ·
-[Ulanzi product](https://ugc.ulanzistudio.com/contentView/1239890184745660416)
+[App Store Connect inventory](https://github.com/puritysb/AgentDeck/actions/runs/47536803691) · [npm baseline](https://github.com/puritysb/AgentDeck/releases/tag/npm-v2.1.6) · [firmware baseline](https://github.com/puritysb/AgentDeck/releases/tag/esp32-v2.1.1) · [Vobot approval](integrations/vobot/README.md#gallery-release)
 
 ### iOS and ESP32 patch release decision (2026-12-04)
 
@@ -168,9 +145,7 @@ A development-signed build from `a4e98501b` received a Production CloudKit obser
 
 Schedule the on-by-default notch island and session navigation for the next Mac App
 Store release after 2.2.4. The proposed milestone adds a workflow from
-waiting-session status to the existing workspace on Mac. Reserve the marketing
-version with the next product-wide milestone decision and a fresh App Store
-Connect readback. Before delivery, check the signed Release archive and exercise
+waiting-session status to the existing workspace on Mac. The December 6 release decision assigns this workflow to macOS 2.3.0. Before delivery, check the signed Release archive and exercise
 notch placement, the hidden status item and its return when the setting is off
 or the notch display is gone, the Control Tower from the island, an exact iTerm2 tab jump, app activation, and
 the Dashboard fallback on a Mac with a notch.
@@ -188,7 +163,7 @@ Open the next macOS web introduction with the
 [12-second notch sequence](apple/appstore-submission/APP_PREVIEW_STORYBOARD.md#notch-mode-for-the-next-macos-release).
 Use the same sequence as a short community clip. It follows one waiting
 session from the notch back to the iTerm2 tab where it started. The
-[localized What's New draft](docs/appstore-metadata-draft.md#prepared-text-for-the-next-macos-update)
+[localized What's New draft](docs/appstore-metadata-draft.md#prepared-macos-230-update-text)
 covers the setting, supported tab navigation and the menu-bar option.
 
 The sequence needs a fresh take on a MacBook with a built-in notch. The
