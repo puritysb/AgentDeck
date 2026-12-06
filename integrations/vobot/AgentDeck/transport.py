@@ -16,7 +16,7 @@ REGISTER = {
         "protocol": 1,
         "clientId": IDENTITY,
         "productId": IDENTITY,
-        "clientVersion": "0.3.0",
+        "clientVersion": "2.3.0",
         "profiles": [{"id": PROFILE, "capabilities": ["sessions.read", "usage.read", "display-state.read"]}],
     },
 }

@@ -165,6 +165,8 @@ owner transitions before reporting deployment complete.
 
 ## Gallery release
 
+Version 2.3.0 is the submission candidate. It includes both modules for the optional USB-provisioned TLS connection, full-screen input alerts and host display sleep. Legacy Wi-Fi pairing still requires a trusted, isolated network.
+
 Version 0.3.0 was approved on 2026-11-13 with security recommendations.
 Approval is not a security certification or evidence that a newer package has
 been published. The first submission adds Wi-Fi pairing to the USB prototype.
