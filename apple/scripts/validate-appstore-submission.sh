@@ -193,8 +193,9 @@ if ! node --input-type=module -e '
   import { pathToFileURL } from "node:url";
   const module = await import(pathToFileURL(process.argv[1]));
   module.selectedMedia("2.1.1", "MAC_OS");
+  module.selectedMedia("2.3.0", "MAC_OS");
 ' "$ROOT/scripts/asc-release-media.mjs"; then
-  fail "The macOS 2.1.1 media selection does not match the repository"
+  fail "The macOS 2.1.1 or 2.3.0 delivery selection does not match the repository"
 fi
 
 metadata_errors=0

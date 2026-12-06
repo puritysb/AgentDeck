@@ -53,8 +53,8 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 - **macOS notch island.** On a MacBook display with a camera notch, AgentDeck
   grows out of the notch: the left side shows the lead agent and one mark per
-  session, and the right side shows Claude and Codex usage as two compact rows
-  with each agent's creature. Hover to see more, click to open sessions and
+  session. The right side shows available Codex usage and adds a Claude row
+  when the Node daemon supplies it. Hover to see more, click to open sessions and
   every usage window, and get a brief notice when a session needs you or
   finishes a long turn. While the island is shown it replaces the menu bar
   icon; right-click it for the Control Tower. The island is on by default; turn

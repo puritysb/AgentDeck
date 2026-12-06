@@ -157,23 +157,26 @@ the App Store archive checks with a local verification signature. The validation
 Mac had external displays only. Physical notch placement still needs a MacBook
 check.
 
-#### Notch mode in the next macOS introduction
+#### macOS 2.3.0 introduction and delivery
 
-Open the next macOS web introduction with the
-[12-second notch sequence](apple/appstore-submission/APP_PREVIEW_STORYBOARD.md#notch-mode-for-the-next-macos-release).
-Use the same sequence as a short community clip. It follows one waiting
-session from the notch back to the iTerm2 tab where it started. The
+The web introduction follows a waiting session from the island to Work.
+The [12-second iTerm2 sequence](apple/appstore-submission/APP_PREVIEW_STORYBOARD.md#notch-mode-for-the-next-macos-release)
+is a separate storyboard awaiting a MacBook capture. The
 [localized What's New draft](docs/appstore-metadata-draft.md#prepared-macos-230-update-text)
 covers the setting, supported tab navigation and the menu-bar option.
 
-The sequence needs a fresh take on a MacBook with a built-in notch. The
-November 29 web draft below records the earlier Dashboard approval story.
+The [2.3.0 media selection](apple/appstore-submission/README.md#macos-230-selected-set-notch-island-and-refreshed-aquarium-prepared-2026-12-06)
+includes ten screenshots and three previews for each of English, Korean and
+Japanese. The Store captures show standalone Codex usage. The 60-second web
+video also shows relayed Claude usage. Compare the simulated notch with a
+physical MacBook before uploading and replace any frames that differ.
 
-The December 6 media set fills the Mac listing to ten screenshots and three
-previews per locale and adds a 60-second web video; see the
-[2.3.0 selection](apple/appstore-submission/README.md#macos-230-selected-set-notch-island-and-refreshed-aquarium-prepared-2026-12-06).
-It was captured with the notch simulated on an external display, so the
-MacBook check above also covers its frames.
+[Signing run 47589478234](https://github.com/puritysb/AgentDeck/actions/runs/47589478234)
+exported macOS 2.3.0 build 13401 from `ddfb51a14` with upload disabled.
+Commit `20171408f` adds the media captured from that candidate. For delivery,
+run the macOS-only archive and upload from the final media-inclusive revision.
+Use that same revision, its new build number and its successful upload run for
+the App Store Connect preparation and submission checks.
 
 ### Next release scope and introduction storyboard (2026-11-29 draft)
 

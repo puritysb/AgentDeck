@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -27,6 +27,16 @@ function fixture(version = '2.0.0') {
   const localizations = Object.fromEntries(['en-US','ko','ja'].map(locale => [locale, { id: locale, attributes: { locale } }]));
   if (version === '2.1.1') writeFileSync(join(root, 'apple/appstore-submission/media-2.1.1-selection.json'),
     JSON.stringify({ version, screenshots: rows.filter(row => row.platform === 'macOS'), previews: [] }));
+  if (version === '2.3.0') {
+    const screenshots = ['en', 'ko', 'ja'].flatMap(locale => Array.from({ length: 10 }, (_, i) => ({
+      ...file(`apple/appstore-submission/${locale}/${i}.png`, `${locale}-${i}`), locale, platform: 'macOS',
+    })));
+    const localized = ['en', 'ko', 'ja'].flatMap(locale => ['notch', 'aquarium'].map(name => ({
+      ...file(`apple/appstore-submission/${locale}/${name}.mp4`, `${locale}-${name}`), locale, platform: 'macOS',
+    })));
+    writeFileSync(join(root, 'apple/appstore-submission/media-2.3.0-selection.json'),
+      JSON.stringify({ version, screenshots, previews: [...localized, previews[0]] }));
+  }
   const groups = selectedMedia(version, 'MAC_OS', root);
   const sets = new Map<string, any>(); const assets = new Map<string, any>(); const calls: any[] = [];
   let serial = 0, state = 'PREPARE_FOR_SUBMISSION', processing = false, app = '6784822497';
@@ -111,14 +121,35 @@ describe('bounded Store media delivery', () => {
     }
     expect(() => selectedMedia('2.3.0', 'IOS')).toThrow();
   });
-  it('refuses more than three previews in one set', () => {
-    const f = fixture();
-    const file = 'apple/appstore-submission/previews/macOS/preview.mp4';
-    const sha256 = createHash('sha256').update('macOS').digest('hex');
-    const screenshots = ['en', 'ko', 'ja'].map(locale => ({ file, sha256, platform: 'macOS', locale }));
-    writeFileSync(join(f.root, 'apple/appstore-submission/media-2.3.0-selection.json'),
-      JSON.stringify({ version: '2.3.0', screenshots, previews: [1, 2, 3, 4].map(() => ({ file, sha256, platform: 'macOS', locale: 'en' })) }));
-    expect(() => selectedMedia('2.3.0', 'MAC_OS', f.root)).toThrow('preview count');
+  it('delivers 39 ordered Mac slots once and rejects a missing translation before touching a draft', async () => {
+    const f = fixture('2.3.0');
+    let sent = 0;
+    const args = { ...f, version: '2.3.0', platform: 'MAC_OS', versionId: 'version',
+      transport: async () => { sent++; return { ok: true }; } };
+    await expect(prepareSelectedMedia(args)).resolves.toMatchObject({ screenshots: 30, previews: 9, status: 'complete' });
+    await prepareSelectedMedia(args);
+    expect(sent).toBe(39);
+
+    const path = join(f.root, 'apple/appstore-submission/media-2.3.0-selection.json');
+    const selection = JSON.parse(readFileSync(path, 'utf8'));
+    selection.previews.splice(2, 1);
+    writeFileSync(path, JSON.stringify(selection));
+    f.calls.length = 0;
+    await expect(prepareSelectedMedia(args)).rejects.toThrow('localized preview count');
+    expect(f.calls).toHaveLength(0);
+  });
+  it('refuses extra localized previews, unknown locales and duplicate media before delivery', () => {
+    const f = fixture('2.3.0');
+    const path = join(f.root, 'apple/appstore-submission/media-2.3.0-selection.json');
+    const selection = JSON.parse(readFileSync(path, 'utf8'));
+    const extra = selection.previews[0];
+    for (const [locale, reason] of [['en', 'preview count'], ['xx', 'scope']]) {
+      writeFileSync(path, JSON.stringify({ ...selection, previews: [...selection.previews, { ...extra, locale }] }));
+      expect(() => selectedMedia('2.3.0', 'MAC_OS', f.root)).toThrow(reason);
+    }
+    selection.previews[1] = extra;
+    writeFileSync(path, JSON.stringify(selection));
+    expect(() => selectedMedia('2.3.0', 'MAC_OS', f.root)).toThrow('Duplicate selected media file');
   });
   it('refuses a Watch preview in a non-legacy selection', () => {
     const f = fixture();

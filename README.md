@@ -51,14 +51,16 @@ Use your Mac or terminal on its own, then add the displays that fit your desk.
 
 [![AgentDeck 2.3 for Mac: session marks and Claude and Codex usage beside the notch, then the expanded island](docs/media/current/agentdeck-230-mac-preview.gif)](https://puritysb.github.io/AgentDeck/#mac-230)
 
-On a MacBook display with a camera notch, AgentDeck now grows out of the notch.
-Session marks sit on the left and Claude and Codex usage on the right, as two
-compact rows with each agent's creature. When a session needs you, the island
-opens by itself. Click to see every session and usage window, then jump to the
-waiting request in Work. The island replaces the menu bar icon while it is shown,
-and you can turn it off in Settings to return to the menu bar icon and Dashboard.
-The 2D aquarium was also refreshed: sessions keep their space, rest on the sand,
-and blink, and a small amber badge marks the one that is waiting.
+On a MacBook with a camera notch, session marks appear on the left and available
+usage on the right. When a session needs you, the island opens automatically.
+Click to see waiting sessions first, then select one to return to its workspace
+or view the request in the Dashboard. Turn off **Show session status at the notch**
+in Settings to restore the menu bar icon.
+
+The video uses example sessions and simulates the notch on an external display.
+It shows Codex usage alongside Claude usage supplied by the Node daemon.
+In the refreshed aquarium, resting residents settle on the sand and an amber
+badge marks sessions waiting for you.
 
 [Watch the 1-minute 2.3 Mac video](https://puritysb.github.io/AgentDeck/#mac-230) ·
 [Mac App Store](https://apps.apple.com/app/id6784822497?pt=128040795&ct=github-readme-202610&mt=8)

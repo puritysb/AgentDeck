@@ -27,10 +27,20 @@ export function selectedMedia(version, platform, root = ROOT) {
     ? JSON.parse(fs.readFileSync(resolve(root, 'docs/media/current/manifest.json'))).storePreviewCandidates.files
     : selection.previews;
   const legacy = version === '2.0.0';
+  const localizedPreviews = version === '2.3.0';
   check(selection.version === version && Array.isArray(selection.screenshots) && Array.isArray(previews), 'Incomplete media selection');
   if (legacy) check(selection.screenshots.length === 36, 'Incomplete 2.0 media selection');
   else check(selection.screenshots.every(s => DEVICES[platform].includes(s.platform) && ['en', 'ko', 'ja'].includes(s.locale))
-    && previews.every(p => DEVICES[platform].includes(p.platform) && p.platform !== 'Watch'), 'Unexpected release media scope');
+    && previews.every(p => DEVICES[platform].includes(p.platform) && p.platform !== 'Watch'
+      && (p.locale == null || (localizedPreviews && ['en', 'ko', 'ja'].includes(p.locale)))), 'Unexpected release media scope');
+  if (localizedPreviews) {
+    // A missing locale must fail before draft replacement can remove existing assets.
+    check(previews.filter(p => p.locale == null).length === 1, 'Invalid shared preview count');
+    for (const locale of ['en', 'ko', 'ja']) {
+      check(previews.filter(p => p.locale === locale).length === 2, 'Invalid localized preview count');
+      check(selection.screenshots.filter(s => s.locale === locale).length === 10, 'Incomplete 2.3.0 screenshot set');
+    }
+  }
   const devices = legacy ? (platform === 'MAC_OS' ? ['macOS'] : ['iPhone', 'iPad'])
     : DEVICES[platform].filter(device => device !== 'Watch' || selection.screenshots.some(s => s.platform === 'Watch'));
   const groups = [];
@@ -42,7 +52,8 @@ export function selectedMedia(version, platform, root = ROOT) {
       // A preview row without a locale is shared by every locale; one with a
       // locale (2.3.0 onward) belongs to that locale's set only.
       const files = preview ? previews.filter(s => s.platform === device && (!s.locale || s.locale === locale)) : rows;
-      if (preview) check(legacy ? files.length === 1 : files.length <= 3, 'Invalid selected preview count');
+      if (preview && !localizedPreviews) check(legacy ? files.length === 1 : files.length <= 1, 'Invalid selected preview count');
+      check(new Set(files.map(file => file.file)).size === files.length, 'Duplicate selected media file');
       groups.push({ locale: locale === 'en' ? 'en-US' : locale, setType: preview ? 'appPreviewSets' : 'appScreenshotSets',
         assetType: preview ? 'appPreviews' : 'appScreenshots', displayField: preview ? 'previewType' : 'screenshotDisplayType',
         display: preview ? display : `APP_${display}`, preview,

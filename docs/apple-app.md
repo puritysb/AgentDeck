@@ -74,7 +74,7 @@ When the notch island is unavailable or disabled, the app lives in the menu bar 
 
 ## Session status at the notch
 
-On a MacBook with a built-in camera notch the island is on by default. The left wing shows sessions and the lead agent. The right wing shows Claude and Codex usage. Hover for detail, click for waiting sessions first and all available usage windows, or right-click for Control Tower. Brief notices identify a session needing attention or completing a long turn.
+On a MacBook with a built-in camera notch the island is on by default. The left wing shows sessions and the lead agent. The right wing shows available Codex usage and adds a Claude row when the Node daemon supplies it. Hover for detail, click for waiting sessions first and all available usage windows, or right-click for Control Tower. Brief notices identify a session needing attention or completing a long turn.
 
 Select a session to return to its identified iTerm2 tab or pane, its running host app, or the Dashboard when the destination cannot be identified. Exact iTerm2 destinations require version 3.7 or later and an updated local Claude or Codex hook. Codex records the identity on session start and may prompt for hook trust. The menu-bar item returns when the notch display is unavailable or **Show session status at the notch** is turned off.
 
