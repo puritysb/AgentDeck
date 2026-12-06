@@ -136,6 +136,7 @@ describe('2.1.0 store scope', () => {
     expect(() => validatePlatformRelease('IOS', 'release-prepare', '2.1.0')).not.toThrow();
     expect(() => validatePlatformRelease('IOS', 'release-submit', '2.0.0')).not.toThrow();
     expect(() => validatePlatformRelease('IOS', 'release-submit', '2.2.1')).not.toThrow();
+    expect(() => validatePlatformRelease('IOS', 'release-submit', '2.3.0')).not.toThrow();
     expect(() => validatePlatformRelease('IOS', 'release-prepare', '1.9.5')).toThrow();
     expect(() => validatePlatformRelease('IOS', 'release-replace-prepare', '2.1.0')).toThrow();
   });

@@ -76,6 +76,26 @@ media before delivery.
 • 接続機器が応答しなくなった場合も、Mac アプリから CLI デーモンへのポート 9120 の引き継ぎが安定しました。
 ```
 
+## Prepared iOS 2.3.0 update text
+
+### English — iOS What's New
+
+```text
+The 3D aquarium gives you a clearer view of the bottom. OpenClaw appears larger when there’s room and scales down as more sessions join. In 2D, residents spread out along the sand.
+```
+
+### Korean — iOS 새로운 기능
+
+```text
+3D 수족관에서 바닥 쪽이 더 잘 보입니다. 자리가 넉넉할 때는 OpenClaw가 크게 보이고, 세션이 늘면 크기가 줄어듭니다. 2D 수족관에서는 모래 위 크리처들이 서로 겹치지 않도록 간격을 조절합니다.
+```
+
+### Japanese — iOS このバージョンの新機能
+
+```text
+3D水槽の底が見やすくなりました。スペースに余裕があるときはOpenClawが大きく表示され、セッションが増えると小さくなります。2D水槽では砂の上の生き物が重なりにくいように間隔を調整します。
+```
+
 ## Prepared iOS 2.2.1 update text
 
 ### English — iOS What's New

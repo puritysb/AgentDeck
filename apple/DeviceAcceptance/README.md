@@ -83,3 +83,7 @@ session's `awaiting_option` row, original choices and live response capability.
 The fixture model's `question` stage alone does not prove observer readiness.
 The runner waits for enabled/hittable controls and uses ordinary taps; no
 label-only coordinate fallback masks a broken button hit region.
+
+### Aquarium rotation on a paired device
+
+Run only `Acceptance/AquariumAcceptance` against an installed app with a connected dashboard. The test launches each appearance with a temporary preference, rotates between portrait and landscape and restores the original orientation. Keep the four full-screen attachments per device private. An app-window crop can cut off the rotated dashboard.
