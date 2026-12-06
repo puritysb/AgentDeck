@@ -76,6 +76,11 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 - With spoken replies on, dictate again to OpenClaw after transcription. The built-in daemon queues each turn and plays its matching Gateway reply.
 
+## 2026-12-06 — npm 2.3.1
+
+- Run `agentdeck dashboard` and press `z` to expand the aquarium. A school of fish swims around the agents. Working agents leave a trail, and an amber halo marks a session that needs you.
+- The terminal redraws changed cells at up to 20 fps locally or 10 fps over SSH. Set `AGENTDECK_TUI_FPS` to a value from 1 to 60 to adjust the rate. Terminals without truecolor use 256 colors.
+
 ## 2026-12-06 — npm 2.3.0
 
 - On Mac, consecutive OpenClaw dictations are queued by Gateway run so each receives its own spoken answer.

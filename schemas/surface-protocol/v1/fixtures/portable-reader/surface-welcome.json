@@ -14,5 +14,5 @@
     "ota.feed",
     "device.telemetry"
   ],
-  "serverVersion": "2.3.0"
+  "serverVersion": "2.3.1"
 }

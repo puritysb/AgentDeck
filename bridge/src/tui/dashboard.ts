@@ -168,6 +168,8 @@ export async function startDashboard(opts: DashboardOptions): Promise<void> {
   const diff = new FrameDiff();
 
   function render(): void {
+    // Never advance the diff baseline while a slow terminal drains its previous frame.
+    if (process.stdout.writableNeedDrain) return;
     const { cols, rows } = screen;
 
     // Update terrarium creatures from state
