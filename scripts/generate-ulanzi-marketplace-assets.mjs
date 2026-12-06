@@ -80,8 +80,8 @@ const STATE_EVENT = {
   allSessions: SESSIONS,
   fiveHourPercent: 46,
   sevenDayPercent: 72,
-  fiveHourResetsAt: new Date(Date.UTC(2026, 6, 20, 15, 30)).toISOString(),
-  sevenDayResetsAt: new Date(Date.UTC(2026, 6, 22, 9, 0)).toISOString(),
+  fiveHourResetsAt: new Date(Date.now() + 2.3 * 3_600_000).toISOString(),
+  sevenDayResetsAt: new Date(Date.now() + 53 * 3_600_000).toISOString(),
   codexRateLimits: {
     primary: { usedPercent: 38, windowMinutes: 300 },
     secondary: { usedPercent: 64, windowMinutes: 10080 },
@@ -95,11 +95,11 @@ const STATE_EVENT = {
  * `density` is scaled off the slots' intrinsic 144px viewBox so the vector art
  * is rendered at target size rather than resampled up from 144.
  */
-async function deckFace(key, gap, pad) {
+async function deckFace(key, gap, pad, openSessionId) {
   const positions = [];
   for (let r = 0; r < 2; r++) for (let c = 0; c < 5; c++) positions.push(`${c}_${r}`);
   for (let c = 0; c < 3; c++) positions.push(`${c}_2`);
-  const deck = buildSessionDeck(STATE_EVENT, { mode: 'list', showUsage: true, animFrame: 0 }, positions);
+  const deck = buildSessionDeck(STATE_EVENT, { mode: openSessionId ? 'detail' : 'list', openSessionId, showUsage: true, animFrame: 0 }, positions);
 
   const labelH = Math.round(key * 0.22);
   const W = 5 * key + 4 * gap + 2 * pad;
@@ -182,7 +182,7 @@ async function agentMarks(size, gap) {
 
   const text = svg(`<svg width="${S}" height="${S}" xmlns="http://www.w3.org/2000/svg">
     <text x="${S / 2}" y="256" fill="${TIDE_50}" font-family="${FONT}" font-size="82" font-weight="700" text-anchor="middle">AgentDeck</text>
-    <text x="${S / 2}" y="312" fill="${KELP_300}" font-family="${FONT}" font-size="30" font-weight="500" text-anchor="middle">Stop Chatting. Start Steering.</text>
+    <text x="${S / 2}" y="312" fill="${KELP_300}" font-family="${FONT}" font-size="30" font-weight="500" text-anchor="middle">Live session keys for Ulanzi Studio</text>
   </svg>`);
 
   await sharp(backdrop(S, S, 0.5, 0.58, 0.75))
@@ -197,145 +197,36 @@ async function agentMarks(size, gap) {
   console.log(`cover     deck ${deck.W}x${deck.H} @132px/key (vector, no upscale)`);
 }
 
-// ------------------------------------------------------------ banner 01 (3:2)
-// The deck face at full size — the asset that used to be a 964px screenshot.
-{
-  const W = 1920;
-  const H = 1280;
-  const deck = await deckFace(250, 15, 36);
-  const dx = Math.round((W - deck.W) / 2);
-  const dy = 284;
 
+// Keep the entire control surface visible, even on the detail page.
+const W = 1920;
+const H = 1280;
+async function banner(file, title, subtitle, openSessionId) {
+  const deck = await deckFace(250, 15, 36, openSessionId);
   const text = svg(`<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">
-    <text x="${W / 2}" y="168" fill="${TIDE_50}" font-family="${FONT}" font-size="76" font-weight="700" text-anchor="middle">Your agents, on the D200H</text>
-    <text x="${W / 2}" y="238" fill="${KELP_300}" font-family="${FONT}" font-size="35" font-weight="500" text-anchor="middle">Live session keys that reflow by agent state</text>
-    <text x="${W / 2}" y="${dy + deck.H + 58}" fill="${TIDE_50}" font-family="${FONT}" font-size="27" opacity="0.72" text-anchor="middle">Working · waiting on you · idle — plus 5H and 7D quota gauges</text>
+    <text x="960" y="139" fill="${TIDE_50}" font-family="${FONT}" font-size="80" font-weight="700" text-anchor="middle">${title}</text>
+    <text x="960" y="223" fill="${KELP_300}" font-family="${FONT}" font-size="46" text-anchor="middle">${subtitle}</text>
   </svg>`);
-
-  await sharp(backdrop(W, H, 0.5, 0.52, 0.78))
-    .composite([{ input: deck.buf, left: dx, top: dy }, { input: text }])
-    .jpeg({ quality: 92, mozjpeg: true })
-    .toFile(resolve(out, 'banner-01-1920x1280.jpg'));
-  console.log(`banner-01 deck ${deck.W}x${deck.H} @250px/key = ${Math.round((deck.W / W) * 100)}% of canvas width`);
+  await sharp(backdrop(W, H))
+    .composite([{ input: deck.buf, left: Math.round((W - deck.W) / 2), top: 295 }, { input: text }])
+    .jpeg({ quality: 94, mozjpeg: true }).toFile(resolve(out, file));
 }
 
-// ------------------------------------------------------------ banner 02 (3:2)
-// The one asset that proves this is a real device doing real work — so it stays
-// a photograph. What changed for 1.0.4 is WHICH part of the photograph: the
-// published banner framed the whole face, and nine of the fourteen keys were
-// unassigned on the day of the shoot, so the storefront's hardware shot read as
-// a mostly-dark deck with visible lint on the empty keys. The lit top row is the
-// same photograph with nothing invented — five live session keys and the
-// device's own wordmark — so it is cropped to that band and set on the ink
-// canvas, which also leaves the type on a surface it can actually be read on.
-// Tone is corrected (the shoot was under warm room light at 01:26), never
-// composited: no key content here comes from a renderer.
-{
-  const W = 1920;
-  const H = 1280;
-  const bandW = 1768;
+await banner('banner-01-sessions.jpg', 'Which session needs you?',
+  'Find the waiting project on your D200H and press its key.');
+await banner('banner-02-openclaw.jpg', 'Talk to OpenClaw',
+  'Hold VOICE to speak on Mac. Press GATEWAY to open the dashboard.', 's01');
 
-  const band = await sharp(resolve(media, 'd200h-hero.jpg'))
-    .extract({ left: 520, top: 400, width: 3060, height: 748 })
-    .resize(bandW, null)
-    // Lift contrast and colour rather than exposure: the shoot was under warm
-    // room light at 01:26, and a brightness lift on a dark, noisy frame raises
-    // the sensor grain with it — which is what made the deck body read grey.
-    .modulate({ brightness: 1.03, saturation: 1.14 })
-    .linear(1.2, -20)
-    .sharpen()
-    .png()
-    .toBuffer();
-  const bandH = (await sharp(band).metadata()).height;
-  const bx = Math.round((W - bandW) / 2);
-  const by = 452;
-
-  // Feather the cut edges so the band reads as a framed detail, not a torn crop.
-  const feather = svg(`<svg width="${bandW}" height="${bandH}" xmlns="http://www.w3.org/2000/svg">
-    <defs>
-      <linearGradient id="fx" x1="0" y1="0" x2="1" y2="0">
-        <stop offset="0" stop-color="${INK_900}" stop-opacity="0.95"/>
-        <stop offset="0.06" stop-color="${INK_900}" stop-opacity="0"/>
-        <stop offset="0.94" stop-color="${INK_900}" stop-opacity="0"/>
-        <stop offset="1" stop-color="${INK_900}" stop-opacity="0.95"/>
-      </linearGradient>
-      <linearGradient id="fy" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="${INK_900}" stop-opacity="0.9"/>
-        <stop offset="0.14" stop-color="${INK_900}" stop-opacity="0"/>
-        <stop offset="0.86" stop-color="${INK_900}" stop-opacity="0"/>
-        <stop offset="1" stop-color="${INK_900}" stop-opacity="0.9"/>
-      </linearGradient>
-    </defs>
-    <rect width="${bandW}" height="${bandH}" fill="url(#fx)"/>
-    <rect width="${bandW}" height="${bandH}" fill="url(#fy)"/>
-  </svg>`);
-
-  const text = svg(`<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">
-    <text x="${W / 2}" y="196" fill="${TIDE_50}" font-family="${FONT}" font-size="86" font-weight="700" text-anchor="middle">On your desk, not in a tab</text>
-    <text x="${W / 2}" y="272" fill="${KELP_300}" font-family="${FONT}" font-size="37" font-weight="500" text-anchor="middle">A real D200H, mid-session — photographed, not mocked up</text>
-    <text x="${W / 2}" y="${by + bandH + 92}" fill="${TIDE_50}" font-family="${FONT}" font-size="32" opacity="0.78" text-anchor="middle">Each key names its project and shows what that agent is doing right now</text>
-    <text x="${W / 2}" y="${by + bandH + 168}" fill="${KELP_300}" font-family="${FONT}" font-size="28" font-weight="500" opacity="0.85" text-anchor="middle">Ulanzi Studio plugin · macOS &amp; Windows · connects to the AgentDeck daemon on your computer</text>
-  </svg>`);
-
-  await sharp(backdrop(W, H, 0.5, 0.46, 0.8))
-    .composite([
-      { input: await sharp(band).composite([{ input: feather }]).png().toBuffer(), left: bx, top: by },
-      { input: text },
-    ])
-    .jpeg({ quality: 92, mozjpeg: true })
-    .toFile(resolve(out, 'banner-02-1920x1280.jpg'));
-  console.log(`banner-02 photo band 3060x800 -> ${bandW}x${bandH} (0.56x downscale), tone-corrected, no composite`);
-}
-
-// ------------------------------------------------------------ banner 03 (3:2)
-// Fills the previously-empty optional slot, and answers the question the other
-// two raise: where does the deck get its data? macos-dashboard.png is 2362x1430,
-// so it lands as a downscale at the 1560px placement.
-//
-// PRIVACY: the capture's bottom quarter is the live TIMELINE pane, and at this
-// placement its rows are legible — real project chatter from the machine the
-// screenshot was taken on. The source already ships on GitHub Pages, but a
-// storefront banner renders it far larger, so crop above the timeline and fade
-// the cut. What remains (terrarium, session list, TANK STATUS quota gauges) is
-// the part that actually sells the deck anyway.
-{
-  const W = 1920;
-  const H = 1280;
-  const aw = 1680;
-  const CROP_H = 1010; // of 1430 — stops just above the timeline pane
-
-  const cropped = await sharp(resolve(media, 'macos-dashboard.png'))
-    .extract({ left: 0, top: 0, width: 2362, height: CROP_H })
-    .resize(aw, null)
-    .png()
-    .toBuffer();
-  const ah = (await sharp(cropped).metadata()).height;
-  const ax = Math.round((W - aw) / 2);
-  const ay = 404;
-
-  // Soften the crop edge so it reads as a deliberate vignette, not a truncation.
-  const fade = svg(`<svg width="${aw}" height="${ah}" xmlns="http://www.w3.org/2000/svg">
-    <defs><linearGradient id="f" x1="0" y1="1" x2="0" y2="0">
-      <stop offset="0" stop-color="${INK_900}" stop-opacity="1"/>
-      <stop offset="0.16" stop-color="${INK_900}" stop-opacity="0"/>
-    </linearGradient></defs>
-    <rect width="${aw}" height="${ah}" fill="url(#f)"/>
-  </svg>`);
-
-  const text = svg(`<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">
-    <text x="${W / 2}" y="168" fill="${TIDE_50}" font-family="${FONT}" font-size="76" font-weight="700" text-anchor="middle">One local daemon, every surface</text>
-    <text x="${W / 2}" y="238" fill="${KELP_300}" font-family="${FONT}" font-size="35" font-weight="500" text-anchor="middle">The Ulanzi Studio plugin connects locally to AgentDeck</text>
-    <text x="${W / 2}" y="308" fill="${TIDE_50}" font-family="${FONT}" font-size="27" opacity="0.72" text-anchor="middle">macOS &amp; Windows · local connection · no analytics</text>
-  </svg>`);
-
-  await sharp(backdrop(W, H, 0.5, 0.5, 0.8))
-    .composite([
-      { input: await sharp(cropped).composite([{ input: fade }]).png().toBuffer(), left: ax, top: ay },
-      { input: text },
-    ])
-    .jpeg({ quality: 92, mozjpeg: true })
-    .toFile(resolve(out, 'banner-03-1920x1280.jpg'));
-  console.log(`banner-03 app 2362x${CROP_H} (timeline cropped) -> ${aw} (${(aw / 2362).toFixed(2)}x downscale), ${ah}px tall`);
-}
-
-console.log(`\nGenerated Ulanzi Marketplace media in ${out}`);
+const photo = await sharp(resolve(root, 'marketplace/references/2026-12-05-deck-controls/d200h-desk.jpg'))
+  .resize({ height: H }).png().toBuffer();
+const label = svg(`<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">
+  <g x="0" font-family="${FONT}">
+    <text x="80" y="470" fill="${KELP_300}" font-size="42" font-weight="600">ULANZI D200H</text>
+    <text x="76" y="604" fill="${TIDE_50}" font-size="88" font-weight="700">OpenClaw</text>
+    <text x="76" y="704" fill="${TIDE_50}" font-size="88" font-weight="700">on your desk</text>
+    <text x="80" y="818" fill="${KELP_300}" font-size="42">Press BACK to return</text>
+    <text x="80" y="875" fill="${KELP_300}" font-size="42">to your sessions.</text>
+  </g>
+</svg>`);
+await sharp(backdrop(W, H)).composite([{ input: photo, gravity: 'east' }, { input: label }])
+  .jpeg({ quality: 94, mozjpeg: true }).toFile(resolve(out, 'banner-03-desk.jpg'));

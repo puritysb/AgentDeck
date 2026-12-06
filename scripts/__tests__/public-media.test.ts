@@ -261,3 +261,31 @@ describe('whole-product 2.0 introduction', () => {
     }
   });
 });
+
+describe('evergreen introduction and store galleries', () => {
+  it('keeps release titles and target rectangles out of the main introduction', () => {
+    const film = JSON.parse(read('scripts/macos-230-media-story.json')).films['web-intro'];
+    expect(film.eyebrow).toBe('AGENTDECK');
+    expect(JSON.stringify(film)).not.toMatch(/"callouts"|AGENTDECK \d+\.\d+/i);
+    expect(readme).not.toMatch(/^## .*\d+\.\d+/m);
+    expect(overview).not.toMatch(/(?:New in |AgentDeck |新機能 · |の新機能)\d+\.\d+/i);
+  });
+
+  it.each(['elgato', 'ulanzi'])('keeps %s gallery links and assets scoped to one store', brand => {
+    const base = `marketplace/${brand}/2.3.0`;
+    const gallery = read(`${base}/README.md`);
+    const listing = JSON.parse(read(`${base}/listing.json`));
+    const manifest = JSON.parse(read(`${base}/media-selection.json`));
+    const link = listing.links?.demo ?? listing.additionalLink;
+    expect(link).toMatch(new RegExp(`/${base}/README.md$`));
+    const otherBrand = brand === 'elgato' ? /ulanzi|d200/i : /elgato|stream[ -]?deck/i;
+    expect(gallery + JSON.stringify(listing) + manifest.evidence).not.toMatch(otherBrand);
+    expect(manifest.media).toHaveLength(brand === 'elgato' ? 6 : 4);
+    for (const asset of manifest.media) {
+      if (asset.slot !== 'App icon' && asset.slot !== 'Cover') expect(gallery).toContain(asset.file);
+      expect(asset.file).not.toMatch(/three-decks/);
+      const bytes = readFileSync(join(ROOT, base, asset.file));
+      expect(createHash('sha256').update(bytes).digest('hex')).toBe(asset.sha256);
+    }
+  });
+});

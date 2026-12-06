@@ -1,10 +1,10 @@
 {
   "version": "2.3.0",
-  "state": "Local submission candidate",
+  "state": "Revised media for the submitted package",
   "package": {
     "file": "com.ulanzi.ulanzistudio.agentdeck.ulanziPlugin.zip",
     "bytes": 6709530,
-    "sha256": "3bf0ca130f9948d892446dc90f4a74ddc0c5317df1b91286eaa7d2f703b2a16d"
+    "sha256": "a6d90e0efcf62b323eec751ff8c47bfd890d6f5828d7bdbe8926125a785d07b1"
   },
   "media": [
     {
@@ -14,40 +14,40 @@
         1024,
         1024
       ],
-      "sha256": "b368c5785b3f4faabc5509f064a4d653e7ed3a100322891287c5a779268724c1",
-      "source": "../../drafts/2026-12-05-deck-controls/ulanzi/cover.jpg"
+      "sha256": "dd85fa9c4d9a04d6909ef7908a4b3845609ba2f7757e9cb0edaf7f3061013af6",
+      "source": "../../../scripts/generate-ulanzi-marketplace-assets.mjs"
     },
     {
       "slot": "Banner 1",
-      "file": "banner-01-openclaw-controls.jpg",
+      "file": "banner-01-sessions.jpg",
       "pixels": [
         1920,
         1280
       ],
-      "sha256": "a5cf15dde49048292a13d0624b4d15405e3facc521a295349b9febe90f275975",
-      "source": "../../drafts/2026-12-05-deck-controls/ulanzi/banner-02-openclaw-controls.jpg"
+      "sha256": "11db8d43589f626ecd44bdbf336aa42ed886359caa2b77df1e6eafb6eeaa0e9f",
+      "source": "../../../scripts/generate-ulanzi-marketplace-assets.mjs"
     },
     {
       "slot": "Banner 2",
-      "file": "banner-02-three-decks.jpg",
+      "file": "banner-02-openclaw.jpg",
       "pixels": [
         1920,
         1280
       ],
-      "sha256": "88fe9fb2879b3bfb99d42c0e11e8b59a830c962190200989acb14760cd924a73",
-      "source": "../../drafts/2026-12-05-deck-controls/ulanzi/banner-01-three-decks.jpg"
+      "sha256": "1ed871ad271e889e1bc3958dc1012ec6ea3c4483bdc5282f741976fccc2640ec",
+      "source": "../../../scripts/generate-ulanzi-marketplace-assets.mjs"
     },
     {
       "slot": "Banner 3",
-      "file": "banner-03-peer-and-locate.jpg",
+      "file": "banner-03-desk.jpg",
       "pixels": [
         1920,
         1280
       ],
-      "sha256": "e2096e4987a127d1a4c9a85867b28f106c71da71e6813b301cb7788d4e9856fb",
-      "source": "../../drafts/2026-12-05-deck-controls/ulanzi/banner-03-peer-and-locate.jpg"
+      "sha256": "f33d21d92fe91c126a7e071645dcc03ccd767f5306e97703f0cc685d6128261d",
+      "source": "../../../scripts/generate-ulanzi-marketplace-assets.mjs"
     }
   ],
   "referenceManifest": "../../references/2026-12-05-deck-controls/manifest.json",
-  "evidence": "The comparison pairs earlier physical photos with final key renders for the same example turn. The two marketplaces use separate plugins. The touch strip and the Ulanzi PEER VOICE and LOCATE close-ups are cropped from connected host previews."
+  "evidence": "D200H in d200h-desk.jpg. The full key grid and clock use the D200H layout with example sessions. The photograph shows the earlier layout. The renders show current controls."
 }

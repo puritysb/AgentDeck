@@ -47,38 +47,27 @@ Use your Mac or terminal on its own, then add the displays that fit your desk.
   <a href="https://puritysb.github.io/AgentDeck/design-system/">Design system</a>
 </p>
 
-## New in 2.3 · Your agents at the Mac notch
+## Find the session that needs you
 
-[![AgentDeck 2.3 for Mac: session marks and Claude and Codex usage beside the notch, then the expanded island](docs/media/current/agentdeck-230-mac-preview.gif)](https://puritysb.github.io/AgentDeck/#mac-230)
+[![A waiting session opens the Mac notch panel, with agent activity on the left and usage on the right](docs/media/current/agentdeck-230-mac-preview.gif)](https://puritysb.github.io/AgentDeck/#mac-230)
 
-On a MacBook with a camera notch, session marks appear on the left and available
-usage on the right. When a session needs you, the island opens automatically.
-Click to see waiting sessions first, then select one to return to its workspace
-or view the request in the Dashboard. Turn off **Show session status at the notch**
-in Settings to restore the menu bar icon.
+Keep working while your agents run. When one needs an answer, the panel at
+your MacBook’s notch opens and puts waiting sessions first. Select a session
+to see its request in Work or return to its workspace. In the aquarium, an
+amber badge marks the same request.
 
-The video uses example sessions and simulates the notch on an external display.
-It shows Codex usage alongside Claude usage supplied by the Node daemon.
-In the refreshed aquarium, resting residents settle on the sand and an amber
-badge marks sessions waiting for you.
-
-[Watch the 1-minute 2.3 Mac video](https://puritysb.github.io/AgentDeck/#mac-230) ·
+[Watch the one-minute overview](https://puritysb.github.io/AgentDeck/#mac-230) ·
 [Mac App Store](https://apps.apple.com/app/id6784822497?pt=128040795&ct=github-readme-202610&mt=8)
 
-## AgentDeck · 2.0 product tour
+*The demo uses example sessions and a simulated notch on an external display.
+The Node daemon supplies the Claude usage shown alongside Codex usage.*
 
-[![AgentDeck product tour: sessions, collaboration, usage, real answers, evaluation and devices](docs/media/current/agentdeck-200-product-tour-preview.gif)](https://puritysb.github.io/AgentDeck/#product-tour)
+## Answer a request and follow the result
 
-A **2 minute 24 second** tour of the whole workflow: parallel agent sessions,
-per-session history and CI waiting, collaboration, usage windows, original choices
-and one-time approval, voice and native agent controls, task evaluation and
-recorded evidence, then the roles of keypads, tablets, e-ink and small displays.
-
-Actual Mac/iPad UI and production renderers use fictional activity; the phone
-control chapter uses a real local OpenCode execution. Static captures and older
-hardware photographs are labeled in the video. It was recorded on
-2.0 builds, with English, Korean and Japanese captions; released downloads retain
-their channel versions.
+When an agent asks to run tests, read the original question and approve one
+run from a supported controller. Follow the result in the session timeline.
+The full tour also shows how to check usage, review task history and choose
+a display for your desk.
 
 [Watch the captioned product tour](https://puritysb.github.io/AgentDeck/#product-tour) ·
 [Watch the 52-second Mac introduction](https://puritysb.github.io/AgentDeck/#mac-intro) ·
@@ -101,7 +90,7 @@ The Mac app includes its own daemon and needs no Node.js. Enable your agent
 integrations in Settings, then run your agents normally.
 
 Pair iPhone or iPad with the local daemon for live sessions and supported
-controls. With AgentDeck 2.2.0, you can also enable **Remote monitoring** on a
+controls. You can also enable **Remote monitoring** on a
 Mac and read its activity over private iCloud on iPhone, iPad, and Apple Watch
 using the same Apple Account. [Set up Remote monitoring](docs/apple-app.md#remote-monitoring-via-icloud).
 
@@ -246,9 +235,9 @@ and pending review, with the date each was checked.
 
 | Product | Install / update | Release tag |
 |---|---|---|
-| Mac **2.2.4** · iPhone · iPad · Apple Watch | [App Store](https://apps.apple.com/app/id6784822497?pt=128040795&ct=github-readme-202610&mt=8) | `apple-v*` |
+| Mac · iPhone · iPad · Apple Watch | [App Store](https://apps.apple.com/app/id6784822497?pt=128040795&ct=github-readme-202610&mt=8) | `apple-v*` |
 | Android tablets and e-ink | [Google Play](https://play.google.com/store/apps/details?id=dev.agentdeck) · [signed GitHub APK](https://github.com/puritysb/AgentDeck/releases?q=android-v&expanded=true) | `android-v*` |
-| CLI + daemon **2.1.6** | [`npx @agentdeck/setup`](https://www.npmjs.com/package/@agentdeck/setup) | `npm-v*` |
+| CLI + daemon | [`npx @agentdeck/setup`](https://www.npmjs.com/package/@agentdeck/setup) | `npm-v*` |
 | Stream Deck / Mini / XL / Plus / + XL | [Elgato Marketplace](https://marketplace.elgato.com/product/agentdeck-dce3806b-176e-40f2-be7d-e029bec0f464) | `streamdeck-v*` |
 | Ulanzi D200H / D200X LCD keys | [Ulanzi Marketplace](https://ugc.ulanzistudio.com/contentView/1239890184745660416); D200X encoders are not supported | `ulanzi-v*` |
 | Vobot Mini Dock | [Wi-Fi pairing](integrations/vobot/README.md#pair-over-wi-fi) on stock firmware 1.2.6 or later | [Gallery 0.3.0 approved](integrations/vobot/README.md#gallery-release) |

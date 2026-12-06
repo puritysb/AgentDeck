@@ -145,6 +145,30 @@
         464
       ],
       "sha256": "13bf81aebdce9294a6aba2c82ef0fcbf54cfd67691a23f62280564440c8709e2"
+    },
+    {
+      "file": "d200h-desk.jpg",
+      "source": "hardware photo",
+      "device": "D200H",
+      "state": "OpenClaw idle before the update",
+      "notes": "Full-resolution IMG_2668, framed by platform. Metadata removed. Earlier controls and session names are visible.",
+      "pixels": [
+        1386,
+        1480
+      ],
+      "sha256": "dd206be713ed08dbc26c694c278e2032367bb006f2fe902550bed66c39122a8e"
+    },
+    {
+      "file": "stream-deck-desk.jpg",
+      "source": "hardware photo",
+      "device": "Stream Deck and Stream Deck +",
+      "state": "OpenClaw idle before the update",
+      "notes": "Full-resolution IMG_2668, framed by platform. Metadata removed. Earlier controls and session names are visible.",
+      "pixels": [
+        2638,
+        1560
+      ],
+      "sha256": "680723f94d17ac701c163b5a5c681f353e086bf9a6f17e27d99286db27effe02"
     }
   ],
   "hardwareChecks": [

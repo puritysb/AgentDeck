@@ -10,19 +10,13 @@
 > and `1.0.2` (2026-07-28).
 > This file stays the source of the listing copy and asset inventory for future revisions.
 
-## 2.3.0 — prepared locally for review (2026-12-06)
+## 2.3.0 — package submitted, revised media prepared (2026-12-06)
 
-Use the existing product in Maker Console. In Versions, upload
-`bound.serendipity.agentdeck.streamDeckPlugin`, paste the release notes and
-leave automatic publication off. In the product listing, apply the description,
-links, icon, thumbnail and three gallery images in the supplied order.
+Keep automatic publication off and verify the four encoders on the DRM-processed build before publication.
+The [Stream Deck gallery](2.3.0/README.md) shows the physical controllers, session list, test approval and Stream Deck + controls.
+Run `node --import tsx scripts/generate-elgato-marketplace-assets.mts --video` to render the images and film.
+
 [Listing fields](2.3.0/listing.json) · [Image order, dimensions and package SHA-256](2.3.0/media-selection.json)
-
-The second gallery image pairs photos of the three devices with renders of the same
-OpenClaw turn. D200H uses the Ulanzi plugin. The third image shows the Stream Deck +
-touch strip. On review, check all four encoders on the DRM-processed build
-before manual publication. Spoken replies for consecutive turns require a Mac
-daemon with per-run playback and spoken replies enabled.
 
 ## 2.1.1 — submitted 2026-11-16
 

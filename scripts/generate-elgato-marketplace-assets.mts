@@ -17,7 +17,9 @@
 // Fixture sessions are fictional and use real wire states only.
 //
 //   pnpm exec tsx scripts/generate-elgato-marketplace-assets.mts
-import { mkdir, readFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, rm, mkdir, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import sharp from 'sharp';
 import { State, type SessionInfo } from '../shared/dist/index.js';
@@ -50,7 +52,7 @@ const session = (id: string, agentType: string, projectName: string, state: stri
   id, port: 9121, alive: true, agentType, projectName, state, startedAt: '2026-09-28T09:00:00Z', ...extra,
 } as SessionInfo);
 const SESSIONS: SessionInfo[] = [
-  session('s1', 'claude-code', 'web-app', 'awaiting_permission', { modelName: 'claude-sonnet-4-5', question: 'Run the database migration?' }),
+  session('s1', 'claude-code', 'web-app', 'awaiting_permission', { modelName: 'claude-sonnet-4-5', question: 'Run tests?' }),
   session('s2', 'claude-code', 'api', 'processing', { modelName: 'claude-opus-4-1', activity: 'Refactoring the auth middleware' }),
   session('s3', 'codex-cli', 'mobile', 'processing', { modelName: 'gpt-5-codex', activity: 'Running the test suite' }),
   session('s4', 'openclaw', 'assistant', 'idle', { modelName: 'glm-5' }),
@@ -152,7 +154,7 @@ const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 function caption(title: string[], sub: string[], x = 104, top = 330): Buffer {
   const lines = title.map((t, i) => `<text x="${x}" y="${top + i * 74}" fill="${TIDE_50}" font-family="${FONT}" font-size="62" font-weight="700">${escape(t)}</text>`);
   const subTop = top + title.length * 74 + 16;
-  const subs = sub.map((s, i) => `<text x="${x + 3}" y="${subTop + i * 42}" fill="${KELP_300}" font-family="${FONT}" font-size="30" font-weight="500">${escape(s)}</text>`);
+  const subs = sub.map((s, i) => `<text x="${x + 3}" y="${subTop + i * 54}" fill="${KELP_300}" font-family="${FONT}" font-size="38" font-weight="500">${escape(s)}</text>`);
   return Buffer.from(`<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">${lines.join('')}${subs.join('')}</svg>`);
 }
 
@@ -181,24 +183,26 @@ const classic = deckManager();
 const listKeys = await Promise.all((await keyImages(classic, CLASSIC, FRAME, KEY_PX)).map((k) => roundKey(k, KEY_PX)));
 const classicDeck = await deckShell(CLASSIC, listKeys, KEY_PX);
 await slide('gallery-01-session-keys.png', classicDeck,
-  ['Every agent,', 'one key each'],
-  ['Working · waiting on you · idle', 'Usage and reset times on the bottom row']);
+  ['Find the session', 'that needs you'],
+  ['See which projects are waiting.', 'Check usage on the bottom row.']);
 
 // ---- gallery 02: answer a question from the deck
 const detail = deckManager();
 detail.enterDetailView('s1');
 detail.updateDetailState(State.AWAITING_PERMISSION, [
   { index: 1, label: 'Yes', recommended: true },
-  { index: 2, label: 'Yes, don’t ask again' },
-  { index: 3, label: 'No, and tell Claude' },
-], 'Bash', 'npm run db:migrate', 'Run the database migration?', 'claude-sonnet-4-5');
+  { index: 2, label: 'Always allow' },
+  { index: 3, label: 'No' },
+], 'Bash', 'npm test', 'Run tests?', 'claude-sonnet-4-5');
 const detailKeys = await Promise.all((await keyImages(detail, CLASSIC, FRAME, KEY_PX)).map((k) => roundKey(k, KEY_PX)));
 await slide('gallery-02-answer.png', await deckShell(CLASSIC, detailKeys, KEY_PX),
-  ['Answer without', 'switching windows'],
-  ['Press a key to approve, choose or stop', 'The question waits on the deck']);
+  ['Run the tests?'],
+  ['Read the request on Stream Deck.', 'Press Yes to run the tests once.']);
 
 // ---- gallery 03: Stream Deck+ keys, strip and dials
 const plus = deckManager();
+plus.enterDetailView('s4');
+plus.updateDetailState(State.IDLE, [], undefined, undefined, undefined, 'glm-5');
 const plusKeys = await Promise.all((await keyImages(plus, PLUS, FRAME, KEY_PX)).map((k) => roundKey(k, KEY_PX)));
 const gridW = PLUS.columns * KEY_PX + (PLUS.columns - 1) * Math.round(KEY_PX * 0.22);
 const cellW = Math.floor(gridW / 4);
@@ -218,25 +222,55 @@ const strip = await Promise.all([
   raster(renderLauncher({ label: 'Claude Code', detail: 'Open a new session', position: 1, total: 4 }), cellW, cellH),
 ]);
 await slide('gallery-03-dials.png', await deckShell(PLUS, plusKeys, KEY_PX, strip),
-  ['Four dials,', 'four jobs'],
-  ['Volume · Claude usage · Codex usage · Launcher', 'Turn to switch, press to act']);
+  ['Talk to OpenClaw', 'on Stream Deck +'],
+  ['Hold VOICE to speak on Mac.', 'See usage above the dials.']);
 
-// ---- thumbnail
-{
-  const text = Buffer.from(`<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">
-    <text x="110" y="452" fill="${TIDE_50}" font-family="${FONT}" font-size="94" font-weight="700">AgentDeck</text>
-    <text x="114" y="528" fill="${KELP_300}" font-family="${FONT}" font-size="37" font-weight="500">AI agent control for Stream Deck</text>
-    <text x="114" y="592" fill="${TIDE_50}" font-family="${FONT}" font-size="27" opacity="0.82">Claude Code · Codex · OpenCode · OpenClaw · Antigravity</text>
-  </svg>`);
-  await sharp(backdrop)
-    .composite([
-      await place(classicDeck, 980, 820),
-      { input: text },
-      { input: await sharp(brandIcon).resize(146, 146).png().toBuffer(), left: 110, top: 212 },
-    ])
-    .png()
-    .toFile(resolve(out, 'thumbnail-1920x960.png'));
-  console.log('thumbnail-1920x960.png');
+// Original desk photograph. Keep both complete key grids and all four dials.
+const photo = await sharp(resolve(root, 'marketplace/references/2026-12-05-deck-controls/stream-deck-desk.jpg'))
+  .resize({ height: 800 }).png().toBuffer();
+
+const thumb = Buffer.from(`<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">
+  <g font-family="${FONT}">
+    <text x="62" y="492" fill="${TIDE_50}" font-size="86" font-weight="700">AgentDeck</text>
+    <text x="66" y="590" fill="${KELP_300}" font-size="42">Stream Deck and</text>
+    <text x="66" y="646" fill="${KELP_300}" font-size="42">Stream Deck +</text>
+  </g>
+</svg>`);
+await sharp(backdrop).composite([
+  { input: photo, gravity: 'east' }, { input: thumb },
+  { input: await sharp(brandIcon).resize(150).png().toBuffer(), left: 66, top: 246 },
+]).png().toFile(resolve(out, 'thumbnail-1920x960.png'));
+
+// The film follows one request through the real key renderer. Keep the
+// controller fixed when the keys change, so the viewer can follow the action.
+if (process.argv.includes('--video')) {
+  const tmp = await mkdtemp(resolve(tmpdir(), 'agentdeck-elgato-'));
+  try {
+    const resumed = deckManager();
+    resumed.updateSessions(SESSIONS.map(s => s.id === 's1'
+      ? { ...s, state: State.PROCESSING, question: undefined, activity: 'Running tests' } : s));
+    for (const [name, manager, title, sub] of [
+      ['waiting', classic, ['Which project', 'needs you?'], ['Press the amber web-app key.']],
+      ['running', resumed, ['The tests', 'are running'], ['Follow web-app from the list.']],
+    ] as const) {
+      for (let frame = 0; frame < 24; frame++) {
+        const keys = await Promise.all((await keyImages(manager, CLASSIC, frame, KEY_PX)).map(k => roundKey(k, KEY_PX)));
+        const deck = await deckShell(CLASSIC, keys, KEY_PX);
+        await sharp(backdrop).composite([await place(deck, 1020, 860), { input: caption([...title], [...sub]) }])
+          .png().toFile(resolve(tmp, `${name}-${frame}.png`));
+      }
+    }
+    const still = (name: string) => ['-loop', '1', '-framerate', '30', '-t', '4.5', '-i', resolve(out, name)];
+    const motion = (name: string) => ['-stream_loop', '1', '-framerate', '10', '-t', '4.5', '-i', resolve(tmp, name + '-%d.png')];
+    const normalize = Array.from({ length: 5 }, (_, i) =>
+      `[${i}:v]fps=30,pad=1920:1080:0:60:color=0x0e1f1f,format=yuv444p,setsar=1,settb=AVTB[v${i}]`);
+    const fades = [1, 2, 3, 4].map(i =>
+      `[${i === 1 ? 'v0' : 'f' + (i - 1)}][v${i}]xfade=transition=fade:duration=0.3:offset=${i * 4.2}[f${i}]`);
+    execFileSync('ffmpeg', ['-v', 'error', '-y', ...still('thumbnail-1920x960.png'), ...motion('waiting'),
+      ...still('gallery-02-answer.png'), ...motion('running'), ...still('gallery-03-dials.png'),
+      '-filter_complex', [...normalize, ...fades].join(';'), '-map', '[f4]', '-c:v', 'libx264', '-crf', '16',
+      '-pix_fmt', 'yuv420p', '-movflags', '+faststart', resolve(out, 'stream-deck.mp4')], { stdio: 'inherit' });
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
 }
-
-console.log(`Generated Elgato Marketplace media in ${out}`);
