@@ -200,6 +200,12 @@ final class AntigravityCreature: Creature {
 
         if visualState == .sleeping {
             context.fill(body, with: .color(Self.dimColor.opacity(alpha * 0.72)), style: fillStyle)
+        } else if let officialImage = SessionBrand.officialAntigravityImage {
+            let side = radius * 2.0 * breathScale * SessionBrand.officialAntigravityCanvasScale
+            let rect = CGRect(x: cx - side / 2, y: cy - side / 2, width: side, height: side)
+            var imgCtx = context
+            imgCtx.opacity = bodyAlpha(alpha)
+            imgCtx.draw(imgCtx.resolve(officialImage.interpolation(.high)), in: rect)
         } else {
             context.stroke(
                 body,

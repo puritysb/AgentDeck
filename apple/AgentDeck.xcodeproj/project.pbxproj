@@ -277,6 +277,10 @@
 		3D56494A7CCBE54CABD51D26 /* HookInstallerStatuslineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 782729BD6D5D879B62816D56 /* HookInstallerStatuslineTests.swift */; };
 		3DCBB9E365253F37E6D2610F /* DashboardFoldLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC3C68DD1ADE00D7273BA802 /* DashboardFoldLayoutTests.swift */; };
 		3DF6BC8D6B4841A3EF370023 /* ObservedAskUserQuestionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 767EE1D15C8564C2A5AC5713 /* ObservedAskUserQuestionTests.swift */; };
+		3F0A2CC10638A413E4C889F5 /* antigravity-color.png in Resources */ = {isa = PBXBuildFile; fileRef = 371936EAC8AEB8F03C19C28E /* antigravity-color.png */; };
+		B00242675848E52FC3398C09 /* antigravity-color.png in Resources */ = {isa = PBXBuildFile; fileRef = 371936EAC8AEB8F03C19C28E /* antigravity-color.png */; };
+		C2E2B83AE815158B30F0C345 /* antigravity-color.png in Resources */ = {isa = PBXBuildFile; fileRef = 371936EAC8AEB8F03C19C28E /* antigravity-color.png */; };
+		D24717299C1E79AF245FA817 /* antigravity-color.png in Resources */ = {isa = PBXBuildFile; fileRef = 371936EAC8AEB8F03C19C28E /* antigravity-color.png */; };
 		3EF77B464A70587DAF191FFD /* KiroCreature.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF126528728AEF6E07C3C7ED /* KiroCreature.swift */; };
 		3F04A08BE016D43C31E332E5 /* RemoteObservationProjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFE6411D309C0658C6E440BF /* RemoteObservationProjection.swift */; };
 		3F1819386BBAC531840FFCDF /* ListenerLeakTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E51DE77A285EB334A6F2005B /* ListenerLeakTests.swift */; };
@@ -1288,6 +1292,7 @@
 		362942EB8C88E043A2DC8AC8 /* DeviceCredentialRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceCredentialRules.swift; sourceTree = "<group>"; };
 		362BC758256086C0D78EF7A8 /* TimeboxSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeboxSheet.swift; sourceTree = "<group>"; };
 		36C5AAACD5432D93420AF85D /* PixooLoopPolicy.generated.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PixooLoopPolicy.generated.swift; sourceTree = "<group>"; };
+		371936EAC8AEB8F03C19C28E /* antigravity-color.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "antigravity-color.png"; sourceTree = "<group>"; };
 		375A2B92423D3DB509A61372 /* ExternalAttachRetryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalAttachRetryTests.swift; sourceTree = "<group>"; };
 		3774142CF2128968350EA929 /* DeviceSecurityRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceSecurityRules.swift; sourceTree = "<group>"; };
 		38C2485BC8700CBDD9EDE70E /* StateTimelineGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StateTimelineGenerator.swift; sourceTree = "<group>"; };
@@ -2012,9 +2017,26 @@
 			isa = PBXGroup;
 			children = (
 				249D77F0662E70C7452CC82D /* bridge */,
+				4B2F86F7E07D024CF91873F9 /* design */,
 			);
 			name = AgentDeck;
 			path = ..;
+			sourceTree = "<group>";
+		};
+		4B2F86F7E07D024CF91873F9 /* design */ = {
+			isa = PBXGroup;
+			children = (
+				CDE10FB6AA30C1D3DDF02E7F /* brand */,
+			);
+			path = design;
+			sourceTree = "<group>";
+		};
+		CDE10FB6AA30C1D3DDF02E7F /* brand */ = {
+			isa = PBXGroup;
+			children = (
+				371936EAC8AEB8F03C19C28E /* antigravity-color.png */,
+			);
+			path = brand;
 			sourceTree = "<group>";
 		};
 		4BFA9357D1C2F3690DCD95CA /* State */ = {
@@ -2759,6 +2781,7 @@
 			buildConfigurationList = 293C815B2003388BB1CCC07D /* Build configuration list for PBXNativeTarget "AgentDeckWatchWidgets" */;
 			buildPhases = (
 				8D951555CCA2526C4BA32366 /* Sources */,
+				A9D148B219CE77F13A042E81 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -2864,11 +2887,20 @@
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		A9D148B219CE77F13A042E81 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3F0A2CC10638A413E4C889F5 /* antigravity-color.png in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		6AB9F380A56B7F8044BF194D /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 				0B0E76332AD7F25DB790AD57 /* Assets.xcassets in Resources */,
+				D24717299C1E79AF245FA817 /* antigravity-color.png in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -2886,6 +2918,7 @@
 				43E55BD2FA98A888AA169304 /* OFL-PocketSansWorld.txt in Resources */,
 				9B35FF97161EEF36E9B95425 /* PocketSansWorld_12.cpfont in Resources */,
 				E59E0351EAA083B954985854 /* PrivacyInfo.xcprivacy in Resources */,
+				C2E2B83AE815158B30F0C345 /* antigravity-color.png in Resources */,
 				F1AA123E5D16742D2C7B003C /* apme-dashboard.html in Resources */,
 				D5F18DAE229A5F1000134CCC /* ci-companion.png in Resources */,
 				B3B13E3EA601A3E8C3001775 /* ci-companion.usdz in Resources */,
@@ -2923,6 +2956,7 @@
 				AED2E53C1A5AD2FC332C982A /* OpenCodeObserver.json in Resources */,
 				2EE4D025FDE45D64FD147DB4 /* PocketSansWorld_12.cpfont in Resources */,
 				26569551DB80E2C8457E1958 /* PrivacyInfo.xcprivacy in Resources */,
+				B00242675848E52FC3398C09 /* antigravity-color.png in Resources */,
 				FBBDE4862E8788F5007ACBC3 /* apme-dashboard.html in Resources */,
 				45E6B19C1C2901D189731138 /* ci-companion.png in Resources */,
 				C3BFB9980016E999CFD1BA9F /* ci-companion.usdz in Resources */,

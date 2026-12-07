@@ -9,6 +9,11 @@
 // same lookup the renderers use — never a literal here.
 
 import SwiftUI
+#if os(macOS)
+import AppKit
+#elseif canImport(UIKit)
+import UIKit
+#endif
 
 /// Canonical per-agent brand colors applied to the path-rendered official marks.
 enum SessionBrand {
@@ -33,6 +38,33 @@ enum SessionBrand {
     /// while that one switch did not, so every Kiro row drew the grey bullet.
     static func hasBrandMark(for agentType: String?) -> Bool {
         AgentBrandIconSpec.fromAgentType(agentType) != nil
+    }
+
+    /// Ratio mapping the 540×540 official Antigravity press PNG's occupied bounds
+    /// (404×372 px) onto the canonical 24×24 SVG silhouette without editing the PNG.
+    static let officialAntigravityCanvasScale: CGFloat = 540.0 / 407.0
+
+    static let officialAntigravityImage: Image? = {
+        guard let url = Bundle.main.url(forResource: "antigravity-color", withExtension: "png") else {
+            return nil
+        }
+        #if os(macOS)
+        return NSImage(contentsOf: url).map(Image.init(nsImage:))
+        #elseif canImport(UIKit)
+        return UIImage(contentsOfFile: url.path).map(Image.init(uiImage:))
+        #else
+        return nil
+        #endif
+    }()
+
+    static func shouldUseOfficialColorImage(agentType: String?, tint: Color, monochrome: Bool) -> Bool {
+        guard !monochrome,
+              let spec = AgentBrandIconSpec.fromAgentType(agentType),
+              spec.usesOfficialColorImage,
+              officialAntigravityImage != nil else {
+            return false
+        }
+        return tint == color(for: "antigravity")
     }
 }
 
@@ -103,35 +135,51 @@ struct AgentBrandIcon: View {
     var body: some View {
         Group {
             if let spec = AgentBrandIconSpec.fromAgentType(agentType) {
-                Canvas { context, canvasSize in
-                    let inset = min(contentInset, min(canvasSize.width, canvasSize.height) * 0.45)
-                    let availableWidth = max(0, canvasSize.width - inset * 2)
-                    let availableHeight = max(0, canvasSize.height - inset * 2)
-                    let scale = min(availableWidth / spec.viewBox, availableHeight / spec.viewBox)
-                    guard scale > 0 else { return }
-
-                    let drawnWidth = spec.viewBox * scale
-                    let drawnHeight = spec.viewBox * scale
-                    let originX = (canvasSize.width - drawnWidth) / 2
-                    let originY = (canvasSize.height - drawnHeight) / 2
-                    let fillStyle = FillStyle(eoFill: spec.evenOddFill)
-
-                    context.drawLayer { layer in
-                        layer.translateBy(x: originX, y: originY)
-                        layer.scaleBy(x: scale, y: scale)
-                        let largeMonochrome = monochrome && size >= CreatureBrandFeatures.monochromeMinimumSize
-                        let canonical = CreatureBrandFeatures.canonical(agentType)
-                        let bodyTint = largeMonochrome && CreatureBrandFeatures.monochromeLightBodyAgents.contains(canonical) ? DesignTokens.Tide.s50 : tint
-                        for path in spec.paths {
-                            layer.fill(path, with: .color(bodyTint), style: fillStyle)
-                            if largeMonochrome {
-                                layer.stroke(path, with: .color(DesignTokens.Ink.s900),
-                                    lineWidth: CreatureBrandFeatures.monochromeOutlineWidth)
-                            }
+                if SessionBrand.shouldUseOfficialColorImage(agentType: agentType, tint: tint, monochrome: monochrome),
+                   let officialImage = SessionBrand.officialAntigravityImage {
+                    let inset = min(contentInset, size * 0.45)
+                    let drawn = max(0, size - inset * 2)
+                    let side = drawn * SessionBrand.officialAntigravityCanvasScale
+                    Color.clear
+                        .frame(width: size, height: size)
+                        .overlay {
+                            officialImage
+                                .resizable()
+                                .interpolation(.high)
+                                .antialiased(true)
+                                .frame(width: side, height: side)
                         }
-                        CreatureBrandFeatures.draw(agentType, context: layer,
-                            compactInkMonochrome: monochrome && !largeMonochrome,
-                            monochromeCreature: largeMonochrome)
+                } else {
+                    Canvas { context, canvasSize in
+                        let inset = min(contentInset, min(canvasSize.width, canvasSize.height) * 0.45)
+                        let availableWidth = max(0, canvasSize.width - inset * 2)
+                        let availableHeight = max(0, canvasSize.height - inset * 2)
+                        let scale = min(availableWidth / spec.viewBox, availableHeight / spec.viewBox)
+                        guard scale > 0 else { return }
+
+                        let drawnWidth = spec.viewBox * scale
+                        let drawnHeight = spec.viewBox * scale
+                        let originX = (canvasSize.width - drawnWidth) / 2
+                        let originY = (canvasSize.height - drawnHeight) / 2
+                        let fillStyle = FillStyle(eoFill: spec.evenOddFill)
+
+                        context.drawLayer { layer in
+                            layer.translateBy(x: originX, y: originY)
+                            layer.scaleBy(x: scale, y: scale)
+                            let largeMonochrome = monochrome && size >= CreatureBrandFeatures.monochromeMinimumSize
+                            let canonical = CreatureBrandFeatures.canonical(agentType)
+                            let bodyTint = largeMonochrome && CreatureBrandFeatures.monochromeLightBodyAgents.contains(canonical) ? DesignTokens.Tide.s50 : tint
+                            for path in spec.paths {
+                                layer.fill(path, with: .color(bodyTint), style: fillStyle)
+                                if largeMonochrome {
+                                    layer.stroke(path, with: .color(DesignTokens.Ink.s900),
+                                        lineWidth: CreatureBrandFeatures.monochromeOutlineWidth)
+                                }
+                            }
+                            CreatureBrandFeatures.draw(agentType, context: layer,
+                                compactInkMonochrome: monochrome && !largeMonochrome,
+                                monochromeCreature: largeMonochrome)
+                        }
                     }
                 }
             } else {
@@ -166,6 +214,7 @@ private struct AgentBrandIconSpec {
     let paths: [Path]
     let viewBox: CGFloat
     let evenOddFill: Bool
+    var usesOfficialColorImage: Bool = false
 
     static func fromAgentType(_ agentType: String?) -> AgentBrandIconSpec? {
         switch agentType {
@@ -214,7 +263,8 @@ private struct AgentBrandIconSpec {
     private static let antigravity = AgentBrandIconSpec(
         paths: [parse(antigravityPath)],
         viewBox: 24,
-        evenOddFill: true
+        evenOddFill: true,
+        usesOfficialColorImage: true
     )
 
     private static let kiro = AgentBrandIconSpec(

@@ -341,7 +341,7 @@ struct NotchIslandGeometry: Equatable {
         let compact = cutout.width + 2 * wingWidth
         let wanted: CGSize = switch mode {
         case .compact: CGSize(width: compact, height: cutout.height)
-        case .peek: CGSize(width: compact + 2 * 40, height: cutout.height + 38)
+        case .peek: CGSize(width: max(compact + 2 * 64, 360), height: cutout.height + 38)
         case .alert: CGSize(width: max(compact + 2 * 70, 420), height: cutout.height + 64)
         case .expanded: CGSize(width: max(compact + 2 * 90, 540),
                                height: cutout.height + min(content.expandedBodyHeight, Self.expandedBodyLimit))

@@ -1,4 +1,6 @@
 #if os(macOS)
+import AppKit
+import SwiftUI
 import XCTest
 @testable import AgentDeck
 
@@ -286,6 +288,192 @@ final class NotchSessionTests: XCTestCase {
                        "iterm2:reveal?sessionid=\(id)")
         XCTAssertNil(NotchSessionDestination.iTermRevealURL(sessionID: id + "&command=anything"))
         XCTAssertNil(NotchSessionDestination.iTermRevealURL(sessionID: "w0t0p0:invalid"))
+    }
+
+    @MainActor
+    func testAntigravityBrandIconRendersOfficialColorAndPreservesOverrides() throws {
+        let colorView = SessionCreatureIcon(
+            agentType: "antigravity",
+            tint: SessionBrand.color(for: "antigravity"),
+            size: 120
+        ).background(Color.black)
+        let renderer = ImageRenderer(content: colorView)
+        renderer.scale = 1
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(renderer.nsImage?.tiffRepresentation)))
+
+        var hasWarmCrown = false
+        var hasBlueBase = false
+        for y in 8..<42 {
+            for x in 36..<84 {
+                guard let px = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                if px.redComponent > 0.78 && (px.redComponent - px.blueComponent) > 0.35 {
+                    hasWarmCrown = true
+                }
+            }
+        }
+        for y in 66..<108 {
+            for x in 14..<106 {
+                guard let px = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                if px.blueComponent > 0.75 && (px.blueComponent - px.redComponent) > 0.40 {
+                    hasBlueBase = true
+                }
+            }
+        }
+        XCTAssertTrue(hasWarmCrown, "Official Antigravity mark should render its warm orange/gold crown")
+        XCTAssertTrue(hasBlueBase, "Official Antigravity mark should render its vivid blue base instead of #5F6368 greyscale")
+
+        let monoView = SessionCreatureIcon(
+            agentType: "antigravity",
+            tint: .white,
+            size: 120,
+            monochrome: true
+        ).background(Color.black)
+        let monoRenderer = ImageRenderer(content: monoView)
+        monoRenderer.scale = 1
+        let monoBitmap = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(monoRenderer.nsImage?.tiffRepresentation)))
+        var sawMonochromeInk = false
+        for y in 12..<104 {
+            for x in 20..<100 {
+                guard let px = monoBitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                if px.redComponent > 0.8 {
+                    sawMonochromeInk = true
+                    XCTAssertEqual(px.redComponent, px.blueComponent, accuracy: 0.03)
+                }
+            }
+        }
+        XCTAssertTrue(sawMonochromeInk)
+    }
+
+    @MainActor
+    func testPeekIslandKeepsBothWingsAndTheLeadTitleVisible() throws {
+        let screen = CGRect(x: 0, y: 0, width: 2560, height: 1440)
+        let virtual = NotchIslandGeometry(virtualOn: screen, menuBarHeight: 24)
+        let physical = try physicalIsland(on: screen, wingWidth: 40)
+        let peekSize = virtual.size(for: .peek)
+        XCTAssertGreaterThanOrEqual(peekSize.width, 360)
+        XCTAssertLessThan(peekSize.width, virtual.size(for: .expanded, content: .largest).width)
+
+        for geometry in [virtual, physical] {
+            let bitmap = try renderIsland(geometry, mode: .peek, leadTitle: "Release review")
+            let renamed = try renderIsland(geometry, mode: .peek, leadTitle: "Build notes")
+            let divider = bitmap.pixelsWide / 2
+            let gap = Int(geometry.cutout.width)
+            let top = 4..<Int((geometry.menuBarHeight - 2) * 2)
+            let left = 0..<(divider - gap)
+            let right = (divider + gap)..<bitmap.pixelsWide
+
+            XCTAssertGreaterThan(islandPixels(bitmap, x: left, y: top, where: { $0.blueComponent > 0.45 }), 20)
+            assertQuotaIcons(in: bitmap, x: right, y: top)
+            XCTAssertEqual(islandPixels(bitmap, x: (divider - gap)..<(divider + gap), y: top) {
+                max($0.redComponent, $0.greenComponent, $0.blueComponent) >= 0.02
+            }, 0, "Wing content overlapped the center gap")
+
+            // Only the lead title changes between the two renders. Sample the
+            // start of its text, before the status label or quota summary.
+            let titleRows = (Int(geometry.menuBarHeight) + 8) * 2..<(bitmap.pixelsHigh - 10)
+            let titleColumns = 48..<130
+            let titleInk = islandPixels(bitmap, x: titleColumns, y: titleRows) { $0.redComponent > 0.5 }
+            let changedTitleInk = titleRows.reduce(into: 0) { count, y in
+                for x in titleColumns {
+                    let original = bitmap.colorAt(x: x, y: y)?.redComponent ?? 0
+                    let replacement = renamed.colorAt(x: x, y: y)?.redComponent ?? 0
+                    if abs(original - replacement) > 0.2 { count += 1 }
+                }
+            }
+            XCTAssertGreaterThan(titleInk, 20, "Lead title has no visible pixels")
+            XCTAssertGreaterThan(changedTitleInk, 20, "Renaming the lead session must change its visible title")
+        }
+    }
+
+    @MainActor
+    func testNarrowPhysicalCompactIslandKeepsBothQuotaIconsIntact() throws {
+        let screen = CGRect(x: 0, y: 0, width: 2560, height: 1440)
+        let narrow = try renderIsland(physicalIsland(on: screen, wingWidth: 40), mode: .compact)
+        let regular = try renderIsland(physicalIsland(on: screen, wingWidth: 76), mode: .compact)
+        let narrowIcons = assertQuotaIcons(in: narrow, x: (narrow.pixelsWide - 80)..<narrow.pixelsWide,
+                                          y: 0..<narrow.pixelsHigh)
+        let regularIcons = assertQuotaIcons(in: regular, x: (regular.pixelsWide - 152)..<regular.pixelsWide,
+                                           y: 0..<regular.pixelsHigh)
+        XCTAssertGreaterThanOrEqual(narrowIcons.claude, regularIcons.claude * 9 / 10)
+        XCTAssertGreaterThanOrEqual(narrowIcons.codex, regularIcons.codex * 9 / 10)
+    }
+
+    private func physicalIsland(on screen: CGRect, wingWidth: CGFloat) throws -> NotchIslandGeometry {
+        let left = CGRect(x: screen.midX - 100 - wingWidth, y: screen.maxY - 32, width: wingWidth, height: 32)
+        let right = CGRect(x: screen.midX + 100, y: screen.maxY - 32, width: wingWidth, height: 32)
+        return try XCTUnwrap(NotchIslandGeometry(screen: screen, inset: 32, left: left, right: right))
+    }
+
+    @MainActor
+    private func renderIsland(_ geometry: NotchIslandGeometry, mode: NotchMode,
+                              leadTitle: String = "Release review") throws -> NSBitmapImageRep {
+        let now = Date()
+        let snapshot = AttentionSessionSnapshot(endpoint: "127.0.0.1:9120", sessions: [
+            SessionInfo(id: "ag", port: 0, projectName: leadTitle, agentType: "antigravity", state: "processing"),
+            SessionInfo(id: "oc", port: 0, projectName: "OpenClaw", agentType: "openclaw", state: "idle"),
+            SessionInfo(id: "cx", port: 0, projectName: "Workspace", agentType: "codex-cli", state: "idle"),
+        ], receivedAt: now)
+        let roster = try XCTUnwrap(NotchSessionRoster(snapshot: snapshot, at: now))
+
+        var dash = DashboardState()
+        dash.fiveHourPercent = 2
+        dash.sevenDayPercent = 42
+        dash.sevenDayResetsAt = ISO8601DateFormatter().string(from: now.addingTimeInterval(2 * 86400 + 11 * 3600))
+        dash.codexRateLimits = CodexRateLimits(
+            primary: CodexRateLimitWindow(usedPercent: 29, windowMinutes: 10080, resetsAt: nil, stale: nil),
+            secondary: nil
+        )
+        let quota = NotchQuotaSummary(state: dash, now: now)
+        let metrics = NotchContentMetrics(roster: roster, quota: quota)
+
+        let holder = AgentStateHolder(inertHost: true)
+        let daemon = DaemonService(automaticallyStart: false)
+        let panel = NotchSessionPanel()
+
+        let island = NotchIsland(
+            geometry: geometry,
+            mode: mode,
+            content: metrics,
+            hovering: true,
+            roster: roster,
+            quota: quota,
+            stateHolder: holder,
+            daemonService: daemon,
+            controller: panel
+        )
+        .background(Color.black)
+
+        let renderer = ImageRenderer(content: island)
+        renderer.scale = 2
+        return try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(renderer.nsImage?.tiffRepresentation)))
+    }
+
+    @discardableResult
+    private func assertQuotaIcons(in bitmap: NSBitmapImageRep, x: Range<Int>, y: Range<Int>,
+                                  file: StaticString = #filePath, line: UInt = #line) -> (claude: Int, codex: Int) {
+        let rowDivider = (y.lowerBound + y.upperBound) / 2
+        let claude = islandPixels(bitmap, x: x, y: y.lowerBound..<rowDivider) {
+            $0.redComponent > 0.52 && $0.redComponent - $0.blueComponent > 0.20 && $0.greenComponent < 0.52
+        }
+        let codex = islandPixels(bitmap, x: x, y: rowDivider..<y.upperBound) {
+            $0.blueComponent > 0.50 && $0.blueComponent - max($0.redComponent, $0.greenComponent) > 0.20
+        }
+        XCTAssertGreaterThan(claude, 10, "Claude quota icon is missing", file: file, line: line)
+        XCTAssertGreaterThan(codex, 10, "Codex quota icon is missing", file: file, line: line)
+        return (claude, codex)
+    }
+
+    private func islandPixels(_ bitmap: NSBitmapImageRep, x: Range<Int>, y: Range<Int>,
+                              where matches: (NSColor) -> Bool) -> Int {
+        var count = 0
+        for row in y {
+            for column in x {
+                if let color = bitmap.colorAt(x: column, y: row)?.usingColorSpace(.sRGB), matches(color) {
+                    count += 1
+                }
+            }
+        }
+        return count
     }
 }
 #endif
