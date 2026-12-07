@@ -1,4 +1,6 @@
 #if os(macOS)
+import AppKit
+import SwiftUI
 import XCTest
 @testable import AgentDeck
 
@@ -286,6 +288,120 @@ final class NotchSessionTests: XCTestCase {
                        "iterm2:reveal?sessionid=\(id)")
         XCTAssertNil(NotchSessionDestination.iTermRevealURL(sessionID: id + "&command=anything"))
         XCTAssertNil(NotchSessionDestination.iTermRevealURL(sessionID: "w0t0p0:invalid"))
+    }
+
+    @MainActor
+    func testAntigravityBrandIconRendersOfficialColorAndPreservesOverrides() throws {
+        let colorView = SessionCreatureIcon(
+            agentType: "antigravity",
+            tint: SessionBrand.color(for: "antigravity"),
+            size: 120
+        ).background(Color.black)
+        let renderer = ImageRenderer(content: colorView)
+        renderer.scale = 1
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(renderer.nsImage?.tiffRepresentation)))
+
+        var hasWarmCrown = false
+        var hasBlueBase = false
+        for y in 8..<42 {
+            for x in 36..<84 {
+                guard let px = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                if px.redComponent > 0.78 && (px.redComponent - px.blueComponent) > 0.35 {
+                    hasWarmCrown = true
+                }
+            }
+        }
+        for y in 66..<108 {
+            for x in 14..<106 {
+                guard let px = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                if px.blueComponent > 0.75 && (px.blueComponent - px.redComponent) > 0.40 {
+                    hasBlueBase = true
+                }
+            }
+        }
+        XCTAssertTrue(hasWarmCrown, "Official Antigravity mark should render its warm orange/gold crown")
+        XCTAssertTrue(hasBlueBase, "Official Antigravity mark should render its vivid blue base instead of #5F6368 greyscale")
+
+        let monoView = SessionCreatureIcon(
+            agentType: "antigravity",
+            tint: .white,
+            size: 120,
+            monochrome: true
+        ).background(Color.black)
+        let monoRenderer = ImageRenderer(content: monoView)
+        monoRenderer.scale = 1
+        let monoBitmap = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(monoRenderer.nsImage?.tiffRepresentation)))
+        var sawMonochromeInk = false
+        for y in 12..<104 {
+            for x in 20..<100 {
+                guard let px = monoBitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                if px.redComponent > 0.8 {
+                    sawMonochromeInk = true
+                    XCTAssertEqual(px.redComponent, px.blueComponent, accuracy: 0.03)
+                }
+            }
+        }
+        XCTAssertTrue(sawMonochromeInk)
+    }
+
+    @MainActor
+    func testVirtualPeekIslandSeparatesWingsWithoutTextOverlap() throws {
+        let screen = CGRect(x: 0, y: 0, width: 2560, height: 1440)
+        let virtual = NotchIslandGeometry(virtualOn: screen, menuBarHeight: 24)
+        let peekSize = virtual.size(for: .peek)
+        XCTAssertGreaterThanOrEqual(peekSize.width, 360)
+        XCTAssertLessThan(peekSize.width, virtual.size(for: .expanded, content: .largest).width)
+
+        let now = Date()
+        let snapshot = AttentionSessionSnapshot(endpoint: "127.0.0.1:9120", sessions: [
+            SessionInfo(id: "ag", port: 0, projectName: "AgentDeck", agentType: "antigravity", state: "processing"),
+            SessionInfo(id: "oc", port: 0, projectName: "OpenClaw", agentType: "openclaw", state: "idle"),
+            SessionInfo(id: "cx", port: 0, projectName: "Workspace", agentType: "codex-cli", state: "idle"),
+        ], receivedAt: now)
+        let roster = try XCTUnwrap(NotchSessionRoster(snapshot: snapshot, at: now))
+
+        var dash = DashboardState()
+        dash.fiveHourPercent = 2
+        dash.sevenDayPercent = 88
+        dash.sevenDayResetsAt = ISO8601DateFormatter().string(from: now.addingTimeInterval(2 * 86400 + 11 * 3600))
+        dash.codexRateLimits = CodexRateLimits(
+            primary: CodexRateLimitWindow(usedPercent: 29, windowMinutes: 10080, resetsAt: nil, stale: nil),
+            secondary: nil
+        )
+        let quota = NotchQuotaSummary(state: dash, now: now)
+        let metrics = NotchContentMetrics(roster: roster, quota: quota)
+
+        let holder = AgentStateHolder(inertHost: true)
+        let daemon = DaemonService(automaticallyStart: false)
+        let panel = NotchSessionPanel()
+
+        let island = NotchIsland(
+            geometry: virtual,
+            mode: .peek,
+            content: metrics,
+            hovering: true,
+            roster: roster,
+            quota: quota,
+            stateHolder: holder,
+            daemonService: daemon,
+            controller: panel
+        )
+        .background(Color.black)
+
+        let renderer = ImageRenderer(content: island)
+        renderer.scale = 2
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(renderer.nsImage?.tiffRepresentation)))
+
+        let centerMinX = Int(peekSize.width) - 8
+        let centerMaxX = Int(peekSize.width) + 8
+        for y in 4..<Int((virtual.menuBarHeight - 2) * 2) {
+            for x in centerMinX..<centerMaxX {
+                let px = try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+                XCTAssertLessThan(px.redComponent, 0.02, "Wing content overlapped center gap at (\(x),\(y))")
+                XCTAssertLessThan(px.greenComponent, 0.02, "Wing content overlapped center gap at (\(x),\(y))")
+                XCTAssertLessThan(px.blueComponent, 0.02, "Wing content overlapped center gap at (\(x),\(y))")
+            }
+        }
     }
 }
 #endif

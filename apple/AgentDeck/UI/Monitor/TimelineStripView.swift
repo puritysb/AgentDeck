@@ -542,10 +542,11 @@ struct TimelineStripView: View {
 
                 AgentBrandIcon(
                     agentType: group.entry.agentType,
-                    tint: brandColor.opacity(isChatEnd ? 0.65 : 1),
+                    tint: brandColor,
                     size: 10,
                     contentInset: (group.entry.agentType == "codex-cli" || group.entry.agentType == "codex-app") ? 0.9 : 0.5
                 )
+                .opacity(isChatEnd ? 0.65 : 1)
                 .frame(width: 12, height: 12)
 
                 if !sessionLabel.isEmpty {

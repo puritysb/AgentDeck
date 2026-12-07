@@ -104,7 +104,7 @@ struct NotchIslandView: View {
     }
 }
 
-private struct NotchIsland: View {
+struct NotchIsland: View {
     let geometry: NotchIslandGeometry
     let mode: NotchMode
     let content: NotchContentMetrics
@@ -149,18 +149,24 @@ private struct NotchIsland: View {
     private func topRow(width: CGFloat, inset: CGFloat) -> some View {
         let wing = max(0, (width - geometry.cutout.width) / 2)
         let wide = mode != .compact
+        let outerPad = inset + (wide ? 10 : 4)
+        let innerPad: CGFloat = wide ? 6 : 4
+        let available = max(0, wing - outerPad - innerPad)
         // A tap gesture, not a Button: a Button re-delivers its action when the
         // silhouette re-lays out under a click that is still being tracked.
         return HStack(spacing: 0) {
-            NotchLeftWing(roster: roster, wide: wide, reduceMotion: reduceMotion)
-                .padding(.leading, inset + (wide ? 10 : 4))
-                .padding(.trailing, 4)
+            NotchLeftWing(roster: roster, wide: wide, availableWidth: available, reduceMotion: reduceMotion)
+                .padding(.leading, outerPad)
+                .padding(.trailing, innerPad)
                 .frame(width: wing, alignment: .leading)
+                .clipped()
             Color.clear.frame(width: geometry.cutout.width)
-            NotchRightWing(quota: quota, roster: roster, wide: wide)
-                .padding(.trailing, inset + (wide ? 10 : 4))
-                .padding(.leading, 4)
+            NotchRightWing(quota: quota, roster: roster, wide: wide,
+                           availableWidth: available, menuBarHeight: geometry.menuBarHeight)
+                .padding(.trailing, outerPad)
+                .padding(.leading, innerPad)
                 .frame(width: wing, alignment: .trailing)
+                .clipped()
         }
         .frame(height: geometry.menuBarHeight)
         .contentShape(Rectangle())
@@ -261,15 +267,19 @@ private struct NotchIsland: View {
 private struct NotchLeftWing: View {
     let roster: NotchSessionRoster?
     let wide: Bool
+    let availableWidth: CGFloat
     let reduceMotion: Bool
 
     var body: some View {
+        let showHeadline = wide && availableWidth >= 108
+        let dotLimit = Self.dotLimit(availableWidth: availableWidth, showHeadline: showHeadline,
+                                     totalRows: roster?.rows.count ?? 0)
         HStack(spacing: 7) {
             if let roster, let lead = roster.lead {
                 NotchAgentBadge(agentType: lead.agentType, state: NotchSessionRoster.state(lead),
                                 size: 18, reduceMotion: reduceMotion)
-                if wide || roster.rows.count <= 3 {
-                    NotchSessionDots(roster: roster, limit: wide ? 6 : 3, reduceMotion: reduceMotion)
+                if dotLimit > 0 {
+                    NotchSessionDots(roster: roster, limit: dotLimit, reduceMotion: reduceMotion)
                 } else {
                     // A compact wing has room for three dots; past that, the count
                     // of the most urgent group says more than a clipped row.
@@ -281,12 +291,12 @@ private struct NotchLeftWing: View {
                         .foregroundStyle(color)
                         .contentTransition(.numericText(value: Double(value)))
                 }
-                if wide {
+                if showHeadline {
                     Text(headline(roster))
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(roster.waiting > 0 ? Island.awaiting : Island.subtext)
                         .lineLimit(1)
-                        .fixedSize()
+                        .layoutPriority(1)
                         .transition(.opacity.combined(with: .move(edge: .leading)))
                 }
             } else if roster != nil {
@@ -308,6 +318,22 @@ private struct NotchLeftWing: View {
         if roster.working > 0 { return "\(roster.working) working" }
         return roster.rows.count == 1 ? "Idle" : "\(roster.rows.count) idle"
     }
+
+    private static func dotLimit(availableWidth: CGFloat, showHeadline: Bool, totalRows: Int) -> Int {
+        guard totalRows > 0 else { return 0 }
+        if !showHeadline {
+            return totalRows <= 3 ? 3 : 0
+        }
+        // Badge (18) + spacing (7) + spacing before headline (7) + headline (~62) = 94 pt.
+        let dotBudget = availableWidth - 94
+        if totalRows <= 3 && dotBudget >= 20 {
+            return min(3, max(1, Int((dotBudget + 3.5) / 12.5)))
+        }
+        // Reserve ~14 pt for the "+N" overflow counter when truncating the dot strip.
+        let fitWithOverflow = Int((dotBudget - 14 + 3.5) / 12.5)
+        if fitWithOverflow >= totalRows { return min(6, totalRows) }
+        return max(0, min(6, fitWithOverflow))
+    }
 }
 
 /// Quota for every provider in use, inside the menu bar's height. One provider
@@ -318,15 +344,20 @@ private struct NotchRightWing: View {
     let quota: NotchQuotaSummary
     let roster: NotchSessionRoster?
     let wide: Bool
+    let availableWidth: CGFloat
+    let menuBarHeight: CGFloat
 
     var body: some View {
         let providers = quota.wingProviders()
+        let wideQuota = wide && availableWidth >= 112
+        let tightVertical = providers.count > 1 && menuBarHeight <= 26
         Group {
             if !providers.isEmpty {
-                VStack(alignment: .trailing, spacing: 2) {
+                VStack(alignment: .trailing, spacing: tightVertical ? 0.5 : 2) {
                     ForEach(providers) { provider in
                         if let window = provider.binding {
-                            NotchQuotaLine(provider: provider.agentType, window: window, wide: wide)
+                            NotchQuotaLine(provider: provider.agentType, window: window,
+                                           wide: wideQuota, tightVertical: tightVertical)
                         }
                     }
                 }
@@ -361,21 +392,24 @@ private struct NotchQuotaLine: View {
     let provider: String
     let window: NotchQuotaWindow
     let wide: Bool
+    let tightVertical: Bool
 
     var body: some View {
+        let iconSize: CGFloat = tightVertical ? 10 : (wide ? 11.5 : 10.5)
+        let percentSize: CGFloat = tightVertical ? 9.5 : (wide ? 10.5 : 9.5)
         HStack(spacing: wide ? 5 : 3.5) {
             SessionCreatureIcon(agentType: provider, tint: SessionBrand.color(for: provider),
-                                size: wide ? 11.5 : 10.5, contentInset: 0)
+                                size: iconSize, contentInset: 0)
             if wide {
                 Text(window.label)
-                    .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
+                    .font(.system(size: tightVertical ? 8 : 8.5, weight: .semibold, design: .monospaced))
                     .foregroundStyle(Island.faint)
                     .frame(width: 20, alignment: .leading)
             }
-            NotchQuotaBar(window: window, height: wide ? 4 : 3.5)
+            NotchQuotaBar(window: window, height: wide && !tightVertical ? 4 : 3.5)
                 .frame(width: wide ? 34 : 18)
-            NotchPercent(window: window, size: wide ? 10.5 : 9.5)
-                .frame(width: wide ? 28 : 22, alignment: .trailing)
+            NotchPercent(window: window, size: percentSize)
+                .frame(width: wide ? 30 : 24, alignment: .trailing)
         }
     }
 }
@@ -550,7 +584,6 @@ private struct NotchPeekRow: View {
                 .font(.system(size: 10.5, weight: .medium))
                 .foregroundStyle(Island.faint)
                 .lineLimit(1)
-                .fixedSize()
             }
             Image(systemName: "chevron.down")
                 .font(.system(size: 9, weight: .bold))

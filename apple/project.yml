@@ -62,6 +62,8 @@ targets:
           - Resources/OpenCodeObserver.json
       - path: ../generated/protocol/AgentCommand.swift
         group: AgentDeck/Generated
+      - path: ../design/brand/antigravity-color.png
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: bound.serendipity.agent.deck
@@ -121,6 +123,8 @@ targets:
       - path: ../bridge/assets/fonts/IBMPlexSansJP-Regular.ttf
         buildPhase: resources
       - path: ../bridge/assets/fonts/IBMPlexSansJP-Bold.ttf
+        buildPhase: resources
+      - path: ../design/brand/antigravity-color.png
         buildPhase: resources
     settings:
       base:
@@ -239,6 +243,8 @@ targets:
       - path: AgentDeck/Rendering/StateColors.swift
       - path: AgentDeck/Rendering/CreatureBrandFeatures.generated.swift
       - path: AgentDeck/Rendering/SvgPathParser.swift
+      - path: ../design/brand/antigravity-color.png
+        buildPhase: resources
     dependencies:
       - target: AgentDeckWatchWidgets
     settings:
@@ -286,6 +292,8 @@ targets:
       - path: AgentDeck/Rendering/StateColors.swift
       - path: AgentDeck/Rendering/CreatureBrandFeatures.generated.swift
       - path: AgentDeck/Rendering/SvgPathParser.swift
+      - path: ../design/brand/antigravity-color.png
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: bound.serendipity.agent.deck.watchkitapp.widgets
