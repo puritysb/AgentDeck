@@ -395,21 +395,35 @@ private struct NotchQuotaLine: View {
     let tightVertical: Bool
 
     var body: some View {
-        let iconSize: CGFloat = tightVertical ? 10 : (wide ? 11.5 : 10.5)
-        let percentSize: CGFloat = tightVertical ? 9.5 : (wide ? 10.5 : 9.5)
-        HStack(spacing: wide ? 5 : 3.5) {
-            SessionCreatureIcon(agentType: provider, tint: SessionBrand.color(for: provider),
-                                size: iconSize, contentInset: 0)
-            if wide {
+        ViewThatFits(in: .horizontal) {
+            line(showBar: true)
+            line(showBar: false)
+            icon
+        }
+    }
+
+    private var icon: some View {
+        let size: CGFloat = tightVertical ? 10 : (wide ? 11.5 : 10.5)
+        return SessionCreatureIcon(agentType: provider, tint: SessionBrand.color(for: provider),
+                                   size: size, contentInset: 0)
+    }
+
+    private func line(showBar: Bool) -> some View {
+        let percentSize: CGFloat = tightVertical ? 9 : (wide ? 10.5 : 9.5)
+        return HStack(spacing: wide ? 5 : 3.5) {
+            icon
+            if showBar && wide {
                 Text(window.label)
                     .font(.system(size: tightVertical ? 8 : 8.5, weight: .semibold, design: .monospaced))
                     .foregroundStyle(Island.faint)
                     .frame(width: 20, alignment: .leading)
             }
-            NotchQuotaBar(window: window, height: wide && !tightVertical ? 4 : 3.5)
-                .frame(width: wide ? 34 : 18)
+            if showBar {
+                NotchQuotaBar(window: window, height: wide && !tightVertical ? 4 : 3.5)
+                    .frame(width: wide ? 34 : 18)
+            }
             NotchPercent(window: window, size: percentSize)
-                .frame(width: wide ? 30 : 24, alignment: .trailing)
+                .frame(minWidth: wide ? 30 : 24, alignment: .trailing)
         }
     }
 }
