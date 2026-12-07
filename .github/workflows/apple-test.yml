@@ -50,6 +50,8 @@ jobs:
     timeout-minutes: ${{ matrix.configuration == 'DotPreviewRelease' && 45 || 30 }}
     strategy:
       fail-fast: false
+      # Queue one macOS configuration at a time on the shared Xcode 27 pool.
+      max-parallel: 1
       matrix:
         include:
           - configuration: Debug
@@ -131,6 +133,8 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      # Together with test-macos, request at most two Xcode 27 runners per run.
+      max-parallel: 1
       matrix:
         include:
           - configuration: Release
