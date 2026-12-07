@@ -45,24 +45,9 @@ jobs:
     # The app and test host require macOS 26; an older SDK host can build
     # the target but cannot execute its tests.
     runs-on: xcode-27
-    # Cold universal optimized builds can finish XCTest just as 30m expires.
-    # Keep every check; allow the preview job enough time for test/cleanup.
-    timeout-minutes: ${{ matrix.configuration == 'DotPreviewRelease' && 45 || 30 }}
-    strategy:
-      fail-fast: false
-      # Queue one macOS configuration at a time on the shared Xcode 27 pool.
-      max-parallel: 1
-      matrix:
-        include:
-          - configuration: Debug
-            dot: excluded
-            action: test
-          - configuration: Release
-            dot: excluded
-            action: build
-          - configuration: DotPreviewRelease
-            dot: preview
-            action: test
+    # Keep all three configurations on one runner, including after a failure.
+    # A matrix makes each configuration acquire another Xcode 27 runner.
+    timeout-minutes: 90
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -75,7 +60,6 @@ jobs:
         run: bash apple/scripts/verify-xcode27.sh macosx
 
       - name: Typecheck generated Swift reference models
-        if: matrix.configuration == 'Debug'
         run: |
           for source in generated/protocol/*.swift; do
             swiftc -typecheck "$source"
@@ -88,35 +72,36 @@ jobs:
         working-directory: apple
         run: xcodegen generate
 
-      - name: Build AgentDeck_macOS
+      - name: Build and verify macOS configurations
+        id: macos-configurations
         run: |
-          xcodebuild build \
-            -project apple/AgentDeck.xcodeproj \
-            -scheme AgentDeck_macOS \
-            -configuration '${{ matrix.configuration }}' \
-            -destination 'platform=macOS' \
-            -derivedDataPath "$RUNNER_TEMP/AgentDeckDerivedData" \
-            CODE_SIGNING_ALLOWED=NO \
-            | xcbeautify --renderer github-actions || exit 1
+          verify_configuration() {
+            local configuration="$1" action="$2" dot="$3"
+            echo "Verifying macOS $configuration ($action, Dot $dot)"
+            local args=(
+              -project apple/AgentDeck.xcodeproj
+              -scheme AgentDeck_macOS
+              -configuration "$configuration"
+              -destination 'platform=macOS'
+              -derivedDataPath "$RUNNER_TEMP/AgentDeckDerivedData"
+              CODE_SIGNING_ALLOWED=NO
+            )
+            if [[ "$action" == test ]]; then
+              args+=(-resultBundlePath "$RUNNER_TEMP/AgentDeckTests-$configuration.xcresult")
+            fi
+            xcodebuild "$action" "${args[@]}" | xcbeautify --renderer github-actions || return 1
+            python3 apple/scripts/verify-dot-build.py \
+              "$RUNNER_TEMP/AgentDeckDerivedData/Build/Products/$configuration/AgentDeck.app" "$dot"
+          }
 
-      - name: Run AgentDeckTests_macOS
-        if: matrix.action == 'test'
-        run: |
-          xcodebuild test \
-            -project apple/AgentDeck.xcodeproj \
-            -scheme AgentDeck_macOS \
-            -configuration '${{ matrix.configuration }}' \
-            -destination 'platform=macOS' \
-            -derivedDataPath "$RUNNER_TEMP/AgentDeckDerivedData" \
-            CODE_SIGNING_ALLOWED=NO \
-            -resultBundlePath "$RUNNER_TEMP/AgentDeckTests.xcresult" \
-            | xcbeautify --renderer github-actions || exit 1
-
-      - name: Verify compiled Dot boundary
-        run: python3 apple/scripts/verify-dot-build.py "$RUNNER_TEMP/AgentDeckDerivedData/Build/Products/${{ matrix.configuration }}/AgentDeck.app" '${{ matrix.dot }}'
+          failed=0
+          verify_configuration Debug test excluded || failed=1
+          verify_configuration Release build excluded || failed=1
+          verify_configuration DotPreviewRelease test preview || failed=1
+          exit "$failed"
 
       - name: Verify CloudKit transport and remote monitoring without iCloud access
-        if: matrix.configuration == 'Debug'
+        if: ${{ !cancelled() && steps.macos-configurations.outcome != 'skipped' }}
         env:
           AGENTDECK_APPLE_DERIVED_DATA: ${{ runner.temp }}/AgentDeckCloudKitDerivedData
         run: bash apple/scripts/verify-build.sh macOS CloudKitPoCDebug
@@ -125,22 +110,12 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: AgentDeckTests-${{ matrix.configuration }}-xcresult
-          path: ${{ runner.temp }}/AgentDeckTests.xcresult
+          name: AgentDeckTests-macOS-xcresults
+          path: ${{ runner.temp }}/AgentDeckTests-*.xcresult
 
   build-ios:
     runs-on: xcode-27
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      # Together with test-macos, request at most two Xcode 27 runners per run.
-      max-parallel: 1
-      matrix:
-        include:
-          - configuration: Release
-            dot: excluded
-          - configuration: DotPreviewRelease
-            dot: preview
+    timeout-minutes: 60
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -152,6 +127,7 @@ jobs:
         run: brew install xcodegen
 
       - name: Regenerate Xcode project
+        id: ios-project
         working-directory: apple
         run: xcodegen generate
 
@@ -160,29 +136,26 @@ jobs:
           xcodebuild build \
             -project apple/AgentDeck.xcodeproj \
             -scheme AgentDeck_iOS \
-            -configuration '${{ matrix.configuration }}' \
+            -configuration Release \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/AgentDeckDerivedData" \
             CODE_SIGNING_ALLOWED=NO \
             | xcbeautify --renderer github-actions || exit 1
 
       - name: Verify compiled Dot boundary
-        run: python3 apple/scripts/verify-dot-build.py "$RUNNER_TEMP/AgentDeckDerivedData/Build/Products/${{ matrix.configuration }}-iphonesimulator/AgentDeck.app" '${{ matrix.dot }}'
+        run: python3 apple/scripts/verify-dot-build.py "$RUNNER_TEMP/AgentDeckDerivedData/Build/Products/Release-iphonesimulator/AgentDeck.app" excluded
 
       - name: Build CloudKit PoC companion without signing
-        if: matrix.configuration == 'Release'
         env:
           AGENTDECK_APPLE_DERIVED_DATA: ${{ runner.temp }}/AgentDeckCloudKitDerivedData
         run: bash apple/scripts/verify-build.sh iOS CloudKitPoCDebug
 
       - name: Build Watch app and embedded complications
-        if: matrix.configuration == 'Release'
         env:
           AGENTDECK_APPLE_DERIVED_DATA: ${{ runner.temp }}/AgentDeckWatchDerivedData
         run: bash apple/scripts/verify-build.sh watchOS Debug
 
       - name: Test companion onboarding layouts
-        if: matrix.configuration == 'Release'
         run: |
           SIMULATOR_ID=$(xcrun simctl list devices available --json | python3 -c 'import json, sys; print(next(d["udid"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d["name"].startswith("iPhone")))')
           xcodebuild test \
@@ -202,8 +175,22 @@ jobs:
             | xcbeautify --renderer github-actions
 
       - name: Upload companion layout results
-        if: always() && matrix.configuration == 'Release'
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: CompanionOnboarding-xcresult
           path: ${{ runner.temp }}/CompanionOnboarding.xcresult
+
+      - name: Build and verify iOS DotPreviewRelease
+        if: ${{ !cancelled() && steps.ios-project.outcome == 'success' }}
+        run: |
+          xcodebuild build \
+            -project apple/AgentDeck.xcodeproj \
+            -scheme AgentDeck_iOS \
+            -configuration DotPreviewRelease \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/AgentDeckDerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            | xcbeautify --renderer github-actions
+          python3 apple/scripts/verify-dot-build.py \
+            "$RUNNER_TEMP/AgentDeckDerivedData/Build/Products/DotPreviewRelease-iphonesimulator/AgentDeck.app" preview
