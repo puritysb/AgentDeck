@@ -1490,6 +1490,7 @@
         "bridge/src/__tests__/codex-exec-children.test.ts",
         "bridge/src/__tests__/codex-auth.test.ts",
         "bridge/src/__tests__/codex-hook-silence.test.ts",
+        "bridge/src/__tests__/codex-desktop-status.test.ts",
         "bridge/src/__tests__/codex-otel.test.ts",
         "bridge/src/__tests__/codex-rollout-response.test.ts",
         "bridge/src/__tests__/codex-turn-manager.test.ts",
