@@ -153,6 +153,52 @@ Voice input uses Apple's on-device `SFSpeechRecognizer` (Speech framework). **No
 
 All audio stays on-device (`requiresOnDeviceRecognition = true`), so the captured WAV — which may contain project/code names — never leaves the machine. See [Voice Setup Guide](voice-setup.md) for permission troubleshooting and wake-word details.
 
+## Optional macOS shared Codex App Server
+
+If you run the **local Node.js AgentDeck daemon** with ChatGPT Desktop, you can
+enable a per-user login job from the AgentDeck checkout. Install ChatGPT Desktop
+in `/Applications` and run this command from a Terminal in your macOS login
+session.
+
+```bash
+bash scripts/codex-shared-login-setup.sh install
+```
+
+The job runs immediately and at each graphical login. It prepares the shared
+App Server at the default `~/.codex` socket and publishes its connection
+settings for later ChatGPT Desktop launches. If macOS has already restored
+ChatGPT Desktop with different settings, the job closes and reopens it after
+the server is ready. Finish any active work in ChatGPT Desktop before installing.
+If the server fails to become ready, the job logs the error and exits before
+changing the login environment or restarting Desktop. The log is at
+`~/Library/Logs/AgentDeck/codex-shared-login.log`.
+
+To check the default Node daemon from the same Mac, run:
+
+```bash
+curl -fsS http://127.0.0.1:9120/diag
+```
+
+In `codexSharedAppServer`, `connectionState` reports whether the shared socket
+answered the Codex initialization request (`connected`), was absent (`missing`),
+failed the local ownership or permissions checks (`unsafe`), or could not be
+used (`unreachable`). `lastSuccessfulReadAt` is the Unix time in milliseconds of
+the last valid session status lookup since the AgentDeck daemon started, or
+`null` until the first successful lookup. An initialization-only probe verifies
+connectivity without updating this timestamp.
+
+Remove the login job explicitly before uninstalling AgentDeck, or to return
+ChatGPT Desktop to its regular launch settings.
+
+```bash
+bash scripts/codex-shared-login-setup.sh uninstall
+```
+
+The command unloads the LaunchAgent, removes its plist and runner, and clears
+matching shared-server login settings. It keeps the log and leaves the running
+Desktop and App Server alone. Quit and reopen ChatGPT Desktop when ready to
+apply the change to that process.
+
 ---
 
 ## Uninstall
