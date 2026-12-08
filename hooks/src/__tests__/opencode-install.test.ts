@@ -609,6 +609,17 @@ describe('AgentDeckObserver on the OpenCode 2.x plugin API', () => {
     expect(posts.filter(p => p.event === 'opencode_stop').map(p => p.body.execution_outcome))
       .toEqual(['failed', 'interrupted', 'succeeded']);
     expect(posts.filter(p => p.event === 'opencode_user_prompt_submit')).toHaveLength(3);
+
+    // Mid-turn attach (e.g. tool observed after execution.started was missed)
+    // still delivers its failure stop once without latching processing forever.
+    events.emit({ type: 'session.tool.called', data: { sessionID: 'ses_mid', id: 'tool_mid' }, location: loc });
+    events.emit({ type: 'session.tool.failed', data: { sessionID: 'ses_mid', id: 'tool_mid' }, location: loc });
+    events.emit({ type: 'session.execution.failed', data: { sessionID: 'ses_mid' }, location: loc });
+    events.emit({ type: 'session.execution.failed', data: { sessionID: 'ses_mid' }, location: loc });
+    await flush();
+    const midStops = posts.filter(p => p.event === 'opencode_stop' && p.body.session_id === 'ses_mid');
+    expect(midStops).toHaveLength(1);
+    expect(midStops[0].body.execution_outcome).toBe('failed');
   });
 
   it('stays out of a managed PTY', async () => {

@@ -752,29 +752,49 @@ describe.skipIf(DARWIN_BLOCKED)('daemon hub (real CLI process)', () => {
     });
   });
 
-  it('shows OpenCode terminal reasons without promoting an old stop to success', async () => {
+  it('shows OpenCode terminal reasons without promoting an old stop to success or polluting reply text', async () => {
     const client = await connect(daemon.port);
     try {
-      const cases = [
-        ['failure', 'failed', 'Execution failed', 'partial output'],
-        ['interrupt', 'interrupted', 'Interrupted', ''],
-        ['success', 'succeeded', 'Turn ended (OpenCode reported success)', ''],
-        ['legacy', undefined, 'Turn ended', ''],
-      ] as const;
-      for (const [key, execution_outcome, label, last_assistant_message] of cases) {
-        const sid = `ses_e2e_opencode_outcome_${key}`;
-        const p = { session_id: sid, cwd: '/tmp/agentdeck-e2e-opencode' };
-        expect((await postHook(daemon.port, 'opencode_user_prompt_submit', { ...p, prompt: 'Check an artifact.' })).status).toBe(200);
+      const sid = 'ses_e2e_opencode_outcomes';
+      const p = { session_id: sid, cwd: '/tmp/agentdeck-e2e-opencode' };
+      const rows = () => client.frames.filter(f => f.type === 'timeline_event')
+        .map(f => f.entry as Record<string, unknown>)
+        .filter(e => e.sessionId === sid && ['chat_end', 'chat_response'].includes(String(e.type)));
+
+      // 1. Failure with partial output keeps chat_response clean and appends an Execution failed close row.
+      expect((await postHook(daemon.port, 'opencode_user_prompt_submit', { ...p, prompt: 'Deploy build.' })).status).toBe(200);
+      const failedStop = { ...p, execution_outcome: 'failed', last_assistant_message: 'Let me check the deploy...' };
+      expect((await postHook(daemon.port, 'opencode_stop', failedStop)).status).toBe(200);
+      await waitFor('OpenCode failure response + close', () => rows().length >= 2);
+      expect(rows().map(r => [r.type, r.raw])).toEqual([
+        ['chat_response', 'Let me check the deploy...'],
+        ['chat_end', expect.stringMatching(/^Execution failed · /)],
+      ]);
+      expect((await postHook(daemon.port, 'opencode_stop', failedStop)).status).toBe(200);
+      expect(rows()).toHaveLength(2);
+
+      // 2. A second failure in the same session adds its own close row rather than stealing Turn 1's close.
+      expect((await postHook(daemon.port, 'opencode_user_prompt_submit', { ...p, prompt: 'Retry deploy.' })).status).toBe(200);
+      expect((await postHook(daemon.port, 'opencode_stop', { ...p, execution_outcome: 'failed', last_assistant_message: '' })).status).toBe(200);
+      await waitFor('OpenCode second failure close', () => rows().length >= 3);
+      expect(String(rows()[2].raw).startsWith('Execution failed · ')).toBe(true);
+
+      // 3. Interruption, response-less reported success, normal reply, and legacy stop stay distinct.
+      for (const [prompt, execution_outcome, last_assistant_message, expectedType, expectedPrefix] of [
+        ['Cancel turn.', 'interrupted', '', 'chat_end', 'Interrupted · '],
+        ['Run quiet check.', 'succeeded', '', 'chat_end', 'Turn ended (OpenCode reported success) · '],
+        ['Explain result.', 'succeeded', 'Artifact checksum matches.', 'chat_response', 'Artifact checksum matches.'],
+        ['Legacy observer turn.', undefined, '', 'chat_end', 'Turn ended · '],
+      ] as const) {
+        const before = rows().length;
+        expect((await postHook(daemon.port, 'opencode_user_prompt_submit', { ...p, prompt })).status).toBe(200);
         const stop = { ...p, execution_outcome, last_assistant_message };
         expect((await postHook(daemon.port, 'opencode_stop', stop)).status).toBe(200);
-        const rows = () => client.frames.filter(f => f.type === 'timeline_event')
-          .map(f => f.entry as Record<string, unknown>)
-          .filter(e => e.sessionId === sid && ['chat_end', 'chat_response'].includes(String(e.type)));
-        const row = await waitFor(`OpenCode ${key} outcome`, () => rows()[0]);
-        expect(String(row.raw).startsWith(`${label} · `)).toBe(true);
-        if (last_assistant_message) expect(row.raw).toContain(last_assistant_message);
+        const row = await waitFor(`OpenCode ${prompt}`, () => rows()[before]);
+        expect(row.type).toBe(expectedType);
+        expect(String(row.raw).startsWith(expectedPrefix)).toBe(true);
         expect((await postHook(daemon.port, 'opencode_stop', stop)).status).toBe(200);
-        expect(rows()).toHaveLength(1);
+        expect(rows()).toHaveLength(before + 1);
       }
     } finally {
       client.close();

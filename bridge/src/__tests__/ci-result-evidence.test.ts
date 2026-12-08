@@ -24,8 +24,8 @@ const read = (jobPatch = {}, stepPatch = {}) => vi.fn()
 
 describe('exact CI evidence', () => {
   it('matches the attempt, job, and executed step by exact identity', async () => {
-    const get = read();
-    const result = await verifyCiResult(target, get);
+    const get = read({ head_sha: target.sha.toUpperCase() });
+    const result = await verifyCiResult({ ...target, sha: target.sha.toUpperCase() }, get);
     expect(result).toMatchObject({ state: 'verified', reason: 'job_and_step_passed', jobId: 900, stepNumber: 3 });
     expect(get.mock.calls.map(call => call[0])).toEqual([
       'repos/puritysb/agentdeck/actions/runs/879/attempts/2',

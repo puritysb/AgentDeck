@@ -4430,14 +4430,16 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
             ? cleanRawText(responseText.length > 200 ? responseText.slice(0, 197) + '...' : responseText)
             : '';
           // This label describes the execution, never verification of the task.
+          // Keep chat_response.raw as the clean assistant text so Dashboard
+          // detail-redundancy, lead-promotion, and progress-response filters
+          // behave identically to Claude/Codex; abnormal OpenCode terminations
+          // emit a trailing chat_end close row alongside any partial output.
           const openCodeEnd = hookAgentType !== 'opencode' ? undefined
             : json.interrupted === true ? 'Interrupted'
             : json.aborted === true ? 'Execution failed'
             : json.execution_outcome === 'succeeded' ? 'Turn ended (OpenCode reported success)'
             : 'Turn ended';
           const openCodeAbnormalEnd = openCodeEnd === 'Interrupted' || openCodeEnd === 'Execution failed';
-          const visibleRespRaw = openCodeEnd && (openCodeAbnormalEnd || json.execution_outcome === 'succeeded')
-            ? `${openCodeEnd} · ${respRaw}` : respRaw;
           // APME: the text below is the assistant half of the turn — hand it to
           // the collector on the SAME branch that decides the timeline row.
           // `setTurnResponse` was reachable only from the PTY session bridge
@@ -4470,49 +4472,58 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
           }
           if (turnOpen && lastStart) {
             const now = Date.now();
+            const startMs = lastStart.startedAt ?? lastStart.ts;
+            const anchorFloor = Math.max(startMs, lastStart.ts);
             const taskId = (apme
               ? apme.collector.getActiveTaskId(hookSid)
               : fallbackTasks?.getActiveTaskId(hookSid)) ?? lastStart.taskId ?? undefined;
             const base = {
               sessionId: hookSid,
               agentType: hookAgentType,
-              startedAt: lastStart.startedAt ?? lastStart.ts,
-              endedAt: now,
+              startedAt: startMs,
               ...(taskId ? { taskId } : {}),
               ...(hookProject ? { projectName: hookProject } : {}),
             };
+            const respTs = openCodeAbnormalEnd ? Math.max(now - 1, anchorFloor) : Math.max(now, anchorFloor);
             if (responseText.length > 0) {
               core.bridgeTimeline.addEntry({
-                ts: now, type: 'chat_response',
-                raw: visibleRespRaw,
+                ts: respTs, type: 'chat_response',
+                raw: respRaw,
                 detail: prepareMarkdownDetail(responseText.slice(0, 3000)) || undefined,
+                endedAt: Math.max(now, respTs),
                 ...base,
               } as TimelineEntry);
-            } else {
-              // No readable response (interrupted / tool-only turn / failure) —
-              // still close the row so the dashboards stop the spinner.
-              const durS = Math.max(0, Math.round((now - (lastStart.startedAt ?? lastStart.ts)) / 1000));
+            }
+            if (responseText.length === 0 || openCodeAbnormalEnd) {
+              // No readable response (interrupted / tool-only turn / failure),
+              // or an abnormal OpenCode stop after partial/progress output —
+              // always emit the close row so spinners stop and failures stay
+              // visible even when progress-shaped partial text is folded away.
+              const endTs = responseText.length > 0 ? Math.max(now, respTs + 1) : Math.max(now, anchorFloor);
+              const durS = Math.max(0, Math.round((endTs - startMs) / 1000));
               // A turn that failed says so, in the words Codex used. The text
               // is on disk in the rollout and used to be dropped, so a quota
               // refusal read as an ordinary quiet turn.
               if (rolloutOutcome.error) {
                 core.bridgeTimeline.addEntry({
-                  ts: now, type: 'error',
+                  ts: endTs, type: 'error',
                   raw: cleanRawText(rolloutOutcome.error.slice(0, 197)),
                   detail: prepareMarkdownDetail(rolloutOutcome.error) || undefined,
+                  endedAt: endTs,
                   ...base,
                 } as TimelineEntry);
               }
               core.bridgeTimeline.addEntry({
-                ts: now, type: 'chat_end',
+                ts: endTs, type: 'chat_end',
                 raw: `${openCodeEnd ?? (json.interrupted === true ? 'Interrupted'
                   : rolloutOutcome.error || json.aborted === true ? 'Failed'
                   : 'Completed')} · ${formatDurationSec(durS)}`,
                 summaryKind: 'none',
+                endedAt: endTs,
                 ...base,
               } as TimelineEntry);
             }
-          } else if (!openCodeAbnormalEnd && respRaw && lastResponse?.raw !== visibleRespRaw) {
+          } else if (!openCodeAbnormalEnd && respRaw && lastResponse?.raw !== respRaw) {
             // Response-only close (Swift daemon parity): the turn's prompt
             // hook was missed — notify-only Codex configs emit just
             // turn_complete, and an OpenCode prompt can surface empty — so
@@ -4526,7 +4537,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
               : fallbackTasks?.getActiveTaskId(hookSid)) ?? undefined;
             core.bridgeTimeline.addEntry({
               ts: now, type: 'chat_response',
-              raw: visibleRespRaw,
+              raw: respRaw,
               detail: prepareMarkdownDetail(responseText.slice(0, 3000)) || undefined,
               sessionId: hookSid,
               agentType: hookAgentType,

@@ -86,7 +86,8 @@ export async function verifyCiResult(
 
   try {
     const info = await readWithinDeadline(endpoint);
-    if (!isRecord(info) || info.id !== run || info.run_attempt !== attempt || info.head_sha !== sha
+    if (!isRecord(info) || info.id !== run || info.run_attempt !== attempt
+        || typeof info.head_sha !== 'string' || info.head_sha.toLowerCase() !== sha
         || !isRecord(info.repository) || typeof info.repository.full_name !== 'string'
         || info.repository.full_name.toLowerCase() !== repo) {
       return result('unverified', 'run_identity_mismatch');
@@ -111,7 +112,7 @@ export async function verifyCiResult(
       total = batch.total_count;
       for (const job of batch.jobs) {
         if (!isRecord(job) || !positiveNumber(job.id) || seen.has(job.id)
-            || job.run_id !== run || job.head_sha !== sha
+            || job.run_id !== run || typeof job.head_sha !== 'string' || job.head_sha.toLowerCase() !== sha
             || (job.run_attempt !== undefined && job.run_attempt !== attempt) || typeof job.name !== 'string') {
           return result('unverified', 'job_identity_or_listing_mismatch');
         }

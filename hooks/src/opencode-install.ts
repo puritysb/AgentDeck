@@ -738,6 +738,7 @@ function v2State(ctx) {
     toolStarted: new Set(),
     inbox: new Map(),       // inboxID -> { text, user }
     promptPosted: new Set(),// sessionIDs whose current execution has a prompt
+    turnActive: new Set(),  // sessionIDs with observed in-flight parent turn work
     promptTimers: new Map(),
     responses: new Map(),
     models: new Map(),
@@ -805,6 +806,7 @@ function v2PromptSubmit(s, sessionID, prompt) {
   const timer = s.promptTimers.get(sessionID);
   if (timer) { clearTimeout(timer); s.promptTimers.delete(sessionID); }
   s.promptPosted.add(sessionID);
+  s.turnActive.add(sessionID); cap(s.turnActive, 1024);
   v2Post(s, "opencode_user_prompt_submit", sessionID, { prompt: prompt || "" });
 }
 
@@ -948,6 +950,7 @@ async function v2Handle(s, ev) {
     }
     case "session.execution.started": {
       v2Announce(s, sid);
+      s.turnActive.add(sid); cap(s.turnActive, 1024);
       // The prompt flag is cleared by the turn's stop, not here: a user
       // message can be delivered just before its execution starts.
       if (!s.promptTimers.has(sid)) {
@@ -958,12 +961,16 @@ async function v2Handle(s, ev) {
       return;
     }
     case "session.step.started":
+      s.turnActive.add(sid); cap(s.turnActive, 1024);
       if (d.model && typeof d.model.id === "string" && d.model.id.trim()) {
         s.models.set(sid, { model: d.model.id.trim().slice(0, 200), provider: typeof d.model.providerID === "string" ? d.model.providerID.trim().slice(0, 80) : "" });
       }
       return;
     case "session.text.ended":
-      if (typeof d.text === "string" && d.text.trim()) s.responses.set(sid, d.text);
+      if (typeof d.text === "string" && d.text.trim()) {
+        s.responses.set(sid, d.text);
+        s.turnActive.add(sid); cap(s.turnActive, 1024);
+      }
       return;
     case "session.tool.input.started":
       if (d.id && d.name) { s.toolNames.set(d.id, d.name); cap(s.toolNames, 512); }
@@ -977,6 +984,7 @@ async function v2Handle(s, ev) {
       const tool_input = name === "shell" && typeof input.command === "string" && input.command.length <= 4096
         ? { command: input.command, run_in_background: input.background === true } : undefined;
       v2Announce(s, sid);
+      s.turnActive.add(sid); cap(s.turnActive, 1024);
       v2Post(s, "opencode_tool_start", sid, { tool_name: name, tool_use_id: d.id, tool_input });
       return;
     }
@@ -990,6 +998,7 @@ async function v2Handle(s, ev) {
     case "permission.asked":
       if (!d.id) return;
       v2Announce(s, sid);
+      s.turnActive.add(sid); cap(s.turnActive, 1024);
       s.permissions.set(d.id, sid); cap(s.permissions, 256);
       v2Post(s, "opencode_permission_asked", sid, { permission_id: d.id, title: v2PermissionTitle(d) });
       return;
@@ -1000,6 +1009,7 @@ async function v2Handle(s, ev) {
     case "form.created":
       if (!d.form || !d.form.id) return;
       v2Announce(s, sid);
+      s.turnActive.add(sid); cap(s.turnActive, 1024);
       v2Post(s, "opencode_question_asked", sid, v2Question(d.form, sid));
       return;
     case "form.replied":
@@ -1010,9 +1020,9 @@ async function v2Handle(s, ev) {
     case "session.execution.failed":
     case "session.execution.interrupted": {
       if (!s.announced.has(sid)) return;
-      // A duplicated terminal event must not open a new turn. A fast turn
-      // may still be waiting on its fallback prompt timer here.
-      if (!s.promptPosted.has(sid) && !s.promptTimers.has(sid) && !s.responses.has(sid)) return;
+      // A duplicated terminal event must not open a new turn, while a turn
+      // observed mid-flight (tool/step/approval before failure) still closes.
+      if (!s.turnActive.has(sid) && !s.promptPosted.has(sid) && !s.promptTimers.has(sid) && !s.responses.has(sid)) return;
       if (!s.promptPosted.has(sid)) v2PromptSubmit(s, sid, "");
       const timer = s.promptTimers.get(sid);
       if (timer) { clearTimeout(timer); s.promptTimers.delete(sid); }
@@ -1023,14 +1033,18 @@ async function v2Handle(s, ev) {
         ...(answered ? { model: answered.model } : {}),
         ...(answered && answered.provider ? { model_provider: answered.provider } : {}),
       });
-      s.responses.delete(sid); s.models.delete(sid); s.promptPosted.delete(sid);
+      s.responses.delete(sid); s.models.delete(sid); s.promptPosted.delete(sid); s.turnActive.delete(sid);
       return;
     }
-    case "session.deleted":
+    case "session.deleted": {
+      const timer = s.promptTimers.get(sid);
+      if (timer) { clearTimeout(timer); s.promptTimers.delete(sid); }
+      s.responses.delete(sid); s.models.delete(sid); s.promptPosted.delete(sid); s.turnActive.delete(sid);
       if (!s.announced.has(sid)) return;
       v2Post(s, "opencode_session_end", sid, {});
       s.announced.delete(sid); s.steering.delete(sid);
       return;
+    }
     default:
       return;
   }

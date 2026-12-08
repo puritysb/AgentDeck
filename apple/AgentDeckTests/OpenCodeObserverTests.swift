@@ -369,5 +369,68 @@ final class OpenCodeCommandQueueTests: XCTestCase {
         XCTAssertNil(DaemonServer.openCodeRowAfterQueuedPermission(entry, requestId: "ocperm:s:p0"))
         XCTAssertNil(DaemonServer.openCodeRowAfterQueuedPermission(nil, requestId: "ocperm:s:p1"))
     }
+
+    func testOpenCodeTurnCloseEntriesKeepReplyCleanAndSurfaceOutcomes() {
+        // 1. Failure after partial/progress text keeps chat_response clean AND emits Execution failed chat_end.
+        let failed = DaemonServer.openCodeTurnCloseEntries(
+            sessionId: "opencode:s1", projectName: "AgentDeck", taskId: "t1",
+            assistantText: "Let me check the deploy...", outcome: "failed",
+            claimedTs: 1_000, fallbackStartTs: 1_000, lastResponseRaw: nil,
+            topicFromPrompt: "Deploy build", nowMs: 4_000)
+        XCTAssertEqual(failed.map(\.type), ["chat_response", "chat_end"])
+        XCTAssertEqual(failed[0].raw, "Let me check the deploy...")
+        XCTAssertEqual(failed[1].raw, "Execution failed · 3s · Deploy build")
+        XCTAssertLessThan(failed[0].ts, failed[1].ts)
+
+        // Duplicate failure with no open turn emits nothing.
+        XCTAssertTrue(DaemonServer.openCodeTurnCloseEntries(
+            sessionId: "opencode:s1", projectName: "AgentDeck", taskId: "t1",
+            assistantText: "Let me check the deploy...", outcome: "failed",
+            claimedTs: nil, fallbackStartTs: 1_000, lastResponseRaw: failed[0].raw,
+            topicFromPrompt: nil, nowMs: 4_010).isEmpty)
+
+        // 2. Normal reply keeps chat_response pure (no 41-char boilerplate prefix) and suppresses duplicates.
+        let replied = DaemonServer.openCodeTurnCloseEntries(
+            sessionId: "opencode:s1", projectName: "AgentDeck", taskId: "t1",
+            assistantText: "Artifact checksum matches.", outcome: "succeeded",
+            claimedTs: 5_000, fallbackStartTs: 5_000, lastResponseRaw: nil,
+            topicFromPrompt: "Verify artifact", nowMs: 7_000)
+        XCTAssertEqual(replied.map(\.type), ["chat_response"])
+        XCTAssertEqual(replied[0].raw, "Artifact checksum matches.")
+        XCTAssertTrue(DaemonServer.openCodeTurnCloseEntries(
+            sessionId: "opencode:s1", projectName: "AgentDeck", taskId: "t1",
+            assistantText: "Artifact checksum matches.", outcome: "succeeded",
+            claimedTs: nil, fallbackStartTs: 5_000, lastResponseRaw: replied[0].raw,
+            topicFromPrompt: nil, nowMs: 7_010).isEmpty)
+
+        // 3. Response-less turns distinguish succeeded, interrupted, legacy unknown, and non-OpenCode callers.
+        let quietSuccess = DaemonServer.openCodeTurnCloseEntries(
+            sessionId: "opencode:s1", projectName: "AgentDeck", taskId: nil,
+            assistantText: "", outcome: "succeeded",
+            claimedTs: 10_000, fallbackStartTs: 10_000, lastResponseRaw: nil,
+            topicFromPrompt: nil, nowMs: 12_000)
+        XCTAssertEqual(quietSuccess.map(\.raw), ["Turn ended (OpenCode reported success) · 2s"])
+
+        let interrupted = DaemonServer.openCodeTurnCloseEntries(
+            sessionId: "opencode:s1", projectName: "AgentDeck", taskId: nil,
+            assistantText: "", outcome: "interrupted",
+            claimedTs: 10_000, fallbackStartTs: 10_000, lastResponseRaw: nil,
+            topicFromPrompt: nil, nowMs: 11_000)
+        XCTAssertEqual(interrupted.map(\.raw), ["Interrupted · 1s"])
+
+        let legacy = DaemonServer.openCodeTurnCloseEntries(
+            sessionId: "opencode:s1", projectName: "AgentDeck", taskId: nil,
+            assistantText: "", outcome: nil,
+            claimedTs: 10_000, fallbackStartTs: 10_000, lastResponseRaw: nil,
+            topicFromPrompt: nil, nowMs: 14_000)
+        XCTAssertEqual(legacy.map(\.raw), ["Turn ended · 4s"])
+
+        let hermes = DaemonServer.openCodeTurnCloseEntries(
+            sessionId: "hermes:h1", projectName: "AgentDeck", taskId: nil,
+            agentType: "hermes", assistantText: "", outcome: nil,
+            claimedTs: 10_000, fallbackStartTs: 10_000, lastResponseRaw: nil,
+            topicFromPrompt: nil, nowMs: 13_000)
+        XCTAssertEqual(hermes.map(\.raw), ["Completed · 3s"])
+    }
 }
 #endif
