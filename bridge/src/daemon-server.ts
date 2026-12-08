@@ -247,6 +247,7 @@ import { rgbToBmp, pixooLiveHtml } from './pixoo/pixoo-preview.js';
 import { enableDebugLog, debug, debugThrottled } from './logger.js';
 import { LegacyRearmLedger } from './legacy-rearm-ledger.js';
 import { CodexOtelTracker, CODEX_OTEL_TRACES_PATH, spanNameSummary } from './codex-otel.js';
+import { CodexDesktopApprovals } from './codex-desktop-status.js';
 import { CodexHookReplayGuard } from './codex-hook-replay.js';
 import { HookCodexSessions, buildCodexPermissionQuestion } from './hook-codex-sessions.js';
 import { HubStateDriverTracker, resolveHubFrameIdentity, shapeHubFrame } from './hub-state-identity.js';
@@ -6123,6 +6124,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
   // ===== Gateway adapter lifecycle =====
   // (gatewayAdapter + gatewayConnecting declared earlier, before HTTP server)
 
+  const desktopApprovals = new CodexDesktopApprovals(() => core.maybeBroadcastSessionsList());
+
   // Inject OpenClaw virtual session only after Gateway authentication succeeds.
   // Reachability alone is a topology signal, not proof that commands can route.
   core.setSessionsEnricher((sessions) => {
@@ -6139,10 +6142,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     // Claude hooks correct only existing row state/tool before awaiting wins.
     const passive = hookClaudeSessions.applyTo(passiveSessionObserver.collect(sessions));
     const voiceSettings = loadDaemonSettings().voice as {claudeDelivery?: unknown} | undefined;
+    const desktopObserved = desktopApprovals.applyTo(hookCodexSessions.applyTo(codexOtel.applyTo(passive)));
     const observed = applyAwaitingOverlayToObserved(
-      hermesSessions.applyTo(hookOpenCodeSessions.applyTo(
-        hookCodexSessions.applyTo(codexOtel.applyTo(passive)),
-      )),
+      hermesSessions.applyTo(hookOpenCodeSessions.applyTo(desktopObserved)),
     )
       .map((s) => {
         // Steering feedback for observed Claude sessions: devices render
