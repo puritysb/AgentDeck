@@ -45,6 +45,9 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## Unreleased
 
+- Add a read-only `agentdeck task verify-ci` command for a named GitHub Actions
+  job and step on a specified commit and run attempt. It never closes the task.
+
 - OpenCode 2.x observed turns now keep success, failure, and interruption
   distinct in the Node and Mac timelines. Older observer stops are recorded
   without claiming success. These are execution outcomes, not task verification.
