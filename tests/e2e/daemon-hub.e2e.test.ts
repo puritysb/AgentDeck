@@ -1426,7 +1426,7 @@ exec "$AGENTDECK_TEST_CURL" "$@"
       const history = await waitFor('timeline_history replay', () =>
         client.frames.find((f) => f.type === 'timeline_history' && Array.isArray(f.entries) && f.entries.length > 0));
       const entries = history.entries as Array<Record<string, unknown>>;
-      expect(entries.some((e) => e.type === 'chat_start' && e.raw === 'e2e: say hello')).toBe(true);
+      expect(entries.some((e) => e.type === 'chat_start' && e.raw === 'restart recovery check')).toBe(true);
       const roster = await waitFor('post-restart roster', () => client.frames.find(f => f.type === 'sessions_list'));
       expect((roster.sessions as Array<{ agentType?: string }>).some(s => s.agentType === 'hermes')).toBe(false);
       // History is retained, but an orphan Stop cannot restore old working state.
