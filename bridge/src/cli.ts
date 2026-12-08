@@ -3488,7 +3488,23 @@ program
 // Codex / OpenCode) or /clear (also splits the run); OpenClaw users had no
 // manual gesture at all before idle_gap landed.
 
-const task = program.command('task').description('Manage APME task boundaries');
+const task = program.command('task').description('Manage APME tasks and check completion evidence');
+
+task
+  .command('verify-ci')
+  .description('Read GitHub evidence for a specific run attempt and named test step (does not close a task)')
+  .requiredOption('--repo <owner/repo>', 'GitHub repository')
+  .requiredOption('--sha <commit>', 'Expected full head commit SHA')
+  .requiredOption('--run <id>', 'Workflow run ID')
+  .requiredOption('--attempt <number>', 'Workflow run attempt')
+  .requiredOption('--job <name>', 'Exact GitHub job name')
+  .requiredOption('--step <name>', 'Exact GitHub step name')
+  .action(async (target: import('./ci-result-evidence.js').CiResultTarget) => {
+    const { verifyCiResult } = await import('./ci-result-evidence.js');
+    const result = await verifyCiResult(target);
+    process.stdout.write(JSON.stringify(result) + '\n');
+    process.exitCode = result.state === 'verified' ? 0 : result.state === 'not_met' ? 1 : 2;
+  });
 
 async function postTaskClose(opts: { signal: string; outcome?: string; sessionId?: string }): Promise<void> {
   const { readDaemonInfo, findDaemonPort } = await import('./session-registry.js');

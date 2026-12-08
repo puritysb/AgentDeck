@@ -11,7 +11,18 @@ struct ControlTowerPanel: View {
     @EnvironmentObject private var stateHolder: AgentStateHolder
     @EnvironmentObject private var daemonService: DaemonService
     @EnvironmentObject private var preferences: AppPreferences
-    @Environment(\.openWindow) private var openWindow
+    @Environment(\.openWindow) private var environmentOpenWindow
+
+    // The notch hosts this view in an AppKit popover outside the SwiftUI scenes.
+    private let sceneOpener: OpenWindowAction?
+
+    init(sceneOpener: OpenWindowAction? = nil) {
+        self.sceneOpener = sceneOpener
+    }
+
+    private func openWindow(id: String) {
+        (sceneOpener ?? environmentOpenWindow)(id: id)
+    }
 
     /// Cached Stream Deck detection result. Refreshed on view appear and via
     /// a lightweight 5s timer while the panel is visible. We never want to
@@ -720,6 +731,16 @@ struct ControlTowerPanel: View {
                         tool: currentToolFor(session),
                         onFocus: {
                             stateHolder.sendCommand(.focusSession(sessionId: session.id))
+                            guard session.agentType == "openclaw" else { return }
+                            guard let snapshot = stateHolder.attentionSessionSnapshot else {
+                                openDashboard()
+                                return
+                            }
+                            let reference = AttentionSessionReference(endpoint: snapshot.endpoint, sessionID: session.id)
+                            Task {
+                                await NotchSessionDestination.navigate(reference, stateHolder: stateHolder,
+                                                                       daemonService: daemonService, dashboardOnly: true)
+                            }
                         }
                     )
                     .contextMenu { sessionNavigationCommands(session) }

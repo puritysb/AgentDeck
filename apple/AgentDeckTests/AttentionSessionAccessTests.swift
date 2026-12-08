@@ -3,6 +3,29 @@ import XCTest
 @testable import AgentDeck
 
 final class AttentionSessionAccessTests: XCTestCase {
+    @MainActor
+    func testNotchOpensGatewaySessionBeforeDismissingTheIsland() async throws {
+        var row = attentionRow("openclaw-gateway", state: "processing")
+        row.agentType = "openclaw"
+        let fixture = AttentionAccessFixture(snapshot: attentionSnapshot([row]))
+        let reference = attentionReference(row.id)
+        let stateHolder = AgentStateHolder(inertHost: true)
+        let daemonService = DaemonService(automaticallyStart: false)
+        var didDismiss = false
+
+        await Task { @MainActor in
+            await NotchSessionDestination.navigate(reference, stateHolder: stateHolder,
+                                                   daemonService: daemonService, attentionAccess: fixture.access) {
+                didDismiss = true
+                withUnsafeCurrentTask { $0?.cancel() }
+            }
+        }.value
+
+        XCTAssertTrue(didDismiss)
+        let presentation = try XCTUnwrap(fixture.access.presentation)
+        XCTAssertEqual(fixture.access.consumePresentation(id: presentation.id), .session(row.id))
+    }
+
     func testFreshEmptyRosterIsDistinctFromStaleOrFutureDatedEvidence() throws {
         let now = Date(timeIntervalSince1970: 1_000)
         let fresh = attentionSnapshot([], receivedAt: now)

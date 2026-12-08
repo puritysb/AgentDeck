@@ -45,6 +45,17 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## Unreleased
 
+- On Mac, right-click the session island header to open Control Tower, the
+  Dashboard or Settings, or to hide the island. Quota icons stay visible on
+  narrow displays, and the Antigravity icon now uses its full-color artwork.
+
+- Add a read-only `agentdeck task verify-ci` command for a named GitHub Actions
+  job and step on a specified commit and run attempt. It never closes the task.
+
+- OpenCode 2.x observed turns now keep success, failure, and interruption
+  distinct in the Node and Mac timelines. Older observer stops are recorded
+  without claiming success. These are execution outcomes, not task verification.
+
 ## 2026-12-07 — npm 2.3.2
 
 - The Mac session island can return to a local session when the Node daemon

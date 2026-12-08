@@ -76,7 +76,7 @@
   "compatibleCodex": ">=0.141.0",
   "devDependencies": {
     "@types/express": "^5.0.6",
-    "@types/node": "^25.6.0",
+    "@types/node": "^26.6.11",
     "@types/qrcode": "^1.5.6",
     "@types/ws": "^8.18.2",
     "esbuild": "0.28.2",

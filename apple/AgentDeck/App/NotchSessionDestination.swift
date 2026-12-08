@@ -13,6 +13,7 @@ struct NotchSessionDestination {
 
     static func navigate(_ reference: AttentionSessionReference, stateHolder: AgentStateHolder,
                          daemonService: DaemonService, dashboardOnly: Bool = false,
+                         attentionAccess: AttentionSessionAccess = .shared,
                          dismiss: () -> Void = {}) async {
         if !dashboardOnly,
            let target = await resolve(reference, daemonService: daemonService),
@@ -25,8 +26,8 @@ struct NotchSessionDestination {
             return
         }
         guard !Task.isCancelled else { return }
+        try? await attentionAccess.openSession(reference)
         dismiss()
-        try? await AttentionSessionAccess.shared.openSession(reference)
     }
 
     static func resolve(_ reference: AttentionSessionReference, daemonService: DaemonService) async -> Self? {

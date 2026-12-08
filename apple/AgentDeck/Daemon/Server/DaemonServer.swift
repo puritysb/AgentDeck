@@ -1575,6 +1575,7 @@ final class DaemonServer {
     /// semantics, fed by the `opencode_*` observer-plugin hooks.
     private var openCodeTurnAnchors = ChatTurnAnchorTracker()
     private var openCodeLastPromptTopicBySession: [String: String] = [:]
+    private var openCodeLastResponseBySession: [String: String] = [:]
     /// `hermes_*` observer admission + process lifetime (HermesObserverGate).
     private var hermesGate = HermesObserverGate()
     private var deviceSecurity: DeviceSecurityManager?
@@ -6565,6 +6566,10 @@ final class DaemonServer {
             DaemonLogger.shared.debug("Hook", "Codex \(event) already ingested from another hook command; twin dropped")
             return
         }
+        if event == "opencode_stop" {
+            if json["execution_outcome"] as? String == "interrupted" { json["interrupted"] = true }
+            if json["execution_outcome"] as? String == "failed" { json["aborted"] = true }
+        }
         // Generic `<agent>_background_*` hooks (and each agent's session-reset
         // and child-stop events) feed the shared background-work tracker. The
         // three background events mean nothing else, so they stop here.
@@ -7187,6 +7192,7 @@ final class DaemonServer {
                 cachedSessions.removeAll { $0.id == sessionId }
                 openCodeTurnAnchors.clear(sid: sessionId)
                 openCodeLastPromptTopicBySession.removeValue(forKey: sessionId)
+                openCodeLastResponseBySession.removeValue(forKey: sessionId)
                 broadcastSessionsList()
             }
         default: break
@@ -7809,6 +7815,7 @@ final class DaemonServer {
             claudeTranscriptPathBySession.removeValue(forKey: sid)
             openCodeTurnAnchors.clear(sid: sid)
             openCodeLastPromptTopicBySession.removeValue(forKey: sid)
+            openCodeLastResponseBySession.removeValue(forKey: sid)
             if currentHookSessionId == sid { currentHookSessionId = nil; if hubDriver == .hook { hubDriver = .none } }
             if userFocusedSessionId == sid { userFocusedSessionId = nil }
             if exitedObservedHooks.contains(sid) {
@@ -13992,6 +13999,7 @@ final class DaemonServer {
         lastHookAtByPushedSession.removeValue(forKey: sessionId)
         openCodeTurnAnchors.clear(sid: sessionId)
         openCodeLastPromptTopicBySession.removeValue(forKey: sessionId)
+        openCodeLastResponseBySession.removeValue(forKey: sessionId)
         broadcastSessionsList()
     }
 
@@ -14032,6 +14040,7 @@ final class DaemonServer {
     private func appendOpenCodeChatStart(json: [String: Any], sessionId: String?, agentType: String = "opencode") {
         guard let sessionId else { return }
         openCodeLastPromptTopicBySession.removeValue(forKey: sessionId)
+        openCodeLastResponseBySession.removeValue(forKey: sessionId)
         let prompt = claudeCodePromptText(from: json)
         guard !prompt.isEmpty else { return }
         let ts = Date().timeIntervalSince1970 * 1000
@@ -14093,30 +14102,69 @@ final class DaemonServer {
     /// APME prompt boundary ran before this source-specific timeline path, so
     /// every row can use the session-scoped task id without borrowing another
     /// agent's task.
-    private func appendOpenCodeChatEnd(json: [String: Any], sessionId: String?, interrupted: Bool = false, agentType: String = "opencode") {
-        guard let sessionId else { return }
-        let now = Date().timeIntervalSince1970 * 1000
-        // Claim once at the top so chat_response and chat_end stamp the same
-        // anchor and a delayed duplicate Stop claims nothing.
-        let claimedTs = openCodeTurnAnchors.claimOpenTurn(sid: sessionId)
-        let assistantText = (json["last_assistant_message"] as? String) ?? ""
-        let projectName = openCodeTimelineProjectName(sessionId: sessionId, json: json)
-        let topicFromPrompt = openCodeLastPromptTopicBySession[sessionId]
-        openCodeLastPromptTopicBySession.removeValue(forKey: sessionId)
-        guard claimedTs != nil || !assistantText.isEmpty else { return }
-        // Anchor fallback (see ChatTurnAnchorTracker.lastChatStart): claimed-nil
-        // response still anchors to the session's last chat_start, not null.
-        let startTs = claimedTs ?? openCodeTurnAnchors.lastChatStart(sid: sessionId)
-        let turnTaskId = apmeCollector?.activeTaskId(sessionId: sessionId)
-        if !assistantText.isEmpty {
-            apmeCollector?.setTurnResponse(assistantText, sessionId: sessionId, chatEndTs: startTs)
-        }
-        if !assistantText.isEmpty {
+    /// Build timeline close rows for an OpenCode/Hermes turn end.
+    ///
+    /// Keeps `chat_response.raw` as the pure assistant reply snippet so
+    /// Dashboard detail-redundancy, generic-lead promotion, and progress-reply
+    /// folding behave identically to Claude/Codex, while abnormal OpenCode
+    /// terminations (`failed` / `interrupted`) always append a `chat_end` close
+    /// row so failures never disappear behind partial/progress text.
+    nonisolated static func openCodeTurnCloseEntries(
+        sessionId: String,
+        projectName: String?,
+        taskId: String?,
+        agentType: String = "opencode",
+        assistantText: String,
+        outcome: String?,
+        interrupted: Bool = false,
+        claimedTs: Double?,
+        fallbackStartTs: Double?,
+        lastResponseRaw: String?,
+        topicFromPrompt: String?,
+        nowMs: Double
+    ) -> [DaemonTimelineEntry] {
+        let wasInterrupted = interrupted || (agentType == "opencode" && outcome == "interrupted")
+        let failed = agentType == "opencode" && outcome == "failed"
+        let abnormal = wasInterrupted || failed
+        let endLabel = wasInterrupted ? "Interrupted" : failed ? "Execution failed"
+            : agentType != "opencode" ? "Completed"
+            : outcome == "succeeded" ? "Turn ended (OpenCode reported success)" : "Turn ended"
+        let snippet = String(assistantText.prefix(200))
+        let detail: String? = assistantText.count > 100 ? String(assistantText.prefix(1000)) : nil
+
+        guard let claimedTs else {
+            // Response-only close (missed prompt hook): emit only for a new
+            // normal reply, matching Node's `!openCodeAbnormalEnd && lastResponse?.raw !== respRaw`.
+            guard !abnormal, !snippet.isEmpty, lastResponseRaw != snippet else { return [] }
+            let ts = max(nowMs, fallbackStartTs ?? nowMs)
             var respEntry = DaemonTimelineEntry(
-                ts: now - 1,
+                ts: ts,
                 type: "chat_response",
-                raw: String(assistantText.prefix(200)),
-                detail: assistantText.count > 100 ? String(assistantText.prefix(1000)) : nil,
+                raw: snippet,
+                detail: detail,
+                approvalId: nil,
+                status: nil,
+                agentType: agentType,
+                repeatCount: nil,
+                automated: nil
+            )
+            respEntry.sessionId = sessionId
+            respEntry.projectName = projectName
+            respEntry.startedAt = fallbackStartTs
+            respEntry.endedAt = ts
+            respEntry.taskId = taskId
+            return [respEntry]
+        }
+
+        let startTs = claimedTs
+        let respTs = abnormal ? max(nowMs - 1, startTs) : max(nowMs, startTs)
+        var out: [DaemonTimelineEntry] = []
+        if !snippet.isEmpty {
+            var respEntry = DaemonTimelineEntry(
+                ts: respTs,
+                type: "chat_response",
+                raw: snippet,
+                detail: detail,
                 approvalId: nil,
                 status: nil,
                 agentType: agentType,
@@ -14126,39 +14174,78 @@ final class DaemonServer {
             respEntry.sessionId = sessionId
             respEntry.projectName = projectName
             respEntry.startedAt = startTs
-            respEntry.endedAt = now
-            respEntry.taskId = turnTaskId
-            Task { await timelineStore.add(respEntry) }
-            broadcastRaw(["type": "timeline_event", "entry": claudeCodeEntryDict(respEntry)] as [String: Any])
-            return
+            respEntry.endedAt = max(nowMs, respTs)
+            respEntry.taskId = taskId
+            out.append(respEntry)
         }
-        // Response-less turn: single "Completed · Ns · topic" close row —
-        // high-entropy label so the store's exact-raw dedup keeps two quick
-        // turns distinct (Claude/Codex parity). "Interrupted" on a
-        // synthesized close (session_end / eviction with an open turn).
-        let durationSec: Int? = startTs.map { Int(((now - $0) / 1000).rounded()) }
-        var endRawParts: [String] = [interrupted ? "Interrupted" : "Completed"]
-        if let d = durationSec { endRawParts.append(DaemonTimelineStore.formatDurationSec(d)) }
-        if let t = topicFromPrompt { endRawParts.append(t) }
-        var endEntry = DaemonTimelineEntry(
-            ts: now,
-            type: "chat_end",
-            raw: endRawParts.joined(separator: " · "),
-            detail: topicFromPrompt.map { "Prompt: \($0)" },
-            approvalId: nil,
-            status: nil,
+        if snippet.isEmpty || abnormal {
+            // One close row whenever there is no response or the execution
+            // ended abnormally. A reported execution outcome does not verify
+            // the requested work.
+            let endTs = !snippet.isEmpty ? max(nowMs, respTs + 1) : max(nowMs, startTs)
+            let durationSec = max(0, Int(((endTs - startTs) / 1000).rounded()))
+            var endRawParts: [String] = [endLabel, DaemonTimelineStore.formatDurationSec(durationSec)]
+            if let t = topicFromPrompt { endRawParts.append(t) }
+            var endEntry = DaemonTimelineEntry(
+                ts: endTs,
+                type: "chat_end",
+                raw: endRawParts.joined(separator: " · "),
+                detail: topicFromPrompt.map { "Prompt: \($0)" },
+                approvalId: nil,
+                status: nil,
+                agentType: agentType,
+                repeatCount: nil,
+                automated: nil
+            )
+            endEntry.sessionId = sessionId
+            endEntry.projectName = projectName
+            endEntry.startedAt = startTs
+            endEntry.endedAt = endTs
+            endEntry.taskId = taskId
+            endEntry.summaryKind = topicFromPrompt == nil ? nil : "heuristic"
+            out.append(endEntry)
+        }
+        return out
+    }
+
+    private func appendOpenCodeChatEnd(json: [String: Any], sessionId: String?, interrupted: Bool = false, agentType: String = "opencode") {
+        guard let sessionId else { return }
+        let now = Date().timeIntervalSince1970 * 1000
+        // Claim once at the top so chat_response and chat_end stamp the same
+        // anchor and a delayed duplicate Stop claims nothing.
+        let claimedTs = openCodeTurnAnchors.claimOpenTurn(sid: sessionId)
+        let fallbackStartTs = openCodeTurnAnchors.lastChatStart(sid: sessionId)
+        let assistantText = (json["last_assistant_message"] as? String) ?? ""
+        let outcome = json["execution_outcome"] as? String
+        let projectName = openCodeTimelineProjectName(sessionId: sessionId, json: json)
+        let topicFromPrompt = openCodeLastPromptTopicBySession[sessionId]
+        openCodeLastPromptTopicBySession.removeValue(forKey: sessionId)
+        let turnTaskId = apmeCollector?.activeTaskId(sessionId: sessionId)
+        let entries = Self.openCodeTurnCloseEntries(
+            sessionId: sessionId,
+            projectName: projectName,
+            taskId: turnTaskId,
             agentType: agentType,
-            repeatCount: nil,
-            automated: nil
+            assistantText: assistantText,
+            outcome: outcome,
+            interrupted: interrupted,
+            claimedTs: claimedTs,
+            fallbackStartTs: fallbackStartTs,
+            lastResponseRaw: openCodeLastResponseBySession[sessionId],
+            topicFromPrompt: topicFromPrompt,
+            nowMs: now
         )
-        endEntry.sessionId = sessionId
-        endEntry.projectName = projectName
-        endEntry.startedAt = startTs
-        endEntry.endedAt = now
-        endEntry.taskId = turnTaskId
-        endEntry.summaryKind = topicFromPrompt == nil ? nil : "heuristic"
-        Task { await timelineStore.add(endEntry) }
-        broadcastRaw(["type": "timeline_event", "entry": claudeCodeEntryDict(endEntry)] as [String: Any])
+        guard !entries.isEmpty else { return }
+        if let resp = entries.first(where: { $0.type == "chat_response" }) {
+            openCodeLastResponseBySession[sessionId] = resp.raw
+        }
+        if !assistantText.isEmpty {
+            apmeCollector?.setTurnResponse(assistantText, sessionId: sessionId, chatEndTs: claimedTs ?? fallbackStartTs)
+        }
+        for entry in entries {
+            Task { await timelineStore.add(entry) }
+            broadcastRaw(["type": "timeline_event", "entry": claudeCodeEntryDict(entry)] as [String: Any])
+        }
     }
 
     /// Append a `chat_start` timeline entry for a Claude Code UserPromptSubmit

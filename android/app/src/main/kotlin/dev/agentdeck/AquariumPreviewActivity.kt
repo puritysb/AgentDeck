@@ -1,5 +1,6 @@
 package dev.agentdeck
 
+import kotlin.math.roundToInt
 import android.app.Activity
 import android.os.Bundle
 import android.os.PowerManager
@@ -242,7 +243,7 @@ class AquariumSurface(context: Context) : FrameLayout(context), Choreographer.Fr
             if (pacingRate != targetRate || pacingRefreshRate != refreshRate) {
                 viewer?.framePacer?.configure(targetRate, (2_000_000_000L / targetRate).toLong())
                 viewer?.renderer?.setFrameRateOptions(com.google.android.filament.Renderer.FrameRateOptions().apply {
-                    interval = refreshRate / targetRate
+                    interval = (refreshRate / targetRate).roundToInt().coerceAtLeast(1)
                     headRoomRatio = .2f
                 })
                 pacingRate = targetRate
