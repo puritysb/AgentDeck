@@ -6565,6 +6565,10 @@ final class DaemonServer {
             DaemonLogger.shared.debug("Hook", "Codex \(event) already ingested from another hook command; twin dropped")
             return
         }
+        if event == "opencode_stop" {
+            if json["execution_outcome"] as? String == "interrupted" { json["interrupted"] = true }
+            if json["execution_outcome"] as? String == "failed" { json["aborted"] = true }
+        }
         // Generic `<agent>_background_*` hooks (and each agent's session-reset
         // and child-stop events) feed the shared background-work tracker. The
         // three background events mean nothing else, so they stop here.
@@ -14100,10 +14104,16 @@ final class DaemonServer {
         // anchor and a delayed duplicate Stop claims nothing.
         let claimedTs = openCodeTurnAnchors.claimOpenTurn(sid: sessionId)
         let assistantText = (json["last_assistant_message"] as? String) ?? ""
+        let outcome = json["execution_outcome"] as? String
+        let wasInterrupted = interrupted || (agentType == "opencode" && outcome == "interrupted")
+        let failed = agentType == "opencode" && outcome == "failed"
+        let endLabel = wasInterrupted ? "Interrupted" : failed ? "Execution failed"
+            : agentType != "opencode" ? "Completed"
+            : outcome == "succeeded" ? "Turn ended (OpenCode reported success)" : "Turn ended"
         let projectName = openCodeTimelineProjectName(sessionId: sessionId, json: json)
         let topicFromPrompt = openCodeLastPromptTopicBySession[sessionId]
         openCodeLastPromptTopicBySession.removeValue(forKey: sessionId)
-        guard claimedTs != nil || !assistantText.isEmpty else { return }
+        guard claimedTs != nil || (!failed && !wasInterrupted && !assistantText.isEmpty) else { return }
         // Anchor fallback (see ChatTurnAnchorTracker.lastChatStart): claimed-nil
         // response still anchors to the session's last chat_start, not null.
         let startTs = claimedTs ?? openCodeTurnAnchors.lastChatStart(sid: sessionId)
@@ -14115,7 +14125,7 @@ final class DaemonServer {
             var respEntry = DaemonTimelineEntry(
                 ts: now - 1,
                 type: "chat_response",
-                raw: String(assistantText.prefix(200)),
+                raw: ((failed || wasInterrupted || outcome == "succeeded") ? "\(endLabel) · " : "") + String(assistantText.prefix(200)),
                 detail: assistantText.count > 100 ? String(assistantText.prefix(1000)) : nil,
                 approvalId: nil,
                 status: nil,
@@ -14132,12 +14142,10 @@ final class DaemonServer {
             broadcastRaw(["type": "timeline_event", "entry": claudeCodeEntryDict(respEntry)] as [String: Any])
             return
         }
-        // Response-less turn: single "Completed · Ns · topic" close row —
-        // high-entropy label so the store's exact-raw dedup keeps two quick
-        // turns distinct (Claude/Codex parity). "Interrupted" on a
-        // synthesized close (session_end / eviction with an open turn).
+        // One close row even without a response. A reported execution
+        // outcome does not verify the requested work.
         let durationSec: Int? = startTs.map { Int(((now - $0) / 1000).rounded()) }
-        var endRawParts: [String] = [interrupted ? "Interrupted" : "Completed"]
+        var endRawParts: [String] = [endLabel]
         if let d = durationSec { endRawParts.append(DaemonTimelineStore.formatDurationSec(d)) }
         if let t = topicFromPrompt { endRawParts.append(t) }
         var endEntry = DaemonTimelineEntry(

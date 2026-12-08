@@ -60,7 +60,7 @@ function envOptOut(): boolean {
 
 export const OPENCODE_NATIVE_SETUP = { pluginFilename: OPENCODE_PLUGIN_FILENAME, receiverFilename: 'agentdeck-connection.json', owner: 'agentdeck-swift-opencode' } as const;
 
-const PLUGIN_VERSION = 8;
+const PLUGIN_VERSION = 9;
 
 /** Assemble the plugin source. Exported so tests can assert schema
  *  regressions (event names, payload fields, managed-session guard)
@@ -1010,9 +1010,15 @@ async function v2Handle(s, ev) {
     case "session.execution.failed":
     case "session.execution.interrupted": {
       if (!s.announced.has(sid)) return;
+      // A duplicated terminal event must not open a new turn. A fast turn
+      // may still be waiting on its fallback prompt timer here.
+      if (!s.promptPosted.has(sid) && !s.promptTimers.has(sid) && !s.responses.has(sid)) return;
       if (!s.promptPosted.has(sid)) v2PromptSubmit(s, sid, "");
+      const timer = s.promptTimers.get(sid);
+      if (timer) { clearTimeout(timer); s.promptTimers.delete(sid); }
       const answered = s.models.get(sid);
       v2Post(s, "opencode_stop", sid, {
+        execution_outcome: type.slice("session.execution.".length),
         last_assistant_message: s.responses.get(sid) || "",
         ...(answered ? { model: answered.model } : {}),
         ...(answered && answered.provider ? { model_provider: answered.provider } : {}),

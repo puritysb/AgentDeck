@@ -45,6 +45,10 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## Unreleased
 
+- OpenCode 2.x observed turns now keep success, failure, and interruption
+  distinct in the Node and Mac timelines. Older observer stops are recorded
+  without claiming success. These are execution outcomes, not task verification.
+
 ## 2026-12-07 — npm 2.3.2
 
 - The Mac session island can return to a local session when the Node daemon

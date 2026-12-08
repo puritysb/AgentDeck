@@ -752,6 +752,35 @@ describe.skipIf(DARWIN_BLOCKED)('daemon hub (real CLI process)', () => {
     });
   });
 
+  it('shows OpenCode terminal reasons without promoting an old stop to success', async () => {
+    const client = await connect(daemon.port);
+    try {
+      const cases = [
+        ['failure', 'failed', 'Execution failed', 'partial output'],
+        ['interrupt', 'interrupted', 'Interrupted', ''],
+        ['success', 'succeeded', 'Turn ended (OpenCode reported success)', ''],
+        ['legacy', undefined, 'Turn ended', ''],
+      ] as const;
+      for (const [key, execution_outcome, label, last_assistant_message] of cases) {
+        const sid = `ses_e2e_opencode_outcome_${key}`;
+        const p = { session_id: sid, cwd: '/tmp/agentdeck-e2e-opencode' };
+        expect((await postHook(daemon.port, 'opencode_user_prompt_submit', { ...p, prompt: 'Check an artifact.' })).status).toBe(200);
+        const stop = { ...p, execution_outcome, last_assistant_message };
+        expect((await postHook(daemon.port, 'opencode_stop', stop)).status).toBe(200);
+        const rows = () => client.frames.filter(f => f.type === 'timeline_event')
+          .map(f => f.entry as Record<string, unknown>)
+          .filter(e => e.sessionId === sid && ['chat_end', 'chat_response'].includes(String(e.type)));
+        const row = await waitFor(`OpenCode ${key} outcome`, () => rows()[0]);
+        expect(String(row.raw).startsWith(`${label} · `)).toBe(true);
+        if (last_assistant_message) expect(row.raw).toContain(last_assistant_message);
+        expect((await postHook(daemon.port, 'opencode_stop', stop)).status).toBe(200);
+        expect(rows()).toHaveLength(1);
+      }
+    } finally {
+      client.close();
+    }
+  });
+
   it('ingests a Codex turn delivered to both its codex_* hooks and the generic hooks once, as Codex (#490)', async () => {
     // Verbatim codex-cli 0.160.1 payloads (paths scrubbed). Codex runs every
     // hook command configured for an event, so a Claude-shaped AgentDeck

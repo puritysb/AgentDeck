@@ -3847,6 +3847,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
         // A Codex/OpenCode Interrupt is the user's Ctrl+C: the turn ended with
         // no Stop, and the collector must not read it as a normal stop.
         if (/_interrupt$/.test(eventName)) json.interrupted = true;
+        if (eventName === 'opencode_stop') {
+          if (json.execution_outcome === 'interrupted') json.interrupted = true;
+          if (json.execution_outcome === 'failed') json.aborted = true;
+        }
         // Codex Desktop ambient-suggestions threads fire the user-global hooks
         // for prompts the user never typed. Drop them before any pipeline sees
         // them, and retract what the thread's `codex_session_start` (~90 ms
@@ -4425,6 +4429,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
           const respRaw = responseText.length > 0
             ? cleanRawText(responseText.length > 200 ? responseText.slice(0, 197) + '...' : responseText)
             : '';
+          // This label describes the execution, never verification of the task.
+          const openCodeEnd = hookAgentType !== 'opencode' ? undefined
+            : json.interrupted === true ? 'Interrupted'
+            : json.aborted === true ? 'Execution failed'
+            : json.execution_outcome === 'succeeded' ? 'Turn ended (OpenCode reported success)'
+            : 'Turn ended';
+          const openCodeAbnormalEnd = openCodeEnd === 'Interrupted' || openCodeEnd === 'Execution failed';
+          const visibleRespRaw = openCodeEnd && (openCodeAbnormalEnd || json.execution_outcome === 'succeeded')
+            ? `${openCodeEnd} · ${respRaw}` : respRaw;
           // APME: the text below is the assistant half of the turn — hand it to
           // the collector on the SAME branch that decides the timeline row.
           // `setTurnResponse` was reachable only from the PTY session bridge
@@ -4471,7 +4484,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
             if (responseText.length > 0) {
               core.bridgeTimeline.addEntry({
                 ts: now, type: 'chat_response',
-                raw: respRaw,
+                raw: visibleRespRaw,
                 detail: prepareMarkdownDetail(responseText.slice(0, 3000)) || undefined,
                 ...base,
               } as TimelineEntry);
@@ -4492,14 +4505,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
               }
               core.bridgeTimeline.addEntry({
                 ts: now, type: 'chat_end',
-                raw: `${json.interrupted === true ? 'Interrupted'
+                raw: `${openCodeEnd ?? (json.interrupted === true ? 'Interrupted'
                   : rolloutOutcome.error || json.aborted === true ? 'Failed'
-                  : 'Completed'} · ${formatDurationSec(durS)}`,
+                  : 'Completed')} · ${formatDurationSec(durS)}`,
                 summaryKind: 'none',
                 ...base,
               } as TimelineEntry);
             }
-          } else if (respRaw && lastResponse?.raw !== respRaw) {
+          } else if (!openCodeAbnormalEnd && respRaw && lastResponse?.raw !== visibleRespRaw) {
             // Response-only close (Swift daemon parity): the turn's prompt
             // hook was missed — notify-only Codex configs emit just
             // turn_complete, and an OpenCode prompt can surface empty — so
@@ -4513,7 +4526,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
               : fallbackTasks?.getActiveTaskId(hookSid)) ?? undefined;
             core.bridgeTimeline.addEntry({
               ts: now, type: 'chat_response',
-              raw: respRaw,
+              raw: visibleRespRaw,
               detail: prepareMarkdownDetail(responseText.slice(0, 3000)) || undefined,
               sessionId: hookSid,
               agentType: hookAgentType,

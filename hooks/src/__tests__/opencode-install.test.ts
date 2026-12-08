@@ -594,6 +594,23 @@ describe('AgentDeckObserver on the OpenCode 2.x plugin API', () => {
     expect(posts[7].body).toMatchObject({ last_assistant_message: 'launched', model: 'gemma', model_provider: 'mlx' });
   });
 
+  it('preserves v2 terminal outcomes and ignores a duplicate without a new execution', async () => {
+    const mod = await plugin();
+    const events = bus();
+    const loc = { directory: '/work/outcomes' };
+    await mod.default.setup({ location: loc, event: events });
+    const emit = (type: string) => events.emit({ type, data: { sessionID: 'ses_outcome' }, location: loc });
+    for (const outcome of ['failed', 'interrupted', 'succeeded']) {
+      emit('session.execution.started');
+      emit(`session.execution.${outcome}`);
+      emit(`session.execution.${outcome}`);
+      await flush();
+    }
+    expect(posts.filter(p => p.event === 'opencode_stop').map(p => p.body.execution_outcome))
+      .toEqual(['failed', 'interrupted', 'succeeded']);
+    expect(posts.filter(p => p.event === 'opencode_user_prompt_submit')).toHaveLength(3);
+  });
+
   it('stays out of a managed PTY', async () => {
     const mod = await plugin();
     const events = bus();
