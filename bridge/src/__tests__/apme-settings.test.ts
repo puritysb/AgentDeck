@@ -37,7 +37,7 @@ describe('loadApmeConfig — defaults + merge behaviour', () => {
     withTempDataDir(() => {
       const cfg = loadApmeConfig();
       expect(cfg.enabled).toBe(true);
-      expect(cfg.deterministic.enabled).toBe(true);
+      expect(cfg.deterministic.enabled).toBe(false);
       expect(cfg.deterministic.timeoutSec).toBe(DEFAULT_APME_CONFIG.deterministic.timeoutSec);
       expect(cfg.judge.backend).toBe('mlx');
       expect(cfg.judge.fallbackToFoundationModels).toBe(true);

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 const io = vi.hoisted(() => ({ pending: [] as Array<{ file: string; args: string[]; done: (error: Error | null, output: string) => void }> }));
@@ -15,7 +15,13 @@ import { DEFAULT_APME_CONFIG } from '../apme/settings.js';
 import type { ApmeRunRow } from '../apme/types.js';
 import type { ApmeStore } from '../apme/store.js';
 const roots: string[] = [];
-function project() { const root = mkdtempSync(join(tmpdir(), 'apme-async-')); roots.push(root); mkdirSync(join(root, 'Demo.xcodeproj')); return root; }
+function project() { const root = mkdtempSync(join(tmpdir(), 'apme-async-')); roots.push(root); mkdirSync(join(root, 'Demo.xcodeproj')); return realpathSync(root); }
+function evaluate(row: ApmeRunRow) {
+  return runDeterministic(row, {
+    ...DEFAULT_APME_CONFIG,
+    deterministic: { ...DEFAULT_APME_CONFIG.deterministic, enabled: true, trustedProjectRoots: [row.projectPath!] },
+  });
+}
 function run(root: string): ApmeRunRow { return { id: 'run', projectPath: root, agentType: 'claude-code', gitBefore: 'a', gitAfter: 'b', startedAt: 1000, endedAt: 5000 } as ApmeRunRow; }
 afterEach(() => { io.pending.length = 0; vi.clearAllMocks(); for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 async function timerBeats() { await new Promise(resolve => setTimeout(resolve, 0)); }
@@ -26,8 +32,8 @@ function finishSwiftDirectoryRead() {
 describe('APME background subprocess probes', () => {
   it('keeps timers running and skips deterministic checks when a protected directory read times out', async () => {
     const root = project();
-    const result = runDeterministic(run(root), DEFAULT_APME_CONFIG);
-    await timerBeats();
+    const result = evaluate(run(root));
+    await vi.waitFor(() => expect(io.pending).toHaveLength(1));
     expect(execFile).toHaveBeenCalledWith(process.execPath,
       ['--input-type=commonjs', '-e', expect.stringContaining('readdirSync'), '--', root],
       expect.objectContaining({ timeout: 3000, killSignal: 'SIGKILL' }), expect.any(Function));
@@ -37,8 +43,8 @@ describe('APME background subprocess probes', () => {
     expect(execFile).toHaveBeenCalledTimes(1);
   });
   it('yields while Xcode scheme discovery is pending', async () => {
-    const result = runDeterministic(run(project()), DEFAULT_APME_CONFIG);
-    await timerBeats();
+    const result = evaluate(run(project()));
+    await vi.waitFor(() => expect(io.pending).toHaveLength(1));
     finishSwiftDirectoryRead();
     await timerBeats();
     expect(io.pending[0].file).toBe('xcodebuild');
@@ -48,11 +54,11 @@ describe('APME background subprocess probes', () => {
   });
   it('yields during dirty-worktree detection and skips clean projects', async () => {
     const row = run(project()); row.gitAfter = row.gitBefore;
-    const result = runDeterministic(row, DEFAULT_APME_CONFIG);
-    await timerBeats();
+    const result = evaluate(row);
+    await vi.waitFor(() => expect(io.pending).toHaveLength(1));
     finishSwiftDirectoryRead();
     await timerBeats();
-    expect(io.pending[0].args).toEqual(['status', '--porcelain']);
+    expect(io.pending[0].args).toEqual(['-c', 'core.fsmonitor=false', 'status', '--porcelain']);
     io.pending.shift()!.done(null, '');
     expect(await result).toEqual([]);
     expect(execFile).toHaveBeenCalledTimes(2);

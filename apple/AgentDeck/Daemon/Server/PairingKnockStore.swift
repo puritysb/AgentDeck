@@ -198,17 +198,12 @@ final class PairingKnockStore: @unchecked Sendable {
 
     /// The question the WebSocket gate asks. Must stay allocation-light.
     ///
-    /// A device id wins when the client sent one; the address is consulted only
-    /// as the legacy path, so a client that adopts the header stops depending on
-    /// its address the moment it does. Both are checked rather than one, because
-    /// a device approved by address before it learned to send an id must not be
-    /// locked out by the upgrade that taught it.
+    /// Address grants apply to clients that send no device identity.
     func isApproved(ip: String, deviceId: String?, credentialGeneration: String? = nil) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        if let normalized = PairingCodeRules.normalizeDeviceId(deviceId),
-           let approval = approved["device:\(normalized)"], approval.credentialGeneration == credentialGeneration {
-            return true
+        if let normalized = PairingCodeRules.normalizeDeviceId(deviceId) {
+            return approved["device:\(normalized)"].map { $0.credentialGeneration == credentialGeneration } ?? false
         }
         guard !ip.isEmpty else { return false }
         return approved["ip:\(ip)"].map { $0.credentialGeneration == credentialGeneration } ?? false

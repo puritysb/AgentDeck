@@ -235,6 +235,27 @@ describe.skipIf(DARWIN_BLOCKED)('daemon hub (real CLI process)', () => {
     expect(daemon.log()).toMatch(/Loopback-only posture/);
   });
 
+  it('restricts host firmware paths to trusted local OTA requests', async () => {
+    const fixture = join(home, 'fixture-firmware.bin');
+    writeFileSync(fixture, 'offline OTA staging fixture');
+    const url = `http://127.0.0.1:${daemon.port}/esp32/ota`;
+    const headers = {
+      Authorization: `Bearer ${(await health(daemon.port))?.pairingToken}`,
+      'Content-Type': 'application/json',
+    };
+    const body = JSON.stringify({ target: 'ttgo_t_display', firmwarePath: fixture, stage: true });
+    const denied = await fetch(url, {
+      method: 'POST', headers: { ...headers, Origin: 'https://example.invalid' },
+      body, signal: AbortSignal.timeout(2000),
+    });
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toEqual({ ok: false, error: 'local_operator_required' });
+
+    const allowed = await fetch(url, { method: 'POST', headers, body, signal: AbortSignal.timeout(2000) });
+    expect(allowed.status).toBe(200);
+    expect(await allowed.json()).toMatchObject({ ok: true, staged: true });
+  });
+
   it('requires a local bearer token for credential edits, preserves settings and never returns or logs keys', async () => {
     const url = `http://127.0.0.1:${daemon.port}/integrations/zai`;
     for (const method of ['GET', 'POST', 'DELETE']) {

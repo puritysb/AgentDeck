@@ -758,7 +758,7 @@ export async function startSession(opts: SessionOptions): Promise<void> {
   // as a last resort so the session still attaches instead of staying
   // orphaned.
   // Remote attach is opt-in: `--remote-daemon` / `AGENTDECK_REMOTE_DAEMON=1`
-  // gates BOTH remote paths (explicit host and mDNS). Derivation is shared with
+  // gates remote attachment to an explicit host. Derivation is shared with
   // the CLI's pre-PTY warning so the two can't drift.
   const { remote: remoteEnabled, hostHint: daemonHost, tokenHint: daemonToken } = deriveRemoteAttachOpts({
     remoteDaemon: opts.remoteDaemon,

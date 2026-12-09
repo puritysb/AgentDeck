@@ -3084,6 +3084,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
       return;
     }
     if (req.method === 'POST' && pathname === '/esp32/ota') {
+      // A remote bearer does not authorize reads from the daemon's filesystem.
+      if (!isLocalConnection(req.socket.remoteAddress ?? '') || localTrustOf(req) !== 'trusted') {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'local_operator_required' }));
+        return;
+      }
       (async () => {
         const body = await readJsonBody(req);
         if (ownerStopping) throw new SurfaceProtocolError(503, 'daemon_stopping', 'Daemon stopping');

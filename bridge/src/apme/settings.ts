@@ -83,6 +83,8 @@ export interface ApmeJudgeConfig {
 
 export interface ApmeDeterministicConfig {
   enabled: boolean;
+  /** Exact, absolute project roots authorized by the daemon operator. */
+  trustedProjectRoots?: string[];
   /** Hard ceiling per command step (seconds). */
   timeoutSec: number;
   /** Language-specific command overrides. Unset keys fall back to defaults. */
@@ -107,7 +109,8 @@ export interface ApmeConfig {
 export const DEFAULT_APME_CONFIG: ApmeConfig = {
   enabled: true,
   deterministic: {
-    enabled: true,
+    enabled: false,
+    trustedProjectRoots: [],
     timeoutSec: 180,
     commands: {},
   },
@@ -207,6 +210,10 @@ export function loadApmeConfig(): ApmeConfig {
   };
   det.timeoutSec = Math.max(5, Math.min(1800, Number(det.timeoutSec) || DEFAULT_APME_CONFIG.deterministic.timeoutSec));
   det.commands = det.commands ?? {};
+  det.enabled = det.enabled === true;
+  det.trustedProjectRoots = Array.isArray(det.trustedProjectRoots)
+    ? det.trustedProjectRoots.filter(path => typeof path === 'string')
+    : [];
 
   const merged: ApmeConfig = {
     enabled: a.enabled ?? DEFAULT_APME_CONFIG.enabled,

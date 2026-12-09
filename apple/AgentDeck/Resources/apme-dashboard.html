@@ -270,7 +270,7 @@ function showTab(n){
   if(n==='work'){loadWork(workOffset)}
 }
 function fs(s){if(s==null)return'<span class="score score-na">—</span>';const p=Math.round(s*100),c=p>=70?'high':p>=40?'mid':'low';return'<span class="score score-'+c+'">'+p+'%</span>'}
-function fo(o){if(!o)return'';return'<span class="badge badge-'+o+'">'+o+'</span>'}
+function fo(o){if(!o)return'';return'<span class="badge badge-'+esc(o)+'">'+esc(o)+'</span>'}
 function fd(ms){if(ms==null)return'—';const s=Math.max(0,Math.round(ms/1000));return s>=3600?Math.floor(s/3600)+'h'+Math.floor((s%3600)/60)+'m':s>=60?Math.floor(s/60)+'m'+s%60+'s':s+'s'}
 function esc(s){return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
 function barColor(pct){return pct>=70?'var(--green)':pct>=40?'var(--yellow)':'var(--red)'}
@@ -329,11 +329,11 @@ function renderRuns(runs){
       const tm=r.startedAt?new Date(r.startedAt).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'';
       const sel=r.id===selId?' class="selected"':'';
       const vb=r.vibe?.verdict==='approve'?'<span style="color:var(--green);font-weight:700">✓</span>':r.vibe?.verdict==='reject'?'<span style="color:var(--red);font-weight:700">✗</span>':'<span style="color:var(--dim)">—</span>';
-      return'<tr'+sel+' onclick="selectRun(\''+r.id+'\')">'+
-        '<td>'+(r.agentType||'—')+'</td>'+
-        '<td>'+(r.modelId||'—').slice(0,16)+'</td>'+
-        '<td>'+(r.projectName||'—')+'</td>'+
-        '<td>'+(r.taskCategory?'<span class="badge-cat">'+r.taskCategory+'</span>':'—')+'</td>'+
+      return'<tr'+sel+' data-run="'+esc(r.id)+'" onclick="selectRun(this.dataset.run)">'+
+        '<td>'+esc(r.agentType||'—')+'</td>'+
+        '<td>'+esc((r.modelId||'—').slice(0,16))+'</td>'+
+        '<td>'+esc(r.projectName||'—')+'</td>'+
+        '<td>'+(r.taskCategory?'<span class="badge-cat">'+esc(r.taskCategory)+'</span>':'—')+'</td>'+
         '<td>'+fs(sc)+'</td>'+
         '<td>'+fo(r.outcome)+'</td>'+
         '<td>'+vb+'</td>'+
@@ -373,6 +373,12 @@ async function loadRuns(){
   }catch(e){document.getElementById('status').textContent='Error: '+e.message}
 }
 
+function copyRunId(el){
+  const id=el.dataset.run;
+  navigator.clipboard.writeText(id);
+  el.textContent='copied!';
+  setTimeout(()=>{el.textContent=id.slice(0,12)},1000);
+}
 async function selectRun(id){
   selId=id;loadRuns();
   const el=document.getElementById('detail-panel');
@@ -404,7 +410,7 @@ async function selectRun(id){
     h+='<div class="meta-row">';
     h+='<span>🕐 '+tm+(dur?' · '+fd(dur):'')+'</span>';
     if(taskCategory)h+='<span><span class="badge-cat">'+esc(taskCategory)+'</span></span>';
-    h+='<span style="font-family:monospace;font-size:11px;color:var(--dim);cursor:pointer" onclick="navigator.clipboard.writeText(\''+run.id+'\');this.textContent=\'copied!\';;setTimeout(()=>this.textContent=\''+run.id.slice(0,12)+'\',1000)" title="Click to copy full ID">'+run.id.slice(0,12)+'</span>';
+    h+='<span style="font-family:monospace;font-size:11px;color:var(--dim);cursor:pointer" data-run="'+esc(run.id)+'" onclick="copyRunId(this)" title="Click to copy full ID">'+esc(run.id.slice(0,12))+'</span>';
     if(sessionId)h+='<button class="session-link" data-session="'+esc(sessionId)+'" data-project="'+esc(projectName==='—'?'':projectName)+'" data-agent="'+esc(agentType)+'" onclick="openWorkSessionFrom(this,event)" title="Open every task collected from this native session">View session work</button>';
     h+='</div></div>';
 
@@ -575,9 +581,9 @@ async function selectRun(id){
 
     // Vibe + copy
     h+='<div class="vibe-bar">';
-    h+='<button class="vibe-btn vibe-approve" onclick="submitVibe(\''+run.id+'\',\'approve\')">👍 Approve</button>';
-    h+='<button class="vibe-btn vibe-reject" onclick="submitVibe(\''+run.id+'\',\'reject\')">👎 Reject</button>';
-    h+='<button class="vibe-btn" style="background:var(--surface);color:var(--muted);border:1px solid var(--border);margin-left:auto" onclick="copyRunReport(\''+run.id+'\')">📋 Copy Report</button>';
+    h+='<button class="vibe-btn vibe-approve" data-run="'+esc(run.id)+'" data-verdict="approve" onclick="submitVibe(this.dataset.run,this.dataset.verdict)">👍 Approve</button>';
+    h+='<button class="vibe-btn vibe-reject" data-run="'+esc(run.id)+'" data-verdict="reject" onclick="submitVibe(this.dataset.run,this.dataset.verdict)">👎 Reject</button>';
+    h+='<button class="vibe-btn" style="background:var(--surface);color:var(--muted);border:1px solid var(--border);margin-left:auto" data-run="'+esc(run.id)+'" onclick="copyRunReport(this.dataset.run)">📋 Copy Report</button>';
     if(vibe)h+='<span class="vibe-current">'+esc(vibe.verdict)+(vibe.note?' — '+esc(vibe.note):'')+'</span>';
     h+='</div>';
 
@@ -637,7 +643,7 @@ async function loadTasks(offset){
       // say so on the row instead of letting a blank score read as "not run".
       const gap=t.turnCount>t.answeredTurns
         ?' <span title="'+(t.turnCount-t.answeredTurns)+' turn(s) archived without a reply" style="color:var(--yellow)">◍</span>':'';
-      h+='<tr'+(selTaskId===t.id?' class="selected"':'')+' onclick="selectTask(\''+t.id+'\')">'+
+      h+='<tr'+(selTaskId===t.id?' class="selected"':'')+' data-task="'+esc(t.id)+'" onclick="selectTask(this.dataset.task)">'+
         '<td title="'+esc(label)+'">'+esc(label.slice(0,52))+gap+'</td>'+
         '<td>'+esc(t.agentType||'')+'</td>'+
         '<td>'+esc(t.projectName||'—')+'</td>'+
@@ -791,7 +797,7 @@ async function loadWork(offset){
       // Cost basis grammar: bare $ only for a KNOWN figure, ≈$ for estimates.
       const cost=t.costUsd!=null?(t.costKnown?'$':'≈$')+t.costUsd.toFixed(2):'';
       const turns=t.turnCount?t.turnCount+' turn'+(t.turnCount===1?'':'s'):'';
-      h+='<div class="work-row'+(t.attention?' attn':'')+(selTaskId===t.id?' selected':'')+'" id="wr-'+t.id+'" onclick="selectTask(\''+t.id+'\')">'+
+      h+='<div class="work-row'+(t.attention?' attn':'')+(selTaskId===t.id?' selected':'')+'" id="wr-'+esc(t.id)+'" data-task="'+esc(t.id)+'" onclick="selectTask(this.dataset.task)">'+
         '<div class="work-title"><span class="t'+(unnamed?' unnamed':'')+'" title="'+esc(t.firstPrompt||label)+'">'+esc(label)+'</span>'+gap+
           (t.outcome?fo(t.outcome):'')+score+'</div>'+
         '<div class="work-sub">'+

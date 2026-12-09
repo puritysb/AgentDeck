@@ -170,17 +170,16 @@ describe('approving', () => {
     expect(isApprovedPeer(IP, DEV_B)).toBe(false);
   });
 
-  it('still admits a device approved by ADDRESS before it learned to send an id', () => {
-    // Both are checked rather than one: the upgrade that teaches a device to
-    // send an id must not lock it out of the grant it already had.
+  it('keeps legacy IP grants separate through device approval and revocation', () => {
     approvePeer(peerKey(IP, null));
-    expect(isApprovedPeer(IP, DEV_A)).toBe(true);
-  });
+    expect(isApprovedPeer(IP, null)).toBe(true);
+    expect(isApprovedPeer(IP, DEV_A)).toBe(false);
 
-  it('revokes', () => {
     approvePeer(peerKey(IP, DEV_A));
+    expect(isApprovedPeer(IP, DEV_A)).toBe(true);
     expect(revokePeer(peerKey(IP, DEV_A))).toBe(true);
     expect(isApprovedPeer(IP, DEV_A)).toBe(false);
+    expect(isApprovedPeer(IP, null)).toBe(true);
     expect(revokePeer(peerKey(IP, DEV_A))).toBe(false);
   });
 

@@ -4106,6 +4106,10 @@ final class DaemonServer {
                 }
                 firmware = decoded
             } else if let path = json["firmwarePath"] as? String, !path.isEmpty {
+                guard AuthManager.shared.isLocalConnection(request.remoteIP),
+                      LocalTrust.verdict(for: request, port: Int(daemonPort)) == .trusted else {
+                    return .json(["ok": false, "error": "local_operator_required"], status: 403)
+                }
                 guard let read = FileManager.default.contents(atPath: path), !read.isEmpty else {
                     // Distinctive token — the CLI retries with firmwareB64 on it.
                     return .json([

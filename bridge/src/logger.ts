@@ -1,21 +1,37 @@
-import { createWriteStream, type WriteStream } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { constants, createWriteStream, ftruncateSync, closeSync, type WriteStream } from 'fs';
+import { homedir } from 'os';
+import { dirname, join } from 'path';
+import { ensurePrivateDirectory, openPrivateFile } from './private-files.js';
 
 let debugStream: WriteStream | null = null;
 let debugEnabled = false;
 let ptyMode = false;
 
-/**
- * Enable debug logging to a file. This avoids interfering with PTY terminal.
- * Defaults to the OS temp dir (portable — `/tmp` on macOS/Linux, `%TEMP%` on
- * Windows, where a hardcoded `/tmp/...` resolves to a bogus `<drive>:\tmp\...`
- * and silently writes nothing). `tail -f "$(node -e 'console.log(require("os").tmpdir())')/agentdeck-debug.log"`.
- */
-export function enableDebugLog(path = join(tmpdir(), 'agentdeck-debug.log')): void {
-  debugStream = createWriteStream(path, { flags: 'w' });
-  debugEnabled = true;
-  debugStream.write(`[agentdeck] Debug log started at ${new Date().toISOString()}\n`);
+/** Enable PTY-safe debug logging under the daemon's private data directory. */
+export function enableDebugLog(path?: string): void {
+  const defaultPath = join(process.env.AGENTDECK_DATA_DIR || join(homedir(), '.agentdeck'), 'logs', 'agentdeck-debug.log');
+  const file = path ?? defaultPath;
+  try {
+    if (path === undefined) ensurePrivateDirectory(dirname(file));
+    const fd = openPrivateFile(file, constants.O_CREAT | constants.O_WRONLY);
+    try {
+      ftruncateSync(fd, 0);
+    } catch (error) {
+      closeSync(fd);
+      throw error;
+    }
+    debugStream?.end();
+    debugStream = createWriteStream(file, { fd });
+    const stream = debugStream;
+    stream.on('error', (error) => {
+      if (stream === debugStream) debugStream = null;
+      logError('Debug log write failed:', error.message);
+    });
+    debugEnabled = true;
+    debugStream.write(`[agentdeck] Debug log started at ${new Date().toISOString()}\n`);
+  } catch (error) {
+    logError('Debug log unavailable:', error);
+  }
 }
 
 /**

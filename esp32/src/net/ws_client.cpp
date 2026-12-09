@@ -231,7 +231,9 @@ static void onWsEvent(WStype_t type, uint8_t* payload, size_t length) {
             break;
 
         case WStype_TEXT:
-            Protocol::parseMessage((const char*)payload, length);
+            // Discovery can connect an unpaired board for setup. Firmware
+            // writes require a configured credential on this Wi-Fi link.
+            Protocol::parseMessage((const char*)payload, length, savedToken[0] != '\0');
             lockState();
             g_state.lastMessageMs = millis();
             unlockState();

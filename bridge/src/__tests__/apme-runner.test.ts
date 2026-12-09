@@ -486,6 +486,7 @@ describe('ApmeRunner.runOne', () => {
   function baseCfg(overrides: Partial<ApmeConfig['judge']> = {}): ApmeConfig {
     return {
       ...DEFAULT_APME_CONFIG,
+      deterministic: { ...DEFAULT_APME_CONFIG.deterministic, enabled: true },
       judge: { ...DEFAULT_APME_CONFIG.judge, sampleRate: 1, onlyWhenDisagreement: false, ...overrides },
     };
   }
@@ -698,7 +699,7 @@ describe('runDeterministic (end-to-end spawn)', () => {
     const cfg: ApmeConfig = {
       ...DEFAULT_APME_CONFIG,
       deterministic: {
-        enabled: true, timeoutSec: 30,
+        enabled: true, timeoutSec: 30, trustedProjectRoots: [project],
         commands: { typescript: { lint: 'true', build: 'true', test: 'true' } },
       },
     };
@@ -719,7 +720,7 @@ describe('runDeterministic (end-to-end spawn)', () => {
     const cfg: ApmeConfig = {
       ...DEFAULT_APME_CONFIG,
       deterministic: {
-        enabled: true, timeoutSec: 30,
+        enabled: true, timeoutSec: 30, trustedProjectRoots: [project],
         commands: { typescript: { lint: 'true', build: 'true', test: 'exit 1' } },
       },
     };
@@ -727,6 +728,16 @@ describe('runDeterministic (end-to-end spawn)', () => {
     const tests = results.find((r) => r.metric === 'tests_pass');
     expect(tests?.score).toBe(0);
     expect(tests?.exitCode).toBe(1);
+  });
+
+  it('requires explicit trust for the exact project before evaluating commands', async () => {
+    const run = { projectPath: project } as ApmeRunRow;
+    const enabled = { ...DEFAULT_APME_CONFIG.deterministic, enabled: true };
+    expect(await runDeterministic(run, DEFAULT_APME_CONFIG)).toEqual([]);
+    expect(await runDeterministic(run, {
+      ...DEFAULT_APME_CONFIG,
+      deterministic: { ...enabled, trustedProjectRoots: [join(project, '..')] },
+    })).toEqual([]);
   });
 
   it('skips entirely when the worktree has no changes', async () => {
@@ -739,7 +750,7 @@ describe('runDeterministic (end-to-end spawn)', () => {
     const cfg: ApmeConfig = {
       ...DEFAULT_APME_CONFIG,
       deterministic: {
-        enabled: true, timeoutSec: 30,
+        enabled: true, timeoutSec: 30, trustedProjectRoots: [project],
         commands: { typescript: { lint: 'true', build: 'true', test: 'true' } },
       },
     };

@@ -16,7 +16,7 @@ import { randomUUID, createHash } from 'crypto';
 import { execFileText } from './process.js';
 import { readGitHead } from './git-head.js';
 import { join } from 'path';
-import { mkdirSync, writeFileSync } from 'fs';
+import { atomicWritePrivateFile, ensurePrivateDirectory } from '../private-files.js';
 import { homedir } from 'os';
 import { debug } from '../logger.js';
 import { resolveProjectName } from '../utils/project-name.js';
@@ -2068,10 +2068,12 @@ export class ApmeCollector {
       });
       if (!diff || diff.length < 10) return;
       const hash = createHash('sha256').update(diff).digest('hex').slice(0, 16);
-      const artifactDir = getArtifactDir(runId);
-      mkdirSync(artifactDir, { recursive: true });
+      const artifactRoot = getArtifactDir();
+      ensurePrivateDirectory(artifactRoot);
+      const artifactDir = join(artifactRoot, runId);
+      ensurePrivateDirectory(artifactDir);
       const filePath = join(artifactDir, `${hash}.diff`);
-      writeFileSync(filePath, diff, 'utf-8');
+      atomicWritePrivateFile(filePath, diff);
       this.store.insertArtifact({
         runId, kind: 'diff', path: filePath,
         sha256: createHash('sha256').update(diff).digest('hex'),
@@ -2168,9 +2170,9 @@ function clampPayload(v: unknown): unknown {
 }
 
 
-function getArtifactDir(runId: string): string {
+function getArtifactDir(): string {
   const dataDir = process.env.AGENTDECK_DATA_DIR || join(homedir(), '.agentdeck');
-  return join(dataDir, 'apme', 'artifacts', runId);
+  return join(dataDir, 'apme', 'artifacts');
 }
 
 function safeStringify(v: unknown): string {
