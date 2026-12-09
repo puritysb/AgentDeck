@@ -1876,6 +1876,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
   // `/otel/v1/traces` handler closes over it — Codex's exporter can POST before
   // the rest of daemon startup finishes.
   const codexOtel = new CodexOtelTracker();
+  const desktopApprovals = new CodexDesktopApprovals(() => core.maybeBroadcastSessionsList());
   // Codex sessions known only from `codex_*` hooks — the backstop for when the
   // process scan can't see one (lsof timeout, no rollout held open).
   const hookCodexSessions = new HookCodexSessions();
@@ -3621,32 +3622,38 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
       return;
     }
     if (req.method === 'GET' && pathname === '/diag') {
-      const snap = core.stateMachine.getSnapshot();
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({
-        timestamp: new Date().toISOString(),
-        sessionInfo: {
-          state: snap.state,
-          permissionMode: snap.permissionMode,
-          suggestedPrompt: snap.suggestedPrompt,
-          lastValidSuggestedPrompt: core.stateMachine.getLastValidSuggestedPrompt(),
-          projectName: snap.projectName,
-          modelName: snap.modelName,
-          billingType: snap.billingType,
-        },
-        wsClients: core.wsServer.getClientCount(),
-        // Codex observation backstops — which sessions each source believes in.
-        // A session present here but absent from sessions_list means the ps
-        // observer found it too and won, which is the expected steady state.
-        passiveObserver: passiveSessionObserver.diagnostics(),
-        apmeHistoryReader: apme?.historyReader?.diagnostics() ?? null,
-        hookCodexSessions: hookCodexSessions.snapshot(),
-        codexOtelThreads: codexOtel.snapshot(),
-        pocketAutonomy: pocketAutonomy.diagnostics(),
-        recentJournal: [],
-        ptyTail: '',
-        journalDir: join(homedir(), '.agentdeck'),
-      }));
+      void desktopApprovals.diagnostics().then(codexSharedAppServer => {
+        const snap = core.stateMachine.getSnapshot();
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          timestamp: new Date().toISOString(),
+          sessionInfo: {
+            state: snap.state,
+            permissionMode: snap.permissionMode,
+            suggestedPrompt: snap.suggestedPrompt,
+            lastValidSuggestedPrompt: core.stateMachine.getLastValidSuggestedPrompt(),
+            projectName: snap.projectName,
+            modelName: snap.modelName,
+            billingType: snap.billingType,
+          },
+          wsClients: core.wsServer.getClientCount(),
+          // Codex observation backstops — which sessions each source believes in.
+          // A session present here but absent from sessions_list means the ps
+          // observer found it too and won, which is the expected steady state.
+          passiveObserver: passiveSessionObserver.diagnostics(),
+          apmeHistoryReader: apme?.historyReader?.diagnostics() ?? null,
+          hookCodexSessions: hookCodexSessions.snapshot(),
+          codexOtelThreads: codexOtel.snapshot(),
+          codexSharedAppServer,
+          pocketAutonomy: pocketAutonomy.diagnostics(),
+          recentJournal: [],
+          ptyTail: '',
+          journalDir: join(homedir(), '.agentdeck'),
+        }));
+      }).catch(() => {
+        if (!res.headersSent) res.writeHead(500);
+        res.end();
+      });
       return;
     }
     if (req.method === 'GET' && pathname === '/pixoo/stream') {
@@ -6123,8 +6130,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
 
   // ===== Gateway adapter lifecycle =====
   // (gatewayAdapter + gatewayConnecting declared earlier, before HTTP server)
-
-  const desktopApprovals = new CodexDesktopApprovals(() => core.maybeBroadcastSessionsList());
 
   // Inject OpenClaw virtual session only after Gateway authentication succeeds.
   // Reachability alone is a topology signal, not proof that commands can route.

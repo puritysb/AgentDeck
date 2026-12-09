@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,6 +16,7 @@ it.skipIf(process.platform === 'win32')('uses exact live thread status and clear
   const ws = new WebSocketServer({ server: listener });
   const requests: string[] = [];
   let waiting = true;
+  let invalidReply = false;
   const now = vi.spyOn(Date, 'now');
   try {
     const socket = join(path, 'server.sock');
@@ -35,7 +36,7 @@ it.skipIf(process.platform === 'win32')('uses exact live thread status and clear
       client.send(JSON.stringify({
         id: request.id,
         result: { thread: {
-          id: id === OTHER ? THREAD : id,
+          id: invalidReply || id === OTHER ? 'different-thread' : id,
           status: { type: 'active', activeFlags: waiting ? ['waitingOnApproval'] : ['waitingOnUserInput'] },
         } },
       }));
@@ -50,16 +51,42 @@ it.skipIf(process.platform === 'win32')('uses exact live thread status and clear
     const changed = vi.fn();
     const approvals = new CodexDesktopApprovals(changed, alias);
 
+    expect(await approvals.diagnostics()).toEqual({
+      connectionState: 'connected',
+      lastSuccessfulReadAt: null,
+    });
     expect(approvals.applyTo([row, unrelated, cli])).toEqual([row, unrelated, cli]);
     await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
     expect(approvals.applyTo([row, unrelated, cli])).toEqual([
       { ...row, state: 'awaiting_permission' }, unrelated, { ...cli, state: 'awaiting_permission' },
     ]);
+    const firstRead = (await approvals.diagnostics()).lastSuccessfulReadAt;
+    expect(firstRead).toEqual(expect.any(Number));
     waiting = false;
     now.mockReturnValue(Date.now() + 4_000);
     approvals.applyTo([row, unrelated, cli]);
     await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(2));
     expect(approvals.applyTo([row, unrelated, cli])).toEqual([row, unrelated, cli]);
+    const diagnostics = await approvals.diagnostics();
+    expect(diagnostics.connectionState).toBe('connected');
+    expect(diagnostics.lastSuccessfulReadAt).toBeGreaterThan(firstRead!);
+
+    invalidReply = true;
+    now.mockReturnValue(Date.now() + 4_000);
+    approvals.applyTo([row]);
+    expect(await approvals.diagnostics()).toEqual(diagnostics);
+
+    await rm(alias);
+    now.mockReturnValue(Date.now() + 4_000);
+    expect(await approvals.diagnostics()).toEqual({
+      connectionState: 'missing',
+      lastSuccessfulReadAt: diagnostics.lastSuccessfulReadAt,
+    });
+    await writeFile(alias, 'fixture');
+    expect(await new CodexDesktopApprovals(changed, alias).diagnostics()).toEqual({
+      connectionState: 'unsafe',
+      lastSuccessfulReadAt: null,
+    });
     expect(new Set(requests)).toEqual(new Set(['initialize', 'initialized', 'thread/read']));
     expect(await readCodexDesktopApprovals(join(path, 'absent.sock'), [THREAD])).toEqual(new Set());
   } finally {

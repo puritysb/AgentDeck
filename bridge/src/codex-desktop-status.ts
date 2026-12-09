@@ -19,16 +19,36 @@ interface ReadResponse {
   };
 }
 
-function isWaiting(threadId: string, response: ReadResponse): boolean {
+type ConnectionState = 'missing' | 'unsafe' | 'unreachable' | 'connected';
+
+interface SharedAppServerDiagnostics {
+  connectionState: ConnectionState;
+  lastSuccessfulReadAt: number | null;
+}
+
+interface ReadResult extends SharedAppServerDiagnostics {
+  waiting: Set<string>;
+}
+
+const THREAD_STATUS_TYPES = new Set(['notLoaded', 'idle', 'systemError', 'active']);
+
+function readThreadStatus(threadId: string, response: ReadResponse) {
   const thread = response.result?.thread;
-  return thread?.id === threadId && thread.status?.type === 'active'
-    && Array.isArray(thread.status.activeFlags) && thread.status.activeFlags.includes('waitingOnApproval');
+  const status = thread?.status;
+  if (thread?.id !== threadId || !status?.type || !THREAD_STATUS_TYPES.has(status.type)) return;
+  if (status.type === 'active' && !Array.isArray(status.activeFlags)) return;
+  return status;
 }
 
 /** Read status from an already-running shared Codex App Server. Codex can link
  * its default socket to a short path under tmp, so check both directories.
  * The request carries only an ID and excludes turn content. */
-export async function readCodexDesktopApprovals(socketPath: string, ids: string[]): Promise<Set<string>> {
+async function inspectSharedAppServer(socketPath: string, ids: string[]): Promise<ReadResult> {
+  const result: ReadResult = {
+    connectionState: 'unreachable',
+    lastSuccessfulReadAt: null,
+    waiting: new Set(),
+  };
   let target: string;
   try {
     const uid = process.getuid?.();
@@ -37,13 +57,16 @@ export async function readCodexDesktopApprovals(socketPath: string, ids: string[
     const [directory, socket] = await Promise.all([lstat(dirname(target)), lstat(target)]);
     if (uid === undefined || socket.uid !== uid || !socket.isSocket()
       || ![sourceDirectory, directory].every(entry =>
-        entry.isDirectory() && entry.uid === uid && (entry.mode & 0o077) === 0)) return new Set();
-  } catch {
-    return new Set();
+        entry.isDirectory() && entry.uid === uid && (entry.mode & 0o077) === 0)) {
+      result.connectionState = 'unsafe';
+      return result;
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') result.connectionState = 'missing';
+    return result;
   }
 
   return new Promise(resolve => {
-    const waiting = new Set<string>();
     const pending = new Map(ids.map((id, index) => [index + 1, id]));
     const ws = new WebSocket('ws://localhost/', {
       createConnection: () => connect(target),
@@ -60,7 +83,7 @@ export async function readCodexDesktopApprovals(socketPath: string, ids: string[
       finished = true;
       clearTimeout(timer);
       ws.terminate();
-      resolve(waiting);
+      resolve(result);
     }
 
     ws.once('open', () => {
@@ -76,7 +99,9 @@ export async function readCodexDesktopApprovals(socketPath: string, ids: string[
       if (response.id === 0 && !initialized) {
         if (!response.result) return finish();
         initialized = true;
+        result.connectionState = 'connected';
         ws.send(JSON.stringify({ method: 'initialized' }));
+        if (!pending.size) return finish();
         for (const [id, threadId] of pending) {
           ws.send(JSON.stringify({ id, method: 'thread/read', params: { threadId, includeTurns: false } }));
         }
@@ -85,12 +110,21 @@ export async function readCodexDesktopApprovals(socketPath: string, ids: string[
       const threadId = pending.get(response.id);
       if (threadId === undefined) return;
       pending.delete(response.id);
-      if (isWaiting(threadId, response)) waiting.add(threadId);
+      const status = readThreadStatus(threadId, response);
+      if (status) {
+        result.lastSuccessfulReadAt = Date.now();
+        if (status.type === 'active' && Array.isArray(status.activeFlags)
+          && status.activeFlags.includes('waitingOnApproval')) result.waiting.add(threadId);
+      }
       if (!pending.size) finish();
     });
     ws.on('error', finish);
     ws.once('close', finish);
   });
+}
+
+export async function readCodexDesktopApprovals(socketPath: string, ids: string[]): Promise<Set<string>> {
+  return (await inspectSharedAppServer(socketPath, ids)).waiting;
 }
 
 function isObservedCodex(row: ObservedSession): boolean {
@@ -103,7 +137,13 @@ function isObservedCodex(row: ObservedSession): boolean {
 export class CodexDesktopApprovals {
   private waiting = new Map<string, number>();
   private nextRefreshAt = 0;
-  private reading = false;
+  private reading?: Promise<void>;
+  private probe?: Promise<void>;
+  private connectionState: ConnectionState = 'unreachable';
+  private lastSuccessfulReadAt: number | null = null;
+  private lastCheckAt = -Infinity;
+  private checkSequence = 0;
+  private latestCompletedCheck = 0;
   private offset = 0;
 
   constructor(
@@ -112,17 +152,39 @@ export class CodexDesktopApprovals {
       'app-server-control', 'app-server-control.sock'),
   ) {}
 
+  async diagnostics(): Promise<SharedAppServerDiagnostics> {
+    await this.reading;
+    if (Date.now() - this.lastCheckAt >= REFRESH_MS) {
+      this.probe ??= this.inspect([]).then(() => {}).finally(() => { this.probe = undefined; });
+      await this.probe;
+    }
+    return { connectionState: this.connectionState, lastSuccessfulReadAt: this.lastSuccessfulReadAt };
+  }
+
+  private async inspect(ids: string[]): Promise<ReadResult> {
+    const sequence = ++this.checkSequence;
+    const result = await inspectSharedAppServer(this.socketPath, ids);
+    if (sequence > this.latestCompletedCheck) {
+      this.latestCompletedCheck = sequence;
+      this.connectionState = result.connectionState;
+      this.lastCheckAt = Date.now();
+    }
+    if (result.lastSuccessfulReadAt !== null) {
+      this.lastSuccessfulReadAt = Math.max(this.lastSuccessfulReadAt ?? 0, result.lastSuccessfulReadAt);
+    }
+    return result;
+  }
+
   applyTo(rows: ObservedSession[]): ObservedSession[] {
     const ids = [...new Set(rows.filter(isObservedCodex)
       .map(row => rawSessionId(row.id)).filter(id => THREAD_ID.test(id)))].sort();
     const now = Date.now();
     if (ids.length && !this.reading && now >= this.nextRefreshAt) {
       this.nextRefreshAt = now + REFRESH_MS;
-      this.reading = true;
       const offset = this.offset < ids.length ? this.offset : 0;
       const batch = ids.slice(offset, offset + MAX_THREADS);
       this.offset = offset + MAX_THREADS;
-      void readCodexDesktopApprovals(this.socketPath, batch).then(next => {
+      this.reading = this.inspect(batch).then(({ waiting: next }) => {
         const current = new Set(ids);
         const checked = new Set(batch);
         const waiting = new Map([...this.waiting].filter(([id]) => current.has(id) && !checked.has(id)));
@@ -130,7 +192,7 @@ export class CodexDesktopApprovals {
         const changed = waiting.size !== this.waiting.size || [...waiting.keys()].some(id => !this.waiting.has(id));
         this.waiting = waiting;
         if (changed) this.onChanged();
-      }).finally(() => { this.reading = false; });
+      }).finally(() => { this.reading = undefined; });
     }
     return rows.map(row => isObservedCodex(row)
       && (row.state === 'idle' || row.state === 'processing')
