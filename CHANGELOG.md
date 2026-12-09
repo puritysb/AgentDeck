@@ -45,6 +45,13 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## Unreleased
 
+## 2026-12-10 — npm 2.3.3
+
+- Windows validates the operating-system account behind a loopback connection before granting local operator access.
+- The daemon verifies the account that owns a connected peer when transferring daemon ownership or pairing credentials.
+- The Node daemon reports Codex approval waits from the shared App Server and includes the connection and last successful read in diagnostics.
+- Security fixes protect local operator APIs, dashboard rendering and device update boundaries.
+
 ## 2026-12-07 — npm 2.3.2
 
 - The Mac session island can return to a local session when the Node daemon
