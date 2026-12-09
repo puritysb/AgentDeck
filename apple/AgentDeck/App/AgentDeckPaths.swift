@@ -75,7 +75,12 @@ enum AgentDeckPaths {
     static var daemonCrashLog: URL { baseDirectory.appendingPathComponent("daemon-crash.log") }
     #if os(macOS)
     static var daemonOwnerSocketDirectory: URL {
-        FileManager.default.temporaryDirectory.appendingPathComponent("adk", isDirectory: true)
+        // Keep the socket path short enough for sockaddr_un, including in the
+        // App Store container, and leave temporary-directory cleanup out of its lifecycle.
+        let profile = ProcessInfo.processInfo.environment["AGENTDECK_DATA_DIR"] == nil && AgentDeckRuntime.isSandboxed
+            ? URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+            : baseDirectory
+        return profile.appendingPathComponent("adk", isDirectory: true)
     }
     static func deviceSecurity(in directory: URL) -> URL { directory.appendingPathComponent("device-security.json") }
     static func deviceCredentials(in directory: URL) -> URL { directory.appendingPathComponent("device-credentials.json") }

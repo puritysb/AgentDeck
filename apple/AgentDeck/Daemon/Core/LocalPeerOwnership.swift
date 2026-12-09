@@ -131,6 +131,8 @@ enum DaemonOwnerSocket {
                                                  attributes: [.posixPermissions: 0o700])
         guard privateDirectory(directory) else { throw POSIXError(.EACCES) }
         let socket = directory.appendingPathComponent("s-\(port)-\(getpid()).sock")
+        guard socket.path.utf8.count < MemoryLayout.size(ofValue: sockaddr_un().sun_path)
+        else { throw POSIXError(.ENAMETOOLONG) }
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .unix(path: socket.path)
         return (try NWListener(using: parameters), socket)
@@ -144,6 +146,7 @@ enum DaemonOwnerSocket {
         let candidates: [(path: String, modified: timespec)] = entries.compactMap { name in
             guard name.hasPrefix(prefix), name.hasSuffix(".sock") else { return nil }
             let candidate = directory.appendingPathComponent(name).path
+            guard candidate.utf8.count < MemoryLayout.size(ofValue: sockaddr_un().sun_path) else { return nil }
             var status = stat()
             guard lstat(candidate, &status) == 0, status.st_uid == getuid(),
                   status.st_mode & S_IFMT == S_IFSOCK else { return nil }

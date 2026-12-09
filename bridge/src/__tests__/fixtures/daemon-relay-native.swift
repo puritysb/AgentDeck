@@ -30,8 +30,7 @@ private final class Memory: @unchecked Sendable {
             await http.post("/stand-down") { request in
                 .json(["ownerVerified": request.peerOwnedByUser], status: request.peerOwnedByUser ? 200 : 403)
             }
-            let temporary = URL(fileURLWithPath: ProcessInfo.processInfo.environment["TMPDIR"]!, isDirectory: true)
-            try await http.startOwnerSocket(port: UInt16(port), directory: temporary.appendingPathComponent("adk"))
+            try await http.startOwnerSocket(port: UInt16(port))
             emit(["event": "ready"])
             try await Task.sleep(for: .seconds(60))
             await http.stop()

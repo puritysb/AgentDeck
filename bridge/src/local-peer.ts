@@ -4,7 +4,7 @@ import { lstatSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { isIP, type Socket } from 'node:net';
-import { endianness, homedir, tmpdir } from 'node:os';
+import { endianness, homedir } from 'node:os';
 import { ensurePrivateDirectory } from './private-files.js';
 import { promisify } from 'node:util';
 
@@ -161,15 +161,19 @@ export function endAfterOwnerCheck(request: ClientRequest, body?: string): void 
   });
 }
 
+const DARWIN_UNIX_SOCKET_PATH_MAX_BYTES = 103;
+
 function macOwnerSocketDirectories(): string[] {
+  const profile = process.env.AGENTDECK_DATA_DIR || join(homedir(), '.agentdeck');
+  if (process.env.AGENTDECK_DATA_DIR) return [join(profile, 'adk')];
   return [
-    join(tmpdir(), 'adk'),
-    join(homedir(), 'Library', 'Containers', 'bound.serendipity.agent.deck', 'Data', 'tmp', 'adk'),
+    join(profile, 'adk'),
+    join(homedir(), 'Library', 'Containers', 'bound.serendipity.agent.deck', 'Data', 'adk'),
   ];
 }
 
 export function swiftOwnerSocketPath(port: number): string | undefined {
-  if (process.platform !== 'darwin') return;
+  if (process.platform !== 'darwin' || !Number.isInteger(port) || port < 1 || port > 65535) return;
   for (const directory of macOwnerSocketDirectories()) {
     try {
       const folder = lstatSync(directory);
@@ -179,7 +183,8 @@ export function swiftOwnerSocketPath(port: number): string | undefined {
         if (!name.startsWith(prefix) || !name.endsWith('.sock')) return [];
         const pid = Number(name.slice(prefix.length, -5));
         if (!Number.isInteger(pid) || pid <= 0) return [];
-        const path = join(directory, name);
+        const path = join(directory, prefix + pid + '.sock');
+        if (Buffer.byteLength(path) > DARWIN_UNIX_SOCKET_PATH_MAX_BYTES) return [];
         try {
           process.kill(pid, 0);
           const socket = lstatSync(path);
@@ -198,8 +203,10 @@ export function nodeOwnerSocketPaths(port: number): string[] {
     try {
       const parent = lstatSync(dirname(directory));
       if (!parent.isDirectory() || parent.uid !== process.getuid?.() || (parent.mode & 0o022) !== 0) return [];
+      const path = join(directory, 'n-' + port + '-' + process.pid + '.sock');
+      if (Buffer.byteLength(path) > DARWIN_UNIX_SOCKET_PATH_MAX_BYTES) return [];
       ensurePrivateDirectory(directory);
-      return [join(directory, 'n-' + port + '-' + process.pid + '.sock')];
+      return [path];
     } catch { return []; }
   });
 }

@@ -31,8 +31,8 @@ describe.skipIf(process.platform!=='darwin')('real mixed Node/Swift relay socket
   execFileSync('xcrun',['swiftc','-swift-version','6','-parse-as-library','-module-cache-path',join(dir,'modules'),...sources,'bridge/src/__tests__/fixtures/daemon-relay-native.swift','-o',binary],{timeout:120_000,stdio:'pipe'});
  },150_000);
  afterAll(()=>{for(const p of children)p.kill('SIGTERM');if(dir)rmSync(dir,{recursive:true,force:true});});
- function native(mode:string,port:number){
-  const data=mkdtempSync(join(dir,'data-'));writeFileSync(join(data,'auth-token'),TOKEN+'\n');
+ function native(mode:string,port:number,profile?:string){
+  const data=profile ?? mkdtempSync(join(dir,'data-'));writeFileSync(join(data,'auth-token'),TOKEN+'\n');
   const child=spawn(binary,[mode,String(port)],{env:{...process.env,AGENTDECK_DATA_DIR:data},stdio:['pipe','pipe','pipe']});children.push(child);
   const frames:Record<string,any>[]=[];let buffer='';let errors='';
   child.stderr!.on('data',b=>{errors+=b.toString();});
@@ -48,9 +48,9 @@ describe.skipIf(process.platform!=='darwin')('real mixed Node/Swift relay socket
  it('uses Swift’s private Unix socket for owner health and stand-down', async () => {
   const port = await freePort();
   const shortTemp = mkdtempSync('/tmp/ad-ctl-');
-  vi.stubEnv('TMPDIR', shortTemp);
+  vi.stubEnv('AGENTDECK_DATA_DIR', shortTemp);
   try {
-   const nativeOwner = native('owner-control', port);
+   const nativeOwner = native('owner-control', port, shortTemp);
    await waitForReady(nativeOwner);
    await vi.waitFor(async () => {
     const health = await probeDaemonHealth(port);
