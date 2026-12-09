@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { connect } from 'node:net';
 import WebSocket, { WebSocketServer } from 'ws';
 import { probeDaemonHealth, requestDaemonStandDown } from '../session-registry.js';
-import { hasVerifiedHealthOwner } from '../local-peer.js';
+import { hasVerifiedHealthOwner, swiftOwnerSocketPath } from '../local-peer.js';
 import { RelayHub, RelayUplink } from '../daemon-relay.js';
 import { SessionSlotManager, type DeckLayout } from '../../../plugin/src/session-slot-manager.js';
 import { isApprovedPeer, pairingKnocks, recordKnock, resetPairingKnocksForTests } from '../pairing-knocks.js';
@@ -45,7 +45,7 @@ describe.skipIf(process.platform!=='darwin')('real mixed Node/Swift relay socket
    `Native fixture did not become ready (exit=${process.child.exitCode}, signal=${process.child.signalCode}): ${process.errors()}`
   ).toBe(true),{timeout:6000});
  }
- it('uses Swift’s private Unix socket for owner health and stand-down', async () => {
+ it('uses Swift’s private Unix socket for owner health, WebSocket and stand-down', async () => {
   const port = await freePort();
   const shortTemp = mkdtempSync('/tmp/ad-ctl-');
   vi.stubEnv('AGENTDECK_DATA_DIR', shortTemp);
@@ -57,6 +57,17 @@ describe.skipIf(process.platform!=='darwin')('real mixed Node/Swift relay socket
     expect(health).toMatchObject({ mode: 'daemon', isSwift: true, ownerVerified: true });
     expect(health && hasVerifiedHealthOwner(health)).toBe(true);
    }, { timeout: 5000 });
+   const path = swiftOwnerSocketPath(port);
+   expect(path).toBeDefined();
+   const ws = new WebSocket(`ws://127.0.0.1:${port}`, {
+    createConnection: () => connect(path!), handshakeTimeout: 3000,
+   });
+   try {
+    await new Promise<void>((resolve, reject) => {
+     ws.once('open', resolve);
+     ws.once('error', reject);
+    });
+   } finally { ws.terminate(); }
    expect(await requestDaemonStandDown(port)).toBe(true);
    nativeOwner.child.kill('SIGTERM');
   } finally {
@@ -114,7 +125,7 @@ describe.skipIf(process.platform!=='darwin')('real mixed Node/Swift relay socket
    }
    const paired=new WebSocket(`ws://127.0.0.1:${port}?token=${TOKEN}`,{origin:'https://untrusted.example',handshakeTimeout:2000});
    await new Promise<void>((resolve,reject)=>{paired.once('open',()=>resolve());paired.once('error',reject);});paired.close();
-   uplink=new RelayUplink({target:{host:'127.0.0.1',port},instanceId:'node-worker',hostLabel:'node',snapshot:async()=>[{id:'observed:claude:node',agentType:'claude-code',controlMode:'observed',projectName:'fixture',state:'processing',port:0,alive:true}] as never,execute:cmd=>executed.push(cmd),probeHealth:async()=>{const response=await fetch(`http://127.0.0.1:${port}/health`);return await response.json();},log:()=>{}});
+   uplink=new RelayUplink({target:{host:'127.0.0.1',port,token:TOKEN},instanceId:'node-worker',hostLabel:'node',snapshot:async()=>[{id:'observed:claude:node',agentType:'claude-code',controlMode:'observed',projectName:'fixture',state:'processing',port:0,alive:true}] as never,execute:cmd=>executed.push(cmd),probeHealth:async()=>{const response=await fetch(`http://127.0.0.1:${port}/health`);return await response.json();},log:()=>{}});
    uplink.start();await vi.waitFor(()=>expect(process.frames.some(f=>f.event==='roster'&&f.sessions?.some((s:any)=>s.id==='observed:claude:node'))).toBe(true),{timeout:6000});
    process.child.stdin!.write(JSON.stringify({type:'session_command',sessionId:'observed:claude:node',command:{type:'interrupt'}})+'\n');
    await vi.waitFor(()=>expect(executed).toEqual([{type:'session_command',sessionId:'observed:claude:node',command:{type:'interrupt'}}]),{timeout:3000});
@@ -169,8 +180,11 @@ describe.skipIf(process.platform!=='darwin')('real mixed Node/Swift relay socket
      const generation=existsSync(stateFile)?pairingCredentialGeneration(JSON.parse(readFileSync(stateFile,'utf8'))):undefined;
      expect(isApprovedPeer('192.0.2.1','a'.repeat(32),generation)).toBe(true);
     } finally {if(previousDir===undefined)delete globalThis.process.env.AGENTDECK_DATA_DIR;else globalThis.process.env.AGENTDECK_DATA_DIR=previousDir;resetPairingKnocksForTests();}
-    const ws=new WebSocket(`ws://127.0.0.1:${port}`,{handshakeTimeout:2000});
-    const input=new WebSocket(`ws://127.0.0.1:${port}`,{handshakeTimeout:2000});
+    const credentials = join(process.dataDir, 'auth-credentials.json');
+    const token = existsSync(credentials) ? JSON.parse(readFileSync(credentials, 'utf8')).token : TOKEN;
+    const url = `ws://127.0.0.1:${port}?token=${encodeURIComponent(token)}`;
+    const ws=new WebSocket(url,{handshakeTimeout:2000});
+    const input=new WebSocket(url,{handshakeTimeout:2000});
     const frames:string[]=[];ws.on('message',data=>frames.push(data.toString()));
     try {
      await new Promise<void>((resolve,reject)=>{ws.once('open',resolve);ws.once('error',reject);});

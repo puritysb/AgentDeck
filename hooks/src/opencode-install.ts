@@ -81,6 +81,8 @@ export function opencodePluginSource(options: { nativeObserver?: boolean } = {})
 // \`setup\` with a context whose event stream replaces the 1.x hooks.
 
 import { readFile } from "node:fs/promises";
+import { lstat, readdir } from "node:fs/promises";
+import { request as httpRequest } from "node:http";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -105,6 +107,79 @@ function readRegistry(path) {
   const settled = () => { clearTimeout(timer); registryReads.delete(path); };
   io.then(settled, settled);
   return bounded;
+}
+
+const ownerSocketReads = new Map();
+async function findOwnerSocket(port) {
+  if (process.platform !== "darwin" || !Number.isInteger(port) || port < 1 || port > 65535) return null;
+  if (!ownerSocketReads.has(port)) {
+    const lookup = (async () => {
+      const home = homedir();
+      const profile = process.env.AGENTDECK_DATA_DIR;
+      const directories = profile ? [join(profile, "adk")] : [
+        join(home, ".agentdeck", "adk"),
+        join(home, "Library/Containers/bound.serendipity.agent.deck/Data/adk"),
+      ];
+      for (const directory of directories) {
+        try {
+          const parent = await lstat(directory);
+          if (!parent.isDirectory() || parent.uid !== process.getuid() || (parent.mode & 0o077) !== 0) continue;
+          const prefix = "s-" + port + "-";
+          for (const name of await readdir(directory)) {
+            if (!name.startsWith(prefix) || !name.endsWith(".sock")) continue;
+            const pid = Number(name.slice(prefix.length, -5));
+            if (!Number.isSafeInteger(pid) || pid <= 0) continue;
+            const path = join(directory, prefix + pid + ".sock");
+            if (Buffer.byteLength(path) > 103) continue;
+            try {
+              process.kill(pid, 0);
+              const socket = await lstat(path);
+              if (socket.isSocket() && socket.uid === process.getuid()) return path;
+            } catch { /* no live socket at this path */ }
+          }
+        } catch { /* application container unavailable */ }
+      }
+      return null;
+    })();
+    ownerSocketReads.set(port, lookup);
+    lookup.finally(() => ownerSocketReads.delete(port));
+  }
+  let timer;
+  try {
+    return await Promise.race([ownerSocketReads.get(port), new Promise(resolve => { timer = setTimeout(() => resolve(null), 120); })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function daemonFetch(url, options = {}) {
+  const target = new URL(url);
+  const socketPath = await findOwnerSocket(Number(target.port));
+  if (!socketPath) return fetch(url, options);
+  return new Promise((resolve, reject) => {
+    const headers = { Host: target.host, ...options.headers };
+    if (options.body !== undefined) headers["Content-Length"] = Buffer.byteLength(options.body);
+    const req = httpRequest({
+      socketPath, headers, method: options.method, signal: options.signal,
+      path: target.pathname + target.search, agent: false,
+    }, res => {
+      const chunks = [];
+      let size = 0;
+      res.on("data", chunk => {
+        size += chunk.length;
+        if (size > 1024 * 1024) req.destroy(new Error("daemon response too large"));
+        else chunks.push(chunk);
+      });
+      res.on("error", reject);
+      res.on("end", () => {
+        const status = res.statusCode || 500;
+        const body = [204, 205, 304].includes(status) ? null : Buffer.concat(chunks);
+        resolve(new Response(body, { status }));
+      });
+    });
+    req.on("error", reject);
+    req.end(options.body);
+  });
 }
 
 async function resolvePort() {
@@ -149,7 +224,7 @@ async function resolvePort() {
 function deliver(event, body) {
   return resolvePort().then((port) => {
     if (!port) return;
-    return fetch("http://127.0.0.1:" + port + "/hooks/" + event, {
+    return daemonFetch("http://127.0.0.1:" + port + "/hooks/" + event, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...body, agentdeck_pid: process.pid, ...(NATIVE_OBSERVER ? { observer_only: true } : {}) }),
@@ -269,7 +344,7 @@ function startSteerLoop(client, sessionID, directory, post) {
       const port = await resolvePort();
       if (!port) { await new Promise((r) => setTimeout(r, 30000)); continue; }
       try {
-        const r = await fetch(
+        const r = await daemonFetch(
           "http://127.0.0.1:" + port + "/opencode/commands?sid=" + encodeURIComponent(sessionID) + "&wait=25",
           { signal: AbortSignal.timeout(32000) },
         );
@@ -838,7 +913,7 @@ function v2SteerLoop(s, sessionID) {
       const port = await resolvePort();
       if (!port) { await new Promise((r) => setTimeout(r, 30000)); continue; }
       try {
-        const r = await fetch("http://127.0.0.1:" + port + "/opencode/commands?sid=" + encodeURIComponent(sessionID) + "&wait=25",
+        const r = await daemonFetch("http://127.0.0.1:" + port + "/opencode/commands?sid=" + encodeURIComponent(sessionID) + "&wait=25",
           { signal: AbortSignal.timeout(32000) });
         if (!r.ok) throw new Error("poll " + r.status);
         failures = 0;

@@ -1,14 +1,16 @@
 import { request, type ClientRequest } from 'node:http';
 import { execFile, execFileSync } from 'node:child_process';
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, readdirSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { isIP, type Socket } from 'node:net';
-import { endianness, homedir } from 'node:os';
-import { windowsTCPPeerOwner } from './windows-peer-owner.js';
+import { endianness } from 'node:os';
 import { ensurePrivateDirectory } from './private-files.js';
+import { windowsTCPPeerOwner } from './windows-peer-owner.js';
 import { promisify } from 'node:util';
 import { DAEMON_HANDOVER } from '@agentdeck/shared';
+import { DARWIN_UNIX_SOCKET_PATH_MAX_BYTES, MAC_APP_BUNDLE_ID, macOwnerSocketDirectories, swiftOwnerSocketPath } from '@agentdeck/shared/mac-owner-socket';
+export { swiftOwnerSocketPath } from '@agentdeck/shared/mac-owner-socket';
 
 const execFileAsync = promisify(execFile);
 const MAX_CONCURRENT_LSOF = 24;
@@ -180,8 +182,6 @@ export function endAfterOwnerCheck(request: ClientRequest, body?: string): void 
   });
 }
 
-const DARWIN_UNIX_SOCKET_PATH_MAX_BYTES = 103;
-const MAC_APP_BUNDLE_ID = 'bound.serendipity.agent.deck';
 let macAppCache: string | null | undefined;
 
 function macAppCacheDirectory(): string | null {
@@ -197,15 +197,6 @@ function macAppCacheDirectory(): string | null {
     macAppCache = join(root, MAC_APP_BUNDLE_ID);
   } catch { /* No account-private Darwin cache was available. */ }
   return macAppCache;
-}
-
-function macOwnerSocketDirectories(): string[] {
-  const profile = process.env.AGENTDECK_DATA_DIR || join(homedir(), '.agentdeck');
-  if (process.env.AGENTDECK_DATA_DIR) return [join(profile, 'adk')];
-  return [
-    join(profile, 'adk'),
-    join(homedir(), 'Library', 'Containers', MAC_APP_BUNDLE_ID, 'Data', 'adk'),
-  ];
 }
 
 function readSwiftHandoverKey(port: number, pid: number): string | undefined {
@@ -229,31 +220,6 @@ function readSwiftHandoverKey(port: number, pid: number): string | undefined {
     if (/^[0-9a-f]+$/.test(key)) return key;
   } catch { /* No proof file for this connected peer. */ }
   finally { if (fd !== undefined) closeSync(fd); }
-}
-
-export function swiftOwnerSocketPath(port: number): string | undefined {
-  if (process.platform !== 'darwin' || !Number.isInteger(port) || port < 1 || port > 65535) return;
-  for (const directory of macOwnerSocketDirectories()) {
-    try {
-      const folder = lstatSync(directory);
-      if (!folder.isDirectory() || folder.uid !== process.getuid?.() || (folder.mode & 0o077) !== 0) continue;
-      const prefix = 's-' + port + '-';
-      const sockets = readdirSync(directory).flatMap(name => {
-        if (!name.startsWith(prefix) || !name.endsWith('.sock')) return [];
-        const pid = Number(name.slice(prefix.length, -5));
-        if (!Number.isInteger(pid) || pid <= 0) return [];
-        const path = join(directory, prefix + pid + '.sock');
-        if (Buffer.byteLength(path) > DARWIN_UNIX_SOCKET_PATH_MAX_BYTES) return [];
-        try {
-          process.kill(pid, 0);
-          const socket = lstatSync(path);
-          return socket.isSocket() && socket.uid === process.getuid?.() ? [{ path, modified: socket.mtimeMs }] : [];
-        } catch { return []; }
-      });
-      const newest = sockets.sort((a, b) => b.modified - a.modified)[0];
-      if (newest) return newest.path;
-    } catch { /* This account may have no installation or no access to the app container. */ }
-  }
 }
 
 export function nodeOwnerSocketPaths(port: number): string[] {

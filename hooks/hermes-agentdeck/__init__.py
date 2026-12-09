@@ -11,12 +11,16 @@ receivers must not misclassify these hooks as Claude). No default-port probing.
 """
 import atexit
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path
 import queue
 import re
 import shlex
+import socket
+import stat
+import sys
 import threading
 import time
 import urllib.request
@@ -40,6 +44,70 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 _HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+
+
+def _owner_socket(port):
+    if sys.platform != "darwin":
+        return None
+    profile = os.environ.get("AGENTDECK_DATA_DIR")
+    if profile:
+        directories = [Path(profile) / "adk"]
+    else:
+        home = Path.home()
+        directories = [
+            home / ".agentdeck" / "adk",
+            home / "Library/Containers/bound.serendipity.agent.deck/Data/adk",
+        ]
+    for directory in directories:
+        try:
+            parent = directory.lstat()
+            if not stat.S_ISDIR(parent.st_mode) or parent.st_uid != os.getuid() or parent.st_mode & 0o077:
+                continue
+            for candidate in directory.glob(f"s-{port}-*.sock"):
+                name = candidate.name.removeprefix(f"s-{port}-").removesuffix(".sock")
+                if not name.isascii() or not name.isdecimal() or int(name) < 1:
+                    continue
+                try:
+                    os.kill(int(name), 0)
+                    info = candidate.lstat()
+                    if stat.S_ISSOCK(info.st_mode) and info.st_uid == os.getuid():
+                        return candidate
+                except (OSError, OverflowError):
+                    continue
+        except OSError:
+            continue
+    return None
+
+
+class _OwnerHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, path, port, timeout):
+        super().__init__("127.0.0.1", port, timeout=timeout)
+        self._path = path
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(os.fspath(self._path))
+
+
+def _observer_request(port, path, timeout, limit, owner_socket, payload=None):
+    method = "GET" if payload is None else "POST"
+    headers = {} if payload is None else {"Content-Type": "application/json"}
+    if owner_socket is not None:
+        connection = _OwnerHTTPConnection(owner_socket, port, timeout)
+        try:
+            connection.request(method, path, body=payload, headers=headers)
+            with connection.getresponse() as response:
+                if not 200 <= response.status < 300:
+                    raise OSError("AgentDeck rejected the request")
+                return response.read(limit)
+        finally:
+            connection.close()
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{port}{path}", data=payload, headers=headers, method=method,
+    )
+    with _HTTP.open(request, timeout=timeout) as response:
+        return response.read(limit)
 
 
 def _identity(sid):
@@ -206,9 +274,8 @@ def _deliver(event, payload):
         port = info.get("httpPort") or info.get("port")
     if type(port) is not int or not 1 <= port <= 65535:
         return
-    base = "http://127.0.0.1:" + str(port)
-    with _HTTP.open(base + "/health", timeout=0.2) as response:
-        health = json.loads(response.read(65536))
+    owner_socket = _owner_socket(port)
+    health = json.loads(_observer_request(port, "/health", 0.2, 65536, owner_socket))
     if health.get("mode") != "daemon" or health.get("hermesObserver") != 1:
         return
     snapshot_cap = health.get("hermesAttentionSnapshot")
@@ -227,13 +294,7 @@ def _deliver(event, payload):
         capability = health.get("hermesAttention")
         if supports_snapshot or type(capability) is not int or capability != 1:
             return  # Snapshot receivers use one source of truth; Swift gets neither.
-    request = urllib.request.Request(
-        base + "/hooks/" + event,
-        data=json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json"}, method="POST",
-    )
-    with _HTTP.open(request, timeout=0.8) as response:
-        response.read(1024)
+    _observer_request(port, "/hooks/" + event, 0.8, 1024, owner_socket, json.dumps(payload).encode())
 
 
 def _run():

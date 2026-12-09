@@ -312,6 +312,18 @@ enum HookInstaller {
             #"  done"#,
             #"fi"#,
             #"[ -n "$PORT" ] || exit 0"#,
+            #"ADK_HTTP_SOCKET="""#,
+            #"for ADK_DIR in "${AGENTDECK_DATA_DIR:-$HOME/.agentdeck}/adk" "$HOME/Library/Containers/bound.serendipity.agent.deck/Data/adk"; do"#,
+            #"  [ -d "$ADK_DIR" ] && [ -O "$ADK_DIR" ] && [ ! -L "$ADK_DIR" ] && [ "$(stat -f %Lp "$ADK_DIR" 2>/dev/null)" = 700 ] || continue"#,
+            #"  for ADK_SOCK in "$ADK_DIR/s-$PORT-"*.sock; do"#,
+            #"    [ -S "$ADK_SOCK" ] && [ -O "$ADK_SOCK" ] && [ ! -L "$ADK_SOCK" ] || continue"#,
+            #"    ADK_PID="${ADK_SOCK##*-}"; ADK_PID="${ADK_PID%.sock}""#,
+            #"    case "$ADK_PID" in ""|0|*[!0-9]*) continue ;; esac"#,
+            #"    kill -0 "$ADK_PID" 2>/dev/null || continue"#,
+            #"    ADK_HTTP_SOCKET="$ADK_SOCK"; break 2"#,
+            #"  done"#,
+            #"done"#,
+            #"adk_curl() { if [ -n "$ADK_HTTP_SOCKET" ]; then command curl --unix-socket "$ADK_HTTP_SOCKET" "$@"; else command curl "$@"; fi; }"#,
             #"ITERM="${ITERM_SESSION_ID:-}"; case "$ITERM" in *[!A-Za-z0-9:-]*) ITERM="" ;; esac"#,
         ]
         // PreToolUse long-poll (device approval) — capture the daemon's permission
@@ -319,7 +331,7 @@ enum HookInstaller {
         // See canonical commentary in hooks/src/install.ts.
         if event == "PreToolUse" {
             let lines = preamble + [
-                #"RESP=$(curl -s -X POST "http://127.0.0.1:$PORT/hooks/PreToolUse" -H 'Content-Type: application/json' -H "X-AgentDeck-Pid: $PPID" -H "X-AgentDeck-Inbox: ${CLAUDE_CODE_MESSAGING_SOCKET:-}" --max-time 60 -H "X-AgentDeck-ITerm-Session: $ITERM" -d @- 2>/dev/null)"#,
+                #"RESP=$(adk_curl -s -X POST "http://127.0.0.1:$PORT/hooks/PreToolUse" -H 'Content-Type: application/json' -H "X-AgentDeck-Pid: $PPID" -H "X-AgentDeck-Inbox: ${CLAUDE_CODE_MESSAGING_SOCKET:-}" --max-time 60 -H "X-AgentDeck-ITerm-Session: $ITERM" -d @- 2>/dev/null)"#,
                 #"printf '%s' "${RESP:-}""#,
             ]
             return lines.joined(separator: "\n")
@@ -330,7 +342,7 @@ enum HookInstaller {
         // EVERY turn end. See canonical commentary in hooks/src/install.ts.
         if event == "Stop" {
             let lines = preamble + [
-                #"RESP=$(curl -s -X POST "http://127.0.0.1:$PORT/hooks/Stop" -H 'Content-Type: application/json' -H "X-AgentDeck-Pid: $PPID" -H "X-AgentDeck-Inbox: ${CLAUDE_CODE_MESSAGING_SOCKET:-}" --max-time 10 -H "X-AgentDeck-ITerm-Session: $ITERM" -d @- 2>/dev/null)"#,
+                #"RESP=$(adk_curl -s -X POST "http://127.0.0.1:$PORT/hooks/Stop" -H 'Content-Type: application/json' -H "X-AgentDeck-Pid: $PPID" -H "X-AgentDeck-Inbox: ${CLAUDE_CODE_MESSAGING_SOCKET:-}" --max-time 10 -H "X-AgentDeck-ITerm-Session: $ITERM" -d @- 2>/dev/null)"#,
                 #"printf '%s' "${RESP:-}""#,
             ]
             return lines.joined(separator: "\n")
@@ -344,7 +356,7 @@ enum HookInstaller {
         // there gets killed and Claude prints
         // `SessionEnd hook [...] failed: Hook cancelled` on exit.
         let lines = preamble + [
-            "curl -sf --connect-timeout 0.2 --max-time 0.8 -X POST \"http://127.0.0.1:$PORT/hooks/\(event)\" -H 'Content-Type: application/json' -H \"X-AgentDeck-Pid: $PPID\" -H \"X-AgentDeck-Inbox: ${CLAUDE_CODE_MESSAGING_SOCKET:-}\" -H \"X-AgentDeck-ITerm-Session: $ITERM\" -d @- >/dev/null 2>&1 || true",
+            "adk_curl -sf --connect-timeout 0.2 --max-time 0.8 -X POST \"http://127.0.0.1:$PORT/hooks/\(event)\" -H 'Content-Type: application/json' -H \"X-AgentDeck-Pid: $PPID\" -H \"X-AgentDeck-Inbox: ${CLAUDE_CODE_MESSAGING_SOCKET:-}\" -H \"X-AgentDeck-ITerm-Session: $ITERM\" -d @- >/dev/null 2>&1 || true",
         ]
         return lines.joined(separator: "\n")
     }
@@ -387,7 +399,19 @@ enum HookInstaller {
             #"  [ -n "$P" ] && curl -sf --connect-timeout 0.2 --max-time 0.3 "http://127.0.0.1:$P/health" >/dev/null 2>&1 && { PORT="$P"; break; }"#,
             #"done"#,
             #"if [ -n "$PORT" ]; then"#,
-            #"printf '%s' "$I" | curl -sf --connect-timeout 0.2 --max-time 0.8 -X POST "http://127.0.0.1:$PORT/claude/statusline" -H 'Content-Type: application/json' -H "X-AgentDeck-Pid: $PPID" -d @- >/dev/null 2>&1 || true"#,
+            #"ADK_HTTP_SOCKET="""#,
+            #"for ADK_DIR in "${AGENTDECK_DATA_DIR:-$HOME/.agentdeck}/adk" "$HOME/Library/Containers/bound.serendipity.agent.deck/Data/adk"; do"#,
+            #"  [ -d "$ADK_DIR" ] && [ -O "$ADK_DIR" ] && [ ! -L "$ADK_DIR" ] && [ "$(stat -f %Lp "$ADK_DIR" 2>/dev/null)" = 700 ] || continue"#,
+            #"  for ADK_SOCK in "$ADK_DIR/s-$PORT-"*.sock; do"#,
+            #"    [ -S "$ADK_SOCK" ] && [ -O "$ADK_SOCK" ] && [ ! -L "$ADK_SOCK" ] || continue"#,
+            #"    ADK_PID="${ADK_SOCK##*-}"; ADK_PID="${ADK_PID%.sock}""#,
+            #"    case "$ADK_PID" in ""|0|*[!0-9]*) continue ;; esac"#,
+            #"    kill -0 "$ADK_PID" 2>/dev/null || continue"#,
+            #"    ADK_HTTP_SOCKET="$ADK_SOCK"; break 2"#,
+            #"  done"#,
+            #"done"#,
+            #"adk_curl() { if [ -n "$ADK_HTTP_SOCKET" ]; then command curl --unix-socket "$ADK_HTTP_SOCKET" "$@"; else command curl "$@"; fi; }"#,
+            #"printf '%s' "$I" | adk_curl -sf --connect-timeout 0.2 --max-time 0.8 -X POST "http://127.0.0.1:$PORT/claude/statusline" -H 'Content-Type: application/json' -H "X-AgentDeck-Pid: $PPID" -d @- >/dev/null 2>&1 || true"#,
             #"fi"#,
         ]
         let own = original?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

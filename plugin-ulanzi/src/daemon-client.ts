@@ -12,6 +12,8 @@
  */
 import WebSocket from 'ws';
 import { EventEmitter } from 'node:events';
+import { connect } from 'node:net';
+import { swiftOwnerSocketPath } from '@agentdeck/shared/mac-owner-socket';
 import { discoverDaemonPort } from './daemon-discovery.js';
 import {
   BridgeEvent,
@@ -118,7 +120,11 @@ export class DaemonClient extends EventEmitter {
       // to IPv6 `::1` first. Ulanzi Studio's bundled Node lacks the Happy-Eyeballs
       // IPv4 fallback that the Stream Deck runtime has, so `localhost` lands on
       // `::1`, gets ECONNREFUSED, and the deck shows OFFLINE despite a live daemon.
-      this.ws = new WebSocket(`ws://127.0.0.1:${this.port}`, { handshakeTimeout: 3000 });
+      const socketPath = swiftOwnerSocketPath(this.port);
+      this.ws = new WebSocket(`ws://127.0.0.1:${this.port}`, {
+        handshakeTimeout: 3000,
+        ...(socketPath ? { createConnection: () => connect(socketPath) } : {}),
+      });
       this.ws.on('open', () => {
         if (gen !== this.gen) return;
         this.connected = true;

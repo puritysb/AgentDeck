@@ -217,7 +217,7 @@ function buildNotifyAssignment(event: string, platform: NodeJS.Platform, notifyS
  *  JSON payload as `$1` (`--data-raw "$1"`). */
 function buildNotifySnippet(event: string): string {
   return posixPortPreamble().concat([
-    `curl -sf --connect-timeout 0.2 --max-time 0.8 -X POST "http://127.0.0.1:$PORT/hooks/${event}" -H 'Content-Type: application/json' --data-raw "$1" 2>/dev/null || true`,
+    `adk_curl -sf --connect-timeout 0.2 --max-time 0.8 -X POST "http://127.0.0.1:$PORT/hooks/${event}" -H 'Content-Type: application/json' --data-raw "$1" 2>/dev/null || true`,
   ]).join('\n');
 }
 
@@ -234,6 +234,18 @@ function posixPortPreamble(): string[] {
     `  done`,
     `fi`,
     `[ -n "$PORT" ] || exit 0`,
+    `ADK_HTTP_SOCKET=""`,
+    `for ADK_DIR in "\${AGENTDECK_DATA_DIR:-$HOME/.agentdeck}/adk" "$HOME/Library/Containers/bound.serendipity.agent.deck/Data/adk"; do`,
+    `  [ -d "$ADK_DIR" ] && [ -O "$ADK_DIR" ] && [ ! -L "$ADK_DIR" ] && [ "$(stat -f %Lp "$ADK_DIR" 2>/dev/null)" = 700 ] || continue`,
+    `  for ADK_SOCK in "$ADK_DIR/s-$PORT-"*.sock; do`,
+    `    [ -S "$ADK_SOCK" ] && [ -O "$ADK_SOCK" ] && [ ! -L "$ADK_SOCK" ] || continue`,
+    `    ADK_PID="\${ADK_SOCK##*-}"; ADK_PID="\${ADK_PID%.sock}"`,
+    `    case "$ADK_PID" in ""|0|*[!0-9]*) continue ;; esac`,
+    `    kill -0 "$ADK_PID" 2>/dev/null || continue`,
+    `    ADK_HTTP_SOCKET="$ADK_SOCK"; break 2`,
+    `  done`,
+    `done`,
+    `adk_curl() { if [ -n "$ADK_HTTP_SOCKET" ]; then command curl --unix-socket "$ADK_HTTP_SOCKET" "$@"; else command curl "$@"; fi; }`,
   ];
 }
 
@@ -306,7 +318,7 @@ export function buildCodexApprovalHoldCommand(platform: NodeJS.Platform = proces
 
 function buildApprovalHoldSnippet(): string {
   return posixPortPreamble().concat([
-    `R=$(curl -sf --connect-timeout 0.2 --max-time ${CODEX_APPROVAL_HOLD_WAIT_SECONDS} -X POST "http://127.0.0.1:$PORT/hooks/codex_permission_request" -H 'Content-Type: application/json' -H "X-AgentDeck-Pid: $PPID" -H "${CODEX_APPROVAL_HOLD_HEADER}: ${CODEX_APPROVAL_HOLD_WAIT_SECONDS}" -d @- 2>/dev/null) || R=""`,
+    `R=$(adk_curl -sf --connect-timeout 0.2 --max-time ${CODEX_APPROVAL_HOLD_WAIT_SECONDS} -X POST "http://127.0.0.1:$PORT/hooks/codex_permission_request" -H 'Content-Type: application/json' -H "X-AgentDeck-Pid: $PPID" -H "${CODEX_APPROVAL_HOLD_HEADER}: ${CODEX_APPROVAL_HOLD_WAIT_SECONDS}" -d @- 2>/dev/null) || R=""`,
     `case "$R" in *'"hookSpecificOutput"'*) printf '%s' "$R" ;; esac`,
   ]).join('\n');
 }
@@ -345,7 +357,7 @@ function buildStdinPostSnippet(event: string): string {
     ...(capturesWorkspace ? [
       `ITERM="\${ITERM_SESSION_ID:-}"; case "$ITERM" in *[!A-Za-z0-9:-]*) ITERM="" ;; esac`,
     ] : []),
-    `curl -sf --connect-timeout 0.2 --max-time 0.8 -X POST "http://127.0.0.1:$PORT/hooks/${event}" -H 'Content-Type: application/json' -H "X-AgentDeck-Pid: $PPID"${workspaceHeader} -d @- >/dev/null 2>&1 || true`,
+    `adk_curl -sf --connect-timeout 0.2 --max-time 0.8 -X POST "http://127.0.0.1:$PORT/hooks/${event}" -H 'Content-Type: application/json' -H "X-AgentDeck-Pid: $PPID"${workspaceHeader} -d @- >/dev/null 2>&1 || true`,
   ]).join('\n');
 }
 

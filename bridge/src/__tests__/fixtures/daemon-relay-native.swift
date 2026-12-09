@@ -23,17 +23,22 @@ private final class Memory: @unchecked Sendable {
         }
         let rows = [row]
         if mode == "owner-control" {
-            let http = HTTPServer()
+            let http = HTTPServer(), listener = WebSocketServer()
             await http.get("/health") { request in
                 .json(["mode": "daemon", "isSwift": true, "ownerVerified": request.peerOwnedByUser])
             }
             await http.post("/stand-down") { request in
                 .json(["ownerVerified": request.peerOwnedByUser], status: request.peerOwnedByUser ? 200 : 403)
             }
-            try await http.startOwnerSocket(port: UInt16(port))
+            await listener.setHTTPHandler(http)
+            try await listener.start(port: UInt16(port), loopbackOnly: true)
+            try await http.startOwnerSocket(port: UInt16(port)) { connection in
+                Task { await listener.handleOwnerConnection(connection) }
+            }
             emit(["event": "ready"])
             try await Task.sleep(for: .seconds(60))
             await http.stop()
+            await listener.stop()
             return
         }
         if mode == "worker" || mode == "worker-ask" {

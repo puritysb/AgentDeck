@@ -3,6 +3,7 @@ import { get } from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { BRIDGE_WS_PORT } from '@agentdeck/shared';
+import { swiftOwnerSocketPath } from '@agentdeck/shared/mac-owner-socket';
 
 /** Registry PIDs can belong to WSL2, not Studio's Windows process namespace.
  * The bounded loopback health check is the liveness/role authority. */
@@ -13,7 +14,9 @@ export function probeDaemon(port: number, timeoutMs = 1000): Promise<boolean> {
       resolve(healthy);
       req.destroy();
     };
-    const req = get({ hostname: '127.0.0.1', port, path: '/health' }, (res) => {
+    const req = get({
+      hostname: '127.0.0.1', port, path: '/health', socketPath: swiftOwnerSocketPath(port),
+    }, (res) => {
       if (res.statusCode !== 200) { finish(false); return; }
       let body = '';
       res.on('data', (chunk: Buffer) => {

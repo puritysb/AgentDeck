@@ -27,6 +27,18 @@ final class CodexApprovalHoldTests: XCTestCase {
         XCTAssertTrue(CodexConfigInstaller.managedBlockBody(includeApprovalHold: true).contains(group))
     }
 
+    func testInstallerAddsScopedAuthenticationToManagedOtelOnly() throws {
+        let credential = CodexOtelAuthorization.credential(pairingToken: "fixture-key")
+        let header = "headers = { \"x-agentdeck-otel\" = \"\(credential)\" }"
+        let managed = try CodexConfigInstaller.preparedConfig("", daemonHttpPort: 19120, otelCredential: credential)
+        XCTAssertTrue(managed.contains("endpoint = \"http://127.0.0.1:19120/otel/v1/traces\""))
+        XCTAssertTrue(managed.contains(header))
+        let custom = "[otel]\nenvironment = \"development\"\n"
+        let updated = try CodexConfigInstaller.preparedConfig(custom, daemonHttpPort: 19120, otelCredential: credential)
+        XCTAssertTrue(updated.contains(custom))
+        XCTAssertFalse(updated.contains("x-agentdeck-otel"))
+    }
+
     func testHoldIsASecondHandlerAndLeavesEveryOtherByteAlone() {
         let plain = CodexConfigInstaller.managedBlockBody(includeOtel: false)
         let held = CodexConfigInstaller.managedBlockBody(includeOtel: false, includeApprovalHold: true)

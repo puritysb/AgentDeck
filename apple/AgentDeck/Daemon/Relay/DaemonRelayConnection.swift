@@ -19,7 +19,7 @@ struct DaemonRelayTarget: Codable, Sendable, Equatable {
     func url(scheme: String, health: Bool = false) -> URL? {
         var c = URLComponents(); c.scheme = scheme; c.host = loopback ? "127.0.0.1" : (host.contains(":") ? "[\(host)]" : host); c.port = port
         c.path = health ? "/health" : ""
-        if !health, !loopback, let token { c.queryItems = [URLQueryItem(name:"token",value:token)] }
+        if !health, let token { c.queryItems = [URLQueryItem(name:"token",value:token)] }
         return c.url
     }
 }

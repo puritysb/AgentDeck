@@ -369,7 +369,9 @@ class ObserverTests(unittest.TestCase):
         for worker in workers: worker.start()
         try:
             with tempfile.TemporaryDirectory() as home, patch.object(self.module, '__file__', str(Path(home) / '__init__.py')):
-                with patch.object(self.module.Path, 'home', side_effect=AssertionError('must not consult registry')):
+                with patch.dict(os.environ, {'AGENTDECK_DATA_DIR': home}), patch.object(
+                    self.module.Path, 'home', side_effect=AssertionError('must not consult registry'),
+                ):
                     for server, event in zip(servers, ['hermes_session_start', 'hermes_stop']):
                         pending = Path(home) / 'connection.pending'
                         pending.write_text(json.dumps({'port': server.server_port, 'future': {'keep': True}}))
@@ -380,6 +382,36 @@ class ObserverTests(unittest.TestCase):
         finally:
             for server in servers: server.shutdown(); server.server_close()
             for worker in workers: worker.join(timeout=2)
+
+    def test_observer_can_post_via_the_private_unix_socket(self):
+        import socketserver
+        import threading
+        from http.server import BaseHTTPRequestHandler
+
+        if os.name == "nt" or not hasattr(socketserver, "UnixStreamServer"):
+            self.skipTest("Unix sockets are unavailable")
+        received = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args): pass
+
+            def do_POST(self):
+                received.append((self.path, self.rfile.read(int(self.headers["Content-Length"]))))
+                self.send_response(204)
+                self.end_headers()
+
+        with tempfile.TemporaryDirectory(dir="/tmp") as directory:
+            path = Path(directory) / "owner.sock"
+            with socketserver.UnixStreamServer(str(path), Handler) as server:
+                worker = threading.Thread(target=server.serve_forever, daemon=True)
+                worker.start()
+                try:
+                    reply = self.module._observer_request(9120, "/hooks/hermes_stop", 1, 1024, path, b"{}")
+                    self.assertEqual(reply, b"")
+                    self.assertEqual(received, [("/hooks/hermes_stop", b"{}")])
+                finally:
+                    server.shutdown()
+                    worker.join(timeout=2)
 
     def test_real_loopback_export_requires_receiver_capability(self):
         import threading
