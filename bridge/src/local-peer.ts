@@ -5,6 +5,7 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { isIP, type Socket } from 'node:net';
 import { endianness, homedir } from 'node:os';
+import { windowsTCPPeerOwner } from './windows-peer-owner.js';
 import { ensurePrivateDirectory } from './private-files.js';
 import { promisify } from 'node:util';
 import { DAEMON_HANDOVER } from '@agentdeck/shared';
@@ -13,7 +14,7 @@ const execFileAsync = promisify(execFile);
 const MAX_CONCURRENT_LSOF = 24;
 type SocketAddresses = Pick<Socket, 'localAddress' | 'localPort' | 'remoteAddress' | 'remotePort' | 'destroyed'>;
 type Endpoint = { address: string; port: number };
-type SocketOwner = { uid: number; pid?: number };
+type SocketOwner = { uid: number; pid?: number } | { uid?: never; pid: number };
 let activeLsof = 0;
 const cache = new WeakMap<SocketAddresses, Promise<SocketOwner | null>>();
 
@@ -92,6 +93,10 @@ export function procSocketOwner(text: string, peer: Endpoint, target: Endpoint):
 
 async function lookup(peer: Endpoint, target: Endpoint): Promise<SocketOwner | null> {
   try {
+    if (process.platform === 'win32') {
+      const pid = await windowsTCPPeerOwner(peer, target);
+      return pid === null ? null : { pid };
+    }
     if (process.platform === 'darwin') {
       if (activeLsof >= MAX_CONCURRENT_LSOF) return null;
       activeLsof += 1;
@@ -128,13 +133,14 @@ export function tcpPeerOwner(socket: SocketAddresses): Promise<SocketOwner | nul
   return proof.then(owner => socket.destroyed ? null : owner);
 }
 
-// Windows currently retains the existing local TCP trust contract.
-export const socketOwnerProofSupported = process.platform === 'darwin' || process.platform === 'linux';
+export const socketOwnerProofSupported = ['darwin', 'linux', 'win32'].includes(process.platform);
 
 export async function isCurrentUserTCPPeer(socket: SocketAddresses): Promise<boolean> {
   if (!socketOwnerProofSupported) return true;
+  const owner = await tcpPeerOwner(socket);
+  if (process.platform === 'win32') return owner !== null;
   const uid = process.getuid?.();
-  return uid !== undefined && (await tcpPeerOwner(socket))?.uid === uid;
+  return uid !== undefined && owner?.uid === uid;
 }
 
 const verifiedHealth = new WeakSet<object>();

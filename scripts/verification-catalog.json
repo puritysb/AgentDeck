@@ -687,6 +687,7 @@
         "hooks/src/__tests__/statusline-relay.test.ts",
         "hooks/src/__tests__/codex-install.test.ts",
         "hooks/src/__tests__/windows-codex-pid.test.ts",
+        "bridge/src/__tests__/windows-peer-owner.test.ts",
         "bridge/src/__tests__/passive-observer.test.ts",
         "bridge/src/__tests__/state-machine.test.ts",
         "bridge/src/__tests__/daemon-launcher.test.ts",
