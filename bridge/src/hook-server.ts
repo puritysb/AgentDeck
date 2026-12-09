@@ -1,4 +1,5 @@
 import { isCurrentUserTCPPeer } from './local-peer.js';
+import { warmWindowsPeerOwner } from './windows-peer-owner.js';
 import express from 'express';
 import { createServer, type Server, type ServerResponse } from 'http';
 import { EventEmitter } from 'events';
@@ -484,6 +485,7 @@ export class HookServer extends EventEmitter {
   }
 
   async listen(port: number, host: string = '127.0.0.1'): Promise<void> {
+    if (process.platform === 'win32') await warmWindowsPeerOwner();
     return new Promise((resolve, reject) => {
       this.server.on('error', (err: NodeJS.ErrnoException) => {
         if (err.code === 'EADDRINUSE') {

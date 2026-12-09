@@ -10,6 +10,7 @@ import http from 'http';
 import { endAfterOwnerCheck, markOwnerVerifiedHealth, socketOwnerProofSupported, swiftOwnerSocketPath } from './local-peer.js';
 import { debug, log, logError } from './logger.js';
 import { localPeerOwnership, type LocalPeerOwnership } from './auth.js';
+import { warmWindowsPeerOwner } from './windows-peer-owner.js';
 
 /** Allow tests to override the data directory via env var */
 export function getDataDir(): string {
@@ -466,7 +467,8 @@ export function readDaemonInfo(): DaemonInfo | null {
  * `httpPort` from `DaemonInfo` when available; otherwise the same `port` is
  * used (Node daemon unifies HTTP + WS on one port).
  */
-export function probeDaemonHealth(port: number): Promise<{ mode?: string; pid?: number; isSwift?: boolean; build?: string; sameSocketControl?: boolean; pairingToken?: string; pairingRetirement?: unknown; pairingRotation?: boolean; posture?: { loopbackOnly?: boolean; noDeviceModules?: boolean } } | null> {
+export async function probeDaemonHealth(port: number): Promise<{ mode?: string; pid?: number; isSwift?: boolean; build?: string; sameSocketControl?: boolean; pairingToken?: string; pairingRetirement?: unknown; pairingRotation?: boolean; posture?: { loopbackOnly?: boolean; noDeviceModules?: boolean } } | null> {
+  if (process.platform === 'win32') await warmWindowsPeerOwner();
   return new Promise((resolve) => {
     const socketPath = swiftOwnerSocketPath(port);
     const req = http.request({ hostname: '127.0.0.1', port, socketPath, path: '/health', agent: false }, res => {
