@@ -1652,7 +1652,7 @@ namespace Protocol {
 
 void announceDeviceInfo() { sendDeviceInfo(); }
 
-void parseMessage(const char* json, size_t length) {
+void parseMessage(const char* json, size_t length, bool allowOta) {
     // Reject oversized frames before feeding the elastic JsonDocument — an
     // unbounded sessions_list/timeline_history would otherwise grow the doc
     // until it fragments/exhausts the heap on no-PSRAM boards.
@@ -1754,13 +1754,13 @@ void parseMessage(const char* json, size_t length) {
         Net::serialWriteJsonLine(reply);
 #endif
     } else if (strcmp(type, "esp32_ota_begin") == 0) {
-        handleOtaBegin(obj);
+        if (allowOta) handleOtaBegin(obj);
     } else if (strcmp(type, "esp32_ota_chunk") == 0) {
-        handleOtaChunk(obj);
+        if (allowOta) handleOtaChunk(obj);
     } else if (strcmp(type, "esp32_ota_end") == 0) {
-        handleOtaEnd(obj);
+        if (allowOta) handleOtaEnd(obj);
     } else if (strcmp(type, "esp32_ota_abort") == 0) {
-        handleOtaAbort(obj);
+        if (allowOta) handleOtaAbort(obj);
     } else if (strcmp(type, "display_state") == 0) {
         bool displayOn = obj["displayOn"] | true;
         // Optional `dim` instruction. Absent (un-upgraded host) ⇒ the `| default`

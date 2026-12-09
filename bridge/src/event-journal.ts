@@ -1,6 +1,8 @@
-import { createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, statSync, unlinkSync, type WriteStream } from 'fs';
+import { constants, createWriteStream, existsSync, readdirSync, renameSync, statSync, unlinkSync, type WriteStream } from 'fs';
 import { join } from 'path';
 import { homedir } from 'os';
+import { ensurePrivateDirectory, openPrivateFile } from './private-files.js';
+import { logError } from './logger.js';
 
 export interface JournalEntry {
   ts: number;
@@ -9,7 +11,7 @@ export interface JournalEntry {
   data: string;    // JSON payload (truncated to 500 chars)
 }
 
-const JOURNAL_DIR = join(homedir(), '.agentdeck', 'journal');
+const JOURNAL_DIR = join(process.env.AGENTDECK_DATA_DIR || join(homedir(), '.agentdeck'), 'journal');
 const CURRENT_FILE = 'current.jsonl';
 const MAX_FILE_BYTES = 2 * 1024 * 1024; // 2MB per file
 const MAX_RETAINED_FILES = 5;
@@ -21,11 +23,15 @@ export class EventJournal {
 
   constructor() {
     this.filePath = join(JOURNAL_DIR, CURRENT_FILE);
-    this.init();
+    try {
+      this.init();
+    } catch (error) {
+      logError('Event journal unavailable:', error);
+    }
   }
 
   private init(): void {
-    mkdirSync(JOURNAL_DIR, { recursive: true });
+    ensurePrivateDirectory(JOURNAL_DIR);
 
     // Rotate existing current.jsonl to timestamped file
     if (existsSync(this.filePath)) {
@@ -44,8 +50,22 @@ export class EventJournal {
     // Prune old files (keep MAX_RETAINED_FILES most recent)
     this.pruneOldFiles();
 
-    this.stream = createWriteStream(this.filePath, { flags: 'a' });
+    this.openStream();
     this.bytesWritten = 0;
+  }
+
+  private openStream(): void {
+    try {
+      const fd = openPrivateFile(this.filePath, constants.O_CREAT | constants.O_APPEND | constants.O_WRONLY);
+      const stream = createWriteStream(this.filePath, { fd });
+      this.stream = stream;
+      stream.on('error', (error) => {
+        if (this.stream === stream) this.stream = null;
+        logError('Event journal write failed:', error.message);
+      });
+    } catch (error) {
+      logError('Event journal unavailable:', error);
+    }
   }
 
   private pruneOldFiles(): void {
@@ -95,8 +115,10 @@ export class EventJournal {
       this.rotate();
     }
 
-    this.stream!.write(line);
-    this.bytesWritten += lineBytes;
+    if (this.stream) {
+      this.stream.write(line);
+      this.bytesWritten += lineBytes;
+    }
   }
 
   private rotate(): void {
@@ -115,7 +137,7 @@ export class EventJournal {
     }
 
     this.pruneOldFiles();
-    this.stream = createWriteStream(this.filePath, { flags: 'a' });
+    this.openStream();
     this.bytesWritten = 0;
   }
 

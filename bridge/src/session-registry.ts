@@ -789,7 +789,6 @@ export function parseHostHint(hint: string): { host: string; port: number } {
 export interface ResolveDaemonDeps {
   findLocal: () => Promise<{ port: number; httpPort?: number; sameSocketControl?: boolean } | null>;
   probeHealth: (host: string, port: number) => Promise<Record<string, unknown> | null>;
-  discover: () => Promise<Array<{ host: string; port: number; token?: string; sameSocketControl?: boolean }>>;
   warn: (key: string, message: string) => void;
 }
 
@@ -837,36 +836,12 @@ export function warnRemoteOnce(key: string, message: string): void {
  * Resolve which daemon a session bridge should attach to, optionally on another
  * machine. Precedence:
  *   1. Local daemon (unchanged behavior — always preferred, never opt-in gated).
- *   2. Explicit `hostHint` (cross-subnet / SSH where mDNS doesn't propagate).
- *   3. mDNS browse on the LAN.
+ *   2. An operator-specified endpoint, when remote attach is enabled.
  *
- * OPT-IN INVARIANT (security boundary): `--remote-daemon` /
- * `AGENTDECK_REMOTE_DAEMON=1` (`remote === true`) is THE opt-in switch, and it
- * gates BOTH remote paths. `--daemon-host` / `AGENTDECK_DAEMON_HOST` only names
- * the endpoint — without the switch it is ignored (the CLI warns pre-PTY).
- * Nothing below the local check ever leaves the machine unless `remote === true`:
- * with the switch absent the function returns local-or-null and the session
- * stays local-only — byte-for-byte the pre-remote behavior.
- *
- * Within `remote === true`, EVERY accepted target must advertise the
- * `sameSocketControl` capability — including a loopback one. An ssh -L
- * forward of a remote daemon is indistinguishable from a genuine local
- * daemon by IP, so the local-first step enforces the capability too rather
- * than silently accepting a tunnel to a daemon that can never drive the
- * session (plain registration: acked but unlistable/unfocusable):
- *   - Capable local daemon ⇒ returned (a hostHint is NOT consulted — the
- *     ordinary local-preferred behavior).
- *   - Incapable local daemon + hostHint ⇒ fall through to the explicit-host
- *     step: the user named a node, so probe THAT instead of dead-ending.
- *   - Incapable local daemon, no hostHint ⇒ one-shot warning + null. No mDNS
- *     fallthrough: a deliberately-built tunnel must not silently roam to
- *     some other LAN daemon.
- *   - An explicit host that is unreachable, not a daemon, or lacks the
- *     capability returns null WITHOUT falling through to mDNS — the user
- *     named a specific node and expects to hear about failure.
- *   - mDNS selection is limited to daemons advertising `sameSocketControl`
- *     (the discover step filters), so an unsupported daemon (e.g. Swift App
- *     Store) is never selected as a remote target.
+ * Discovery advertisements and public health metadata cannot authenticate
+ * a hub. Send a configured remote credential only to an explicit endpoint.
+ * Under remote intent every accepted target must support sameSocketControl,
+ * including a loopback target reached through an SSH tunnel.
  *
  * Remote targets need the hub's pairing `token`; local targets need none (the
  * daemon treats same-machine connections as authenticated). Token sourcing
@@ -880,11 +855,6 @@ export async function resolveDaemonTarget(
 ): Promise<DaemonTarget | null> {
   const findLocal = deps?.findLocal ?? findDaemonPortAsync;
   const probeHealth = deps?.probeHealth ?? probeHealthAt;
-  const discover = deps?.discover
-    ?? (async () => {
-      const { discoverDaemons } = await import('./mdns-discover.js');
-      return discoverDaemons();
-    });
   const warn = deps?.warn ?? warnRemoteOnce;
 
   // 1. Local first. Without the opt-in switch this is identical to the
@@ -939,18 +909,7 @@ export async function resolveDaemonTarget(
     return null;
   }
 
-  // 3. mDNS browse. The discover step's /health confirm already filtered out
-  //    daemons lacking sameSocketControl, so anything returned is capable.
-  const found = await discover();
-  if (found.length > 0) {
-    const d = found[0];
-    const token = opts?.tokenHint ?? d.token;
-    if (!token) {
-      warn(`token:${d.host}:${d.port}`,
-        `No pairing token for remote daemon ${d.host}:${d.port} — it will reject this session. Pass --daemon-token <token> or set AGENTDECK_DAEMON_TOKEN (the value is in ~/.agentdeck/auth-token on the hub machine).`);
-    }
-    return { host: d.host, port: d.port, token, sameSocketControl: d.sameSocketControl === true };
-  }
-
+  warn('remote:explicit-host-required',
+    'Remote attach requires --daemon-host <host> or AGENTDECK_DAEMON_HOST when no local daemon is available.');
   return null;
 }

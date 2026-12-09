@@ -313,7 +313,7 @@ void serialLoop() {
                     lastSerialJsonMs = nowMs;
                     const bool firstContact = !hasReceivedJson;
                     hasReceivedJson = true;
-                    Protocol::parseMessage(serialBuf, serialBufPos);
+                    Protocol::parseMessage(serialBuf, serialBufPos, true);
 
                     lockState();
                     g_state.lastMessageMs = nowMs;

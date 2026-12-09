@@ -905,7 +905,10 @@ APME의 핵심 결정: **카테고리마다 평가 방법이 다르다.**
 4. 기본 명령: TS(`pnpm lint/build/test`), Swift(`xcodebuild test`), Kotlin(`./gradlew testDebugUnitTest`)
 5. 결과 → `evals` 테이블에 `layer='deterministic'`, `score=0|1`
 
-명령 override: `settings.json.apme.deterministic.commands.typescript.test = "vitest run --reporter=json"`
+Node 데몬에서 Layer 1을 실행하려면 `apme.deterministic.enabled`를 `true`로 설정하고,
+`apme.deterministic.trustedProjectRoots`에 실행을 허용할 프로젝트의 절대 경로를 추가한다.
+목록은 프로젝트 루트와 정확히 일치해야 하며 하위 프로젝트는 따로 등록한다.
+`commands.typescript.test` 등으로 언어별 명령을 지정할 수 있다.
 
 ### Layer 2 — LLM Judge (G-Eval)
 
@@ -1365,7 +1368,8 @@ scorecard SQL 은 `shared/src/apme-scorecard-sql.ts` 한 곳에서 정의하고 
   "apme": {
     "enabled": true,
     "deterministic": {
-      "enabled": true,
+      "enabled": false,
+      "trustedProjectRoots": [],
       "timeoutSec": 180,
       "commands": {
         "typescript": {
@@ -1392,7 +1396,8 @@ scorecard SQL 은 `shared/src/apme-scorecard-sql.ts` 한 곳에서 정의하고 
 | Key | Default | Description |
 |---|---|---|
 | `enabled` | `true` | APME 전체 on/off |
-| `deterministic.enabled` | `true` | Layer 1 (lint/build/test) 실행 여부 |
+| `deterministic.enabled` | `false` | 신뢰 목록에 등록한 프로젝트의 Layer 1 (lint/build/test) 실행 여부 |
+| `deterministic.trustedProjectRoots` | `[]` | Node 데몬에서 명령 실행을 허용할 프로젝트의 절대 경로 목록 |
 | `deterministic.timeoutSec` | `180` | 단계별 하드 타임아웃 (초) |
 | `deterministic.commands` | `{}` | 언어별 명령 override |
 | `judge.backend` | `"mlx"` | `"mlx"` \| `"foundationModels"` \| `"openai"` \| `"openclaw"` \| `"api"` |

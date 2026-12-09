@@ -7,7 +7,8 @@ import { APME_REVIEW_SQL, APME_SCORECARD_SQL } from '@agentdeck/shared';
  * Callers should check `store.enabled` before assuming persistence.
  */
 
-import { existsSync, mkdirSync } from 'fs';
+import { closeSync, constants, mkdirSync } from 'fs';
+import { openPrivateFile } from '../private-files.js';
 import { dirname, join } from 'path';
 import { homedir } from 'os';
 import { createRequire } from 'module';
@@ -699,8 +700,17 @@ export class ApmeStore {
         this.lastInitError = null;
         return true;
       }
-      const dir = dirname(this.dbPath);
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+      if (this.dbPath !== ':memory:') {
+        mkdirSync(dirname(this.dbPath), { recursive: true, mode: 0o700 });
+        closeSync(openPrivateFile(this.dbPath, constants.O_CREAT | constants.O_RDWR));
+        for (const suffix of ['-wal', '-shm', '-journal']) {
+          try {
+            closeSync(openPrivateFile(this.dbPath + suffix, constants.O_RDWR));
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+          }
+        }
+      }
       this.db = new Ctor(this.dbPath);
       this.db.pragma('journal_mode = WAL');
       this.db.pragma('foreign_keys = ON');

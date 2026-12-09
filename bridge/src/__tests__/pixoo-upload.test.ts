@@ -1,16 +1,18 @@
 import http from 'node:http';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { clearStaticPicId, getHttpGifId, pixooReplySucceeded, pushFrames, setBrightness, stopProbeTimer } from '../pixoo/pixoo-client.js';
+import { clearStaticPicId, getDeviceConfig, getHttpGifId, pixooReplySucceeded, pushFrames, setBrightness, stopProbeTimer } from '../pixoo/pixoo-client.js';
 import { PIXOO_LOOP_POLICY as P } from '../pixoo/pixoo-loop-policy.generated.js';
 
 let server: http.Server | undefined;
 afterEach(async () => { vi.restoreAllMocks(); stopProbeTimer(); clearStaticPicId('127.0.0.1'); if(server) await new Promise<void>(r=>server!.close(()=>r()));server=undefined; });
-async function fixture(reply:(command:any)=>Record<string,unknown>) {
+async function fixture(reply:(command:any,response:http.ServerResponse)=>Record<string,unknown>|undefined) {
   const requests:any[]=[];
   server=http.createServer((req,res)=>{
     let body='';req.on('data',data=>body+=data);req.on('end',()=>{
       const command=JSON.parse(body);requests.push(command);
-      res.writeHead(200,{'Content-Type':'application/json','Connection':'close'});res.end(JSON.stringify(reply(command)));
+      res.writeHead(200,{'Content-Type':'application/json','Connection':'close'});
+      const result=reply(command,res);
+      if(result!==undefined)res.end(JSON.stringify(result));
     });
   });
   await new Promise<void>(resolve=>server!.listen(0,'127.0.0.1',resolve));
@@ -25,6 +27,20 @@ describe('Pixoo bounded upload transport',()=>{
     for(const reply of [null,{}, {error_code:1},{error_code:false},{errorCode:'0'}]) expect(pixooReplySucceeded(reply)).toBe(false);
     expect(pixooReplySucceeded({error_code:0})).toBe(true);expect(pixooReplySucceeded({errorCode:0})).toBe(true);
     expect(P.gammaLUT).toEqual(Array.from({length:256},(_,i)=>Math.round(Math.pow(i/255,0.7)*255)));
+  });
+  it('rejects a response larger than the bounded acknowledgement buffer', async () => {
+    await fixture(() => ({error_code:0, extra:'x'.repeat(128 * 1024)}));
+    expect(await setBrightness('127.0.0.1',100)).toBe(false);
+  });
+  it('ends the request on its deadline even when the reply sends periodic bytes', async () => {
+    await fixture((_command, response) => {
+      response.write(' ');
+      const keepAlive = setInterval(() => response.write(' '), 10);
+      const finish = setTimeout(() => response.end('{"error_code":0}'), 350);
+      response.on('close', () => { clearInterval(keepAlive); clearTimeout(finish); });
+      return undefined;
+    });
+    expect(await getDeviceConfig('127.0.0.1', 150)).toBeNull();
   });
   it('aborts the first failed frame and resynchronizes the next PicID',async()=>{
     let fail=true;

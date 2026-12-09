@@ -320,6 +320,11 @@ Before the id, the decision read `wifiConfigured`, which answers neither questio
 
 ## WiFi OTA v1
 
+Wi-Fi firmware updates require a board connection with a configured AgentDeck
+credential. Provision a factory-reset board before its first Wi-Fi update, or
+install the firmware over USB. On the daemon, firmware paths are accepted only
+from trusted local requests.
+
 WiFi OTA는 **우리가 직접 AgentDeck 펌웨어를 플래싱하는 ESP32 계열** 중, WiFi WebSocket으로 daemon에 붙고 dual-OTA 파티션을 가진 보드만 대상이다. 상용 펌웨어/비-ESP32/직접 플래싱하지 않는 장치(Pixoo64, iDotMatrix, Timebox Mini 등)는 검토 대상이 아니다.
 
 운영 흐름:

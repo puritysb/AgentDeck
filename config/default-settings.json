@@ -9,7 +9,8 @@
   "apme": {
     "enabled": true,
     "deterministic": {
-      "enabled": true,
+      "enabled": false,
+      "trustedProjectRoots": [],
       "timeoutSec": 180,
       "commands": {}
     },

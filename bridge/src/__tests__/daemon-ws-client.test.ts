@@ -117,7 +117,6 @@ describe('DaemonWsClient target re-resolution (real socket, short backoff)', () 
     const provider = vi.fn(() => resolveDaemonTarget({ remote: true }, {
       findLocal: async () => local,
       probeHealth: async () => null,
-      discover: async () => [],
       warn,
     }));
     const client = new DaemonWsClient('sess-downgrade', 4322, 'claude-code', 'demo',

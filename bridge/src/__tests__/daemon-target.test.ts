@@ -63,7 +63,6 @@ describe('daemon-target helpers', () => {
     const makeDeps = (over: Partial<Parameters<typeof resolveDaemonTarget>[1]> = {}) => ({
       findLocal: vi.fn(async () => null),
       probeHealth: vi.fn(async () => daemonHealth as Record<string, unknown>),
-      discover: vi.fn(async () => [{ host: 'lan.local', port: 9120, token: 'mdns-tok', sameSocketControl: true }]),
       warn: vi.fn(),
       ...over,
     });
@@ -73,7 +72,6 @@ describe('daemon-target helpers', () => {
       const target = await resolveDaemonTarget({ remote: true, hostHint: 'mainnode.lan' }, deps);
       expect(target).toEqual({ host: '127.0.0.1', port: 9123, httpPort: 9133, sameSocketControl: true });
       expect(deps.probeHealth).not.toHaveBeenCalled();
-      expect(deps.discover).not.toHaveBeenCalled();
     });
 
     // Under remote intent even a LOOPBACK daemon must advertise the capability:
@@ -88,7 +86,6 @@ describe('daemon-target helpers', () => {
       // No mDNS roaming: a deliberately-built tunnel must fail loudly, not
       // silently attach to some other LAN daemon.
       expect(deps.probeHealth).not.toHaveBeenCalled();
-      expect(deps.discover).not.toHaveBeenCalled();
     });
 
     it('falls through to a capable named host when the loopback daemon is incapable', async () => {
@@ -96,7 +93,6 @@ describe('daemon-target helpers', () => {
       const target = await resolveDaemonTarget({ remote: true, hostHint: 'mainnode.lan:9125' }, deps);
       expect(target).toEqual({ host: 'mainnode.lan', port: 9125, token: 'tok-123', sameSocketControl: true });
       expect(deps.probeHealth).toHaveBeenCalledWith('mainnode.lan', 9125);
-      expect(deps.discover).not.toHaveBeenCalled();
     });
 
     it('refuses an ssh -L tunnel to an incapable daemon named via --daemon-host 127.0.0.1', async () => {
@@ -111,7 +107,6 @@ describe('daemon-target helpers', () => {
       const target = await resolveDaemonTarget({ remote: true, hostHint: '127.0.0.1' }, deps);
       expect(target).toBeNull();
       expect(deps.warn).toHaveBeenCalledWith('127.0.0.1:9120', expect.stringContaining('does not support remote attach'));
-      expect(deps.discover).not.toHaveBeenCalled();
     });
 
     // Issue #145: current daemons no longer serve pairingToken to
@@ -122,12 +117,6 @@ describe('daemon-target helpers', () => {
       const deps = makeDeps();
       const target = await resolveDaemonTarget(
         { remote: true, hostHint: 'mainnode.lan:9125', tokenHint: 'provisioned-tok' }, deps);
-      expect(target?.token).toBe('provisioned-tok');
-    });
-
-    it('uses tokenHint on the mDNS path too', async () => {
-      const deps = makeDeps({ discover: vi.fn(async () => [{ host: 'lan.local', port: 9120, sameSocketControl: true }]) });
-      const target = await resolveDaemonTarget({ remote: true, tokenHint: 'provisioned-tok' }, deps);
       expect(target?.token).toBe('provisioned-tok');
     });
 
@@ -162,7 +151,6 @@ describe('daemon-target helpers', () => {
       expect(await resolveDaemonTarget({ remote: false, hostHint: 'mainnode.lan:9125' }, deps)).toBeNull();
       // Nothing left the machine: neither the probe nor mDNS ever ran.
       expect(deps.probeHealth).not.toHaveBeenCalled();
-      expect(deps.discover).not.toHaveBeenCalled();
     });
 
     it('resolves an explicit host with --remote-daemon, without touching mDNS', async () => {
@@ -170,7 +158,6 @@ describe('daemon-target helpers', () => {
       const target = await resolveDaemonTarget({ remote: true, hostHint: 'mainnode.lan:9125' }, deps);
       expect(target).toEqual({ host: 'mainnode.lan', port: 9125, token: 'tok-123', sameSocketControl: true });
       expect(deps.probeHealth).toHaveBeenCalledWith('mainnode.lan', 9125);
-      expect(deps.discover).not.toHaveBeenCalled();
     });
 
     it('returns null for an unreachable explicit host without falling through to mDNS', async () => {
@@ -178,7 +165,6 @@ describe('daemon-target helpers', () => {
       const target = await resolveDaemonTarget({ remote: true, hostHint: 'dead.host' }, deps);
       expect(target).toBeNull();
       // A named-but-dead node surfaces failure; it never silently browses the LAN.
-      expect(deps.discover).not.toHaveBeenCalled();
     });
 
     it('refuses (null + warn) an explicit remote daemon lacking sameSocketControl', async () => {
@@ -188,14 +174,13 @@ describe('daemon-target helpers', () => {
       const target = await resolveDaemonTarget({ remote: true, hostHint: 'macmini.lan' }, deps);
       expect(target).toBeNull();
       expect(deps.warn).toHaveBeenCalledWith('macmini.lan:9120', expect.stringContaining('does not support remote attach'));
-      expect(deps.discover).not.toHaveBeenCalled();
     });
 
-    it('runs mDNS discovery ONLY when the --remote-daemon switch is set', async () => {
+    it('refuses to send a remote token when no endpoint has been specified', async () => {
       const deps = makeDeps();
-      const target = await resolveDaemonTarget({ remote: true }, deps);
-      expect(target).toEqual({ host: 'lan.local', port: 9120, token: 'mdns-tok', sameSocketControl: true });
-      expect(deps.discover).toHaveBeenCalledTimes(1);
+      expect(await resolveDaemonTarget({ remote: true, tokenHint: 'fixture-token' }, deps)).toBeNull();
+      expect(deps.probeHealth).not.toHaveBeenCalled();
+      expect(deps.warn).toHaveBeenCalledWith('remote:explicit-host-required', expect.stringContaining('--daemon-host'));
     });
 
     it('never leaves the machine with no opt-in (no host, no switch)', async () => {
@@ -205,7 +190,6 @@ describe('daemon-target helpers', () => {
       expect(await resolveDaemonTarget({ remote: false }, deps)).toBeNull();
       // The security-relevant guarantee: no ambient state ever reaches the LAN.
       expect(deps.probeHealth).not.toHaveBeenCalled();
-      expect(deps.discover).not.toHaveBeenCalled();
     });
   });
 

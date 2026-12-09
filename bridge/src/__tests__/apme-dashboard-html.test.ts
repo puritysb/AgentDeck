@@ -35,6 +35,19 @@ function dashboardContext(fetch = vi.fn()) {
 }
 
 describe('APME dashboard P0 user actions', () => {
+  it('renders run metadata as text and keeps row handlers independent of run IDs', () => {
+    const { context, elements } = dashboardContext();
+    for (const id of ['f-agent', 'f-model', 'f-project', 'f-cat', 'f-outcome']) {
+      runInContext(`document.getElementById(${JSON.stringify(id)}).value = ''`, context);
+    }
+    runInContext(`renderRuns([{id:'sample" ref',projectName:'<example>&', agentType:'<test>'}])`, context);
+    const html = elements.get('runs-body')!.innerHTML;
+    expect(html).toContain('&lt;example&gt;&amp;');
+    expect(html).toContain('&lt;test&gt;');
+    expect(html).toContain('data-run="sample&quot; ref" onclick="selectRun(this.dataset.run)"');
+    expect(html).not.toContain('<example>');
+  });
+
   it('copies a report without query, fragment or URL credentials', async () => {
     const { context, clipboard } = dashboardContext();
     runInContext("copyRunReport('run-123')", context);

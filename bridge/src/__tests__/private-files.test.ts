@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { atomicWritePrivateFile, readBoundedRegularFile, readBoundedRegularFileAsync } from '../private-files.js';
+import { atomicWritePrivateFile, ensurePrivateDirectory, openPrivateFile, readBoundedRegularFile, readBoundedRegularFileAsync } from '../private-files.js';
 
 describe('private atomic file replacement', () => {
   let directory: string;
@@ -47,6 +47,21 @@ describe('private atomic file replacement', () => {
     expect(readFileSync(sentinel, 'utf8')).toBe('keep');
     expect(readFileSync(target, 'utf8')).toBe('new');
     expect(existsSync(`${target}.tmp`)).toBe(true);
+  });
+
+  it.skipIf(process.platform === 'win32')('tightens permissions on existing data and refuses file symlinks', () => {
+    const folder = join(directory, 'old');
+    mkdirSync(folder, { mode: 0o755 });
+    const file = join(folder, 'journal');
+    writeFileSync(file, 'keep', { mode: 0o644 });
+    const link = join(folder, 'link');
+    symlinkSync(file, link);
+    ensurePrivateDirectory(folder);
+    closeSync(openPrivateFile(file, constants.O_WRONLY | constants.O_APPEND));
+    expect(statSync(folder).mode & 0o777).toBe(0o700);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(() => openPrivateFile(link, constants.O_WRONLY)).toThrow();
+    expect(readFileSync(file, 'utf8')).toBe('keep');
   });
 
   it('preserves the target and cleans its temporary entry when rename fails', () => {

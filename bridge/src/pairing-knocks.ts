@@ -339,18 +339,15 @@ export function revokePeer(key: string): boolean {
 /**
  * The question the WebSocket gate asks.
  *
- * A device id wins when the client sent one; the address is consulted only as
- * the legacy path, so a client that adopts the header stops depending on its
- * address the moment it does. Both are checked rather than one, because a
- * device approved by address before it learned to send an id must not be locked
- * out by the upgrade that taught it.
+ * Address grants only apply to clients without a device identity. An old
+ * address grant cannot stand in for a revoked device approval.
  */
 export function isApprovedPeer(ip: string, deviceId: unknown, credentialGeneration?: string): boolean {
-  const approved = loadApprovals();
   const normalized = normalizeDeviceId(deviceId);
-  if (normalized && approved.get(`device:${normalized}`)?.credentialGeneration === credentialGeneration && approved.has(`device:${normalized}`)) return true;
-  if (!ip) return false;
-  return approved.has(`ip:${ip}`) && approved.get(`ip:${ip}`)?.credentialGeneration === credentialGeneration;
+  const key = normalized ? `device:${normalized}` : ip ? `ip:${ip}` : null;
+  if (key === null) return false;
+  const approval = loadApprovals().get(key);
+  return approval !== undefined && approval.credentialGeneration === credentialGeneration;
 }
 
 export function pairingApprovals(credentialGeneration?: string): PairingApproval[] {

@@ -182,6 +182,9 @@ async function postCommand(ip: string, command: Record<string, unknown>, timeout
   }
 }
 
+// Pixoo replies contain only small JSON acknowledgements and device metadata.
+const MAX_REPLY_BYTES = 64 * 1024;
+
 /** Low-level HTTP POST with keepAlive:false agent. */
 function httpPost(ip: string, body: Record<string, unknown>, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Record<string, unknown> | null> {
   return new Promise((resolve, reject) => {
@@ -196,10 +199,21 @@ function httpPost(ip: string, body: Record<string, unknown>, timeoutMs = REQUEST
         'Content-Type': 'application/json',
         'Content-Length': Buffer.byteLength(data),
       },
-      timeout: timeoutMs,
+      signal: AbortSignal.timeout(timeoutMs),
     }, res => {
       const chunks: Buffer[] = [];
-      res.on('data', (c: Buffer) => chunks.push(c));
+      let received = 0;
+      res.on('error', reject);
+      res.on('data', (chunk: Buffer) => {
+        received += chunk.length;
+        if (received > MAX_REPLY_BYTES) {
+          const error = new Error('Pixoo reply exceeded the size limit');
+          reject(error);
+          req.destroy(error);
+          return;
+        }
+        chunks.push(chunk);
+      });
       res.on('end', () => {
         if (res.statusCode && res.statusCode >= 400) {
           debug(TAG, `HTTP ${res.statusCode} from ${ip}`);
@@ -214,7 +228,6 @@ function httpPost(ip: string, body: Record<string, unknown>, timeoutMs = REQUEST
       });
     });
     req.on('error', reject);
-    req.on('timeout', () => { req.destroy(); reject(new Error('timeout')); });
     req.end(data);
   });
 }

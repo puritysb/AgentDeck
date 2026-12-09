@@ -1,4 +1,4 @@
-import { closeSync, constants, fstatSync, mkdirSync, openSync, readSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { basename, dirname, join } from 'node:path';
@@ -62,5 +62,40 @@ export function atomicWritePrivateFile(target: string, data: string | Uint8Array
   } finally {
     if (fd !== undefined) { try { closeSync(fd); } catch { /* preserve original error */ } }
     if (created) { try { unlinkSync(temporary); } catch { /* rename already consumed it */ } }
+  }
+}
+
+/** Prepare a daemon-owned directory containing sensitive data, including older files. */
+export function ensurePrivateDirectory(directory: string): void {
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const uid = process.getuid?.();
+  const info = lstatSync(directory);
+  if (!info.isDirectory() || (uid !== undefined && info.uid !== uid)) {
+    throw new Error('Private data directory must be owned by the current user');
+  }
+  if (uid === undefined || (info.mode & 0o777) === 0o700) return;
+  const fd = openSync(directory, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+  try {
+    if (fstatSync(fd).uid !== uid) throw new Error('Private data directory owner changed');
+    fchmodSync(fd, 0o700);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Open an owned regular file before applying permissions or writing any data. */
+export function openPrivateFile(path: string, flags: number): number {
+  const fd = openSync(path, flags | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
+  try {
+    const info = fstatSync(fd);
+    const uid = process.getuid?.();
+    if (!info.isFile() || info.nlink !== 1 || (uid !== undefined && info.uid !== uid)) {
+      throw new Error('Private data file must be an owned regular file');
+    }
+    if (uid !== undefined && (info.mode & 0o777) !== 0o600) fchmodSync(fd, 0o600);
+    return fd;
+  } catch (error) {
+    closeSync(fd);
+    throw error;
   }
 }

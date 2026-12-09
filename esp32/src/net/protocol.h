@@ -8,7 +8,7 @@ namespace Protocol {
  * Parse an incoming JSON message from the bridge WebSocket.
  * Updates g_state accordingly (thread-safe via mutex).
  */
-void parseMessage(const char* json, size_t length);
+void parseMessage(const char* json, size_t length, bool allowOta);
 
 /**
  * Emit device_info (board / version / buildHash / wifi) on every available

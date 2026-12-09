@@ -13,7 +13,8 @@
 
 import { spawn } from 'child_process';
 import { taskGradeability, notGradeableNotes, type NotGradeableReason } from './task-gradeability.js';
-import { join } from 'path';
+import { isAbsolute, join } from 'path';
+import { realpath } from 'node:fs/promises';
 import { debug, log } from '../logger.js';
 import type { ApmeStore } from './store.js';
 import { APME_EVIDENCE_STRATEGY, apmeTurnEvidenceIndices, apmeEvidenceIndices, isApmeValidationEvent, clipApmeEvidenceText, APME_PROMPT_TEXT_CAP, APME_RESPONSE_TEXT_CAP, APME_TOOL_OUTPUT_CAP, APME_TURN_EVIDENCE_CAP, APME_EVENT_EVIDENCE_CAP } from '@agentdeck/shared';
@@ -765,15 +766,21 @@ export async function detectLanguage(projectPath: string | null | undefined): Pr
 // ─── Layer 1 execution ────────────────────────────────────────────────────────
 
 export async function runDeterministic(run: ApmeRunRow, cfg: ApmeConfig): Promise<DetStepResult[]> {
-  const cwd = run.projectPath;
-  if (!cwd) return [];
+  const projectPath = run.projectPath;
+  if (!cfg.deterministic.enabled || !projectPath || !isAbsolute(projectPath)) return [];
+  const roots = cfg.deterministic.trustedProjectRoots ?? [];
+  const cwd = await realpath(projectPath).catch(() => null);
+  if (cwd === null) return [];
+  const trustedRoots = await Promise.all(roots.filter(root => isAbsolute(root))
+    .map(root => realpath(root).catch(() => null)));
+  if (!trustedRoots.includes(cwd)) return [];
   const lang = await detectLanguage(cwd);
   if (!lang) return [];
 
   // Only run deterministic checks when there are actual changes from this run.
   // If gitBefore == gitAfter and no uncommitted diff, the agent didn't produce
   // code — running tests gives stale baseline data, so skip.
-  if (!await hasChanges(run)) {
+  if (!await hasChanges(run, cwd)) {
     debug('APME', `runDeterministic skipped runId=${run.id} — no git diff`);
     return [];
   }
@@ -804,13 +811,12 @@ export async function runDeterministic(run: ApmeRunRow, cfg: ApmeConfig): Promis
   return results;
 }
 
-async function hasChanges(run: ApmeRunRow): Promise<boolean> {
-  if (!run.projectPath) return false;
+async function hasChanges(run: ApmeRunRow, cwd: string): Promise<boolean> {
   if (run.gitBefore && run.gitAfter && run.gitBefore !== run.gitAfter) return true;
   // Check uncommitted diff (dirty worktree).
   try {
-    const status = await execFileText('git', ['status', '--porcelain'], {
-      cwd: run.projectPath, timeout: 3000,
+    const status = await execFileText('git', ['-c', 'core.fsmonitor=false', 'status', '--porcelain'], {
+      cwd, timeout: 3000,
     });
     return status.trim().length > 0;
   } catch {
