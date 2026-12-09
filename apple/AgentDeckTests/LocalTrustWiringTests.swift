@@ -37,6 +37,20 @@ final class DaemonAccessPolicyWiringTests: XCTestCase {
         }
     }
 
+    func testHandoverKeyIsAccountPrivateAndRemovedOnTeardown() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let key = try XCTUnwrap(LocalHandoverKey.create(port: 9120, directory: directory))
+        let file = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).first)
+        let properties = try FileManager.default.attributesOfItem(atPath: file.path)
+        XCTAssertEqual(properties[.posixPermissions] as? Int, 0o600)
+        let proof = try String(contentsOf: file, encoding: .utf8)
+        XCTAssertTrue(key.matches(proof))
+        XCTAssertFalse(key.matches(String(repeating: "g", count: proof.count)))
+        key.remove()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    }
+
     func testAWebPageOnThisMachineIsAnsweredAsALanPeer() throws {
         let post = try XCTUnwrap(decision(request(
             "POST /hooks/Stop HTTP/1.1\r\nHost: 127.0.0.1:9120\r\nOrigin: https://evil.example")))

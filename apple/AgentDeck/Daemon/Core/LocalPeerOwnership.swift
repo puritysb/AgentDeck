@@ -5,6 +5,7 @@
 import Foundation
 import Darwin
 import Network
+import Security
 
 /// A PID reported by a peer is only a supplemental check. Credential
 /// custody and operator access require proof from the live TCP connection.
@@ -120,6 +121,42 @@ enum LocalTCPPeer {
         }
         return nil
     }
+}
+
+/// This per-listener credential lets the user's launchd service prove its
+/// account even when TCC blocks it from opening the app container's socket.
+struct LocalHandoverKey {
+    private let file: URL
+    private let key: [UInt8]
+
+    static func create(port: UInt16, directory: URL?) -> Self? {
+        guard let directory else { return nil }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                                 attributes: [.posixPermissions: 0o700])
+        var folder = stat()
+        guard lstat(directory.path, &folder) == 0, folder.st_uid == getuid(),
+              folder.st_mode & S_IFMT == S_IFDIR, folder.st_mode & 0o077 == 0 else { return nil }
+
+        var entropy = [UInt8](repeating: 0, count: DaemonParityRules.localHandoverKeyBytes)
+        guard SecRandomCopyBytes(kSecRandomDefault, entropy.count, &entropy) == errSecSuccess else { return nil }
+        let key = Array(entropy.map { String(format: "%02x", $0) }.joined().utf8)
+        let file = directory.appendingPathComponent("s-\(port)-\(getpid())" + DaemonParityRules.localHandoverKeySuffix)
+        let temporary = directory.appendingPathComponent(".handover-\(UUID().uuidString)")
+        let descriptor = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+        guard descriptor >= 0 else { return nil }
+        defer { close(descriptor); unlink(temporary.path) }
+        guard key.withUnsafeBytes({ write(descriptor, $0.baseAddress, $0.count) }) == key.count,
+              rename(temporary.path, file.path) == 0 else { return nil }
+        return Self(file: file, key: key)
+    }
+
+    func matches(_ credential: String) -> Bool {
+        let bytes = Array(credential.utf8)
+        guard bytes.count == key.count else { return false }
+        return zip(bytes, key).reduce(UInt8(0)) { $0 | ($1.0 ^ $1.1) } == 0
+    }
+
+    func remove() { _ = unlink(file.path) }
 }
 
 /// Only this OS account can create or connect to entries in this directory.

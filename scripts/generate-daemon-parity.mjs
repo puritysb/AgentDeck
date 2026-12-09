@@ -43,6 +43,9 @@ enum DaemonParityRules {
     static let receiptFields = ${JSON.stringify(rules.DAEMON_CHECKPOINT_POLICY.receiptFields)}
     static let receiptStatuses = ${JSON.stringify(rules.DAEMON_CHECKPOINT_POLICY.statuses)}
     static let takeoverYieldMs = ${rules.DAEMON_TAKEOVER_YIELD_MS}
+    static let localHandoverKeyHeader = ${JSON.stringify(rules.DAEMON_HANDOVER.localKeyHeader)}
+    static let localHandoverKeyBytes = ${rules.DAEMON_HANDOVER.localKeyBytes}
+    static let localHandoverKeySuffix = ${JSON.stringify(rules.DAEMON_HANDOVER.localKeySuffix)}
     static let kiroObservationWindowMs = ${rules.KIRO_OBSERVATION_WINDOW_MS}
     static let defaultPortWindow = ${rules.DEFAULT_DAEMON_PORT_WINDOW[0]}...${rules.DEFAULT_DAEMON_PORT_WINDOW[1]}
     static func daemonPortWindow(_ raw: String?) -> ClosedRange<Int> {

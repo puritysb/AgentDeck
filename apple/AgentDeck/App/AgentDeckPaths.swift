@@ -23,6 +23,7 @@
 // The migration therefore short-circuits under `AgentDeckRuntime.isSandboxed`
 // and remains functional only for unsandboxed dev builds / xctest.
 
+import Darwin
 import Foundation
 
 enum AgentDeckPaths {
@@ -81,6 +82,17 @@ enum AgentDeckPaths {
             ? URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
             : baseDirectory
         return profile.appendingPathComponent("adk", isDirectory: true)
+    }
+    static var daemonHandoverKeyDirectory: URL? {
+        guard ProcessInfo.processInfo.environment["AGENTDECK_DATA_DIR"] == nil, AgentDeckRuntime.isSandboxed else { return nil }
+        // The Swift sandbox and the user's login service can both read regular
+        // files here. Darwin applies stricter rules to Unix sockets.
+        let capacity = confstr(_CS_DARWIN_USER_CACHE_DIR, nil, 0)
+        guard capacity > 1 else { return nil }
+        var bytes = [CChar](repeating: 0, count: capacity)
+        guard confstr(_CS_DARWIN_USER_CACHE_DIR, &bytes, capacity) == capacity else { return nil }
+        let path = String(decoding: bytes.dropLast().map { UInt8(bitPattern: $0) }, as: UTF8.self)
+        return URL(fileURLWithPath: path, isDirectory: true).appendingPathComponent("adk", isDirectory: true)
     }
     static func deviceSecurity(in directory: URL) -> URL { directory.appendingPathComponent("device-security.json") }
     static func deviceCredentials(in directory: URL) -> URL { directory.appendingPathComponent("device-credentials.json") }

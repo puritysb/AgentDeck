@@ -14,6 +14,9 @@ export const DAEMON_HANDOVER = {
   preferredPortReclaimMs: 20_000,
   darwinPortReclaimMs: 90_000,
   startupMarginMs: 15_000,
+  localKeyHeader: 'x-agentdeck-handover-key',
+  localKeyBytes: 32,
+  localKeySuffix: '.key',
 } as const;
 
 /** Cover negotiation, the macOS bind retry and startup before Swift reclaims. */
