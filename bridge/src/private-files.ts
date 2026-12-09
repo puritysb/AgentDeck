@@ -69,15 +69,17 @@ export function atomicWritePrivateFile(target: string, data: string | Uint8Array
 export function ensurePrivateDirectory(directory: string): void {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const uid = process.getuid?.();
-  const info = lstatSync(directory);
-  if (!info.isDirectory() || (uid !== undefined && info.uid !== uid)) {
-    throw new Error('Private data directory must be owned by the current user');
+  if (uid === undefined) {
+    if (!lstatSync(directory).isDirectory()) throw new Error('Private data path must be a directory');
+    return;
   }
-  if (uid === undefined || (info.mode & 0o777) === 0o700) return;
   const fd = openSync(directory, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
   try {
-    if (fstatSync(fd).uid !== uid) throw new Error('Private data directory owner changed');
-    fchmodSync(fd, 0o700);
+    const info = fstatSync(fd);
+    if (!info.isDirectory() || info.uid !== uid) {
+      throw new Error('Private data directory must be owned by the current user');
+    }
+    if ((info.mode & 0o777) !== 0o700) fchmodSync(fd, 0o700);
   } finally {
     closeSync(fd);
   }

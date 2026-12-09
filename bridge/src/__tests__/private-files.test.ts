@@ -58,10 +58,10 @@ describe('private atomic file replacement', () => {
     symlinkSync(file, link);
     ensurePrivateDirectory(folder);
     closeSync(openPrivateFile(file, constants.O_WRONLY | constants.O_APPEND));
-    expect(statSync(folder).mode & 0o777).toBe(0o700);
-    expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(() => openPrivateFile(link, constants.O_WRONLY)).toThrow();
     expect(readFileSync(file, 'utf8')).toBe('keep');
+    expect(statSync(folder).mode & 0o777).toBe(0o700);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
   });
 
   it('preserves the target and cleans its temporary entry when rename fails', () => {
