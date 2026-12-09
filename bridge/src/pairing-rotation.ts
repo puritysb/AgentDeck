@@ -1,3 +1,4 @@
+import { fetchLocalOperator } from './local-peer.js';
 import { PAIRING_CREDENTIALS, parsePairingRetirement } from '@agentdeck/shared';
 import { localPeerOwnership } from './auth.js';
 import { readDaemonInfo, findDaemonPort, probeDaemonHealth } from './session-registry.js';
@@ -19,7 +20,7 @@ export async function rotateActivePairingToken(): Promise<void> {
     throw new Error('The active daemon does not support active-owner token retirement. Update that daemon before rotating; no inactive-profile token was changed.');
   }
   const minimumRevision = parsePairingRetirement(health.pairingRetirement)!.revision;
-  const response = await fetch(`http://127.0.0.1:${port}/pair/rotate`, {
+  const response = await fetchLocalOperator(port, '/pair/rotate', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ confirm: true, minimumRevision }), signal: AbortSignal.timeout(PAIRING_CREDENTIALS.timeoutMs),
     redirect: 'error',

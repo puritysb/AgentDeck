@@ -16,6 +16,7 @@
  * returned.
  */
 
+import { markOwnerVerifiedHealth } from '../local-peer.js';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
@@ -150,20 +151,17 @@ describe('negotiateIncumbentDaemon', () => {
     expect(calls).toEqual(['adopt', 'activity', 'timeline', 'stand-down']);
   });
 
-  it('proceeds when ownership cannot be proven, because absence is not evidence', async () => {
-    // An incumbent that reports no pid is an old build, not an attacker's
-    // choice — and refusing here would break the one-machine-one-token
-    // convergence that keeps a paired fleet authenticating.
+  it.skipIf(process.platform === 'win32')('leaves unverified local daemons in place without adopting credentials', async () => {
     const { calls, deps } = spies();
-    const outcome = await negotiateIncumbentDaemon(
-      { port: 9120, incumbent: { mode: 'daemon', isSwift: true, pairingToken: 'a'.repeat(32) }, portWasExplicit: false },
-      { ...deps, ownership: UNPROVEN },
-    );
-    expect(outcome).toBe('proceed');
-    expect(calls).toEqual(['adopt', 'stand-down']);
-    // …but never silently: this is the branch where a credential crosses a
-    // process boundary without proof of who is on the other side.
-    expect(deps.log.mock.calls.flat().join(' ')).toMatch(/[Cc]ould not confirm which user/);
+    const incumbent = { mode: 'daemon', isSwift: true, pairingToken: 'a'.repeat(32) };
+    for (const portWasExplicit of [false, true]) {
+      const outcome = await negotiateIncumbentDaemon(
+        { port: 9120, incumbent, portWasExplicit }, { ...deps, ownership: UNPROVEN },
+      );
+      expect(outcome).toBe(portWasExplicit ? 'refuse' : 'proceed');
+    }
+    expect(calls).toEqual([]);
+    expect(deps.log.mock.calls.flat().join(' ')).toMatch(/Could not confirm which user/);
   });
 
   it('falls back to /shutdown when the app is too old for /stand-down', async () => {
@@ -326,6 +324,7 @@ describe('takeover from a Swift TLS replica', () => {
   };
 
   beforeEach(() => {
+    markOwnerVerifiedHealth(args.incumbent);
     dir = mkdtempSync(join(tmpdir(), 'daemon-tls-takeover-'));
     vi.stubEnv('AGENTDECK_DATA_DIR', dir);
     vi.stubGlobal('fetch', vi.fn());
@@ -375,7 +374,9 @@ describe('takeover from a Swift TLS replica', () => {
     store.install(ownerConfig);
     const { calls, deps } = spies({ captureDeviceSecurity });
 
-    expect(await negotiateIncumbentDaemon({ ...args, incumbent: { ...args.incumbent, ...changes } }, deps))
+    const incumbent = { ...args.incumbent, ...changes };
+    markOwnerVerifiedHealth(incumbent);
+    expect(await negotiateIncumbentDaemon({ ...args, incumbent }, deps))
       .toBe('refuse');
     expect(calls).toEqual(['adopt']);
     expect(fetch).not.toHaveBeenCalled();

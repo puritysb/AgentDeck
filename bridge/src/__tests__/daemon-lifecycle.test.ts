@@ -5,6 +5,7 @@
  * Tests daemon.json lifecycle, session registry, port discovery, and PID validation.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { endianness } from 'node:os';
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'fs';
 import { createTempDataDir, type TempDataDir } from './helpers/temp-data-dir.js';
 import {
@@ -22,6 +23,7 @@ import {
   type DaemonInfo,
 } from '../session-registry.js';
 import { HookServer } from '../hook-server.js';
+import { hasVerifiedHealthOwner, lsofSocketOwner, procSocketOwner, socketOwnerProofSupported } from '../local-peer.js';
 
 let tempDir: TempDataDir;
 
@@ -248,6 +250,10 @@ describe('probeDaemonHealth', () => {
       expect(result).not.toBeNull();
       expect(result!.status).toBe('ok');
       expect(result!.agentType).toBe('daemon');
+      if (socketOwnerProofSupported) {
+        expect(hasVerifiedHealthOwner(result!)).toBe(true);
+        expect(hasVerifiedHealthOwner({ ...result })).toBe(false);
+      }
     } finally {
       await server.close();
     }
@@ -256,5 +262,27 @@ describe('probeDaemonHealth', () => {
   it('returns null for closed port', async () => {
     const result = await probeDaemonHealth(19999);
     expect(result).toBeNull();
+  });
+});
+
+
+describe('local TCP socket owner records', () => {
+  const peer = { address: '127.0.0.1', port: 43210 };
+  const daemon = { address: '127.0.0.1', port: 9120 };
+
+  it('reads the peer UID only from the matching direction and addresses', () => {
+    const record = 'p55\0u501\0\nn127.0.0.1:43210->127.0.0.1:9120\0';
+    expect(lsofSocketOwner(record, peer, daemon)).toEqual({ uid: 501, pid: 55 });
+    expect(lsofSocketOwner(record, daemon, peer)).toBeNull();
+    expect(lsofSocketOwner(record, peer, { ...daemon, address: '127.0.0.2' })).toBeNull();
+    expect(lsofSocketOwner(record + '\np56\0u502\0n127.0.0.1:43210->127.0.0.1:9120\0', peer, daemon)).toBeNull();
+  });
+
+  it('reads the Linux TCP socket UID and excludes non-established connections', () => {
+    const ip = endianness() === 'LE' ? '0100007F' : '7F000001';
+    const record = `header\n  0: ${ip}:A8CA ${ip}:23A0 01 00000000:00000000 00:00000000 00000000 1001 0 3142`;
+    expect(procSocketOwner(record, peer, daemon)).toEqual({ uid: 1001 });
+    expect(procSocketOwner(record, daemon, peer)).toBeNull();
+    expect(procSocketOwner(record.replace(' 01 ', ' 06 '), peer, daemon)).toBeNull();
   });
 });

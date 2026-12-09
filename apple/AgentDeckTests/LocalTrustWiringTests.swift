@@ -12,8 +12,10 @@ import XCTest
 /// The HTTP access policy through `DaemonServer.accessPolicyResponse`, the
 /// function the installed policy calls.
 final class DaemonAccessPolicyWiringTests: XCTestCase {
-    private func request(_ head: String, from remoteIP: String = "127.0.0.1") -> HTTPServer.HTTPRequest {
-        HTTPServer.parseHTTPRequest(Data((head + "\r\n\r\n").utf8), remoteIP: remoteIP)
+    private func request(_ head: String, from remoteIP: String = "127.0.0.1", ownerVerified: Bool = true) -> HTTPServer.HTTPRequest {
+        var parsed = HTTPServer.parseHTTPRequest(Data((head + "\r\n\r\n").utf8), remoteIP: remoteIP)
+        parsed.peerOwnedByUser = ownerVerified
+        return parsed
     }
 
     private func decision(_ request: HTTPServer.HTTPRequest) -> HTTPServer.HTTPResponse? {
@@ -25,6 +27,14 @@ final class DaemonAccessPolicyWiringTests: XCTestCase {
         XCTAssertNil(decision(request("GET /status HTTP/1.1\r\nHost: localhost:9120")))
         XCTAssertNil(decision(request("POST /apme/vibe HTTP/1.1\r\nHost: 127.0.0.1:9120\r\nOrigin: http://127.0.0.1:9120")),
                      "the dashboard this daemon serves posts with its own origin")
+    }
+
+    func testOnlyVerifiedLocalOwnerCanRequestHandover() {
+        for path in ["/shutdown", "/stand-down", "/stand-down/commit"] {
+            let head = "POST \(path) HTTP/1.1\r\nHost: localhost:9120"
+            XCTAssertNil(decision(request(head)))
+            XCTAssertEqual(decision(request(head, ownerVerified: false))?.status, 403)
+        }
     }
 
     func testAWebPageOnThisMachineIsAnsweredAsALanPeer() throws {

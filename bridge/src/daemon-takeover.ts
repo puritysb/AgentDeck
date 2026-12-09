@@ -1,3 +1,4 @@
+import { hasVerifiedHealthOwner, socketOwnerProofSupported } from './local-peer.js';
 import { DAEMON_HANDOVER } from '@agentdeck/shared';
 /**
  * What `agentdeck daemon start` does about a daemon already answering on the
@@ -121,7 +122,9 @@ export async function negotiateIncumbentDaemon(
   if (incumbent?.mode !== 'daemon') return 'proceed';
 
   const log = deps.log ?? defaultLog;
-  const ownership = (deps.ownership ?? localPeerOwnership)(incumbent.pid);
+  const ownership = deps.ownership ? deps.ownership(incumbent.pid)
+    : socketOwnerProofSupported ? (hasVerifiedHealthOwner(incumbent) ? 'same-user' : 'unknown')
+    : localPeerOwnership(incumbent.pid);
 
   if (ownership === 'other-user') {
     // Neither half of the handover is available across users. Adopting would
@@ -139,12 +142,9 @@ export async function negotiateIncumbentDaemon(
     return 'proceed';
   }
 
-  if (ownership === 'unknown') {
-    // Permissive on purpose (see `localPeerOwnership`), but never silently:
-    // this is the branch where a token crosses a process boundary without
-    // proof of who is on the other side.
-    log(`Could not confirm which user owns the daemon on port ${port} (it reports no pid) — `
-      + `proceeding as if it were yours.`);
+  if (ownership === 'unknown' && socketOwnerProofSupported) {
+    log(`Could not confirm which user owns the daemon on port ${port}. The current owner remains in place.`);
+    return portWasExplicit ? 'refuse' : 'proceed';
   }
 
   if (incumbent.isSwift && args.deferSwiftHandover) return 'deferred-to-foreground';

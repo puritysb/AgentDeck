@@ -1,3 +1,4 @@
+import { isCurrentUserTCPPeer } from './local-peer.js';
 import express from 'express';
 import { createServer, type Server, type ServerResponse } from 'http';
 import { EventEmitter } from 'events';
@@ -59,13 +60,13 @@ export class HookServer extends EventEmitter {
     // Every caller of this loopback-only server is on this machine, and so is
     // a web page in a browser: a cross-origin text/plain POST needs no CORS
     // preflight and would reach /hooks. A page needs the token here too.
-    this.app.use((req, res, next) => {
+    this.app.use(async (req, res, next) => {
       const local = isLocalConnection(req.socket.remoteAddress ?? '');
       const verdict = local ? localTrustOf(req) : null;
-      if (verdict === 'trusted') { next(); return; }
+      if (verdict === 'trusted' && await isCurrentUserTCPPeer(req.socket)) { next(); return; }
       const token = req.query.token;
       if (typeof token === 'string' && validateToken(token)) { next(); return; }
-      if (verdict !== null) logLocalTrustRefusal('hook server', verdict, req);
+      if (verdict !== null && verdict !== 'trusted') logLocalTrustRefusal('hook server', verdict, req);
       res.status(401).json({ error: 'Unauthorized — token required' });
     });
     // One bounded counter per server: no attacker-keyed map, and admission
@@ -171,7 +172,8 @@ export class HookServer extends EventEmitter {
     const pid = req.get('X-AgentDeck-Pid');
     if (pid) headers['X-AgentDeck-Pid'] = pid;
     const inbox = req.get('X-AgentDeck-Inbox');
-    if (inbox && isLocalConnection(req.socket.remoteAddress ?? '') && localTrustOf(req) === 'trusted') headers['X-AgentDeck-Inbox'] = inbox;
+    if (inbox && isLocalConnection(req.socket.remoteAddress ?? '') && localTrustOf(req) === 'trusted'
+        && await isCurrentUserTCPPeer(req.socket)) headers['X-AgentDeck-Inbox'] = inbox;
     // A Codex hold request must reach the daemon as one (the forwarder
     // restates its budget), or the daemon ingests it as a second notification.
     const hold = req.get(CODEX_APPROVAL_HOLD_HEADER);

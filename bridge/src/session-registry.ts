@@ -7,6 +7,7 @@ import { join } from 'path';
 import { homedir } from 'os';
 import { randomUUID } from 'crypto';
 import http from 'http';
+import { endAfterOwnerCheck, markOwnerVerifiedHealth, socketOwnerProofSupported, swiftOwnerSocketPath } from './local-peer.js';
 import { debug, log, logError } from './logger.js';
 import { localPeerOwnership, type LocalPeerOwnership } from './auth.js';
 
@@ -467,20 +468,40 @@ export function readDaemonInfo(): DaemonInfo | null {
  */
 export function probeDaemonHealth(port: number): Promise<{ mode?: string; pid?: number; isSwift?: boolean; build?: string; sameSocketControl?: boolean; pairingToken?: string; pairingRetirement?: unknown; pairingRotation?: boolean; posture?: { loopbackOnly?: boolean; noDeviceModules?: boolean } } | null> {
   return new Promise((resolve) => {
-    const req = http.get(`http://127.0.0.1:${port}/health`, { timeout: 2000 }, (res) => {
-      let body = '';
-      res.on('data', (chunk: Buffer) => { body += chunk; });
+    const socketPath = swiftOwnerSocketPath(port);
+    const req = http.request({ hostname: '127.0.0.1', port, socketPath, path: '/health', agent: false }, res => {
+      const parts: Buffer[] = [];
+      let bytes = 0;
+      if (res.statusCode !== 200) {
+        finish(null);
+        return;
+      }
+      res.on('error', () => finish(null));
+      res.on('data', (chunk: Buffer) => {
+        bytes += chunk.length;
+        if (bytes > 1024 * 1024) finish(null);
+        else parts.push(chunk);
+      });
       res.on('end', () => {
         try {
-          const json = JSON.parse(body);
-          resolve(json);
+          const health = JSON.parse(Buffer.concat(parts).toString('utf8'));
+          if (!health || typeof health !== 'object' || Array.isArray(health)) { finish(null); return; }
+          if (socketOwnerProofSupported) markOwnerVerifiedHealth(health);
+          finish(health);
         } catch {
-          resolve(null);
+          finish(null);
         }
       });
     });
-    req.on('error', () => resolve(null));
-    req.on('timeout', () => { req.destroy(); resolve(null); });
+    const timeout = setTimeout(() => finish(null), 2000);
+    function finish(result: Parameters<typeof resolve>[0]) {
+      clearTimeout(timeout);
+      req.destroy();
+      resolve(result);
+    }
+    req.on('error', () => finish(null));
+    if (socketPath) req.end();
+    else endAfterOwnerCheck(req);
   });
 }
 
@@ -566,8 +587,11 @@ export async function waitForPortBindable(port: number, timeoutMs = 5000): Promi
  */
 export function requestDaemonShutdown(port: number): Promise<void> {
   return new Promise((resolve) => {
+    const socketPath = swiftOwnerSocketPath(port);
     const req = http.request({
+      socketPath,
       hostname: '127.0.0.1',
+      agent: false,
       port,
       path: '/shutdown',
       method: 'POST',
@@ -578,7 +602,8 @@ export function requestDaemonShutdown(port: number): Promise<void> {
     });
     req.on('error', () => resolve());
     req.on('timeout', () => { req.destroy(); resolve(); });
-    req.end();
+    if (socketPath) req.end();
+    else endAfterOwnerCheck(req);
   });
 }
 
@@ -592,8 +617,11 @@ export function requestDaemonShutdown(port: number): Promise<void> {
  */
 export async function requestDaemonStandDown(port: number): Promise<boolean> {
   const call = (path: string, body?: object): Promise<{ status: number; body: string }> => new Promise((resolve, reject) => {
+    const socketPath = swiftOwnerSocketPath(port);
     const req = http.request({
+      socketPath,
       hostname: '127.0.0.1',
+      agent: false,
       port,
       path,
       method: 'POST',
@@ -611,7 +639,9 @@ export async function requestDaemonStandDown(port: number): Promise<boolean> {
     });
     req.on('error', () => reject(new Error('handover request unavailable')));
     req.on('timeout', () => req.destroy(new Error('handover request timed out')));
-    req.end(body ? JSON.stringify(body) : undefined);
+    const payload = body ? JSON.stringify(body) : undefined;
+    if (socketPath) req.end(payload);
+    else endAfterOwnerCheck(req, payload);
   });
   const response = await call('/stand-down');
   if (response.status === 404 || response.status === 501) return false; // legacy endpoint absence only

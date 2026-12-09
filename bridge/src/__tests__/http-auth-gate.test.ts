@@ -131,10 +131,11 @@ describe('buildPublicHealth', () => {
 });
 
 describe('isAuthorizedHttpRequest', () => {
-  it('trusts same-machine connections without a token', () => {
+  it('requires socket ownership for same-machine requests without a token', () => {
     authMocks.isLocal = true;
     try {
-      expect(isAuthorizedHttpRequest(fakeReq({}))).toBe(true);
+      expect(isAuthorizedHttpRequest(fakeReq({}))).toBe(false);
+      expect(isAuthorizedHttpRequest(fakeReq({}), true)).toBe(true);
     } finally {
       authMocks.isLocal = false;
     }
@@ -165,30 +166,30 @@ describe('a same-machine web page is not a local program', () => {
   const local = (over: Parameters<typeof fakeReq>[0]) => fakeReq({ remoteAddress: '127.0.0.1', ...over });
 
   it('trusts a local program, which sends neither header or names this machine', () => {
-    expect(isAuthorizedHttpRequest(local({ host: '127.0.0.1:9120' }))).toBe(true);
-    expect(isAuthorizedHttpRequest(local({ method: 'POST', host: 'localhost:9120' }))).toBe(true);
+    expect(isAuthorizedHttpRequest(local({ host: '127.0.0.1:9120' }), true)).toBe(true);
+    expect(isAuthorizedHttpRequest(local({ method: 'POST', host: 'localhost:9120' }), true)).toBe(true);
   });
 
   it('refuses a DNS-rebinding page, whose Host is its own domain', () => {
-    expect(isAuthorizedHttpRequest(local({ url: '/health', host: 'rebind.example:9120' }))).toBe(false);
+    expect(isAuthorizedHttpRequest(local({ url: '/health', host: 'rebind.example:9120' }), true)).toBe(false);
   });
 
   it('refuses a cross-origin POST, which needs no CORS preflight as text/plain', () => {
-    expect(isAuthorizedHttpRequest(local({ method: 'POST', origin: 'https://evil.example' }))).toBe(false);
+    expect(isAuthorizedHttpRequest(local({ method: 'POST', origin: 'https://evil.example' }), true)).toBe(false);
   });
 
   it('keeps a cross-origin GET trusted: the browser hides the answer without ACAO', () => {
-    expect(isAuthorizedHttpRequest(local({ method: 'GET', origin: 'https://evil.example' }))).toBe(true);
+    expect(isAuthorizedHttpRequest(local({ method: 'GET', origin: 'https://evil.example' }), true)).toBe(true);
   });
 
   it("trusts a POST from a page the daemon served, by the daemon's own port", () => {
-    expect(isAuthorizedHttpRequest(local({ method: 'POST', origin: 'http://127.0.0.1:9120' }))).toBe(true);
-    expect(isAuthorizedHttpRequest(local({ method: 'POST', origin: 'http://127.0.0.1:3000' }))).toBe(false);
+    expect(isAuthorizedHttpRequest(local({ method: 'POST', origin: 'http://127.0.0.1:9120' }), true)).toBe(true);
+    expect(isAuthorizedHttpRequest(local({ method: 'POST', origin: 'http://127.0.0.1:3000' }), true)).toBe(false);
   });
 
   it('admits such a page with the pairing token, as it would a LAN peer', () => {
-    expect(isAuthorizedHttpRequest(local({ method: 'POST', origin: 'https://evil.example', url: '/x?token=machine-token' }))).toBe(true);
-    expect(isAuthorizedHttpRequest(local({ host: 'rebind.example:9120', authorization: 'Bearer machine-token' }))).toBe(true);
+    expect(isAuthorizedHttpRequest(local({ method: 'POST', origin: 'https://evil.example', url: '/x?token=machine-token' }), true)).toBe(true);
+    expect(isAuthorizedHttpRequest(local({ host: 'rebind.example:9120', authorization: 'Bearer machine-token' }), true)).toBe(true);
   });
 });
 
