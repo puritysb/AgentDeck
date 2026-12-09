@@ -32,6 +32,7 @@ actor HTTPServer {
     private static let ioQueue = DispatchQueue(label: "dev.agentdeck.http.io", qos: .userInitiated)
 
     private var listener: NWListener?
+    private var handoverKey: LocalHandoverKey?
     private(set) var boundPort: UInt16?
     private var routes: [(method: String, path: String, handler: @Sendable (HTTPRequest) async -> HTTPResponse)] = []
     private var streamRoutes: [(method: String, path: String, handler: @Sendable (HTTPRequest, StreamConnection) async -> Void)] = []
@@ -167,6 +168,8 @@ actor HTTPServer {
     }
 
     func startOwnerSocket(port: UInt16, directory: URL = AgentDeckPaths.daemonOwnerSocketDirectory) throws {
+        handoverKey?.remove()
+        handoverKey = LocalHandoverKey.create(port: port, directory: AgentDeckPaths.daemonHandoverKeyDirectory)
         let (socketListener, socketURL) = try DaemonOwnerSocket.swiftListener(port: port, directory: directory)
         socketListener.newConnectionHandler = { [weak self] conn in
             Task { await self?.handleConnection(conn, ownerSocket: true) }
@@ -182,6 +185,8 @@ actor HTTPServer {
     }
 
     func stop() {
+        handoverKey?.remove()
+        handoverKey = nil
         listener?.cancel()
     }
 
@@ -315,8 +320,11 @@ actor HTTPServer {
     /// Route a request, including long-lived stream routes. Returns true if handled.
     func handle(_ parsed: HTTPRequest, on conn: NWConnection, ownerSocket: Bool = false) async -> Bool {
         var verified = parsed
-        verified.peerOwnedByUser = ownerSocket || (AuthManager.shared.isLocalConnection(parsed.remoteIP)
-            && LocalTCPPeer.sameUser(on: conn))
+        verified.peerOwnedByUser = ownerSocket
+        if !ownerSocket && AuthManager.shared.isLocalConnection(parsed.remoteIP) {
+            let proof = parsed.headers[DaemonParityRules.localHandoverKeyHeader]
+            verified.peerOwnedByUser = proof.flatMap { handoverKey?.matches($0) } == true || LocalTCPPeer.sameUser(on: conn)
+        }
         let request = verified
         let generation = credentialGeneration
         let admitted: String? = generation?()

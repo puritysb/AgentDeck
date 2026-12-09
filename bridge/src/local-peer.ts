@@ -1,12 +1,13 @@
 import { request, type ClientRequest } from 'node:http';
-import { execFile } from 'node:child_process';
-import { lstatSync, readdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { execFile, execFileSync } from 'node:child_process';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, readdirSync } from 'node:fs';
+import { dirname, isAbsolute, join } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { isIP, type Socket } from 'node:net';
 import { endianness, homedir } from 'node:os';
 import { ensurePrivateDirectory } from './private-files.js';
 import { promisify } from 'node:util';
+import { DAEMON_HANDOVER } from '@agentdeck/shared';
 
 const execFileAsync = promisify(execFile);
 const MAX_CONCURRENT_LSOF = 24;
@@ -152,8 +153,20 @@ export function endAfterOwnerCheck(request: ClientRequest, body?: string): void 
     const verify = () => {
       void isCurrentUserTCPPeer(socket).then(owned => {
         if (request.destroyed) return;
-        if (owned) request.end(body);
-        else request.destroy(new Error('Cannot verify this local daemon’s socket owner'));
+        if (!owned) {
+          request.destroy(new Error('Cannot verify this local daemon’s socket owner'));
+          return;
+        }
+        if (process.platform !== 'darwin') {
+          request.end(body);
+          return;
+        }
+        void tcpPeerOwner(socket).then(owner => {
+          if (request.destroyed || socket.destroyed) return;
+          const proof = owner?.pid && socket.remotePort && readSwiftHandoverKey(socket.remotePort, owner.pid);
+          if (proof) request.setHeader(DAEMON_HANDOVER.localKeyHeader, proof);
+          request.end(body);
+        });
       });
     };
     if (socket.connecting) socket.once('connect', verify);
@@ -162,14 +175,54 @@ export function endAfterOwnerCheck(request: ClientRequest, body?: string): void 
 }
 
 const DARWIN_UNIX_SOCKET_PATH_MAX_BYTES = 103;
+const MAC_APP_BUNDLE_ID = 'bound.serendipity.agent.deck';
+let macAppCache: string | null | undefined;
+
+function macAppCacheDirectory(): string | null {
+  if (macAppCache !== undefined) return macAppCache;
+  macAppCache = null;
+  try {
+    const root = execFileSync('/usr/bin/getconf', ['DARWIN_USER_CACHE_DIR'], {
+      encoding: 'utf8', timeout: 500, maxBuffer: 4096, windowsHide: true,
+    }).trim();
+    if (!isAbsolute(root)) return null;
+    const status = lstatSync(root);
+    if (!status.isDirectory() || status.uid !== process.getuid?.() || (status.mode & 0o077) !== 0) return null;
+    macAppCache = join(root, MAC_APP_BUNDLE_ID);
+  } catch { /* No account-private Darwin cache was available. */ }
+  return macAppCache;
+}
 
 function macOwnerSocketDirectories(): string[] {
   const profile = process.env.AGENTDECK_DATA_DIR || join(homedir(), '.agentdeck');
   if (process.env.AGENTDECK_DATA_DIR) return [join(profile, 'adk')];
   return [
     join(profile, 'adk'),
-    join(homedir(), 'Library', 'Containers', 'bound.serendipity.agent.deck', 'Data', 'adk'),
+    join(homedir(), 'Library', 'Containers', MAC_APP_BUNDLE_ID, 'Data', 'adk'),
   ];
+}
+
+function readSwiftHandoverKey(port: number, pid: number): string | undefined {
+  if (process.env.AGENTDECK_DATA_DIR) return;
+  const appCache = macAppCacheDirectory();
+  if (!appCache) return;
+  const directory = join(appCache, 'adk');
+  let fd: number | undefined;
+  try {
+    const parent = lstatSync(directory);
+    const uid = process.getuid?.();
+    if (!parent.isDirectory() || parent.uid !== uid || (parent.mode & 0o077) !== 0) return;
+    const path = join(directory, `s-${port}-${pid}${DAEMON_HANDOVER.localKeySuffix}`);
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const file = fstatSync(fd);
+    const length = DAEMON_HANDOVER.localKeyBytes * 2;
+    if (!file.isFile() || file.uid !== uid || (file.mode & 0o077) !== 0 || file.size !== length) return;
+    const bytes = Buffer.alloc(length);
+    if (readSync(fd, bytes, 0, bytes.length, 0) !== bytes.length) return;
+    const key = bytes.toString('latin1');
+    if (/^[0-9a-f]+$/.test(key)) return key;
+  } catch { /* No proof file for this connected peer. */ }
+  finally { if (fd !== undefined) closeSync(fd); }
 }
 
 export function swiftOwnerSocketPath(port: number): string | undefined {

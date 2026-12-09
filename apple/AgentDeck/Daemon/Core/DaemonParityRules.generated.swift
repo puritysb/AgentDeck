@@ -33,6 +33,9 @@ enum DaemonParityRules {
     static let receiptFields = ["cardId","sessionId","requestId","action","choiceId","decision","index","value","text","question"]
     static let receiptStatuses = ["applied","expired","unknown_card","rejected"]
     static let takeoverYieldMs = 147000
+    static let localHandoverKeyHeader = "x-agentdeck-handover-key"
+    static let localHandoverKeyBytes = 32
+    static let localHandoverKeySuffix = ".key"
     static let kiroObservationWindowMs = 1800000
     static let defaultPortWindow = 9120...9139
     static func daemonPortWindow(_ raw: String?) -> ClosedRange<Int> {
