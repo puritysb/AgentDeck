@@ -186,10 +186,11 @@ final class NotchSessionTests: XCTestCase {
     func testWorkspaceEvidenceOnlyComesFromALocalHook() {
         let id = "w2t1p0:4873DA91-3037-486A-965E-08060CD270CE"
         func workspace(from ip: String = "127.0.0.1", extraHeader: String = "") -> LocalWorkspaceHook? {
-            let request = HTTPServer.parseHTTPRequest(Data((
+            var request = HTTPServer.parseHTTPRequest(Data((
                 "POST /hooks/SessionStart HTTP/1.1\r\nHost: 127.0.0.1:9120\r\n"
                 + "X-AgentDeck-Pid: 123\r\nX-AgentDeck-ITerm-Session: \(id)\r\n"
                 + extraHeader + "\r\n").utf8), remoteIP: ip)
+            request.peerOwnedByUser = ip == "127.0.0.1"
             return LocalWorkspaceHook(request: request, daemonPort: 9120)
         }
         XCTAssertEqual(workspace()?.pid, 123)
@@ -215,11 +216,12 @@ final class NotchSessionTests: XCTestCase {
         let id = UUID().uuidString.lowercased()
         let terminal = "w0t0p1:" + UUID().uuidString
         for event in ["SessionStart", "SessionEnd"] {
-            let request = HTTPServer.HTTPRequest(method: "POST", path: "/hooks/" + event,
+            var request = HTTPServer.HTTPRequest(method: "POST", path: "/hooks/" + event,
                 headers: ["host": "127.0.0.1:19798", "x-agentdeck-pid": String(getpid()),
                           "x-agentdeck-iterm-session": terminal],
                 body: try JSONSerialization.data(withJSONObject: ["session_id": id, "cwd": root.path]),
                 queryParams: [:], remoteIP: "127.0.0.1")
+            request.peerOwnedByUser = true
             let response = await http.route(request)
             XCTAssertEqual(response.status, 200)
             for _ in 0..<100 {

@@ -1,3 +1,4 @@
+import { isCurrentUserTCPPeer } from './local-peer.js';
 import { WebSocketServer, WebSocket } from 'ws';
 import { randomUUID } from 'node:crypto';
 import { TRANSPORT_AUTH_POLICY } from './transport-auth-policy.generated.js';
@@ -130,7 +131,20 @@ export class WsServer {
   private pingTimer: ReturnType<typeof setInterval>;
 
   constructor(server: Server) {
-    this.wss = new WebSocketServer({ server });
+    const localOwners = new WeakSet<IncomingMessage>();
+    this.wss = new WebSocketServer({
+      server,
+      verifyClient: ({ req }, done) => {
+        if (!isLocalConnection(req.socket.remoteAddress ?? '') || localTrustOf(req, true) !== 'trusted') {
+          done(true);
+          return;
+        }
+        void isCurrentUserTCPPeer(req.socket).then(owned => {
+          if (owned) localOwners.add(req);
+          done(true);
+        });
+      },
+    });
 
     // Catch server-level errors (e.g., upgrade failures, internal ws errors)
     // Without this handler, EventEmitter throws synchronously → process dies
@@ -179,17 +193,17 @@ export class WsServer {
       const remoteIp = req.socket.remoteAddress || '';
       const local = isLocalConnection(remoteIp);
       const localTrust = local ? localTrustOf(req, true) : null;
-      if (localTrust !== null && localTrust !== 'trusted') {
+      if (local && !localOwners.has(req)) {
         // A web page in a browser on this machine: a WebSocket has no CORS, so
         // without this it would read every frame and send device commands. It
         // needs the token. It is never a pairing knock: approving a
         // same-machine address would hand local trust to every page.
         if (!validateToken(url.searchParams.get('token') || '')) {
-          logLocalTrustRefusal('WebSocket', localTrust, req);
+          if (localTrust !== null && localTrust !== 'trusted') logLocalTrustRefusal('WebSocket', localTrust, req);
           ws.close(TRANSPORT_AUTH_POLICY.websocketUnauthorized, 'Unauthorized');
           return;
         }
-        debug('WS', 'Same-machine web page authenticated with the pairing token');
+        debug('WS', 'Same-machine peer authenticated with the pairing token');
       } else if (!local) {
         const token = url.searchParams.get('token') || '';
         // The id a client offers on the handshake, if it offers one. Read here
@@ -297,7 +311,7 @@ export class WsServer {
         debug('WS', `Remote client authenticated from ${remoteIp}`);
       }
       this.socketRemoteIp.set(ws, remoteIp);
-      if (localTrust === 'trusted') this.localProgramClients.add(ws);
+      if (localOwners.has(req)) this.localProgramClients.add(ws);
       if (url.searchParams.get('clientType') === 'esp32' || url.searchParams.get('esp32') === '1') {
         this.esp32Clients.add(ws);
         debug('WS', 'ESP32 WiFi client tagged from query');

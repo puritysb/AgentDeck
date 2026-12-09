@@ -1,3 +1,4 @@
+import { isCurrentUserTCPPeer, nodeOwnerSocketPaths } from './local-peer.js';
 import { DeviceSecurityReplica } from './device-security-replica.js';
 import { DeviceSecurityManager } from './device-security-manager.js';
 import { ClaudeAttentionLifecycle } from '@agentdeck/shared';
@@ -34,7 +35,7 @@ import { transcribeDeviceAudio, type VoiceTranscriptionSettings } from './device
  * Exports `startDaemon()` called by cli.ts.
  */
 
-import { createServer, type Server, type ServerResponse } from 'http';
+import { createServer, type Server, type IncomingMessage, type ServerResponse } from 'http';
 import { createHash, randomUUID } from 'crypto';
 import WebSocket from 'ws';
 import { trackDaemonSockets } from './daemon-socket-drain.js';
@@ -2183,6 +2184,18 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
   const deviceSecurityReplica = new DeviceSecurityReplica();
   let deviceSecurity: DeviceSecurityManager | null = null;
   const httpServer = createServer((req, res) => {
+    if (!isLocalConnection(req.socket.remoteAddress ?? '') || localTrustOf(req) !== 'trusted') {
+      handleDaemonRequest(req, res, false);
+      return;
+    }
+    void isCurrentUserTCPPeer(req.socket).then(owned => {
+      if (!res.destroyed) handleDaemonRequest(req, res, owned);
+    }).catch(error => {
+      debug('daemon', `HTTP request failed: ${String(error)}`);
+      res.destroy();
+    });
+  });
+  function handleDaemonRequest(req: IncomingMessage, res: ServerResponse, localOwner: boolean, ownerSocket = false) {
     const credentialGeneration = getPairingGeneration();
     let permitsCredentialChange = false;
     fenceCredentialResponse(res, () => permitsCredentialChange || credentialGeneration === getPairingGeneration());
@@ -2196,7 +2209,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
       const gatePathname = (() => {
         try { return new URL(req.url ?? '/', 'http://localhost').pathname; } catch { return '/'; }
       })();
-      const authorized = isAuthorizedHttpRequest(req);
+      const authorized = ownerSocket || isAuthorizedHttpRequest(req, localOwner);
       const decision = gateHttpRequest(
         req.method ?? 'GET',
         gatePathname,
@@ -2261,7 +2274,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
       res.end(JSON.stringify({ error: 'daemon_stopping' })); return;
     }
     if ((req.url ?? '').startsWith('/device-security/')) {
-      if (deviceSecurity?.handle(req, res)) return;
+      if (deviceSecurity?.handle(req, res, localOwner)) return;
       res.writeHead(503, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'daemon_initializing' })); return;
     }
@@ -2289,7 +2302,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     const pathname = parsedUrl.pathname;
 
     if (req.method === 'GET' && pathname === '/local/session-origin') {
-      if (!trustedOriginRequest(req)) {
+      if (!localOwner || !trustedOriginRequest(req)) {
         res.writeHead(403); res.end(); return;
       }
       const id = parsedUrl.searchParams.get('id') ?? '';
@@ -2308,7 +2321,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     if (req.method === 'POST' && pathname === '/pair/rotate') {
       // An old paired LAN token must never authorize rotation. Only a trusted
       // same-machine program may retire the active owner's credential.
-      if (!isLocalConnection(req.socket.remoteAddress ?? '') || localTrustOf(req) !== 'trusted') {
+      if (!localOwner) {
         res.writeHead(403); res.end(); return;
       }
       void (async () => {
@@ -2353,9 +2366,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
         // here distinguishes the code on disk from the code in memory.
         build: startupBuildId,
         broadcastMetrics: core.wsServer.getBroadcastMetrics(),
-        pairingToken: core.authToken,
+        ...(localOwner ? { pairingToken: core.authToken, pairingRetirement: getPairingRetirement() } : {}),
         calendar: glanceCalendar.diagnostics(),
-        pairingRetirement: getPairingRetirement(),
         pairingRotation: true,
         deviceSecurity: deviceSecurity?.status() ?? { version: 1, state: 'initializing' },
         // Capability: this daemon drives remote sessions down their own push
@@ -2639,7 +2651,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     // observed session. After a mutation the sessions list is rebroadcast so
     // every surface re-sorts within one frame.
     if (pathname === '/configuration/recovery' && req.method === 'POST') {
-      if (!isLocalConnection(req.socket.remoteAddress ?? '') || localTrustOf(req) !== 'trusted') {
+      if (!localOwner) {
         res.writeHead(403); res.end(); return;
       }
       void (async () => {
@@ -3085,7 +3097,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     }
     if (req.method === 'POST' && pathname === '/esp32/ota') {
       // A remote bearer does not authorize reads from the daemon's filesystem.
-      if (!isLocalConnection(req.socket.remoteAddress ?? '') || localTrustOf(req) !== 'trusted') {
+      if (!localOwner) {
         res.writeHead(403, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ ok: false, error: 'local_operator_required' }));
         return;
@@ -3728,8 +3740,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     // document names the session's cwd and transcript path, and no remote peer
     // has a reason to feed this daemon a quota reading.
     if (req.method === 'POST' && pathname === CLAUDE_STATUSLINE_ROUTE) {
-      const ip = req.socket.remoteAddress ?? '';
-      if (!isLocalConnection(ip)) {
+      if (!localOwner) {
         res.writeHead(401, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'Unauthorized — same-machine only' }));
         return;
@@ -3751,7 +3762,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     if (req.method === 'POST' && pathname.startsWith('/hooks/')) {
       let eventName = pathname.slice('/hooks/'.length);
       const hermesAttention = isHermesAttentionEvent(eventName);
-      if (hermesAttention && (!isLocalConnection(req.socket.remoteAddress ?? '') || localTrustOf(req) !== 'trusted')) {
+      if (hermesAttention && !localOwner) {
         res.writeHead(403, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'Hermes attention requires a trusted local producer' }));
         return;
@@ -3852,10 +3863,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
           return;
         }
         const { boundary, agentType: hookAgentType } = classifyObservedHookEvent(eventName, mapped);
-        if (trustedOriginRequest(req)) {
+        if (localOwner && trustedOriginRequest(req)) {
           localOrigins.note(hookAgentType, json.session_id, boundary, headerPid, req.headers['x-agentdeck-iterm-session']);
         }
-        if (hookAgentType === 'claude-code' && isLocalConnection(req.socket.remoteAddress ?? '') && localTrustOf(req) === 'trusted') {
+        if (hookAgentType === 'claude-code' && localOwner) {
           claudeInbox.note(json.session_id, Number(json.agentdeck_pid), req.headers['x-agentdeck-inbox'], json.transcript_path, boundary === 'session_end');
         }
         // A Codex/OpenCode Interrupt is the user's Ctrl+C: the turn ended with
@@ -4758,6 +4769,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     }
 
     if (req.method === 'POST' && pathname === '/shutdown') {
+      if (!localOwner) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'local_operator_required' }));
+        return;
+      }
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ status: 'shutting_down' }), () => { void core.shutdown(); });
       const hardExitTimer = setTimeout(() => {
@@ -4902,7 +4918,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
 
     res.writeHead(404, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: 'Not found' }));
-  });
+  }
 
   const drainDaemonSockets = trackDaemonSockets(httpServer);
 
@@ -5000,6 +5016,19 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     sessions: await core.buildSessionsSnapshot(), usage: core.buildUsage(),
     display: buildDisplayStateEvent(core.displayMonitor.isDisplayOn()),
   }), posture.loopbackOnly ? '127.0.0.1' : '0.0.0.0');
+  for (const socketPath of nodeOwnerSocketPaths(port)) {
+    const ownerHealth = createServer((req, res) => {
+      if (req.method !== 'GET' || req.url !== '/health') {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+      handleDaemonRequest(req, res, true, true);
+    });
+    ownerHealth.on('error', error => debug('daemon', `Local handover listener unavailable: ${error.message}`));
+    httpServer.once('close', () => ownerHealth.close());
+    ownerHealth.listen(socketPath);
+  }
   // Matrix state is a daemon display projection, independent of Pixoo64 hardware.
   broadcastMatrix({ type: 'connection', status: 'disconnected' } as BridgeEvent);
   core.wsServer.onBroadcast(broadcastMatrix);

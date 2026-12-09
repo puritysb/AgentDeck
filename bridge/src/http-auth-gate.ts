@@ -42,6 +42,7 @@ export type HttpGateDecision = 'allow' | 'public-health' | 'pair-redeem' | 'deny
  */
 export function isAuthorizedHttpRequest(
   req: Pick<IncomingMessage, 'url' | 'headers' | 'method'> & { socket: { remoteAddress?: string; localPort?: number } },
+  peerOwnedByUser = false,
 ): boolean {
   // Scoped device credentials belong only to the TLS listener. Check before
   // loopback trust and legacy IP/device approval, including malformed tokens.
@@ -52,7 +53,7 @@ export function isAuthorizedHttpRequest(
   } catch { return false; }
   const ip = req.socket.remoteAddress ?? '';
   const local = isLocalConnection(ip);
-  if (local && localTrustOf(req) === 'trusted') return true;
+  if (local && peerOwnedByUser && localTrustOf(req) === 'trusted') return true;
 
   try {
     const url = new URL(req.url ?? '/', 'http://localhost');

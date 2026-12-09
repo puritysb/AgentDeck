@@ -98,35 +98,15 @@ already in the health payload; resolve its UID (`process.getuid()` vs `ps -o uid
 or `libproc` on Swift) and refuse to adopt across users, logging why. **M** · ~2 days
 including the Swift mirror (`AuthManager.adoptPeerToken`).
 
-**Done 2026-08-17.** `localPeerOwnership` (`bridge/src/auth.ts`) and its Swift
-counterpart `LocalPeerOwnership` answer `same-user` / `other-user` / `unknown`,
-and the whole start-time decision moved into `negotiateIncumbentDaemon`
-(`bridge/src/daemon-takeover.ts`) so a test can drive it against a
-foreign-owned incumbent and prove the adopt never happened. `unknown` stays
-PERMISSIVE on purpose: refusing whenever ownership cannot be proven would break
-the documented one-machine-one-token convergence against any peer that reports
-no pid, and a fleet that cannot authenticate is a likelier and worse outcome
-than a token adopted across users — so the branch logs instead of refusing.
-
-Two implementation notes worth keeping. The Swift mirror copies the CONTRACT,
-not the syscall: Node reads `kill(pid, 0)` → EPERM as "another user owns it",
-but under the App Sandbox that same EPERM mostly means "the sandbox said no",
-which would turn every ordinary same-user handover into a refusal — the one
-failure mode that locks a whole paired fleet out. Swift compares uids through
-`proc_pidinfo` and lands every failure in `unknown`.
-
-**What this does NOT close.** Any local process can still READ `pairingToken`
-from the full `/health`, because a TCP socket carries no peer credentials —
-`isLocalConnection` is an IP test and there is no portable way to ask "which
-user opened this connection" for TCP (`LOCAL_PEERCRED` is UNIX-domain only, and
-resolving it via `lsof` means a subprocess, which the App Store build forbids).
-The ownership gate therefore protects against every AgentDeck code path acting
-across users; it does not protect against a local user who simply curls
-`/health`. Closing that needs one of: a UNIX-domain control socket for the
-credential handover (peer-credential-checkable, but the sandboxed app cannot
-reach a path outside its container), or dropping the token from `/health`
-entirely in favour of a filesystem handshake where the reader proves its uid by
-opening a 0600 file the writer just created.
+**Updated 2026-12-09.** On macOS and Linux, the Node daemon
+uses the live TCP connection to verify the peer account before sharing or
+adopting credentials. The health payload’s PID provides diagnostic information.
+Node uses `lsof` on macOS and `/proc/net/tcp*` on Linux. When Node cannot
+verify the account, an unauthenticated peer receives only public health.
+Only a verified local owner can receive pairing-token and retirement data
+from full health. The macOS app and Node use account-owned Unix sockets for
+handover. Windows and Swift’s ordinary loopback API retain their existing
+policies.
 
 ### 1.3 P0 — a second OS user's CLI can stand down the first user's daemon
 
@@ -168,11 +148,10 @@ asks who owns it first:
   `reclaimCanonicalPortIfNeeded` (no standing down a working hub for a daemon
   that is not ours).
 
-The RECEIVING side is not gated, and cannot be by a UID check: the routes are
-HTTP over TCP and the caller's uid is not knowable there (see §1.2). Requiring
-the pairing token on those routes was considered and rejected — a deliberate
-attacker reads the token from `/health` first, so it would add no protection
-against them while risking the same-user handover it exists to serve.
+On macOS and Linux, Node verifies the local TCP peer before processing
+shutdown. The Swift receiver requires its local Unix socket or a verified TCP
+peer for shutdown, stand-down, and pairing administration. See §1.2 for the
+supported platforms.
 
 ### 1.4 P0 — a session bridge with no daemon of its own joins someone else's
 
@@ -562,8 +541,8 @@ nothing.
 
 | # | Item | Diff | Est. | Status |
 |---|---|---|---|---|
-| 1 | UID check before `adoptPeerToken` (§1.2) | M | 2d | **done** (08-17) — `localPeerOwnership` + `negotiateIncumbentDaemon`; residual: `/health` still serves the token to any local process (TCP carries no peer credentials) |
-| 2 | UID check on `/shutdown`, `/stand-down`, `/pair/*`, and the Swift reclaim decision (§1.3) | M | 2d | **done on the calling side** (08-17) — every path where our code acts on another daemon, including the daemon's own port-window sweep, which used to shut down every colleague's macOS app. Receiving side is not UID-checkable over TCP (§1.2) |
+| 1 | UID check before `adoptPeerToken` (§1.2) | M | 2d | **source complete for handover on macOS and Node on Linux** — verify peer ownership before transferring credentials. Windows and the ordinary Swift loopback API remain open. |
+| 2 | UID check on `/shutdown`, `/stand-down`, `/pair/*`, and the Swift reclaim decision (§1.3) | M | 2d | **source complete for handover on macOS and Node on Linux** — the receivers verify ownership before processing shutdown or stand-down. Swift also verifies pairing administration. |
 | 3 | Daemon port-scan fallback must not attach to another UID's daemon (§1.4) | S | 1d | **done** (08-17) — `findDaemonPortAsync` skips foreign ports, keeps sweeping, and names what it refused |
 | 4 | Unique mDNS instance name per host+user, both daemons (§2.1) | M | 2d | **done** (08-17) — `shared/src/mdns-identity.ts` SSOT + generated Swift mirror; `host`/`user` TXT keys added, `v` stays `3` |
 | 5 | Clients prefer their paired endpoint over first-seen (§2.2) | M | 2d | **source complete** — Node ranks by identity; Apple/Android saved-endpoint preference and ambiguity refusal, ESP32 selection and explicit refusal recovery are merged in #680/#722/#723. Available installed-client acceptance is recorded in #674; public delivery and the remaining client matrix are separate. |
@@ -603,18 +582,11 @@ Rough totals: **P0 ≈ 9 days**, **P1 ≈ 7.5 days**, **P2 ≈ 2.5 days**.
 
 ## 8. Notes for whoever implements this
 
-- **The UID checks are one predicate, not five.** Put it in `bridge/src/auth.ts` beside
-  `isLocalConnection` and mirror it once into Swift. Five hand-written copies is how
-  `rawSessionId()` drifted into three different agent lists.
-  *Done as written* — with one correction learned in the doing: the two
-  platforms mirror the predicate's CONTRACT (`same-user` / `other-user` /
-  `unknown`, permissive on `unknown`), not its syscall. `kill(pid, 0)` is right
-  for Node and wrong for the sandboxed app, where EPERM would mean "the sandbox
-  said no" and every same-user handover would read as foreign.
-- **`unknown` must stay permissive, and must never be silent.** A refusal on
-  unproven ownership breaks the one-machine-one-token convergence, which is the
-  failure that locks an entire paired fleet out (`.claude/rules/daemon-lifecycle.md`, 2026-08-08). Every
-  branch that proceeds without proof logs that it did.
+- **Check the socket owner at the point of use.** Node binds local operator
+  authority and credential handover to the connected socket on macOS and
+  Linux. The macOS app uses a private Unix socket for handover. Keep unknown
+  ownership unprivileged on systems that support the check. See §1.2 and
+  [the daemon lifecycle rules](../.claude/rules/daemon-lifecycle.md).
 - **Test the state machine, not the predicate.** A truth table over
   `isSameUserDaemon()` stays green while the call site forgets to call it. Drive
   `daemon start` against a fixture daemon owned by a different UID.

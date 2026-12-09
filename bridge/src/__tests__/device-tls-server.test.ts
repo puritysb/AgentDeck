@@ -10,6 +10,8 @@ import { request } from 'node:https';
 import { DeviceCredentialStore } from '../device-credential-store.js';
 import { inspectDeviceTLS } from '../device-security-cli.js';
 import { DeviceTLSServer } from '../device-tls-server.js';
+import { localTrustOf } from '../auth.js';
+import { isCurrentUserTCPPeer } from '../local-peer.js';
 import { DeviceSecurityManager } from '../device-security-manager.js';
 
 let dir: string, store: DeviceCredentialStore, server: DeviceTLSServer, port: number, ca: Buffer;
@@ -99,7 +101,10 @@ describe('isolated TLS device listener', () => {
   it('runs local installation, individual issue/revoke and sealed handover without exposing owner routes to browsers', async () => {
     const profile=join(dir,'managed');
     const manager=new DeviceSecurityManager(profile,async()=>sample,'127.0.0.1');
-    const http=createHTTPServer((req,res)=>{if(!manager.handle(req,res)){res.writeHead(404);res.end();}});
+    const http=createHTTPServer(async (req,res)=>{
+      const owner = localTrustOf(req) === 'trusted' && await isCurrentUserTCPPeer(req.socket);
+      if(!manager.handle(req,res,owner)){res.writeHead(404);res.end();}
+    });
     await new Promise<void>(resolve=>http.listen(0,'127.0.0.1',resolve));
     const ownerPort=(http.address() as {port:number}).port;
     const probe=createTCPServer();

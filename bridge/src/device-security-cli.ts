@@ -1,3 +1,4 @@
+import { fetchLocalOperator } from './local-peer.js';
 import type { Command } from 'commander';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
@@ -10,7 +11,7 @@ import { findDaemonPortAsync } from './session-registry.js';
 async function ownerRequest(path:string,body?:unknown):Promise<any>{
   const owner=await findDaemonPortAsync();if(!owner)throw new Error('No local daemon is available');
   const port=owner.httpPort??owner.port;
-  const response=await fetch(`http://127.0.0.1:${port}/device-security/${path}`,{
+  const response=await fetchLocalOperator(port,`/device-security/${path}`,{
     method:body===undefined?'GET':'POST',headers:body===undefined?{}:{'Content-Type':'application/json'},
     body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(30000),redirect:'error',
   });

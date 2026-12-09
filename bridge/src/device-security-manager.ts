@@ -1,6 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { DEVICE_SECURITY, parseDeviceSecurityConfiguration, type DeviceScope } from '@agentdeck/shared';
-import { isLocalConnection, localTrustOf } from './auth.js';
 import { DeviceSecurityStore } from './device-security-store.js';
 import { DeviceTLSServer } from './device-tls-server.js';
 
@@ -62,10 +61,10 @@ export class DeviceSecurityManager {
     });
   }
   /** This remains behind the daemon's normal auth gate, and further requires a local program. */
-  handle(req:IncomingMessage,res:ServerResponse):boolean{
+  handle(req:IncomingMessage,res:ServerResponse,localOwner:boolean):boolean{
     if(!req.url?.startsWith('/device-security/'))return false;
     const send=(status:number,value:unknown)=>{if(res.destroyed||res.writableEnded)return;res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(value));};
-    if(!isLocalConnection(req.socket.remoteAddress??'')||localTrustOf(req)!=='trusted'){send(403,{error:'local-owner-required'});return true;}
+    if(!localOwner){send(403,{error:'local-owner-required'});return true;}
     if(req.method==='GET'&&req.url==='/device-security/status'){send(200,this.status());return true;}
     if(req.method==='GET'&&req.url==='/device-security/identity'){
       try{const config=this.store.read();send(config?200:404,config?{hostname:config.hostname,port:config.port,caDER:config.caDER}:{error:'not-configured'});}catch{send(503,{error:'device-security-unavailable'});}return true;

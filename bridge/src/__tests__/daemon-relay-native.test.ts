@@ -6,6 +6,8 @@ import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { createServer } from 'node:http';
 import { connect } from 'node:net';
 import WebSocket, { WebSocketServer } from 'ws';
+import { probeDaemonHealth, requestDaemonStandDown } from '../session-registry.js';
+import { hasVerifiedHealthOwner } from '../local-peer.js';
 import { RelayHub, RelayUplink } from '../daemon-relay.js';
 import { SessionSlotManager, type DeckLayout } from '../../../plugin/src/session-slot-manager.js';
 import { isApprovedPeer, pairingKnocks, recordKnock, resetPairingKnocksForTests } from '../pairing-knocks.js';
@@ -15,7 +17,7 @@ const SD_PLUS_LAYOUT: DeckLayout = { columns: 4, rows: 2, keyCount: 8, family: '
 
 const sources = [
  'App/AgentDeckPaths.swift','Model/SessionWeightRules.generated.swift','Model/PairingCodeRules.generated.swift',
- 'Daemon/Core/Logger.swift','Daemon/Server/DeviceCredentialRules.swift','Daemon/Server/HTTPServer.swift','Daemon/Server/WebSocketServer.swift',
+ 'Daemon/Core/Logger.swift','Daemon/Core/LocalPeerOwnership.swift','Daemon/Server/DeviceCredentialRules.swift','Daemon/Server/HTTPServer.swift','Daemon/Server/WebSocketServer.swift',
  'Daemon/Server/PairingCredentialRules.generated.swift','Daemon/Server/AuthManager.swift','Daemon/Server/PairingKnockStore.swift','Daemon/Server/LocalTrust.swift','Daemon/Server/LocalTrustRules.generated.swift',
  'Daemon/Session/GitHubCIClient.swift','Daemon/Session/GitHubCIConnection.swift','Daemon/Session/GitHubCIPolicy.generated.swift',
  'Daemon/Relay/DaemonRelayPolicy.generated.swift','Daemon/Relay/DaemonRelay.swift','Daemon/Relay/DaemonRelayConnection.swift','Daemon/Relay/DaemonRelayUplink.swift',
@@ -43,6 +45,25 @@ describe.skipIf(process.platform!=='darwin')('real mixed Node/Swift relay socket
    `Native fixture did not become ready (exit=${process.child.exitCode}, signal=${process.child.signalCode}): ${process.errors()}`
   ).toBe(true),{timeout:6000});
  }
+ it('uses Swift’s private Unix socket for owner health and stand-down', async () => {
+  const port = await freePort();
+  const shortTemp = mkdtempSync('/tmp/ad-ctl-');
+  vi.stubEnv('TMPDIR', shortTemp);
+  try {
+   const nativeOwner = native('owner-control', port);
+   await waitForReady(nativeOwner);
+   await vi.waitFor(async () => {
+    const health = await probeDaemonHealth(port);
+    expect(health).toMatchObject({ mode: 'daemon', isSwift: true, ownerVerified: true });
+    expect(health && hasVerifiedHealthOwner(health)).toBe(true);
+   }, { timeout: 5000 });
+   expect(await requestDaemonStandDown(port)).toBe(true);
+   nativeOwner.child.kill('SIGTERM');
+  } finally {
+   vi.unstubAllEnvs();
+   rmSync(shortTemp, { recursive: true });
+  }
+ });
  it('Swift worker publishes to Node hub, reconnects once without duplicates, and refuses unsupported commands',async()=>{
   const http=createServer((_,res)=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify({mode:'daemon',daemonRelay:true}));});
   const wss=new WebSocketServer({server:http});const hub=new RelayHub({instanceId:'node-hub',onChange:()=>{}});let peer:WebSocket|undefined;let refusals=0,pings=0;

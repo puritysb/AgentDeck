@@ -4,36 +4,10 @@
 
 import Foundation
 import Darwin
+import Network
 
-/// Who owns the process behind a same-machine daemon.
-///
-/// "Same machine" and "us" were the same question while the only two daemons
-/// on a Mac were this app and the CLI belonging to the same human. On a shared
-/// host they are not, and every privileged same-machine interaction rides on
-/// the second one: adopting an incumbent's pairing token, standing our own
-/// server down for it, attaching to it as a client and rendering ITS sessions,
-/// prompts and project names in this user's dashboard.
-///
-/// Three values, and the third is not a rounding of the other two:
-///
-///  - `sameUser`  the peer process runs as this user.
-///  - `otherUser` it demonstrably does not.
-///  - `unknown`   no pid was reported, the process is gone, or the lookup
-///                failed — including because the sandbox refused it.
-///
-/// **`unknown` stays permissive**, exactly as on the Node side: refusing
-/// whenever ownership cannot be proven would break the documented
-/// one-machine-one-token convergence, and a fleet that cannot authenticate is
-/// a far likelier and far worse outcome than a token adopted across users on a
-/// shared host.
-///
-/// This mirrors the Node contract, NOT its syscall. Node asks `kill(pid, 0)`
-/// and reads EPERM as "another user owns it"; under the App Sandbox that same
-/// EPERM would mostly mean "the sandbox said no", which would turn every
-/// ordinary same-user handover into a refusal — the one failure mode that
-/// locks a whole paired fleet out. `proc_pidinfo` answers the actual question
-/// (what uid owns this pid) and its failures land in `unknown`, which is the
-/// safe direction.
+/// A PID reported by a peer is only a supplemental check. Credential
+/// custody and operator access require proof from the live TCP connection.
 enum LocalPeerOwnership {
     case sameUser
     case otherUser
@@ -54,6 +28,233 @@ enum LocalPeerOwnership {
     static func isForeignDaemon(health: [String: Any]?) -> Bool {
         let pid = health?["pid"] as? Int
         return of(pid: pid) == .otherUser
+    }
+}
+
+enum LocalTCPPeer {
+    // Public Darwin PCB records let the sandbox check the actual four-tuple
+    // without inferring ownership from a PID in an application response.
+    private static let table = "net.inet.tcp.pcblist64"
+    private static let maxBytes = 8 * 1024 * 1024
+
+    struct Endpoint: Equatable, Sendable {
+        let address: Data
+        let port: UInt16
+
+        init?(endpoint: NWEndpoint?) {
+            guard case let .hostPort(host, port)? = endpoint, port.rawValue > 0 else { return nil }
+            switch host {
+            case .ipv4(let address): self.address = address.rawValue
+            case .ipv6(let address): self.address = Self.normalize(address.rawValue)
+            case .name: return nil
+            @unknown default: return nil
+            }
+            self.port = port.rawValue
+        }
+
+        init(port: UInt16, address: Data) {
+            self.port = port
+            self.address = Self.normalize(address)
+        }
+
+        private static func normalize(_ bytes: Data) -> Data {
+            let prefix = Data([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255])
+            return bytes.count == 16 && bytes.starts(with: prefix) ? Data(bytes.suffix(4)) : bytes
+        }
+    }
+
+    static func sameUser(on connection: NWConnection) -> Bool {
+        guard let local = Endpoint(endpoint: connection.currentPath?.localEndpoint),
+              let remote = Endpoint(endpoint: connection.currentPath?.remoteEndpoint) else { return false }
+        return sameUser(client: remote, server: local)
+    }
+
+    static func sameUser(client: Endpoint, server: Endpoint, uid: uid_t = getuid()) -> Bool {
+        for _ in 0..<2 {
+            var length = 0
+            guard sysctlbyname(table, nil, &length, nil, 0) == 0,
+                  length >= 2 * MemoryLayout<xinpgen>.size, length <= maxBytes else { return false }
+            var bytes = Data(count: length)
+            let rc = bytes.withUnsafeMutableBytes { sysctlbyname(table, $0.baseAddress, &length, nil, 0) }
+            if rc != 0 { continue }
+            return bytes.withUnsafeBytes { readTable($0, length: length, peer: client, listener: server) } == uid
+        }
+        return false
+    }
+
+    private static func readTable(_ bytes: UnsafeRawBufferPointer, length: Int, peer: Endpoint, listener: Endpoint) -> uid_t? {
+        let header = MemoryLayout<xinpgen>.size
+        let stride = MemoryLayout<xtcpcb64>.size
+        guard length <= bytes.count, length >= header * 2 else { return nil }
+        let start = bytes.loadUnaligned(as: xinpgen.self)
+        guard start.xig_len == header else { return nil }
+        var offset = header
+        var result: uid_t?
+        while offset <= length - header {
+            let size = Int(bytes.loadUnaligned(fromByteOffset: offset, as: UInt32.self))
+            if size == header && offset == length - header {
+                let end = bytes.loadUnaligned(fromByteOffset: offset, as: xinpgen.self)
+                return start.xig_gen == end.xig_gen ? result : nil
+            }
+            guard size == stride && offset <= length - size - header else { return nil }
+            let row = bytes.loadUnaligned(fromByteOffset: offset, as: xtcpcb64.self)
+            offset += size
+            guard row.t_state == TCPS_ESTABLISHED, row.xt_inpcb.inp_gencnt <= start.xig_gen,
+                  UInt16(bigEndian: row.xt_inpcb.inp_lport) == peer.port,
+                  UInt16(bigEndian: row.xt_inpcb.inp_fport) == listener.port else { continue }
+            let localAddress: Data
+            let foreignAddress: Data
+            if row.xt_inpcb.inp_vflag & 1 != 0 {
+                localAddress = withUnsafeBytes(of: row.xt_inpcb.inp_dependladdr.inp46_local.ia46_addr4) { Data($0) }
+                foreignAddress = withUnsafeBytes(of: row.xt_inpcb.inp_dependfaddr.inp46_foreign.ia46_addr4) { Data($0) }
+            } else if row.xt_inpcb.inp_vflag & 2 != 0 {
+                localAddress = withUnsafeBytes(of: row.xt_inpcb.inp_dependladdr.inp6_local) { Data($0) }
+                foreignAddress = withUnsafeBytes(of: row.xt_inpcb.inp_dependfaddr.inp6_foreign) { Data($0) }
+            } else {
+                continue
+            }
+            guard Endpoint(port: peer.port, address: localAddress) == peer,
+                  Endpoint(port: listener.port, address: foreignAddress) == listener else { continue }
+            guard result == nil else { return nil }
+            result = row.xt_inpcb.xi_socket.so_uid
+        }
+        return nil
+    }
+}
+
+/// Only this OS account can create or connect to entries in this directory.
+enum DaemonOwnerSocket {
+    private static var directory: URL { AgentDeckPaths.daemonOwnerSocketDirectory }
+
+    static func swiftListener(port: UInt16, directory: URL) throws -> (NWListener, URL) {
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                                 attributes: [.posixPermissions: 0o700])
+        guard privateDirectory(directory) else { throw POSIXError(.EACCES) }
+        let socket = directory.appendingPathComponent("s-\(port)-\(getpid()).sock")
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .unix(path: socket.path)
+        return (try NWListener(using: parameters), socket)
+    }
+
+    static func nodeEndpoints(port: UInt16) -> [NWEndpoint] {
+        guard privateDirectory(directory),
+              let entries = try? FileManager.default.contentsOfDirectory(atPath: directory.path)
+        else { return [] }
+        let prefix = "n-\(port)-"
+        let candidates: [(path: String, modified: timespec)] = entries.compactMap { name in
+            guard name.hasPrefix(prefix), name.hasSuffix(".sock") else { return nil }
+            let candidate = directory.appendingPathComponent(name).path
+            var status = stat()
+            guard lstat(candidate, &status) == 0, status.st_uid == getuid(),
+                  status.st_mode & S_IFMT == S_IFSOCK else { return nil }
+            return (candidate, status.st_mtimespec)
+        }
+        return candidates.sorted {
+            ($0.modified.tv_sec, $0.modified.tv_nsec) > ($1.modified.tv_sec, $1.modified.tv_nsec)
+        }.prefix(4).map { .unix(path: $0.path) }
+    }
+
+    private static func privateDirectory(_ directory: URL) -> Bool {
+        var status = stat()
+        return lstat(directory.path, &status) == 0 && status.st_uid == getuid()
+            && status.st_mode & S_IFMT == S_IFDIR && status.st_mode & 0o077 == 0
+    }
+}
+
+/// Health metadata may change local credential custody, so bind it to the
+/// actual connected peer before sending the request.
+enum OwnerVerifiedHealth {
+    static func read(port: UInt16, timeout: TimeInterval) async -> Data? {
+        guard let endpoint = NWEndpoint.Port(rawValue: port) else { return nil }
+        let tcp = NWEndpoint.hostPort(host: "127.0.0.1", port: endpoint)
+        let local = DaemonOwnerSocket.nodeEndpoints(port: port)
+        return await withTaskGroup(of: Data?.self) { group in
+            for target in local + [tcp] {
+                group.addTask {
+                    await withCheckedContinuation { continuation in
+                        Request(target: target, port: endpoint, timeout: timeout, continuation: continuation).start()
+                    }
+                }
+            }
+            for await result in group {
+                if let result { group.cancelAll(); return result }
+            }
+            return nil
+        }
+    }
+
+    private final class Request: @unchecked Sendable {
+        private static let limit = 1024 * 1024
+        private let queue = DispatchQueue(label: "dev.agentdeck.owner-health")
+        private let connection: NWConnection
+        private let verifiedBySocketDirectory: Bool
+        private let port: NWEndpoint.Port
+        private let timeout: TimeInterval
+        private var continuation: CheckedContinuation<Data?, Never>?
+        private var response = Data()
+
+        init(target: NWEndpoint, port: NWEndpoint.Port, timeout: TimeInterval, continuation: CheckedContinuation<Data?, Never>) {
+            self.port = port
+            self.timeout = timeout
+            self.continuation = continuation
+            if case .unix = target { verifiedBySocketDirectory = true }
+            else { verifiedBySocketDirectory = false }
+            self.connection = NWConnection(to: target, using: .tcp)
+        }
+
+        func start() {
+            connection.stateUpdateHandler = { [self] state in
+                switch state {
+                case .ready:
+                    guard verifiedBySocketDirectory || LocalTCPPeer.sameUser(on: connection) else {
+                        finish(nil)
+                        return
+                    }
+                    let request = "GET /health HTTP/1.0\r\nHost: 127.0.0.1:\(port.rawValue)\r\nConnection: close\r\n\r\n"
+                    connection.send(content: Data(request.utf8), completion: .contentProcessed { [self] error in
+                        if error == nil { receive() } else { finish(nil) }
+                    })
+                case .failed, .cancelled: finish(nil)
+                default: break
+                }
+            }
+            queue.asyncAfter(deadline: .now() + timeout) { [weak self] in self?.finish(nil) }
+            connection.start(queue: queue)
+        }
+
+        private func receive() {
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 32 * 1024) { [self] data, _, complete, error in
+                guard continuation != nil else { return }
+                if let data {
+                    guard response.count + data.count <= Self.limit else { finish(nil); return }
+                    response.append(data)
+                }
+                if error != nil { finish(nil) }
+                else if complete { finish(Self.responseBody(response)) }
+                else { receive() }
+            }
+        }
+
+        private static func responseBody(_ data: Data) -> Data? {
+            guard let delimiter = data.range(of: Data("\r\n\r\n".utf8)),
+                  delimiter.lowerBound <= 16 * 1024,
+                  let header = String(data: data[..<delimiter.lowerBound], encoding: .utf8)
+            else { return nil }
+            let lines = header.components(separatedBy: "\r\n")
+            let status = lines.first?.split(separator: " ").dropFirst().first
+            guard status == "200",
+                  !lines.dropFirst().contains(where: { $0.lowercased().hasPrefix("transfer-encoding:") })
+            else { return nil }
+            return Data(data[delimiter.upperBound...])
+        }
+
+        private func finish(_ data: Data?) {
+            guard let continuation else { return }
+            self.continuation = nil
+            connection.stateUpdateHandler = nil
+            connection.cancel()
+            continuation.resume(returning: data)
+        }
     }
 }
 #endif

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { fetchLocalOperator, swiftOwnerSocketPath } from './local-peer.js';
 import { registerDeviceSecurityCommands } from './device-security-cli.js';
 import { registerDotCommands } from './dot-cli.js';
 import { APME_RETENTION } from './apme/retention-policy.generated.js';
@@ -211,6 +212,7 @@ function postJsonWithTimeout<T>(urlString: string, body: unknown, timeoutMs: num
     const url = new URL(urlString);
     const req = request({
       hostname: url.hostname,
+      socketPath: url.hostname === '127.0.0.1' ? swiftOwnerSocketPath(Number(url.port)) : undefined,
       port: url.port,
       path: `${url.pathname}${url.search}`,
       method: 'POST',
@@ -3242,7 +3244,6 @@ program
       ? opts.adopt
       : (typeof opts.adopt === 'string' ? [opts.adopt] : []);
 
-    const daemon = `http://127.0.0.1:${port}`;
     // A pairing window against a loopback-only daemon can never be redeemed:
     // the peer it is meant for cannot open a socket to this host at all.
     await warnIfLoopbackPosture(port);
@@ -3255,7 +3256,7 @@ program
 
     let opened: { code: string; expiresAt: number; redemptions: number; adoptEsp32Ips?: string[] };
     try {
-      const res = await fetch(`${daemon}/pair/open`, {
+      const res = await fetchLocalOperator(port, '/pair/open', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ttlMs, redemptions, adoptEsp32Ips }),
@@ -3295,7 +3296,7 @@ program
       await new Promise((r) => setTimeout(r, 1000));
       let status: Status;
       try {
-        const res = await fetch(`${daemon}/pair/status`, { signal: AbortSignal.timeout(2000) });
+        const res = await fetchLocalOperator(port, '/pair/status', { signal: AbortSignal.timeout(2000) });
         status = await res.json() as Status;
       } catch {
         console.error('Lost contact with the daemon — the pairing window is no longer being watched.');

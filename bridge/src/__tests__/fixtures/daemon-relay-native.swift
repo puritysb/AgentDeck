@@ -22,6 +22,21 @@ private final class Memory: @unchecked Sendable {
             row["options"] = ["Alpha", "Bravo", "Charlie"].enumerated().map { ["index":$0.offset,"label":$0.element] as [String:Any] }
         }
         let rows = [row]
+        if mode == "owner-control" {
+            let http = HTTPServer()
+            await http.get("/health") { request in
+                .json(["mode": "daemon", "isSwift": true, "ownerVerified": request.peerOwnedByUser])
+            }
+            await http.post("/stand-down") { request in
+                .json(["ownerVerified": request.peerOwnedByUser], status: request.peerOwnedByUser ? 200 : 403)
+            }
+            let temporary = URL(fileURLWithPath: ProcessInfo.processInfo.environment["TMPDIR"]!, isDirectory: true)
+            try await http.startOwnerSocket(port: UInt16(port), directory: temporary.appendingPathComponent("adk"))
+            emit(["event": "ready"])
+            try await Task.sleep(for: .seconds(60))
+            await http.stop()
+            return
+        }
         if mode == "worker" || mode == "worker-ask" {
             let connection = DaemonRelayConnection(storage:Memory().storage)
             try await connection.connect(host:"127.0.0.1",port:port,token:nil,consent:true)

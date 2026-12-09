@@ -5,7 +5,7 @@
 import Foundation
 
 /// Dedicated URLSession for short-lived local-loopback probes (sibling
-/// `/health`, ollama `/api/ps`, mlx `/models`). Isolating these from
+/// readiness checks, ollama `/api/ps`, mlx `/models`). Isolating these from
 /// `URLSession.shared` prevents Pixoo/APME/usage HTTP storms from starving
 /// the connection pool and causing legitimate sibling sessions to be pruned
 /// on a single transient timeout. See memory/bug_urlsession_pool_starvation.md
@@ -20,20 +20,7 @@ enum LocalProbeSession {
         return URLSession(configuration: config)
     }()
 
-    /// Patient variant for daemon-liveness decisions (external-daemon health
-    /// monitor). The Node daemon is single-threaded with synchronous SQLite —
-    /// a heavy hook/eval burst can stall its event loop past 2s while the
-    /// daemon is perfectly alive, and a false "dead" verdict here promotes a
-    /// rival hub. Only the promotion path should pay this longer wait.
-    static let patient: URLSession = {
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 5
-        config.timeoutIntervalForResource = 5
-        config.httpMaximumConnectionsPerHost = 2
-        config.waitsForConnectivity = false
-        config.requestCachePolicy = .reloadIgnoringLocalCacheData
-        return URLSession(configuration: config)
-    }()
+
 }
 
 /// Tracks consecutive health-probe failures per port so that a single
@@ -361,20 +348,12 @@ final class SessionRegistry: Sendable {
     // MARK: - Health Probe
 
     /// `patient: true` widens the probe window to 5s for daemon-liveness
-    /// decisions (promotion/stand-down) — see `LocalProbeSession.patient`.
+    /// decisions (promotion/stand-down).
     func probeDaemonHealth(port: Int, patient: Bool = false) async -> [String: Any]? {
-        guard port > 0 else { return nil }
-        guard let url = URL(string: "http://127.0.0.1:\(port)/health") else { return nil }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = patient ? 5 : 2
-        do {
-            let session = patient ? LocalProbeSession.patient : LocalProbeSession.shared
-            let (data, response) = try await session.data(for: request)
-            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { return nil }
-            return try JSONSerialization.jsonObject(with: data) as? [String: Any]
-        } catch {
-            return nil
-        }
+        guard let port = UInt16(exactly: port), port > 0,
+              let data = await OwnerVerifiedHealth.read(port: port, timeout: patient ? 5 : 2)
+        else { return nil }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     }
 
     /// Scan the daemon port window (9120-9139) for a live daemon's `/health`.
