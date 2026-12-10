@@ -2287,7 +2287,9 @@ final class DaemonServer {
         }
         try checkStartupActive()
         do {
-            try await httpServer.startOwnerSocket(port: port)
+            try await httpServer.startOwnerSocket(port: port) { [wsServer] connection in
+                Task { await wsServer.handleOwnerConnection(connection) }
+            }
         } catch {
             DaemonLogger.shared.error("Local handover socket unavailable")
         }
@@ -3068,7 +3070,7 @@ final class DaemonServer {
         // is answered as a network peer would be.
         let localTrust = sameMachine
             ? LocalTrust.verdict(for: request, port: Int(daemonPort)) : nil
-        let isLocal = localTrust == .trusted
+        let isLocal = request.peerOwnedByUser && localTrust == .trusted
         var tokenValid = false
         if let t = request.queryParams["token"], AuthManager.shared.validateToken(t) { tokenValid = true }
         if !tokenValid, let auth = request.headers["authorization"], auth.hasPrefix("Bearer "),
@@ -3080,7 +3082,10 @@ final class DaemonServer {
         // "authenticated" is one input, however the peer earned it. An
         // approval names a device on the network: none was ever granted to
         // a web page on this machine.
-        let authenticated = tokenValid || (!sameMachine && PairingKnockStore.shared.isApproved(
+        let otelAuthorized = request.headers[CodexOtelAuthorization.header] != nil && CodexOtelAuthorization.permits(
+            request, localTrust: localTrust == .trusted, pairingToken: AuthManager.shared.token
+        )
+        let authenticated = otelAuthorized || tokenValid || (!sameMachine && PairingKnockStore.shared.isApproved(
             ip: request.remoteIP,
             deviceId: request.headers[PairingCodeRules.DEVICE_ID_HEADER], credentialGeneration: AuthManager.shared.credentialGeneration))
         if let localTrust, localTrust != .trusted, !authenticated {
@@ -3689,6 +3694,7 @@ final class DaemonServer {
                 // sockets, including the one carrying this request.
                 response.afterSend = { [weak self] in
                     Task { await self?.wsServer.reauthenticateClients(includeHTTP: true) }
+                    Task { @MainActor in CodexConfigInstaller.installIfNeeded(daemonHttpPort: Int(daemonPort)) }
                 }
                 return response
             } catch { return .json(["error": "rotation_not_confirmed_read_owner_before_retry"], status: 409) }

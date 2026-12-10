@@ -34,7 +34,9 @@
  * allow-list, and only for sessions it is currently relaying.
  */
 import WebSocket from 'ws';
+import { connect } from 'node:net';
 import { RELAY_POLICY, sanitizeWeightForWire } from '@agentdeck/shared';
+import { swiftOwnerSocketPath } from '@agentdeck/shared/mac-owner-socket';
 import type { EnrichedSession } from './session-aggregator.js';
 import type { PluginCommand } from './types.js';
 import { debug } from './logger.js';
@@ -598,13 +600,17 @@ export class RelayUplink {
       this.scheduleReconnect(RELAY_REFUSED_RETRY_MS);
       return;
     }
-    // Loopback (an ssh -L forward included) is same-machine to the listener
-    // and needs no token. Never log the URL: it can carry the token.
-    const url = isLoopbackHost(host)
-      ? `ws://127.0.0.1:${port}`
-      : `ws://${label}${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+    // Honor explicit pairing on same-host relays as well as remote relays.
+    // Never log the URL, which can carry the token.
+    const local = isLoopbackHost(host);
+    const socketPath = local ? swiftOwnerSocketPath(port) : undefined;
+    const url = `ws://${local ? `127.0.0.1:${port}` : label}${token ? `?token=${encodeURIComponent(token)}` : ''}`;
     debug(TAG, `connecting to hub ws://${label} (token: ${token ? 'yes' : 'no'})`);
-    const ws = new WebSocket(url, { handshakeTimeout: RELAY_POLICY.RELAY_CONNECT_TIMEOUT_MS, maxPayload: RELAY_POLICY.RELAY_MAX_MESSAGE_BYTES });
+    const ws = new WebSocket(url, {
+      handshakeTimeout: RELAY_POLICY.RELAY_CONNECT_TIMEOUT_MS,
+      maxPayload: RELAY_POLICY.RELAY_MAX_MESSAGE_BYTES,
+      ...(socketPath ? { createConnection: () => connect(socketPath) } : {}),
+    });
     this.ws = ws;
 
     ws.on('open', () => {

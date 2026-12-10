@@ -716,11 +716,11 @@ describe('migration 12 (Windows inline -Command → script file)', () => {
 describe('steering hook channels (request-response)', () => {
   it('PreToolUse and Stop echo the daemon response to stdout; others stay fire-and-forget', () => {
     const pre = buildHookCommand('PreToolUse');
-    expect(pre).toContain('RESP=$(curl');
+    expect(pre).toContain('RESP=$(adk_curl');
     expect(pre).toContain("printf '%s'");
 
     const stop = buildHookCommand('Stop');
-    expect(stop).toContain('RESP=$(curl');
+    expect(stop).toContain('RESP=$(adk_curl');
     expect(stop).toContain("printf '%s'");
     // Runs on EVERY turn end — short timeout so a wedged daemon can't stall the TUI.
     expect(stop).toContain('--max-time 10');
@@ -756,7 +756,7 @@ describe('steering hook channels (request-response)', () => {
       expect(stopCmd).toContain('agentdeck-hook.ps1');
       expect(stopCmd).toContain('-HookEvent Stop');
     } else {
-      expect(stopCmd).toContain('RESP=$(curl');
+      expect(stopCmd).toContain('RESP=$(adk_curl');
       expect(stopCmd).toContain('/hooks/Stop');
     }
   });

@@ -33,8 +33,35 @@ final class DaemonAccessPolicyWiringTests: XCTestCase {
         for path in ["/shutdown", "/stand-down", "/stand-down/commit"] {
             let head = "POST \(path) HTTP/1.1\r\nHost: localhost:9120"
             XCTAssertNil(decision(request(head)))
-            XCTAssertEqual(decision(request(head, ownerVerified: false))?.status, 403)
+            XCTAssertEqual(decision(request(head, ownerVerified: false))?.status, 401)
         }
+    }
+
+    func testLoopbackWithoutAccountProofGetsOnlyPublicHealth() throws {
+        let status = request("GET /status HTTP/1.1\r\nHost: 127.0.0.1:9120", ownerVerified: false)
+        XCTAssertEqual(decision(status)?.status, 401)
+        let health = request("GET /health HTTP/1.1\r\nHost: 127.0.0.1:9120", ownerVerified: false)
+        let response = try XCTUnwrap(decision(health))
+        let body = try XCTUnwrap(response.body.flatMap { try JSONSerialization.jsonObject(with: $0) as? [String: Any] })
+        XCTAssertEqual(body["authRequired"] as? Bool, true)
+        XCTAssertNil(body["pairingToken"])
+    }
+
+    func testCodexOtelCredentialOnlyAdmitsTrustedLoopbackTracePosts() {
+        let credential = CodexOtelAuthorization.credential(pairingToken: AuthManager.shared.token)
+        let field = "\(CodexOtelAuthorization.header): \(credential)"
+        let trusted = "Host: 127.0.0.1:9120"
+        func trace(_ fields: String, method: String = "POST", path: String = "/otel/v1/traces",
+                   address: String = "127.0.0.1") -> HTTPServer.HTTPResponse? {
+            decision(request("\(method) \(path) HTTP/1.1\r\n\(trusted)\r\n\(fields)",
+                             from: address, ownerVerified: false))
+        }
+        XCTAssertNil(trace(field))
+        XCTAssertEqual(trace("")?.status, 401)
+        XCTAssertEqual(trace(field, method: "GET")?.status, 401)
+        XCTAssertEqual(trace(field, path: "/status")?.status, 401)
+        XCTAssertEqual(trace(field, address: "192.0.2.10")?.status, 401)
+        XCTAssertEqual(trace(field + "\r\nOrigin: https://untrusted.example")?.status, 401)
     }
 
     func testHandoverKeyIsAccountPrivateAndRemovedOnTeardown() throws {

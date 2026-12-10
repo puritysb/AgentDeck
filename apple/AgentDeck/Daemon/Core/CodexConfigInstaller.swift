@@ -143,9 +143,16 @@ enum CodexConfigInstaller {
         defer { url.stopAccessingSecurityScopedResource() }
 
         do {
+            let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+            let privateConfig = attributes?[.type] as? FileAttributeType == .typeRegular
+                && (attributes?[.ownerAccountID] as? NSNumber)?.uint32Value == getuid()
+                && ((attributes?[.posixPermissions] as? NSNumber)?.intValue ?? 0o777) & 0o077 == 0
+            let credential = privateConfig ? CodexOtelAuthorization.credential(pairingToken: AuthManager.shared.token) : nil
             var withApprovals = false
             try updateConfig(at: url) {
-                let updated = try preparedConfig($0, daemonHttpPort: daemonHttpPort, approvals: approvals)
+                let updated = try preparedConfig(
+                    $0, daemonHttpPort: daemonHttpPort, approvals: approvals, otelCredential: credential
+                )
                 withApprovals = hasApprovalHold(updated)
                 return updated
             }
@@ -167,7 +174,8 @@ enum CodexConfigInstaller {
 
     /// Refuse conflicting user-owned settings instead of silently aborting.
     static func preparedConfig(
-        _ original: String, daemonHttpPort: Int? = nil, approvals: ApprovalsPolicy = .auto
+        _ original: String, daemonHttpPort: Int? = nil, approvals: ApprovalsPolicy = .auto,
+        otelCredential: String? = nil
     ) throws -> String {
         if let issue = MiniToml.configEditIssue(original) { throw InstallError.unsupported(issue) }
         let outside = MiniToml.removeManagedBlock(in: original)
@@ -182,7 +190,7 @@ enum CodexConfigInstaller {
             includeNotify: includeNotify, includeOtel: includeOtel,
             otelEndpoint: includeOtel ? buildOtelEndpoint(daemonHttpPort: daemonHttpPort) : nil,
             includeFeatures: !hasFeatures,
-            includeApprovalHold: includeApprovalHold
+            includeApprovalHold: includeApprovalHold, otelCredential: otelCredential
         )
         return MiniToml.applyManagedBlock(in: original, body: body)
     }
@@ -334,7 +342,8 @@ enum CodexConfigInstaller {
         includeOtel: Bool = true,
         otelEndpoint: String? = nil,
         includeFeatures: Bool = true,
-        includeApprovalHold: Bool = false
+        includeApprovalHold: Bool = false,
+        otelCredential: String? = nil
     ) -> String {
         var lines: [String] = [
             "# Codex lifecycle hooks. Command hooks receive JSON on stdin;",
@@ -360,6 +369,9 @@ enum CodexConfigInstaller {
             lines.append("[otel.trace_exporter.otlp-http]")
             lines.append("endpoint = \(MiniToml.quoted(otelEndpoint ?? buildOtelEndpoint()))")
             lines.append("protocol = \"json\"")
+            if let otelCredential {
+                lines.append("headers = { \(MiniToml.quoted(CodexOtelAuthorization.header)) = \(MiniToml.quoted(otelCredential)) }")
+            }
         }
         return lines.joined(separator: "\n")
     }
@@ -387,7 +399,7 @@ enum CodexConfigInstaller {
     /// hands the JSON payload as `$1`.
     private static func buildNotifySnippet(event: String) -> String {
         (posixPortPreamble + [
-            "curl -sf --connect-timeout 0.2 --max-time 0.8 -X POST \"http://127.0.0.1:$PORT/hooks/\(event)\" -H 'Content-Type: application/json' --data-raw \"$1\" 2>/dev/null || true",
+            "adk_curl -sf --connect-timeout 0.2 --max-time 0.8 -X POST \"http://127.0.0.1:$PORT/hooks/\(event)\" -H 'Content-Type: application/json' --data-raw \"$1\" 2>/dev/null || true",
         ]).joined(separator: "\n")
     }
 
@@ -403,6 +415,18 @@ enum CodexConfigInstaller {
         #"  done"#,
         #"fi"#,
         #"[ -n "$PORT" ] || exit 0"#,
+        #"ADK_HTTP_SOCKET="""#,
+        #"for ADK_DIR in "${AGENTDECK_DATA_DIR:-$HOME/.agentdeck}/adk" "$HOME/Library/Containers/bound.serendipity.agent.deck/Data/adk"; do"#,
+        #"  [ -d "$ADK_DIR" ] && [ -O "$ADK_DIR" ] && [ ! -L "$ADK_DIR" ] && [ "$(stat -f %Lp "$ADK_DIR" 2>/dev/null)" = 700 ] || continue"#,
+        #"  for ADK_SOCK in "$ADK_DIR/s-$PORT-"*.sock; do"#,
+        #"    [ -S "$ADK_SOCK" ] && [ -O "$ADK_SOCK" ] && [ ! -L "$ADK_SOCK" ] || continue"#,
+        #"    ADK_PID="${ADK_SOCK##*-}"; ADK_PID="${ADK_PID%.sock}""#,
+        #"    case "$ADK_PID" in ""|0|*[!0-9]*) continue ;; esac"#,
+        #"    kill -0 "$ADK_PID" 2>/dev/null || continue"#,
+        #"    ADK_HTTP_SOCKET="$ADK_SOCK"; break 2"#,
+        #"  done"#,
+        #"done"#,
+        #"adk_curl() { if [ -n "$ADK_HTTP_SOCKET" ]; then command curl --unix-socket "$ADK_HTTP_SOCKET" "$@"; else command curl "$@"; fi; }"#,
     ]
 
     private static func buildLifecycleHookTables(includeApprovalHold: Bool = false) -> [String] {
@@ -460,7 +484,7 @@ enum CodexConfigInstaller {
             #"ITERM="${ITERM_SESSION_ID:-}"; case "$ITERM" in *[!A-Za-z0-9:-]*) ITERM="" ;; esac"#,
         ] : []
         return (posixPortPreamble + workspace + [
-            "curl -sf --connect-timeout 0.2 --max-time 0.8 -X POST \"http://127.0.0.1:$PORT/hooks/\(event)\" -H 'Content-Type: application/json' -H \"X-AgentDeck-Pid: $PPID\"\(workspaceHeader) -d @- >/dev/null 2>&1 || true",
+            "adk_curl -sf --connect-timeout 0.2 --max-time 0.8 -X POST \"http://127.0.0.1:$PORT/hooks/\(event)\" -H 'Content-Type: application/json' -H \"X-AgentDeck-Pid: $PPID\"\(workspaceHeader) -d @- >/dev/null 2>&1 || true",
         ]).joined(separator: "\n")
     }
 
@@ -478,7 +502,7 @@ enum CodexConfigInstaller {
 
     private static func buildApprovalHoldSnippet() -> String {
         (posixPortPreamble + [
-            "R=$(curl -sf --connect-timeout 0.2 --max-time \(approvalHoldWaitSeconds) -X POST \"http://127.0.0.1:$PORT/hooks/codex_permission_request\" -H 'Content-Type: application/json' -H \"X-AgentDeck-Pid: $PPID\" -H \"\(approvalHoldHeader): \(approvalHoldWaitSeconds)\" -d @- 2>/dev/null) || R=\"\"",
+            "R=$(adk_curl -sf --connect-timeout 0.2 --max-time \(approvalHoldWaitSeconds) -X POST \"http://127.0.0.1:$PORT/hooks/codex_permission_request\" -H 'Content-Type: application/json' -H \"X-AgentDeck-Pid: $PPID\" -H \"\(approvalHoldHeader): \(approvalHoldWaitSeconds)\" -d @- 2>/dev/null) || R=\"\"",
             #"case "$R" in *'"hookSpecificOutput"'*) printf '%s' "$R" ;; esac"#,
         ]).joined(separator: "\n")
     }

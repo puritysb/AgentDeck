@@ -12,6 +12,29 @@
 // owns the HTTP plumbing so the parser stays unit-testable in isolation.
 
 import Foundation
+import CryptoKit
+
+enum CodexOtelAuthorization {
+    static let header = "x-agentdeck-otel"
+    static let path = "/otel/v1/traces"
+    private static let context = Data("AgentDeck Codex OTLP HTTP v1".utf8)
+
+    static func credential(pairingToken: String) -> String {
+        HMAC<SHA256>.authenticationCode(for: context, using: SymmetricKey(data: Data(pairingToken.utf8)))
+            .map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func permits(_ request: HTTPServer.HTTPRequest, localTrust: Bool, pairingToken: String) -> Bool {
+        guard request.method == "POST", request.path == path, localTrust,
+              ["127.0.0.1", "::1", "::ffff:127.0.0.1"].contains(request.remoteIP),
+              !pairingToken.isEmpty,
+              let supplied = request.headers[header], supplied.utf8.count == SHA256.Digest.byteCount * 2 else {
+            return false
+        }
+        let expected = credential(pairingToken: pairingToken)
+        return zip(supplied.utf8, expected.utf8).reduce(UInt8(0)) { $0 | ($1.0 ^ $1.1) } == 0
+    }
+}
 
 enum CodexOtelRoutes {
     /// Register the OTel trace endpoint. We hand the caller raw `Data`
@@ -22,7 +45,7 @@ enum CodexOtelRoutes {
     /// even though Hook routes get away with the equivalent pattern when
     /// the dictionary is created locally inside the closure.)
     static func register(on http: HTTPServer, ingest: @escaping @Sendable (Data) -> Void) async {
-        await http.post("/otel/v1/traces") { request in
+        await http.post(CodexOtelAuthorization.path) { request in
             let ct = (request.headers["content-type"] ?? "").lowercased()
             // Diagnostic: dump every header that influences body framing /
             // encoding so we can tell whether Codex is sending chunked,

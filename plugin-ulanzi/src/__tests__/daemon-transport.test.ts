@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer, type Server } from 'node:http';
@@ -33,7 +33,7 @@ function registry(port: number): string {
   return dir;
 }
 
-async function hub() {
+async function hub(socketPath?: string) {
   let probes = 0;
   const registrations: unknown[] = [];
   const commands: unknown[] = [];
@@ -52,8 +52,11 @@ async function hub() {
       socket.send(JSON.stringify({ type: 'sessions_list', sessions: [] }));
     } else commands.push(message);
   }));
-  await new Promise<void>(resolve => http.listen(0, '127.0.0.1', resolve));
-  return { port: (http.address() as AddressInfo).port, ws, registrations, commands,
+  await new Promise<void>(resolve => {
+    if (socketPath) http.listen(socketPath, resolve);
+    else http.listen(0, '127.0.0.1', resolve);
+  });
+  return { port: socketPath ? undefined : (http.address() as AddressInfo).port, ws, registrations, commands,
     probes: () => probes };
 }
 
@@ -65,7 +68,7 @@ function client() {
 
 it('connects through native health and WS despite a foreign registry PID, then exchanges frames', async () => {
   const server = await hub();
-  registry(server.port);
+  registry(server.port!);
   const connection = client();
   const events: unknown[] = [];
   connection.on('event', event => events.push(event));
@@ -81,10 +84,27 @@ it('connects through native health and WS despite a foreign registry PID, then e
   await vi.waitFor(() => expect(server.commands).toContainEqual({ type: 'select_session', sessionId: 'local-fixture' }));
 });
 
+it.skipIf(process.platform !== 'darwin')('discovers and registers through the Swift owner socket', async () => {
+  const port = 9120;
+  const dir = mkdtempSync('/tmp/adk-ulanzi-');
+  dirs.push(dir);
+  mkdirSync(join(dir, 'adk'), { mode: 0o700 });
+  writeFileSync(join(dir, 'daemon.json'), JSON.stringify({ port, pid: process.pid }));
+  vi.stubEnv('AGENTDECK_DATA_DIR', dir);
+  const server = await hub(join(dir, 'adk', `s-${port}-${process.pid}.sock`));
+  const connection = client();
+  connection.start();
+  await vi.waitFor(() => {
+    expect(server.probes()).toBeGreaterThan(0);
+    expect(server.registrations).toHaveLength(1);
+    expect(connection.isConnected()).toBe(true);
+  }, { timeout: 5000 });
+});
+
 it('rediscovers a changed registry port and registers again after a real socket drop', async () => {
   const first = await hub();
   const second = await hub();
-  const dir = registry(first.port);
+  const dir = registry(first.port!);
   const connection = client();
   const disconnected = vi.fn();
   connection.on('disconnected', disconnected);

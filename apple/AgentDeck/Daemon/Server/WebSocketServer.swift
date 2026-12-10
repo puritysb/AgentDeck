@@ -281,6 +281,15 @@ actor WebSocketServer {
             nwConn.forceCancel()
             return
         }
+        accept(nwConn, ownerSocket: false)
+    }
+
+    func handleOwnerConnection(_ connection: NWConnection) {
+        guard listener != nil else { connection.forceCancel(); return }
+        accept(connection, ownerSocket: true)
+    }
+
+    private func accept(_ nwConn: NWConnection, ownerSocket: Bool) {
         trackAccepted(nwConn)
         nwConn.start(queue: Self.ioQueue)
 
@@ -299,17 +308,17 @@ actor WebSocketServer {
                     nwConn.cancel()
                     return
                 }
-                Task { await self?.handleAcceptedRequest(nwConn, data: requestData) }
+                Task { await self?.handleAcceptedRequest(nwConn, data: requestData, ownerSocket: ownerSocket) }
             }
         }
     }
 
-    private func handleAcceptedRequest(_ connection: NWConnection, data: Data) async {
+    private func handleAcceptedRequest(_ connection: NWConnection, data: Data, ownerSocket: Bool) async {
         guard acceptedConnections[ObjectIdentifier(connection)] != nil else { return }
         if Self.isWebSocketUpgrade(data) {
-            handleWebSocketUpgrade(connection, requestData: data)
+            await handleWebSocketUpgrade(connection, requestData: data, ownerSocket: ownerSocket)
         } else {
-            await handleHTTPRequest(connection, data: data)
+            await handleHTTPRequest(connection, data: data, ownerSocket: ownerSocket)
         }
     }
 
@@ -366,7 +375,7 @@ actor WebSocketServer {
 
     // MARK: - WebSocket Upgrade
 
-    private func handleWebSocketUpgrade(_ nwConn: NWConnection, requestData: Data) {
+    private func handleWebSocketUpgrade(_ nwConn: NWConnection, requestData: Data, ownerSocket: Bool) async {
         guard let text = String(data: requestData, encoding: .utf8) else {
             nwConn.cancel()
             return
@@ -377,7 +386,7 @@ actor WebSocketServer {
         // Rejecting at the handshake (401) rather than post-upgrade keeps the
         // unauthenticated surface at zero frames.
         let credentialGeneration = AuthManager.shared.credentialGeneration
-        let remoteIP = Self.remoteIPString(nwConn.endpoint)
+        let remoteIP = ownerSocket ? "127.0.0.1" : Self.remoteIPString(nwConn.endpoint)
         let sameMachine = AuthManager.shared.isLocalConnection(remoteIP)
         let parsed = HTTPServer.parseHTTPRequest(requestData, remoteIP: remoteIP)
         if DeviceCredentialRules.reserved(parsed.queryParams["token"] ?? "") ||
@@ -390,17 +399,29 @@ actor WebSocketServer {
         // Its Host and Origin tell it from a local program (LocalTrust).
         let localTrust = sameMachine
             ? LocalTrust.verdict(for: parsed, upgrade: true, port: Int(listeningPort)) : nil
-        if let localTrust, localTrust != .trusted {
-            // It needs the token. It is never a pairing knock: approving a
-            // same-machine address would hand local trust to every page.
-            guard AuthManager.shared.validateToken(parsed.queryParams["token"] ?? "") else {
-                LocalTrust.logRefusal(surface: "WebSocket", verdict: localTrust, headers: parsed.headers)
+        let token = parsed.queryParams["token"] ?? ""
+        let bearer = parsed.headers["authorization"].flatMap { value in
+            value.hasPrefix("Bearer ") ? String(value.dropFirst("Bearer ".count)) : nil
+        }
+        let paired = AuthManager.shared.validateToken(token) || bearer.map(AuthManager.shared.validateToken) == true
+        if sameMachine {
+            let sameAccount: Bool
+            if ownerSocket { sameAccount = true }
+            else if let httpHandler { sameAccount = await httpHandler.verifiedLocalAccount(parsed, on: nwConn) }
+            else { sameAccount = LocalTCPPeer.sameUser(on: nwConn) }
+            guard acceptedConnections[ObjectIdentifier(nwConn)] != nil,
+                  credentialGeneration == AuthManager.shared.credentialGeneration else {
+                nwConn.cancel()
+                return
+            }
+            guard paired || (sameAccount && localTrust == .trusted) else {
+                if let localTrust, localTrust != .trusted {
+                    LocalTrust.logRefusal(surface: "WebSocket", verdict: localTrust, headers: parsed.headers)
+                }
                 Self.refuseUpgrade(nwConn)
                 return
             }
-            DaemonLogger.shared.debug("WS", "Same-machine web page authenticated with the pairing token")
-        } else if !sameMachine {
-            let token = parsed.queryParams["token"] ?? ""
+        } else {
             // A peer the operator approved in the app authenticates by address.
             // That is the same grant a pairing code would have minted, made
             // without asking the device to type anything — which is the only
@@ -413,7 +434,7 @@ actor WebSocketServer {
             // being approved by address.
             let deviceId = parsed.headers[PairingCodeRules.DEVICE_ID_HEADER]
             let approvedPeer = PairingKnockStore.shared.isApproved(ip: remoteIP, deviceId: deviceId, credentialGeneration: credentialGeneration)
-            guard approvedPeer || AuthManager.shared.validateToken(token) else {
+            guard approvedPeer || paired else {
                 // Record before refusing: the refusal is the only moment the
                 // daemon learns this device wants in, and until it was surfaced
                 // a device with no credential retried forever into a log.
@@ -493,7 +514,7 @@ actor WebSocketServer {
 
     // MARK: - HTTP Request Handling
 
-    private func handleHTTPRequest(_ nwConn: NWConnection, data: Data) async {
+    private func handleHTTPRequest(_ nwConn: NWConnection, data: Data, ownerSocket: Bool) async {
         guard let httpHandler else {
             // No HTTP handler — send 503
             let body = Data("{\"error\":\"no http handler\"}".utf8)
@@ -504,8 +525,9 @@ actor WebSocketServer {
 
         // Bare IP (not endpoint.debugDescription) so the access policy's
         // isLocalConnection check sees a comparable address string.
-        let request = HTTPServer.parseHTTPRequest(data, remoteIP: Self.remoteIPString(nwConn.endpoint))
-        _ = await httpHandler.handle(request, on: nwConn)
+        let remoteIP = ownerSocket ? "127.0.0.1" : Self.remoteIPString(nwConn.endpoint)
+        let request = HTTPServer.parseHTTPRequest(data, remoteIP: remoteIP)
+        _ = await httpHandler.handle(request, on: nwConn, ownerSocket: ownerSocket)
     }
 
     // MARK: - WebSocket Message Handling

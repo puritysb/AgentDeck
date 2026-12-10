@@ -12,7 +12,9 @@
  */
 
 import WebSocket from 'ws';
+import { connect } from 'node:net';
 import { sessionWeight } from '@agentdeck/shared';
+import { swiftOwnerSocketPath } from '@agentdeck/shared/mac-owner-socket';
 import { debug } from './logger.js';
 import { isLoopbackHost, formatHostForUrl, type DaemonTarget } from './session-registry.js';
 // Canonical relayed-event set — shared with the daemon side so the two ends of
@@ -254,15 +256,16 @@ export class DaemonWsClient {
     }
 
     const { host, port, token } = this.target;
-    // Loopback needs no token (daemon treats same-machine as authenticated);
-    // a remote daemon requires its advertised pairing token on the query string.
-    const url = isLoopbackHost(host)
-      ? `ws://127.0.0.1:${port}`
-      : `ws://${formatHostForUrl(host)}:${port}${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+    const local = isLoopbackHost(host);
+    const socketPath = local ? swiftOwnerSocketPath(port) : undefined;
+    const url = `ws://${local ? '127.0.0.1' : formatHostForUrl(host)}:${port}${token ? `?token=${encodeURIComponent(token)}` : ''}`;
     // Never log the URL itself — it can carry the daemon's pairing token.
     debug(TAG, `Connecting to daemon at ws://${formatHostForUrl(host)}:${port} (token: ${token ? 'yes' : 'no'})`);
 
-    this.ws = new WebSocket(url, { handshakeTimeout: this.handshakeTimeout });
+    this.ws = new WebSocket(url, {
+      handshakeTimeout: this.handshakeTimeout,
+      ...(socketPath ? { createConnection: () => connect(socketPath) } : {}),
+    });
 
     this.ws.on('open', () => {
       debug(TAG, `Connected to daemon ${host}:${port}`);

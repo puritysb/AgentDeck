@@ -732,6 +732,7 @@
         "shared/src/__tests__/ci-wait-sync.test.ts",
         "shared/src/__tests__/daemon-relay-sync.test.ts",
         "bridge/src/__tests__/daemon-relay-native.test.ts",
+        "plugin-ulanzi/src/__tests__/daemon-transport.test.ts",
         "bridge/src/__tests__/device-credential-native.test.ts",
         "bridge/src/__tests__/device-tls-server.test.ts",
         "bridge/src/__tests__/apme-retention-parity.test.ts",

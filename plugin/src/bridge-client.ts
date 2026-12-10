@@ -1,5 +1,7 @@
 import WebSocket from 'ws';
 import { EventEmitter } from 'events';
+import { connect } from 'node:net';
+import { swiftOwnerSocketPath } from '@agentdeck/shared/mac-owner-socket';
 import {
   BridgeEvent,
   PluginCommand,
@@ -177,8 +179,10 @@ export class BridgeClient extends EventEmitter implements AgentLink {
       // address guaranteed to match the daemon's bind regardless of the host
       // runtime's IPv6-fallback behavior.
       dlog('Bridge', `attemptConnect ws://127.0.0.1:${this._port} (gen=${gen})`);
+      const socketPath = swiftOwnerSocketPath(this._port);
       this.ws = new WebSocket(`ws://127.0.0.1:${this._port}`, {
         handshakeTimeout: this.handshakeTimeoutMs,
+        ...(socketPath ? { createConnection: () => connect(socketPath) } : {}),
       });
 
       this.ws.on('open', () => {
