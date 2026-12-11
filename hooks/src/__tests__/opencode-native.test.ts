@@ -79,6 +79,7 @@ describe('native OpenCode observer', () => {
       stop({ ok: true });
       await disposal;
       expect(disposed).toBe(true);
+      expect(posts.some(url => url.includes('/opencode/commands'))).toBe(false);
       const count = posts.length;
       await plugin.event({ event: { type: 'session.idle', properties: { sessionID: 'late' } } });
       expect(posts).toHaveLength(count);
@@ -166,14 +167,15 @@ describe('native OpenCode observer', () => {
       for (const port of [49150, 49151]) {
         writeFileSync(join(dir, OPENCODE_NATIVE_SETUP.receiverFilename), JSON.stringify({ port }));
         await plugin.event({ event: { type: 'session.idle', properties: { sessionID: 'ses_native' } } });
-        await flush();
-        expect(calls.some(c => c.url === `http://127.0.0.1:${port}/hooks/opencode_stop` && c.body?.observer_only === true)).toBe(true);
+        await vi.waitFor(() => {
+          expect(calls.some(c => c.url === `http://127.0.0.1:${port}/hooks/opencode_stop` && c.body?.observer_only === true)).toBe(true);
+        });
       }
       expect(calls.some(c => c.url.includes('/opencode/commands'))).toBe(false);
       const before = calls.length;
       writeFileSync(join(dir, OPENCODE_NATIVE_SETUP.receiverFilename), '{"port":false}');
       await plugin.event({ event: { type: 'session.idle', properties: { sessionID: 'ses_native' } } });
-      await flush();
+      await plugin.dispose();
       expect(calls).toHaveLength(before);
     } finally {
       vi.unstubAllGlobals(); rmSync(dir, { recursive: true, force: true });
