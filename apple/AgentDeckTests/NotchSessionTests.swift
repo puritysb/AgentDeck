@@ -326,6 +326,59 @@ final class NotchSessionTests: XCTestCase {
         XCTAssertNil(disconnected)
     }
 
+    func testQuietNoticeRequiresContinuousObservationAndClearsWhenWorkResumes() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let row = SessionInfo(id: "observed:codex:t", port: 0, projectName: "ViewDisk",
+                              agentType: "codex-cli", state: "processing")
+        let turns = notchTurns([("codex:t", .chatStart, "go", 0, nil)], start)
+        var notices = NotchProgressNotices()
+        func observe(_ row: SessionInfo, at elapsed: TimeInterval,
+                     turns: [String: NotchTurnEvidence]) -> Set<String> {
+            let now = start + elapsed
+            return notices.observe(snapshot: .init(endpoint: "localhost:9120", sessions: [row], receivedAt: now),
+                                   turns: turns, at: now)
+        }
+        let threshold = Int(NotchProgressNotices.quietInterval)
+        for seconds in stride(from: 0, to: threshold, by: 10) {
+            XCTAssertEqual(observe(row, at: Double(seconds), turns: turns), [])
+        }
+        XCTAssertEqual(observe(row, at: Double(threshold), turns: turns), ["t"])
+        XCTAssertEqual(observe(row, at: Double(threshold + 1), turns: turns), ["t"],
+                       "repeated snapshots show one notice for the open turn")
+
+        let progress = notchTurns([("codex:t", .chatStart, "go", 0, nil),
+                                   ("codex:t", .toolExec, "read", Double(threshold + 2), nil)], start)
+        XCTAssertEqual(observe(row, at: Double(threshold + 2), turns: progress), [])
+        XCTAssertEqual(notices.observe(snapshot: nil, turns: progress, at: start + Double(threshold + 3)), [])
+        XCTAssertEqual(observe(row, at: Double(2 * threshold), turns: progress), [],
+                       "an observation gap cannot count toward a notice")
+    }
+
+    func testQuietNoticeExcludesKnownWaitsAndLongWork() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let turns = notchTurns([("codex:t", .chatStart, "go", 0, nil)], start)
+        let row = SessionInfo(id: "observed:codex:t", port: 0, projectName: "ViewDisk",
+                              agentType: "codex-cli", state: "processing")
+        var human = row
+        human.state = "awaiting_permission"
+        var ci = row
+        ci.waitingOn = CiWaitStatus(kind: "ci", provider: "github", phase: "running", agentWaiting: true,
+                                    evidence: "fixture", openedAt: 1_800_000_000_000)
+        var build = row
+        build.currentTool = "Build"
+        var background = row
+        background.backgroundTaskCount = 1
+        let threshold = Int(NotchProgressNotices.quietInterval)
+        for suppressed in [human, ci, build, background] {
+            var notices = NotchProgressNotices()
+            for seconds in stride(from: 0, through: threshold, by: 10) {
+                let now = start + Double(seconds)
+                let snapshot = AttentionSessionSnapshot(endpoint: "localhost:9120", sessions: [suppressed], receivedAt: now)
+                XCTAssertEqual(notices.observe(snapshot: snapshot, turns: turns, at: now), [])
+            }
+        }
+    }
+
     func testRosterPutsWhatNeedsHandlingFirstAndFoldsOldIdleRows() throws {
         let now = Date()
         func row(_ id: String, _ state: String, hoursAgo: Double? = nil) -> SessionInfo {

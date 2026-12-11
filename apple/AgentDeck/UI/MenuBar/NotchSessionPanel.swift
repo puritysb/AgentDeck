@@ -47,6 +47,8 @@ final class NotchSessionPanel: NSObject, ObservableObject {
     private var stateSubscription: AnyCancellable?
     private var lifecycle: Set<AnyCancellable> = []
     private var tracker = NotchAlertTracker()
+    private var progressNotices = NotchProgressNotices()
+    private var suspended = false
     private var turnsVersion: Int?
     private var pending: Task<Void, Never>?
     private var controlTower: NSPopover?
@@ -76,6 +78,24 @@ final class NotchSessionPanel: NSObject, ObservableObject {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.refreshPlacement() }
             .store(in: &lifecycle)
+        preferences.$showIslandProgressNotices
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.resetProgressNotices() }
+            .store(in: &lifecycle)
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.publisher(for: NSWorkspace.willSleepNotification)
+            .merge(with: workspace.publisher(for: NSWorkspace.didWakeNotification))
+            .receive(on: RunLoop.main)
+            .sink { [weak self] notification in
+                self?.suspended = notification.name == NSWorkspace.willSleepNotification
+                self?.resetProgressNotices()
+            }
+            .store(in: &lifecycle)
+    }
+
+    private func resetProgressNotices() {
+        progressNotices = NotchProgressNotices()
+        if !attention.noProgress.isEmpty { attention.noProgress = [] }
     }
 
     private func refreshPlacement() {
@@ -157,6 +177,7 @@ final class NotchSessionPanel: NSObject, ObservableObject {
         pending?.cancel()
         stateSubscription = nil
         tracker = NotchAlertTracker()
+        resetProgressNotices()
         turnsVersion = nil
         attention = NotchAttention()
         showingOlder = false
@@ -333,6 +354,11 @@ final class NotchSessionPanel: NSObject, ObservableObject {
         let alert = tracker.observe(roster(), turns: next.turns, at: now)
         next.unseen = tracker.unseen
         next.lastActive = tracker.lastActive
+        if !suspended, preferences?.showIslandProgressNotices == true {
+            next.noProgress = progressNotices.observe(snapshot: stateHolder.attentionSessionSnapshot, turns: next.turns, at: now)
+        } else {
+            next.noProgress = []
+        }
         if next != attention { attention = next }
         let current = roster()
         let metrics = NotchContentMetrics(roster: current, quota: NotchQuotaSummary(state: stateHolder.state),

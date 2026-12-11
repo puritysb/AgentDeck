@@ -975,7 +975,7 @@ private struct NotchSessionRow: View {
                                 .accessibilityLabel("\(progress.source) · \(progress.age)")
                         }
                     }
-                    Text(subtitle(state))
+                    Text(roster.reportsNoProgress(session) ? "No progress signal" : subtitle(state))
                         .font(.system(size: 10.5))
                         .foregroundStyle(state?.isAwaiting == true ? Island.text.opacity(0.85) : Island.subtext)
                         .lineLimit(1)

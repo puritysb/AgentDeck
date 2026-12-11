@@ -28,6 +28,9 @@ private struct SessionIslandSettings: View {
                 }
                 .accessibilityIdentifier("session-island-display")
             }
+            if preferences.islandMode != .off {
+                Toggle("Show when no progress is reported", isOn: $preferences.showIslandProgressNotices)
+            }
             Text(detail)
                 .font(.caption)
                 .foregroundStyle(.secondary)

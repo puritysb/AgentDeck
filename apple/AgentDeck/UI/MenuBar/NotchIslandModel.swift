@@ -126,6 +126,49 @@ struct NotchAttention: Equatable {
     /// When this app last saw each session at work.
     var lastActive: [String: Date] = [:]
     var turns: [String: NotchTurnEvidence] = [:]
+    var noProgress: Set<String> = []
+}
+
+/// Only continuous observation counts toward a quiet-turn notice. Fresh
+/// snapshots after a gap or wake establish a new baseline.
+struct NotchProgressNotices {
+    static let quietInterval: TimeInterval = 15 * 60
+
+    private var lastSnapshot: Date?
+    private var endpoint: String?
+    private var eligibleSince: [String: Date] = [:]
+
+    mutating func observe(snapshot: AttentionSessionSnapshot?, turns: [String: NotchTurnEvidence],
+                          at now: Date) -> Set<String> {
+        guard let snapshot, snapshot.isFresh(at: now) else {
+            self = Self()
+            return []
+        }
+        if endpoint != snapshot.endpoint || lastSnapshot.map({
+            snapshot.receivedAt < $0 || snapshot.receivedAt.timeIntervalSince($0) >= AttentionSessionSnapshot.maximumAge
+        }) == true {
+            eligibleSince.removeAll()
+        }
+        lastSnapshot = snapshot.receivedAt
+        endpoint = snapshot.endpoint
+
+        var eligible: [String: Date] = [:]
+        var notices: Set<String> = []
+        for row in snapshot.sessions where row.alive && NotchSessionRoster.state(row)?.isActive == true {
+            guard row.waitingOn?.agentWaiting != true, row.currentTool?.isEmpty != false,
+                  (row.backgroundTaskCount ?? 0) == 0, (row.subagents?.active ?? 0) == 0 else { continue }
+            let id = NotchIdentity.session(row.id)
+            guard let evidence = turns[id], let opened = evidence.openedAt, opened > (evidence.closedAt ?? 0),
+                  let activity = evidence.lastActivityAt else { continue }
+            let lastObserved = Date(timeIntervalSince1970: max(opened, activity) / 1000)
+            guard lastObserved <= now else { continue }
+            let baseline = max(eligibleSince[id] ?? now, lastObserved)
+            eligible[id] = baseline
+            if now.timeIntervalSince(baseline) >= Self.quietInterval { notices.insert(id) }
+        }
+        eligibleSince = eligible
+        return notices
+    }
 }
 
 /// What to handle now, then what to pick up again: waiting sessions, finished
@@ -198,6 +241,8 @@ struct NotchSessionRoster {
     }
 
     func isFinished(_ row: SessionInfo) -> Bool { Self.rank(row, attention) == .finished }
+
+    func reportsNoProgress(_ row: SessionInfo) -> Bool { attention.noProgress.contains(NotchIdentity.session(row.id)) }
 
     private func turn(_ row: SessionInfo) -> NotchTurnEvidence? { attention.turns[NotchIdentity.session(row.id)] }
 
