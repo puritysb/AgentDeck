@@ -83,6 +83,33 @@ struct NotchQuotaProvider: Equatable, Identifiable {
         let live = windows.filter { !$0.dimmed }
         return (live.isEmpty ? windows : live).max { $0.usedPercent < $1.usedPercent }
     }
+
+    /// The window a one-line summary shows. z.ai's monthly MCP allowance
+    /// counts tool calls, not coding pace, so z.ai speaks with its 5h window
+    /// (then any other timed window) and with MCP only when nothing else exists.
+    var summaryWindow: NotchQuotaWindow? {
+        summaryCandidates.isEmpty ? binding : NotchQuotaProvider(
+            agentType: agentType, title: title, windows: summaryCandidates).binding
+    }
+
+    /// The windows a one-line summary may choose from.
+    var summaryCandidates: [NotchQuotaWindow] {
+        guard agentType == "zai" else { return windows }
+        if let fiveHour = windows.first(where: { $0.label == "5h" }) { return [fiveHour] }
+        let timed = windows.filter { $0.label != Self.mcpLabel }
+        return timed.isEmpty ? windows : timed
+    }
+
+    static let mcpLabel = "MCP"
+
+    /// The quota provider a session's agent spends against.
+    static func providerID(forAgentType agentType: String?) -> String? {
+        guard let agentType = agentType?.lowercased(), !agentType.isEmpty else { return nil }
+        if agentType.hasPrefix("claude") { return "claude-code" }
+        if agentType.hasPrefix("codex") { return "codex-cli" }
+        if agentType == "zai" { return "zai" }
+        return nil
+    }
 }
 
 struct NotchQuotaSummary: Equatable {
@@ -129,7 +156,7 @@ struct NotchQuotaSummary: Equatable {
                 let note = CodexUsageFreshness.footnote(stale: window.stale == true, capturedAt: zai.capturedAt, now: now)
                 windows.append(NotchQuotaWindow(
                     provider: "zai",
-                    label: window.quantity == "mcp" ? "MCP" : TopologyRail.windowLabel(window.windowMinutes),
+                    label: window.quantity == "mcp" ? NotchQuotaProvider.mcpLabel : TopologyRail.windowLabel(window.windowMinutes),
                     usedPercent: percent, resetsAt: window.resetsAt,
                     dimmed: window.stale == true || note?.isEmpty == false, note: note))
             }
@@ -143,20 +170,24 @@ struct NotchQuotaSummary: Equatable {
     var isEmpty: Bool { providers.isEmpty }
 
     /// The providers the menu-bar wing has room for, in their canonical order
-    /// (Claude above Codex). With more than `limit`, the least used drop out.
-    func wingProviders(limit: Int = 2) -> [NotchQuotaProvider] {
+    /// (Claude above Codex). With more than `limit`, providers whose agent has
+    /// a session in the roster stay first, then the most used; the rest drop out.
+    func wingProviders(limit: Int = 2, activeAgentTypes: [String?] = []) -> [NotchQuotaProvider] {
         guard providers.count > limit else { return providers }
-        let kept = Set(providers.sorted {
-            ($0.binding?.usedPercent ?? -1) > ($1.binding?.usedPercent ?? -1)
+        let active = Set(activeAgentTypes.compactMap(NotchQuotaProvider.providerID(forAgentType:)))
+        let kept = Set(providers.sorted { left, right in
+            let leftActive = active.contains(left.id), rightActive = active.contains(right.id)
+            if leftActive != rightActive { return leftActive }
+            return (left.summaryWindow?.usedPercent ?? -1) > (right.summaryWindow?.usedPercent ?? -1)
         }.prefix(limit).map(\.id))
         return providers.filter { kept.contains($0.id) }
     }
 
     /// The window that binds first: the highest current reading. A dimmed
     /// window only speaks when nothing current exists, so an old 94% cannot
-    /// outshout a live 40%.
+    /// outshout a live 40%. z.ai's MCP allowance yields to its 5h window.
     var headline: NotchQuotaWindow? {
-        let all = providers.flatMap(\.windows)
+        let all = providers.flatMap(\.summaryCandidates)
         let live = all.filter { !$0.dimmed }
         return (live.isEmpty ? all : live).max { $0.usedPercent < $1.usedPercent }
     }
