@@ -1,10 +1,11 @@
+import { SESSION_PRESENCE_POLICY } from '@agentdeck/shared';
 import type { ObservedSession } from './passive-observer.js';
 
 /** Hermes observer v1: a conversation survives turns, not explicit finalize.
  * No process guessing, gateway singleton, transcript scraping, or steering.
  * The one process fact used is the pid the observer reports for itself: a
  * conversation cannot outlive the Hermes process that hosts it. */
-export const HERMES_SILENCE_TTL_MS = 30 * 60_000;
+export const HERMES_SILENCE_TTL_MS = SESSION_PRESENCE_POLICY.silentMs;
 const MAX_SESSIONS = 128;
 const MAX_PENDING_INPUTS = 32;
 const MAX_SETTLED_INPUTS = 256;

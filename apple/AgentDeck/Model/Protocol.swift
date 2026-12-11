@@ -636,6 +636,8 @@ struct SessionInfo: Codable, Sendable, Identifiable {
     /// emission rule as `subagents`: zeros once observed, absent only when the
     /// session has never had a relation.
     var coordination: CoordinationSummary?
+    /// The process that hosts the session, when the daemon knows it.
+    var pid: Int?
 }
 
 /// Live child-agent census for one session. See `SessionInfo.subagents`.

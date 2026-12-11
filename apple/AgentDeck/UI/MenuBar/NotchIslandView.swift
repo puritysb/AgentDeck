@@ -19,6 +19,7 @@ private enum Island {
     static let working = DesignTokens.Session.working
     static let awaiting = DesignTokens.Session.awaiting
     static let idle = DesignTokens.Session.idle
+    static let done = DesignTokens.UI.ok
 
     static func color(_ state: AgentConnectionState?) -> Color {
         guard let state else { return DesignTokens.Session.offline }
@@ -92,7 +93,8 @@ struct NotchIslandView: View {
                     mode: controller.mode,
                     content: controller.content,
                     hovering: controller.hovering,
-                    roster: NotchSessionRoster(snapshot: stateHolder.attentionSessionSnapshot, at: time.date),
+                    roster: NotchSessionRoster(snapshot: stateHolder.attentionSessionSnapshot,
+                                               attention: controller.attention, at: time.date),
                     quota: NotchQuotaSummary(state: stateHolder.state, now: time.date),
                     stateHolder: stateHolder,
                     daemonService: daemonService,
@@ -193,7 +195,7 @@ struct NotchIsland: View {
     private var summaryText: String {
         var parts: [String] = []
         if let roster {
-            parts.append("\(roster.working) working, \(roster.waiting) waiting")
+            parts.append("\(roster.waiting) waiting, \(roster.finished) finished, \(roster.working) working")
         } else {
             parts.append("Sessions unavailable")
         }
@@ -253,6 +255,7 @@ struct NotchIsland: View {
     }
 
     private func open(_ reference: AttentionSessionReference) {
+        controller.markSeen(reference)
         Task { @MainActor in
             await NotchSessionDestination.navigate(
                 reference, stateHolder: stateHolder, daemonService: daemonService, dismiss: controller.dismiss)
@@ -284,6 +287,7 @@ private struct NotchLeftWing: View {
                     // A compact wing has room for three dots; past that, the count
                     // of the most urgent group says more than a clipped row.
                     let (value, color) = roster.waiting > 0 ? (roster.waiting, Island.awaiting)
+                        : roster.finished > 0 ? (roster.finished, Island.done)
                         : roster.working > 0 ? (roster.working, Island.working) : (roster.rows.count, Island.subtext)
                     Text("\(value)")
                         .font(.system(size: 12, weight: .bold, design: .rounded))
@@ -294,7 +298,8 @@ private struct NotchLeftWing: View {
                 if showHeadline {
                     Text(headline(roster))
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(roster.waiting > 0 ? Island.awaiting : Island.subtext)
+                        .foregroundStyle(roster.waiting > 0 ? Island.awaiting
+                            : roster.finished > 0 ? Island.done : Island.subtext)
                         .lineLimit(1)
                         .layoutPriority(1)
                         .transition(.opacity.combined(with: .move(edge: .leading)))
@@ -315,6 +320,7 @@ private struct NotchLeftWing: View {
 
     private func headline(_ roster: NotchSessionRoster) -> String {
         if roster.waiting > 0 { return roster.waiting == 1 ? "Needs you" : "\(roster.waiting) need you" }
+        if roster.finished > 0 { return "\(roster.finished) done" }
         if roster.working > 0 { return "\(roster.working) working" }
         return roster.rows.count == 1 ? "Idle" : "\(roster.rows.count) idle"
     }
@@ -505,7 +511,7 @@ private struct NotchSessionDots: View {
         let shown = roster.rows.prefix(limit)
         HStack(spacing: 3.5) {
             ForEach(Array(shown), id: \.id) { row in
-                dot(NotchSessionRoster.state(row))
+                dot(NotchSessionRoster.state(row), finished: roster.isFinished(row))
                     .transition(.scale.combined(with: .opacity))
             }
             if roster.rows.count > limit {
@@ -519,8 +525,8 @@ private struct NotchSessionDots: View {
     }
 
     @ViewBuilder
-    private func dot(_ state: AgentConnectionState?) -> some View {
-        let color = Island.color(state)
+    private func dot(_ state: AgentConnectionState?, finished: Bool) -> some View {
+        let color = finished ? Island.done : Island.color(state)
         if state?.isAwaiting == true, !reduceMotion {
             TimelineView(.animation(minimumInterval: 1 / 30)) { context in
                 let phase = context.date.timeIntervalSinceReferenceDate
@@ -569,12 +575,12 @@ private struct NotchPeekRow: View {
             if let roster, let lead = roster.lead {
                 let state = NotchSessionRoster.state(lead)
                 HStack(spacing: 6) {
-                    Text(NotchSessionRoster.title(lead))
+                    Text(roster.distinctTitle(lead))
                         .font(.system(size: 12, weight: .semibold))
                         .lineLimit(1)
-                    Text(state?.sessionWords.label ?? "Offline")
+                    Text(roster.isFinished(lead) ? "Done" : state?.sessionWords.label ?? "Offline")
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Island.color(state))
+                        .foregroundStyle(roster.isFinished(lead) ? Island.done : Island.color(state))
                         .lineLimit(1)
                         .fixedSize()
                 }
@@ -698,6 +704,7 @@ private struct NotchExpandedBody: View {
     private func counts(_ roster: NotchSessionRoster) -> some View {
         HStack(spacing: 8) {
             if roster.waiting > 0 { count(roster.waiting, "waiting", Island.awaiting) }
+            if roster.finished > 0 { count(roster.finished, "done", Island.done) }
             if roster.working > 0 { count(roster.working, "working", Island.working) }
             if roster.idle > 0 { count(roster.idle, "idle", Island.idle) }
         }
@@ -717,18 +724,24 @@ private struct NotchExpandedBody: View {
         if let roster, !roster.rows.isEmpty {
             ScrollView {
                 LazyVStack(spacing: NotchContentMetrics.rowSpacing) {
-                    ForEach(Array(roster.rows.enumerated()), id: \.element.id) { index, session in
+                    ForEach(Array(roster.visibleRows(showingOlder: controller.showingOlder).enumerated()),
+                            id: \.element.id) { index, session in
                         let reference = AttentionSessionReference(endpoint: roster.endpoint, sessionID: session.id)
-                        NotchSessionRow(session: session, reference: reference, daemonService: daemonService,
-                                        busy: pending == reference) {
+                        NotchSessionRow(session: session, roster: roster, reference: reference,
+                                        daemonService: daemonService, busy: pending == reference) {
                             navigate(to: reference)
                         } viewDashboard: {
                             navigate(to: reference, dashboardOnly: true)
+                        } markSeen: {
+                            controller.markSeen(reference)
                         }
                         .disabled(pending != nil)
                         .transition(.opacity.combined(with: .offset(y: 8)))
                         .animation(.spring(response: 0.4, dampingFraction: 0.85).delay(0.03 * Double(min(index, 6))),
                                    value: roster.rows.count)
+                    }
+                    if roster.olderCount > 0 {
+                        olderLine(roster.olderCount)
                     }
                 }
             }
@@ -746,7 +759,24 @@ private struct NotchExpandedBody: View {
         }
     }
 
+    private func olderLine(_ count: Int) -> some View {
+        Button(action: controller.toggleOlder) {
+            HStack(spacing: 4) {
+                Text(controller.showingOlder ? "Hide older idle sessions" : "\(count) older idle sessions")
+                Image(systemName: controller.showingOlder ? "chevron.up" : "chevron.down")
+                    .font(.system(size: 8, weight: .bold))
+            }
+            .font(.system(size: 10.5, weight: .medium))
+            .foregroundStyle(Island.subtext)
+            .frame(maxWidth: .infinity)
+            .frame(height: NotchContentMetrics.olderLineHeight)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     private func navigate(to reference: AttentionSessionReference, dashboardOnly: Bool = false) {
+        controller.markSeen(reference)
         pending = reference
         navigation = Task { @MainActor in
             defer { pending = nil }
@@ -824,33 +854,45 @@ private struct NotchQuotaCard: View {
 
 private struct NotchSessionRow: View {
     let session: SessionInfo
+    let roster: NotchSessionRoster
     let reference: AttentionSessionReference
     @ObservedObject var daemonService: DaemonService
     let busy: Bool
     let open: () -> Void
     let viewDashboard: () -> Void
+    let markSeen: () -> Void
     @State private var actionTitle = "Open"
     @State private var hovered = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let state = NotchSessionRoster.state(session)
+        let finished = roster.isFinished(session)
+        let chip = finished ? Island.done : Island.color(state)
         Button(action: open) {
             HStack(spacing: 10) {
                 NotchAgentBadge(agentType: session.agentType, state: state, size: 26, reduceMotion: reduceMotion)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        Text(NotchSessionRoster.title(session))
+                        Text(roster.distinctTitle(session))
                             .font(.system(size: 12.5, weight: .semibold))
                             .lineLimit(1)
-                        Text(state?.sessionWords.short ?? "OFFLINE")
+                        Text(finished ? "DONE" : state?.sessionWords.short ?? "OFFLINE")
                             .font(.system(size: 8.5, weight: .bold))
                             .kerning(0.4)
-                            .foregroundStyle(Island.color(state))
+                            .foregroundStyle(chip)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1.5)
-                            .background(Capsule().fill(Island.color(state).opacity(0.15)))
+                            .background(Capsule().fill(chip.opacity(0.15)))
                             .fixedSize()
+                        if let age = roster.age(session) {
+                            Text(age)
+                                .font(.system(size: 10))
+                                .monospacedDigit()
+                                .foregroundStyle(Island.faint)
+                                .fixedSize()
+                                .accessibilityLabel("Last active \(age)")
+                        }
                     }
                     Text(subtitle(state))
                         .font(.system(size: 10.5))
@@ -884,7 +926,10 @@ private struct NotchSessionRow: View {
         }
         .buttonStyle(.plain)
         .onHover { inside in withAnimation(.easeOut(duration: 0.12)) { hovered = inside } }
-        .contextMenu { Button("View in Dashboard", action: viewDashboard) }
+        .contextMenu {
+            Button("View in Dashboard", action: viewDashboard)
+            if finished { Button("Mark as Read", action: markSeen) }
+        }
         .accessibilityHint(actionTitle)
         .task(id: RowLookup(reference: reference, generation: daemonService.islandReceiverGeneration)) {
             actionTitle = "Open"
@@ -900,6 +945,10 @@ private struct NotchSessionRow: View {
 
     private func subtitle(_ state: AgentConnectionState?) -> String {
         if state?.isAwaiting == true, let question = session.question, !question.isEmpty { return question }
+        if let request = roster.request(session) {
+            guard state?.isActive == true, let tool = session.currentTool, !tool.isEmpty else { return request }
+            return "\(tool) · \(request)"
+        }
         var parts = [displayAgentLabel(session.agentType)]
         if let model = session.modelName, !model.isEmpty { parts.append(displayShortModelName(model, maxLength: 18)) }
         if state?.isActive == true, let tool = session.currentTool, !tool.isEmpty { parts.append(tool) }

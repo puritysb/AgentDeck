@@ -228,3 +228,23 @@ it('keeps observer-only structured choices read-only even if the SDK supports re
     options: [{ index: 0, label: 'Local' }, { index: 1, label: 'Remote' }] });
   expect(hooks.answerQuestion(SID, 0, 'Target?', () => true)).toBe(false);
 });
+
+describe('how long a quiet session stays listed', () => {
+  const MINUTE = 60_000;
+
+  it('keeps an unanswered wait for hours, and drops plain silence after 30 minutes', () => {
+    const hooks = new HookOpenCodeSessions();
+    hooks.note('opencode_permission_asked', { sessionId: SID, permissionId: 'p', title: 'Run?' }, 0);
+    hooks.note('opencode_session_start', { sessionId: 'ses_quiet' }, 0);
+    expect(hooks.applyTo([], 31 * MINUTE).map((s) => s.id)).toEqual([`observed:opencode:${SID}`]);
+    expect(hooks.applyTo([], 361 * MINUTE)).toEqual([]);
+  });
+
+  it('keeps the latest session of a running terminal, but nothing for a shared server', () => {
+    const hooks = new HookOpenCodeSessions(() => true);
+    hooks.note('opencode_session_start', { sessionId: 'ses_old', cwd: CWD, pid: 42 }, 0);
+    hooks.note('opencode_session_start', { sessionId: 'ses_new', cwd: CWD, pid: 42 }, 1);
+    hooks.note('opencode_session_start', { sessionId: 'ses_served', cwd: CWD, pid: 43 }, 1);
+    expect(hooks.applyTo([pidRow(42, CWD)], 31 * MINUTE).map((s) => s.id)).toEqual(['observed:opencode:ses_new']);
+  });
+});

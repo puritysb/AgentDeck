@@ -109,6 +109,78 @@ struct DaemonSessionEntry: Codable, Sendable, Identifiable {
     var askGroupCount: Int?
 }
 
+/// Observed sessions and the processes that host them, kept on disk so the
+/// next daemon in this app starts with them. Written by the in-process daemon,
+/// and by the app while a CLI daemon serves it. Names and times only.
+enum ObservedSessionCarryover {
+    struct Row: Codable, Equatable, Sendable {
+        let id: String
+        let agentType: String?
+        let projectName: String
+        let startedAt: String?
+        let pid: Int
+        /// Tells this process from a later one given the same number.
+        let processStartedAt: Double
+
+        /// nil when the process cannot be read.
+        init?(id: String, agentType: String?, projectName: String, startedAt: String?, pid: Int) {
+            guard let process = ProcessEnumerator.localProcess(pid: pid) else { return nil }
+            self.id = id
+            self.agentType = agentType
+            self.projectName = projectName
+            self.startedAt = startedAt
+            self.pid = pid
+            processStartedAt = process.identity.startedAt.timeIntervalSince1970
+        }
+
+        /// A row another daemon listed, under this daemon's id for it.
+        init?(listed row: SessionInfo) {
+            guard row.alive, row.controlMode == "observed", let pid = row.pid,
+                  let id = Self.localID(row) else { return nil }
+            self.init(id: id, agentType: row.agentType, projectName: row.projectName ?? "",
+                      startedAt: row.startedAt, pid: pid)
+        }
+
+        static func localID(_ row: SessionInfo) -> String? {
+            let raw = ObservedAgentRules.rawSessionId(row.id)
+            switch row.agentType {
+            case "claude-code": return raw
+            case "codex-cli": return "codex:" + raw
+            // A row known only by its process has no session id to carry.
+            case "opencode" where raw.hasPrefix("ses_"): return "opencode:" + raw
+            default: return nil
+            }
+        }
+
+        var processIsRunning: Bool {
+            ProcessEnumerator.localProcess(pid: pid)?.identity.startedAt.timeIntervalSince1970 == processStartedAt
+        }
+    }
+
+    private static let queue = DispatchQueue(label: "dev.agentdeck.observed-sessions", qos: .userInitiated)
+    nonisolated(unsafe) private static var lastSaved: [Row]?
+    private static let limit = 256
+
+    static func save(_ rows: [Row], to file: URL? = nil) {
+        let sorted = Array(rows.sorted { $0.id < $1.id }.prefix(limit))
+        let destination = file ?? AgentDeckPaths.baseDirectory.appendingPathComponent("observed-sessions.json")
+        queue.async {
+            guard lastSaved != sorted || !FileManager.default.fileExists(atPath: destination.path),
+                  let data = try? JSONEncoder().encode(sorted) else { return }
+            if (try? data.write(to: destination, options: .atomic)) != nil { lastSaved = sorted }
+        }
+    }
+
+    static func load(from file: URL? = nil) -> [Row] {
+        let source = file ?? AgentDeckPaths.baseDirectory.appendingPathComponent("observed-sessions.json")
+        return queue.sync {
+            guard let data = try? Data(contentsOf: source),
+                  let rows = try? JSONDecoder().decode([Row].self, from: data) else { return [] }
+            return rows.filter(\.processIsRunning)
+        }
+    }
+}
+
 final class SessionRegistry: Sendable {
     static let shared = SessionRegistry()
     static let defaultPort = 9120
