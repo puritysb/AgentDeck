@@ -1402,11 +1402,8 @@ export function enrichGatewayTimelineEntry<T extends { agentType?: string; proje
  * same way, and the caller's open-turn guard collapses a stop +
  * turn_complete pair into a single completion row.
  *
- * `antigravity_*` is accepted for forward-compatibility: Antigravity has
- * no hook installer yet (the IDE exposes no lifecycle hook config; its
- * sessions surface via PassiveSessionObserver transcript polling), but
- * anything that starts POSTing these names gets full turn parity with no
- * daemon change.
+ * `antigravity_*` is accepted for forward-compatibility. AgentDeck observes
+ * Antigravity through PassiveSessionObserver and has no hook installer for it.
  */
 export function classifyObservedHookEvent(
   eventName: string,
@@ -5834,16 +5831,19 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
   const coordinationTick = () => {
     // A lost background finish must not hold a creature working forever.
     if (backgroundWork.reap(Date.now()).length > 0) core.maybeBroadcastSessionsList();
-    // Antigravity has no hooks: its background commands come from the
-    // transcript the passive scan already read, into the same trackers.
+    // Antigravity background commands come from the transcript. Only sessions
+    // the observer still lists may reassert them.
+    const passiveSessions = passiveSessionObserver.collect([]);
+    const antigravityIds = new Set(passiveSessions.filter(row => row.agentType === 'antigravity').map(row => rawSessionId(row.id)));
+    const visibleTasks = new Map([...antigravityBackgroundTasks].filter(([id]) => antigravityIds.has(id)));
     const agNow = Date.now();
-    const ag = antigravityBackground.sync(antigravityBackgroundTasks, backgroundWork, ciWaits, agNow);
+    const ag = antigravityBackground.sync(visibleTasks, backgroundWork, ciWaits, agNow);
     for (const id of ag.unconfirmed) {
       core.bridgeTimeline.addEntry({ ts: agNow, type: 'scheduled', raw: 'CI watcher ended · result unconfirmed', sessionId: id, summaryKind: 'none' });
     }
     if (ag.changed) core.broadcastSessionsList().catch(() => {});
     pollCiWaits();
-    const peers = coordination.mergePeers(passiveSessionObserver.collect([])
+    const peers = coordination.mergePeers(passiveSessions
       .filter((s) => typeof s.pid === 'number' && s.pid > 0)
       .map((s) => ({ sessionId: rawSessionId(s.id), pid: s.pid })));
     let changed = false;
