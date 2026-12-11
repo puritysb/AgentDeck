@@ -1525,7 +1525,8 @@
         "shared/src/__tests__/opencode-question*.test.ts",
         "shared/src/__tests__/subagent-activity.test.ts",
         "shared/src/__tests__/ci-wait*.test.ts",
-        "bridge/src/__tests__/ci-wait*.test.ts"
+        "bridge/src/__tests__/ci-wait*.test.ts",
+        "bridge/src/__tests__/ci-result-evidence.test.ts"
       ]
     },
     {

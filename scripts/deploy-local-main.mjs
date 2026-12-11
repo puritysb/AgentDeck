@@ -251,7 +251,7 @@ async function deploy() {
     const { computeDistBuildIdentity } = await import(pathToFileURL(join(root, 'bridge/dist/daemon-build-identity.js')));
     const build = computeDistBuildIdentity().id;
     if (!build) throw new Error('Installed daemon build identity is unknown');
-    const { registry, health } = await waitForDaemonHealth({ build, stableForMs: 45_000,
+    const { registry, health } = await waitForDaemonHealth({ build, deadlineMs: 180_000, stableForMs: 45_000,
       readRegistry: () => JSON.parse(readFileSync(join(homedir(), '.agentdeck/daemon.json'), 'utf8')) });
     const finalCopies = runningCopies();
     console.log('App instances after deployment:', JSON.stringify(finalCopies));

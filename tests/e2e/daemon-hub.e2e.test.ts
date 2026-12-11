@@ -773,6 +773,55 @@ describe.skipIf(DARWIN_BLOCKED)('daemon hub (real CLI process)', () => {
     });
   });
 
+  it('shows OpenCode terminal reasons without promoting an old stop to success or polluting reply text', async () => {
+    const client = await connect(daemon.port);
+    try {
+      const sid = 'ses_e2e_opencode_outcomes';
+      const p = { session_id: sid, cwd: '/tmp/agentdeck-e2e-opencode' };
+      const rows = () => client.frames.filter(f => f.type === 'timeline_event')
+        .map(f => f.entry as Record<string, unknown>)
+        .filter(e => e.sessionId === sid && ['chat_end', 'chat_response'].includes(String(e.type)));
+
+      // 1. Failure with partial output keeps chat_response clean and appends an Execution failed close row.
+      expect((await postHook(daemon.port, 'opencode_user_prompt_submit', { ...p, prompt: 'Deploy build.' })).status).toBe(200);
+      const failedStop = { ...p, execution_outcome: 'failed', last_assistant_message: 'Let me check the deploy...' };
+      expect((await postHook(daemon.port, 'opencode_stop', failedStop)).status).toBe(200);
+      await waitFor('OpenCode failure response + close', () => rows().length >= 2);
+      expect(rows().map(r => [r.type, r.raw])).toEqual([
+        ['chat_response', 'Let me check the deploy...'],
+        ['chat_end', expect.stringMatching(/^Execution failed · /)],
+      ]);
+      expect((await postHook(daemon.port, 'opencode_stop', failedStop)).status).toBe(200);
+      expect(rows()).toHaveLength(2);
+
+      // 2. A second failure in the same session adds its own close row rather than stealing Turn 1's close.
+      expect((await postHook(daemon.port, 'opencode_user_prompt_submit', { ...p, prompt: 'Retry deploy.' })).status).toBe(200);
+      expect((await postHook(daemon.port, 'opencode_stop', { ...p, execution_outcome: 'failed', last_assistant_message: '' })).status).toBe(200);
+      await waitFor('OpenCode second failure close', () => rows().length >= 3);
+      expect(String(rows()[2].raw).startsWith('Execution failed · ')).toBe(true);
+
+      // 3. Interruption, response-less reported success, normal reply, and legacy stop stay distinct.
+      for (const [prompt, execution_outcome, last_assistant_message, expectedType, expectedPrefix] of [
+        ['Cancel turn.', 'interrupted', '', 'chat_end', 'Interrupted · '],
+        ['Run quiet check.', 'succeeded', '', 'chat_end', 'Turn ended (OpenCode reported success) · '],
+        ['Explain result.', 'succeeded', 'Artifact checksum matches.', 'chat_response', 'Artifact checksum matches.'],
+        ['Legacy observer turn.', undefined, '', 'chat_end', 'Turn ended · '],
+      ] as const) {
+        const before = rows().length;
+        expect((await postHook(daemon.port, 'opencode_user_prompt_submit', { ...p, prompt })).status).toBe(200);
+        const stop = { ...p, execution_outcome, last_assistant_message };
+        expect((await postHook(daemon.port, 'opencode_stop', stop)).status).toBe(200);
+        const row = await waitFor(`OpenCode ${prompt}`, () => rows()[before]);
+        expect(row.type).toBe(expectedType);
+        expect(String(row.raw).startsWith(expectedPrefix)).toBe(true);
+        expect((await postHook(daemon.port, 'opencode_stop', stop)).status).toBe(200);
+        expect(rows()).toHaveLength(before + 1);
+      }
+    } finally {
+      client.close();
+    }
+  });
+
   it('ingests a Codex turn delivered to both its codex_* hooks and the generic hooks once, as Codex (#490)', async () => {
     // Verbatim codex-cli 0.160.1 payloads (paths scrubbed). Codex runs every
     // hook command configured for an event, so a Claude-shaped AgentDeck
@@ -1386,7 +1435,7 @@ exec "$AGENTDECK_TEST_CURL" "$@"
 
   it('shuts down cleanly and replays the persisted timeline after a restart', async () => {
     const hermes = { session_id: `hermes-${'f'.repeat(32)}`, pid: daemon.child.pid, prompt: 'restart recovery check' };
-    await postHook(daemon.port, 'hermes_user_prompt_submit', hermes);
+    expect((await postHook(daemon.port, 'hermes_user_prompt_submit', hermes)).status).toBe(200);
     expect(await stopDaemon(daemon)).toEqual({ selfExited: true });
     // A clean exit withdraws the discovery record, so hooks stop targeting a dead port.
     expect(existsSync(join(dataDir, 'daemon.json'))).toBe(false);
@@ -1398,7 +1447,8 @@ exec "$AGENTDECK_TEST_CURL" "$@"
       const history = await waitFor('timeline_history replay', () =>
         client.frames.find((f) => f.type === 'timeline_history' && Array.isArray(f.entries) && f.entries.length > 0));
       const entries = history.entries as Array<Record<string, unknown>>;
-      expect(entries.some((e) => e.type === 'chat_start' && e.raw === 'e2e: say hello')).toBe(true);
+      // Initial replay is bounded. Check this test's own prompt, even when older turns have aged out.
+      expect(entries.some((e) => e.type === 'chat_start' && e.raw === hermes.prompt)).toBe(true);
       const roster = await waitFor('post-restart roster', () => client.frames.find(f => f.type === 'sessions_list'));
       expect((roster.sessions as Array<{ agentType?: string }>).some(s => s.agentType === 'hermes')).toBe(false);
       // History is retained, but an orphan Stop cannot restore old working state.

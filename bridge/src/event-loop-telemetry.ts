@@ -1,4 +1,5 @@
-import { monitorEventLoopDelay, type IntervalHistogram } from 'perf_hooks';
+import { monitorEventLoopDelay } from 'perf_hooks';
+type IntervalHistogram = ReturnType<typeof monitorEventLoopDelay>;
 
 /**
  * Event-loop delay telemetry for the daemon's /health.

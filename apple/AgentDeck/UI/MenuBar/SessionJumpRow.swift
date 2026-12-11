@@ -1,6 +1,5 @@
 // SessionJumpRow.swift — Compact session row used in the menu bar
-// ControlTower panel. Tapping the row issues a `focus_session`
-// command to select the control relay; dashboard inspection is independent.
+// Control Tower panel. The caller handles focus and opening the Dashboard.
 
 #if os(macOS)
 import SwiftUI
@@ -68,7 +67,9 @@ struct SessionJumpRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Use this session as the control target")
+        .help(session.agentType == "openclaw"
+              ? "Focus OpenClaw and show its activity"
+              : "Use this session as the control target")
         .background(
             RoundedRectangle(cornerRadius: DesignTokens.Radius.md)
                 .fill(DesignTokens.Tide.s50.opacity(0.04))

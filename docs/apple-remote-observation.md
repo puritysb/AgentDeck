@@ -92,6 +92,32 @@ single latest snapshot remains until replaced or explicitly deleted, even after
 the reader hides its expired content; expiry is not a physical-erasure promise.
 Apple backup retention is outside the app's deletion guarantee.
 
+## Recover sharing after a reinstall
+
+CloudKit identifies the installation that published the snapshot. A new
+installation on the same Mac can therefore report another publisher. Keep
+the original local data and any backup. Reinstalling again or waiting for
+events to expire will not release ownership.
+
+If you can still open the original installation with its data, connect it
+to iCloud with the original Apple Account and open Settings → Remote monitoring.
+
+- For **Stop sharing pending**, choose **Retry stopping sharing**. Once the
+  stop reaches iCloud, you can enable sharing again from that installation.
+  Stopping leaves the snapshot in place.
+- For **Remote deletion pending**, choose **Retry remote deletion** only if
+  you still intend to erase the shared observations, events and notification
+  subscriptions. Wait for confirmation before enabling a replacement publisher.
+- To move publication to a fresh installation, first confirm that the old
+  publisher is yours and that you want to remove its remote history. Use
+  **Delete remote data…** on the original installation and wait for confirmation.
+  Enable sharing on the new installation and check for a fresh update on a receiver.
+
+If the original data is unavailable, leave sharing off on the new installation.
+An offline second Mac can still own the snapshot. There is no supported
+takeover from a fresh installation. Track [issue #862](https://github.com/puritysb/AgentDeck/issues/862)
+without posting account identifiers, logs or local data.
+
 ## Notification compatibility
 
 The product Remote receiver subscribes to `AttentionEvent` in the private

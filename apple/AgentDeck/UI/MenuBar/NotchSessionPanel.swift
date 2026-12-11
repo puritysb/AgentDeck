@@ -27,7 +27,7 @@ extension IslandDisplay {
 /// spring continuous. Everywhere outside the current silhouette the window
 /// ignores the pointer, so the menu bar beside the camera keeps working.
 @MainActor
-final class NotchSessionPanel: ObservableObject {
+final class NotchSessionPanel: NSObject, ObservableObject {
     @Published private(set) var mode: NotchMode = .compact
     @Published private(set) var geometry: NotchIslandGeometry?
     /// True while the pointer is over the silhouette; the view uses it for highlight only.
@@ -115,6 +115,7 @@ final class NotchSessionPanel: ObservableObject {
             NotchIslandView(stateHolder: stateHolder, daemonService: daemonService, controller: self))
         host.sizingOptions = []
         panel.contentView = host
+        panel.onContextClick = { [weak self] event in self?.showHeaderMenu(for: event) ?? false }
         panel.onCancel = { [weak self] in self?.dismiss() }
         panel.onResignKey = { [weak self] in
             guard let self, self.mode.isExpanded, !self.hovering else { return }
@@ -231,6 +232,35 @@ final class NotchSessionPanel: ObservableObject {
 
     // MARK: Menu bar duties
 
+    private func showHeaderMenu(for event: NSEvent) -> Bool {
+        guard let panel, let geometry, let host = panel.contentView else { return false }
+        let island = geometry.islandFrame(for: mode, content: content)
+        let header = CGRect(x: island.minX, y: island.maxY - geometry.menuBarHeight,
+                            width: island.width, height: geometry.menuBarHeight)
+        guard header.contains(panel.convertPoint(toScreen: event.locationInWindow)) else { return false }
+
+        // The compact panel never takes key focus. Explicit AppKit targets keep
+        // these commands independent of the SwiftUI host's responder chain.
+        let menu = NSMenu()
+        menu.addItem(withTitle: String(localized: "Control Tower"), action: #selector(showControlTowerFromMenu), keyEquivalent: "").target = self
+        menu.addItem(withTitle: String(localized: "Open Dashboard"), action: #selector(openDashboardFromMenu), keyEquivalent: "").target = self
+        menu.addItem(withTitle: String(localized: "Settings…"), action: #selector(openSettingsFromMenu), keyEquivalent: "").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: String(localized: "Hide Session Island"), action: #selector(hideIslandFromMenu), keyEquivalent: "").target = self
+        NSMenu.popUpContextMenu(menu, with: event, for: host)
+        return true
+    }
+
+    // Let AppKit finish tracking the menu before presenting or removing windows.
+    @objc private func showControlTowerFromMenu() { Task { showControlTower() } }
+    @objc private func openDashboardFromMenu() { Task { openDashboard() } }
+    @objc private func openSettingsFromMenu() { Task { openSettings() } }
+    @objc private func hideIslandFromMenu() { Task { hideIsland() } }
+
+    func hideIsland() {
+        preferences?.islandMode = .off
+    }
+
     /// The Control Tower the status item would have opened, hung below the island.
     func showControlTower() {
         guard let panel, let geometry, let host = panel.contentView,
@@ -239,7 +269,7 @@ final class NotchSessionPanel: ObservableObject {
         panel.allowsKey = false
         transition(to: .compact)
         if let controlTower, controlTower.isShown { controlTower.close(); return }
-        let controller = NSHostingController(rootView: ControlTowerPanel()
+        let controller = NSHostingController(rootView: ControlTowerPanel(sceneOpener: openWindow)
             .environmentObject(stateHolder)
             .environmentObject(daemonService)
             .environmentObject(preferences))
@@ -256,17 +286,19 @@ final class NotchSessionPanel: ObservableObject {
     }
 
     func openDashboard() {
-        dismiss()
-        DockVisibilityController.shared.prepareToShowWindow()
-        NSApp.activate()
-        openWindow?(id: "dashboard")
+        openScene(id: "dashboard")
     }
 
     func openSettings() {
+        openScene(id: "settings")
+    }
+
+    private func openScene(id: String) {
+        controlTower?.close()
         dismiss()
         DockVisibilityController.shared.prepareToShowWindow()
-        NSApp.activate()
-        openWindow?(id: "settings")
+        openWindow?(id: id)
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     // MARK: Alerts
@@ -421,10 +453,17 @@ private final class NotchHostingView<Content: View>: NSHostingView<Content> {
 final class NotchIslandWindow: NSPanel {
     var onCancel: (() -> Void)?
     var onResignKey: (() -> Void)?
+    var onContextClick: ((NSEvent) -> Bool)?
     /// Only the expanded island takes keyboard focus (for Escape).
     var allowsKey = false
     override var canBecomeKey: Bool { allowsKey }
     override var canBecomeMain: Bool { false }
+    override func sendEvent(_ event: NSEvent) {
+        let isContextClick = event.type == .rightMouseDown
+            || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
+        if isContextClick, onContextClick?(event) == true { return }
+        super.sendEvent(event)
+    }
     override func cancelOperation(_ sender: Any?) { onCancel?() }
     override func resignKey() {
         super.resignKey()

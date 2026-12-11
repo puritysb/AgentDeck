@@ -465,3 +465,24 @@ leaked resources and mislabeled previews. `verify-appstore-archive.sh` runs the 
 check with `excluded` against the actual submitted app. These checks do not prove
 Cloudflare deployment, real Dot interoperability, UI/device acceptance or App Review.
 See [the configurations and release procedure](../RELEASING.md#dot-development-and-store-builds).
+
+
+## Check a task's CI evidence
+
+For unattended work, use the exact expected GitHub commit, run attempt, job and
+test step. This read-only CLI command uses the normal local GitHub CLI (`gh`)
+connection. It prints JSON without changing the task, the CI run, or the repo.
+
+```bash
+agentdeck task verify-ci --repo owner/project \
+  --sha 0123456789abcdef0123456789abcdef01234567 --run 12345 --attempt 2 \
+  --job "Test macOS" --step "Run tests"
+```
+
+Exit 0 means GitHub reported success for the named job and executed step.
+Exit 1 means the selected job or step did not pass (including skipped or
+cancelled); exit 2 means the attempt is pending or the evidence cannot be
+confirmed. Inspect the JSON `state` and `reason` for that distinction.
+A prior attempt, another commit, or a green workflow without that step does
+not count. A verified step is a receipt for what GitHub reported, not proof
+of what the test command asserted or of the complete task outcome.

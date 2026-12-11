@@ -2,5 +2,5 @@
 # Installed lazily by `agentdeck ble setup`; npm install itself stays PyPI-free.
 bleak>=3.1.0,<4
 Pillow>=13.0,<14
-cryptography>=50.0.2
+cryptography>=51.0.1
 idotmatrix==0.0.9

@@ -173,18 +173,15 @@ struct NotchIsland: View {
         .frame(height: geometry.menuBarHeight)
         .contentShape(Rectangle())
         .onTapGesture(perform: topRowAction)
-        .contextMenu {
-            // What the menu bar item offered, now that the island stands in for it.
-            Button("Control Tower", action: controller.showControlTower)
-            Button("Open Dashboard", action: controller.openDashboard)
-            Divider()
-            Button("Settings…", action: controller.openSettings)
-        }
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
         .accessibilityAction(.default, topRowAction)
         .accessibilityLabel(summaryText)
         .accessibilityHint(mode.isExpanded ? "Closes the session list" : "Opens the session list")
+        .accessibilityAction(named: Text("Control Tower")) { controller.showControlTower() }
+        .accessibilityAction(named: Text("Open Dashboard")) { controller.openDashboard() }
+        .accessibilityAction(named: Text("Settings…")) { controller.openSettings() }
+        .accessibilityAction(named: Text("Hide Session Island")) { controller.hideIsland() }
     }
 
     /// The wings always open or close the list; an alert's own card opens its session.
@@ -734,7 +731,6 @@ private struct NotchExpandedBody: View {
     let stateHolder: AgentStateHolder
     let daemonService: DaemonService
     let controller: NotchSessionPanel
-    @State private var navigation: Task<Void, Never>?
     @State private var pending: AttentionSessionReference?
 
     var body: some View {
@@ -767,7 +763,6 @@ private struct NotchExpandedBody: View {
             .padding(.horizontal, 4)
             sessionList
         }
-        .onDisappear { navigation?.cancel() }
     }
 
     private func counts(_ roster: NotchSessionRoster) -> some View {
@@ -852,9 +847,11 @@ private struct NotchExpandedBody: View {
     }
 
     private func navigate(to reference: AttentionSessionReference, dashboardOnly: Bool = false) {
+        guard pending == nil else { return }
         controller.markSeen(reference)
         pending = reference
-        navigation = Task { @MainActor in
+        // Opening a window can close the island before the route reaches the Dashboard.
+        Task { @MainActor in
             defer { pending = nil }
             await NotchSessionDestination.navigate(
                 reference, stateHolder: stateHolder, daemonService: daemonService,
