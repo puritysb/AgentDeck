@@ -47,6 +47,19 @@ final class OpenClawApprovalErrorTests: XCTestCase {
                        ["operator.read"])
     }
 
+    func testApprovalHeadlineMatchesSharedVectors() throws {
+        struct Row: Decodable { let name, command, summary: String; let cwd: String? }
+        struct File: Decodable { let vectors: [Row] }
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("shared/openclaw-approval-summary-vectors.json")
+        let rows = try JSONDecoder().decode(File.self, from: Data(contentsOf: url)).vectors
+        XCTAssertGreaterThan(rows.count, 20)
+        for row in rows {
+            XCTAssertEqual(OpenClawApprovalRules.summarize(command: row.command, cwd: row.cwd), row.summary, row.name)
+        }
+    }
+
     private struct Vector: Decodable {
         let name: String
         let error: [String: JSONValue]

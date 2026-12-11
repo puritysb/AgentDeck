@@ -221,9 +221,7 @@ struct ControlTowerPanel: View {
     /// are pressable is a separate question the HUD answers from
     /// `liveAnswerable` — showing them is never the same as claiming they work.
     private func attentionOptions(for session: SessionInfo, isFocused: Bool) -> [PromptOption] {
-        if session.controlMode == "observed" {
-            return session.options ?? []
-        }
+        if let own = AttentionAnswer.rowOptions(session) { return own }
         // Borrow the aggregate live options only when the latest awaiting
         // state_update is attributed to THIS session (a managed PTY session).
         // Showing leftover options from another session would render dead,
@@ -238,19 +236,7 @@ struct ControlTowerPanel: View {
     }
 
     private func respondToAwaiting(_ optionIndex: Int, session: SessionInfo) {
-        if let requestId = session.requestId, requestId.hasPrefix("ocperm:") {
-            if let choice = ObservedAgentRules.openCodePermissionChoices.first(where: { $0.index == optionIndex }) {
-                stateHolder.sendCommand(.permissionDecision(requestId: requestId, decision: choice.decision))
-            }
-            return
-        }
-        // `selectOption` is the canonical path (same as D200H + Cmd+Y/N/A).
-        // Focus keeps the UI in step, but the answer addresses the session by
-        // id rather than depending on the relay landing first; the question
-        // echo lets the daemon drop a press aimed at a superseded question.
-        stateHolder.sendCommand(.focusSession(sessionId: session.id))
-        stateHolder.sendCommand(.selectOption(
-            index: optionIndex, sessionId: session.id, question: questionFor(session)))
+        AttentionAnswer.send(optionIndex, for: session, question: questionFor(session), via: stateHolder)
     }
 
     /// Recompute Stream Deck app/hardware detection if the cached verdict is

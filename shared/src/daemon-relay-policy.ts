@@ -26,6 +26,7 @@ export const RELAY_POLICY = {
     "goal",
     "question",
     "questionDetail",
+    "questionSummary",
     "requestId",
     "reviewStatus",
     "reviewRisk",

@@ -143,6 +143,9 @@ function maybeSummarize(s: EnrichedSession): void {
  * kicks off an async FM summarization whose result surfaces on a later broadcast.
  */
 export function activityFor(s: EnrichedSession): string | undefined {
+  // A session stopped on an approval is not doing whatever a model guessed
+  // from its command text ("Running the test suite" over a pending prompt).
+  if (s.state?.startsWith('awaiting') && s.questionSummary) return s.questionSummary;
   if (s.state === 'processing' && s.currentTool === CLAUDE_BACKGROUND_POLICY.tool && s.activity) return s.activity;
   if (s.waitingOn && !s.state?.startsWith('awaiting')) return ciWaitDetail(s.waitingOn) ?? undefined;
   const quick = quickActivity(s);

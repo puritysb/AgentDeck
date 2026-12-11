@@ -14,6 +14,7 @@ import {
   isApprovalGoneError,
   openClawOperatorScopes,
   parseExecApprovalRequest,
+  summarizeApprovalCommand,
   decisionForOptionIndex,
   decisionForRespondValue,
   execApprovalAllows,
@@ -282,5 +283,22 @@ describe('Gateway approval observation scopes', () => {
     scopes.push('local-test');
     expect(grant).toEqual(['operator.read']);
     expect(openClawOperatorScopes()).not.toContain('local-test');
+  });
+});
+
+describe('the plain-language headline', () => {
+  const { vectors } = JSON.parse(readFileSync(
+    new URL('../../openclaw-approval-summary-vectors.json', import.meta.url), 'utf8',
+  )) as { vectors: Array<{ name: string; command: string; cwd?: string; summary: string }> };
+
+  it.each(vectors)('$name', ({ command, cwd, summary }) => {
+    expect(summarizeApprovalCommand(command, cwd)).toBe(summary);
+  });
+
+  it('never replaces the command a press echoes: two commands can share a headline', () => {
+    const a = parseExecApprovalRequest({ id: 'a', request: { command: 'python3 -c "a"' } }, 0)!;
+    const b = parseExecApprovalRequest({ id: 'b', request: { command: 'python3 -c "b"' } }, 0)!;
+    expect(a.summary).toBe(b.summary);
+    expect(a.question).not.toBe(b.question);
   });
 });

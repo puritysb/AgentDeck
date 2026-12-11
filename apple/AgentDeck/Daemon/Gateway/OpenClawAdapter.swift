@@ -678,6 +678,12 @@ actor OpenClawAdapter {
             var chatEvent: [String: Any] = ["type": "gateway_chat", "event": eventName, "payload": payload, "busy": liveActivity.busy]
             if let runId = currentRunId { chatEvent["runId"] = runId }
             self._onEvent?(chatEvent)
+            // A turn ending may have taken its approval with it, or may be an
+            // unrelated run. Only the Gateway knows, so ask now rather than
+            // waiting for the next reconcile tick.
+            if pendingApproval != nil, ["final", "aborted", "error"].contains(chatState ?? "") {
+                Task { [weak self] in await self?.reconcilePendingApproval() }
+            }
         case ADGatewayEventName.execApprovalRequested.rawValue:
             // Parse through the SSOT rather than reading fields off the payload
             // here: everything the user needs to see lives under `request`, and
@@ -1394,12 +1400,8 @@ actor OpenClawAdapter {
 
     // MARK: - Pending plugin approval (plugin.approval.*, issue #309)
     //
-    // Mirrors the exec block above field-for-field. One deliberate divergence:
-    // exec approvals are abandoned on turn-end paths (search this file for
-    // `abandonPendingApprovalForTurnEnd` — Node has an explicit turn-end call;
-    // this Swift adapter's exec approval is only ever abandoned by expiry,
-    // reconcile-miss, resolve, or disconnect, so plugin mirrors exactly that
-    // same set with no turn-end wiring to omit).
+    // Mirrors the exec block above field-for-field: abandoned only by expiry,
+    // reconcile-miss, resolve, or disconnect, never by a turn ending.
 
     /// Install (or clear) the plugin prompt every surface renders, and arm the
     /// watch that is the only thing able to close it when the Gateway says
@@ -1644,6 +1646,7 @@ actor OpenClawAdapter {
         var dict: [String: Any] = [
             "id": prompt.id,
             "question": prompt.question,
+            "summary": prompt.summary,
             "command": prompt.command,
             "options": prompt.options.map {
                 ["index": $0.index, "label": $0.label, "shortcut": $0.shortcut]

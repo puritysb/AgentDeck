@@ -620,6 +620,10 @@ export interface SessionInfo {
    *  being asked or why, and 7 of 8 real approvals on 2026-08-23 timed out
    *  unanswered. The text was never missing; it just had no field to ride in. */
   questionDetail?: string;
+  /** Plain-language headline for a command approval ("Run inline Python code in
+   *  BabelForge?"). Display only: `question` stays the echo a press must carry,
+   *  because two different commands can share one summary. */
+  questionSummary?: string;
   requestId?: string;  // present when a gated PreToolUse permission is pending device approval; devices render Allow/Deny + send permission_decision
   /** Observed sessions: a device requested a soft STOP (deny at the next tool call) — render "stopping…" instead of an active STOP. */
   stopRequested?: boolean;

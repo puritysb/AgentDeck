@@ -118,10 +118,18 @@ struct AttentionTheaterView: View {
                             // which is not enough to decide on — see
                             // `SessionInfo.questionDetail`.
                             VStack(alignment: .leading, spacing: 3) {
+                                if let summary = session.questionSummary, !summary.isEmpty {
+                                    Text(summary)
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                        .foregroundColor(DesignTokens.Ink.s900)
+                                        .lineLimit(2)
+                                }
                                 Text(question)
-                                    .font(.system(size: 12))
+                                    .font(session.questionSummary?.isEmpty == false
+                                        ? .system(size: 10.5, design: .monospaced) : .system(size: 12))
                                     .foregroundColor(Color(red: 0.102, green: 0.102, blue: 0.122))
-                                    .lineLimit(2)
+                                    .lineLimit(session.questionSummary?.isEmpty == false ? 8 : 2)
+                                    .help(question)
                                 if let detail = session.questionDetail, !detail.isEmpty {
                                     Text(detail)
                                         .font(.system(size: 10))

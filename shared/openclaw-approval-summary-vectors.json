@@ -1,0 +1,150 @@
+{
+  "vectors": [
+    {
+      "name": "inline code",
+      "command": "venv/bin/python3 -c \"import json; print(sorted(qr))\"",
+      "cwd": "/Users/p/BabelForge",
+      "summary": "Run inline Python code in BabelForge?"
+    },
+    {
+      "name": "several programs",
+      "command": "sed -n 1,2p q.py; echo ---; sed -n 3p q.py",
+      "cwd": "/w/BabelForge/",
+      "summary": "Run sed, echo in BabelForge?"
+    },
+    {
+      "name": "pipeline into rm",
+      "command": "ls | grep a | xargs rm",
+      "cwd": "/w",
+      "summary": "Run ls, grep, xargs in w?"
+    },
+    {
+      "name": "four programs",
+      "command": "cat a | grep b | sort | uniq -c",
+      "summary": "Run 4 different programs?"
+    },
+    {
+      "name": "redirect to a file",
+      "command": "echo x > ~/.zshrc",
+      "summary": "Run echo, writing to a file?"
+    },
+    {
+      "name": "append",
+      "command": "echo x >>log",
+      "summary": "Run echo, writing to a file?"
+    },
+    {
+      "name": "descriptors and /dev/null are not files",
+      "command": "ls 2>&1 >/dev/null",
+      "summary": "Run ls?"
+    },
+    {
+      "name": "both streams",
+      "command": "rg \"a;b|c\" src &> out.txt",
+      "summary": "Run rg, writing to a file?"
+    },
+    {
+      "name": "input redirect",
+      "command": "wc -l < a.txt",
+      "summary": "Run wc?"
+    },
+    {
+      "name": "substitution",
+      "command": "echo $(rm -rf /)",
+      "summary": "Run a shell script?"
+    },
+    {
+      "name": "substitution inside double quotes",
+      "command": "echo \"$(rm -rf /)\"",
+      "summary": "Run a shell script?"
+    },
+    {
+      "name": "single quotes are literal",
+      "command": "echo '$(x) > y; z'",
+      "summary": "Run echo?"
+    },
+    {
+      "name": "backtick",
+      "command": "echo `id`",
+      "summary": "Run a shell script?"
+    },
+    {
+      "name": "unbalanced quote",
+      "command": "python3 -c \"x",
+      "summary": "Run a shell script?"
+    },
+    {
+      "name": "heredoc",
+      "command": "cat <<EOF",
+      "summary": "Run a shell script?"
+    },
+    {
+      "name": "two lines",
+      "command": "ls\nrm -rf x",
+      "summary": "Run a shell script?"
+    },
+    {
+      "name": "subshell",
+      "command": "(rm -rf x)",
+      "summary": "Run a shell script?"
+    },
+    {
+      "name": "computed program",
+      "command": "$X foo",
+      "summary": "Run a shell script?"
+    },
+    {
+      "name": "keyword",
+      "command": "if true; then rm -rf x; fi",
+      "summary": "Run a shell script?"
+    },
+    {
+      "name": "assignment only",
+      "command": "x=1; ls",
+      "summary": "Run a shell script?"
+    },
+    {
+      "name": "assignment prefix",
+      "command": "A=1 npm test && git push",
+      "summary": "Run npm, git?"
+    },
+    {
+      "name": "comment",
+      "command": "ls # rm",
+      "summary": "Run a shell script?"
+    },
+    {
+      "name": "escaped quote in double quotes",
+      "command": "echo \"a\\\"; rm b\" && ls",
+      "summary": "Run echo, ls?"
+    },
+    {
+      "name": "computed redirect target",
+      "command": "echo hi > $HOME/a",
+      "summary": "Run a shell script?"
+    },
+    {
+      "name": "node eval",
+      "command": "node --eval \"1\"",
+      "cwd": "C:\\work\\app",
+      "summary": "Run inline JavaScript code in app?"
+    },
+    {
+      "name": "script file is not inline",
+      "command": "python3 run.py",
+      "summary": "Run python3?"
+    },
+    {
+      "name": "non-ascii",
+      "command": "echo 안녕",
+      "cwd": "/w/프로젝트",
+      "summary": "Run echo in 프로젝트?"
+    },
+    {
+      "name": "empty",
+      "command": "   ",
+      "cwd": "/w/app",
+      "summary": "Run a command in app?"
+    }
+  ]
+}

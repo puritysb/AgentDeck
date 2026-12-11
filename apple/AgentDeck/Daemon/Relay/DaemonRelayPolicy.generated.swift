@@ -11,7 +11,7 @@ enum DaemonRelayPolicy {
     static let RELAY_REFUSED_RETRY_MS = 60000
     static let RELAY_MAX_STRING = 4000
     static let RELAY_MAX_OPTIONS = 16
-    static let RELAY_STRING_FIELDS = ["displayName","projectName","agentType","state","modelName","effortLevel","permissionMode","startedAt","currentTool","cwd","currentTask","activity","goal","question","questionDetail","requestId","reviewStatus","reviewRisk","promptType","lastEventText","lastEventTask","lastEventHm"]
+    static let RELAY_STRING_FIELDS = ["displayName","projectName","agentType","state","modelName","effortLevel","permissionMode","startedAt","currentTool","cwd","currentTask","activity","goal","question","questionDetail","questionSummary","requestId","reviewStatus","reviewRisk","promptType","lastEventText","lastEventTask","lastEventHm"]
     static let RELAY_NUMBER_FIELDS = ["groupSize","contextPercent","totalTokens","queuedDirectives","reviewFindings","askGroupIndex","askGroupCount","backgroundTaskCount","backgroundStandbyCount"]
     static let RELAY_BOOLEAN_FIELDS = ["stopRequested","liveAnswerable","controllerInput"]
     static let RELAY_OBJECT_FIELDS = ["subagents","coordination"]
