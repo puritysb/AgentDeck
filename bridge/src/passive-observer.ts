@@ -165,7 +165,10 @@ export interface ClaudeSessionFile {
   nameSource?: string;
 }
 
+const antigravityCliRoot = Symbol('antigravityCliRoot');
+
 export interface ObservedSession extends EnrichedSession {
+  [antigravityCliRoot]?: string;
   /** Controlling terminal ("ttys008") — the observed-answer injection target. */
   tty?: string;
   /** Owning .app for GUI-hosted sessions ("Claude", "ChatGPT") — the app-hosted
@@ -349,6 +352,7 @@ export class PassiveSessionObserver {
     private readonly confirmMissing: (pids: number[]) => Promise<ProcessContinuity> = confirmMissingProcesses,
     private readonly readCodexRollouts: (pids: number[]) => Promise<Map<number, string[]>> = mapCodexPidsToRollouts,
     private readonly readAntigravity: () => Promise<ObservedSession[]> = collectAntigravitySessions,
+    private readonly readAntigravityCwds: typeof cwdForPids = cwdForPids,
   ) {}
 
   /**
@@ -403,7 +407,9 @@ export class PassiveSessionObserver {
     // the third answer ("could not look") and retain the previous roster; the
     // alternative is concluding that every observed session ended at once.
     if (processes.length === 0) {
-      const next = [...this.cached.filter(row => row.agentType !== 'antigravity'), ...dedupeObservedSessions(antigravity, managedSessions, [])];
+      const fileOnly = antigravity.filter(row => !row[antigravityCliRoot]);
+      const retained = this.cached.filter(row => row.agentType !== 'antigravity' || row[antigravityCliRoot]);
+      const next = [...retained, ...dedupeObservedSessions(fileOnly, managedSessions, [])];
       const changed = JSON.stringify(next) !== JSON.stringify(this.cached);
       this.cached = next;
       if (changed) this.onRefreshed?.();
@@ -452,30 +458,49 @@ export class PassiveSessionObserver {
       });
       codex = this.codexObserved.filter(row => !unknownPids.has(row.pid)).map(row => ({ ...row }));
     }
+    const agyProcesses = processes.filter(row => isAntigravityProcessCommand(row.command));
+    const antigravityCwds = antigravity.length
+      ? await this.readAntigravityCwds(agyProcesses.map(row => row.pid))
+      : new Map<number, string>();
+    const cliProcesses = agyProcesses.filter(row => cmdHasBinary(row.command, 'agy'));
+    const cliOwners: Array<{ conversationId: string; pid: number }> = [];
+    for (const root of new Set(antigravity.flatMap(row => row[antigravityCliRoot] ?? []))) {
+      const cache = antigravityWorkspaceConversations(root);
+      for (const { pid } of cliProcesses) {
+        const cwd = antigravityCwds.get(pid);
+        if (cwd && cache[cwd]) cliOwners.push({ conversationId: cache[cwd], pid });
+      }
+    }
+    const cliRows = antigravity.filter(row => row[antigravityCliRoot]);
+    bindAntigravityOwners(cliRows, cliOwners);
+    const desktopRows = antigravity.filter(row => !row[antigravityCliRoot]);
+    if (desktopRows.length && antigravityCwds.size) {
+      const cache = antigravityWorkspaceConversations(join(homedir(), '.gemini', 'antigravity'));
+      const desktopOwners = agyProcesses.flatMap(({ pid, command }) => {
+        const cwd = antigravityCwds.get(pid);
+        return !cmdHasBinary(command, 'agy') && cwd && cache[cwd] ? [{ conversationId: cache[cwd], pid }] : [];
+      });
+      bindAntigravityOwners(desktopRows, desktopOwners);
+    }
+    // Windows cannot read process cwds, so it can confirm the last CLI exited
+    // but cannot distinguish concurrent conversations by workspace.
+    const windowsCliRunning = process.platform === 'win32' && cliProcesses.length > 0;
+    const liveCliRows = cliRows.filter(row => row.pid > 0 || windowsCliRunning);
+    const currentCliIds = new Set(liveCliRows.map(row => row.id));
+    // Keep an already identified owner when its process or cwd probe is inconclusive.
+    // A readable table with no surviving owner must not re-admit the transcript.
+    const previousCliRows = this.cached.filter(row => row[antigravityCliRoot] && !currentCliIds.has(row.id) &&
+      (unknownPids.has(row.pid) || cliProcesses.some(process => process.pid === row.pid && !antigravityCwds.has(row.pid))));
     const observed = [
       ...claude.sessions,
       ...codex,
       ...(await collectOpenCodeSessions(processes)),
-      ...antigravity,
+      ...liveCliRows,
+      ...previousCliRows,
+      ...desktopRows,
       ...(await collectKiroSessions(processes, this.kiroSessionCache)),
       ...retained.filter(row => row.agentType !== 'antigravity'),
     ];
-    // Keep the existing managed-PTY suppression when an exact, unambiguous
-    // cwd-cache association supplies a live owner. No PID is invented on a
-    // file-only observation; two owners in one workspace stay unbound.
-    const agyProcesses = processes.filter(row => isAntigravityProcessCommand(row.command));
-    if (antigravity.length && agyProcesses.length) {
-      const cwd = await cwdForPids(agyProcesses.map(row => row.pid));
-      const owners: Array<{ conversationId: string; pid: number }> = [];
-      for (const name of ['antigravity-cli', 'antigravity']) {
-        const cache = antigravityWorkspaceConversations(join(homedir(), '.gemini', name));
-        for (const process of agyProcesses) {
-          const workspace = cwd.get(process.pid);
-          if (workspace && cache[workspace]) owners.push({ conversationId: cache[workspace], pid: process.pid });
-        }
-      }
-      bindAntigravityOwners(antigravity, owners);
-    }
     const owners = new Map(this.lastProcesses.map(row => [row.pid, row]));
     const cmuxRows = observed.filter(row => {
       if (unknownPids.has(row.pid)) return false;
@@ -1252,6 +1277,7 @@ export async function collectAntigravitySessions(
       const id = `observed:antigravity:${observation.conversationId}`;
       if (byId.has(id)) continue;
       byId.set(id, {
+        ...(basename(root) === 'antigravity-cli' ? { [antigravityCliRoot]: root } : {}),
         id, port: 0, pid: 0, projectName: projects[observation.conversationId] ?? 'Antigravity',
         agentType: 'antigravity', alive: true, state: observation.state,
         modelName: observation.model, goal: observation.goal, currentTask: observation.currentTask,

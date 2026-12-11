@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { ANTIGRAVITY_POLICY as P } from '../antigravity-policy.generated.js';
 import { outputs } from '../../../scripts/generate-antigravity-observation.mjs';
 import { antigravityProjectNames, observeAntigravityTranscript, scanAntigravityRoot } from '../antigravity-observation.js';
-import { bindAntigravityOwners, collectAntigravitySessions, dedupeObservedSessions, PassiveSessionObserver } from '../passive-observer.js';
+import { bindAntigravityOwners, collectAntigravitySessions, dedupeObservedSessions, PassiveSessionObserver, type ProcInfo } from '../passive-observer.js';
 
 interface Vector { name: string; conversationId: string; raw: string; modifiedAtMs: number; nowMs: number }
 const vectors = JSON.parse(readFileSync('shared/antigravity-observation-vectors.json', 'utf8')) as Vector[];
@@ -61,6 +61,52 @@ describe('Antigravity evidence contract', () => {
       expect(observer.collect([])).toHaveLength(1);
       vi.advanceTimersByTime(11 * 60_000);
       expect(observer.collect([])).toHaveLength(0);
+    } finally { vi.useRealTimers(); rmSync(dir, { recursive: true, force: true }); }
+  });
+  it.skipIf(process.platform === 'win32')('lists live agy conversations and drops an exited owner while another agy stays open', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'antigravity-cli-owners-'));
+    const cli = join(dir, 'antigravity-cli');
+    const desktop = join(dir, 'antigravity');
+    const vector = vectors.find(v => v.name === 'duplicate-step-finish')!;
+    vi.useFakeTimers({ now: vector.nowMs, toFake: ['Date'] });
+    try {
+      source(cli, { ...vector, conversationId: 'cli-one' });
+      source(cli, { ...vector, conversationId: 'cli-two' });
+      source(desktop, { ...vector, conversationId: 'desktop' });
+      mkdirSync(join(cli, 'cache'));
+      writeFileSync(join(cli, 'cache', 'last_conversations.json'), JSON.stringify({ '/work/one': 'cli-one', '/work/two': 'cli-two' }));
+      const parent = { pid: 1, ppid: 0, rssKb: 0, command: 'init' };
+      const first = { pid: 42, ppid: 1, rssKb: 0, command: '/opt/homebrew/bin/agy' };
+      const second = { ...first, pid: 43 };
+      let processes: ProcInfo[] = [];
+      let unknownPids: number[] = [];
+      const observer = new PassiveSessionObserver(
+        async () => processes,
+        async pids => ({ processes: [], exited: pids.length - unknownPids.length, unknownPids }),
+        undefined,
+        () => collectAntigravitySessions([cli, desktop]),
+        async pids => new Map(pids.map(pid => [pid, pid === 42 ? '/work/one' : '/work/two'])),
+      );
+      const scan = async () => {
+        vi.setSystemTime(Date.now() + 5001);
+        observer.collect([]);
+        await new Promise<void>(resolve => setImmediate(resolve));
+        return observer.collect([]).map(row => [row.id.split(':').at(-1), row.pid, row.state]);
+      };
+
+      expect(await scan()).toEqual([['desktop', 0, 'idle']]);
+      processes = [parent, first, second];
+      expect(await scan()).toEqual([['cli-one', 42, 'idle'], ['cli-two', 43, 'idle'], ['desktop', 0, 'idle']]);
+      processes = [];
+      expect(await scan()).toEqual([['cli-one', 42, 'idle'], ['cli-two', 43, 'idle'], ['desktop', 0, 'idle']]);
+      processes = [parent, second];
+      unknownPids = [42];
+      expect(await scan()).toEqual([['cli-two', 43, 'idle'], ['cli-one', 42, 'idle'], ['desktop', 0, 'idle']]);
+      unknownPids = [];
+      expect(await scan()).toEqual([['cli-two', 43, 'idle'], ['desktop', 0, 'idle']]);
+      expect(await scan()).toEqual([['cli-two', 43, 'idle'], ['desktop', 0, 'idle']]);
+      processes = [parent];
+      expect(await scan()).toEqual([['desktop', 0, 'idle']]);
     } finally { vi.useRealTimers(); rmSync(dir, { recursive: true, force: true }); }
   });
   it('keeps the generated policy current', () => {
