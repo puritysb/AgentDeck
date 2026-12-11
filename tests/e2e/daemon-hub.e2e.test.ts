@@ -1041,6 +1041,21 @@ describe.skipIf(DARWIN_BLOCKED)('daemon hub (real CLI process)', () => {
       await postHook(daemon.port, 'codex_stop', base);
       await pending;
       await waitFor('stopped session remains idle', () => row()?.state === 'idle' ? true : undefined);
+      // The transport can also deliver the permission hook after Stop has
+      // already finished. Both variants have to leave the closed turn idle.
+      const afterStop = { ...base, tool_use_id: 'late-approval-hook' };
+      const first = client.frames.length;
+      expect((await postHook(daemon.port, 'codex_permission_request', afterStop)).ok).toBe(true);
+      const held = await fetch(`http://127.0.0.1:${daemon.port}/hooks/codex_permission_request`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-AgentDeck-Hold': '55' },
+        body: JSON.stringify(afterStop), signal: AbortSignal.timeout(5_000),
+      });
+      expect(await held.text()).toBe('');
+      expect(row()?.state).toBe('idle');
+      const rows = client.frames.slice(first).filter(frame => frame.type === 'sessions_list')
+        .flatMap(frame => frame.sessions as Array<Record<string, unknown>>)
+        .filter(session => session.id === `observed:codex:${thread}`);
+      expect(rows.every(session => session.state === 'idle' && !session.requestId)).toBe(true);
     } finally { await postHook(daemon.port, 'codex_session_end', base); client.close(); }
   });
 

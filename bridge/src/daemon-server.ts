@@ -92,7 +92,7 @@ import {
   CODEX_APPROVAL_HOLD_HEADER, codexApprovalNeedsHuman, codexApprovalDecisionBody, codexApprovalHoldMs, codexHoldDecision, codexHoldReleasedBy,
 } from '@agentdeck/shared';
 import { CodexApprovalHolds } from './codex-approval-hold.js';
-import { CodexApprovalProbes } from './codex-approval-probe.js';
+import { CodexApprovalProbes, codexApprovalTurnId } from './codex-approval-probe.js';
 import {
   shouldHoldPreToolUse, beginAskGate, gateReleased, buildGateQuestion, buildAskAnswerReason,
   consumeStop, requestStop, clearStop, STOP_DENY_REASON,
@@ -250,7 +250,7 @@ import { LegacyRearmLedger } from './legacy-rearm-ledger.js';
 import { CodexOtelTracker, CODEX_OTEL_TRACES_PATH, spanNameSummary } from './codex-otel.js';
 import { CodexDesktopApprovals } from './codex-desktop-status.js';
 import { CodexHookReplayGuard } from './codex-hook-replay.js';
-import { HookCodexSessions, buildCodexPermissionQuestion } from './hook-codex-sessions.js';
+import { CODEX_TERMINAL_EVENTS, HookCodexSessions, buildCodexPermissionQuestion } from './hook-codex-sessions.js';
 import { HubStateDriverTracker, resolveHubFrameIdentity, shapeHubFrame } from './hub-state-identity.js';
 import { CodexAmbientSessions, isCodexBackgroundCwd } from './codex-ambient-hooks.js';
 import { HermesSessions, isHermesAttentionEvent } from './hermes-sessions.js';
@@ -3822,8 +3822,20 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
         }
         eventName = harness.eventName;
         if (eventName.startsWith('codex_') && typeof json.session_id === 'string') {
-          if (eventName === 'codex_permission_request') approvalProbe = codexApprovalProbes.begin(json.session_id);
-          else codexApprovalProbes.invalidate(json.session_id, codexHoldReleasedBy(eventName) || eventName === 'codex_session_start');
+          const sid = json.session_id;
+          const turn = codexApprovalTurnId(json);
+          if (eventName === 'codex_permission_request') {
+            if (codexApprovalProbes.isClosed(sid, turn)) {
+              res.writeHead(200, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ received: true }));
+              return;
+            }
+            approvalProbe = codexApprovalProbes.begin(sid);
+          } else if (CODEX_TERMINAL_EVENTS.has(eventName)) {
+            codexApprovalProbes.close(sid, turn);
+          } else {
+            codexApprovalProbes.invalidate(sid, codexHoldReleasedBy(eventName) || eventName === 'codex_session_start');
+          }
         }
         // Generic `<agent>_background_*` hooks (and each agent's session-reset
         // and child-stop events) feed the shared background-work tracker. The
@@ -6019,6 +6031,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
    *  leaves the prompt as display-only, since Codex is drawing it now. */
   async function holdCodexApproval(json: Record<string, unknown>, header: string, res: import('http').ServerResponse): Promise<void> {
     const sid = typeof json.session_id === 'string' ? json.session_id : '';
+    if (codexApprovalProbes.isClosed(sid, codexApprovalTurnId(json))) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end('');
+      return;
+    }
     // Only confirmed human review belongs on a device. Unreadable evidence
     // passes without intercepting the agent's own approval flow.
     const probe = codexApprovalProbes.begin(sid, () => !res.destroyed);
