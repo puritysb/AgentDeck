@@ -357,17 +357,17 @@ async def _listen():
     try:
         from .pairing import forget_connection
         if forget_connection(_manager):
-            _show("Pair in App Settings")
+            _show("Pair via USB")
             return
         from .tls_transport import configuration
         secure = configuration()
         settings = ((secure["host"], secure["port"], secure["token"]) if secure is not None
-                    else await connection_settings(_manager))
+                    else connection_settings(_manager))
     except (OSError, ValueError, TypeError, asyncio.TimeoutError):
         _show("Pairing failed")
         return
     if settings is None:
-        _show("Pair in App Settings")
+        _show("Pair via USB")
         return
     while True:
         connection = Connection(secure=secure)

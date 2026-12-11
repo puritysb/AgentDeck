@@ -139,7 +139,12 @@ class TLSTransportTests(unittest.IsolatedAsyncioTestCase):
                 path.write_text("{broken")
                 with self.assertRaises(ValueError): transport.configuration()
                 config={key:value for key,value in self.config.items() if key != "ca_bytes"}
-                path.write_text(json.dumps(config));self.assertEqual(transport.configuration()["token"],config["token"])
+                path.write_text(json.dumps(config))
+                self.assertEqual(transport.configuration()["token"], config["token"])
+                self.assertTrue(Path(str(path) + ".required").exists())
+                path.unlink()
+                with self.assertRaisesRegex(ValueError, "configuration is missing"):
+                    transport.configuration()
                 path.write_text(json.dumps(dict(config,hostname="host\r\nInjected: yes")))
                 with self.assertRaises(ValueError): transport.configuration()
 
