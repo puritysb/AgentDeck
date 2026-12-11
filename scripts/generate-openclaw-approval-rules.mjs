@@ -296,7 +296,7 @@ enum OpenClawApprovalRules {
         if quote != nil { return opaque }
         endWord()
 
-        let languages: [String: String] = ${JSON.stringify(rules.inlineLanguages).replace('{', '[').replace('}', ']')}
+        let languages: [String: String] = [${Object.entries(rules.inlineLanguages).map((pair) => pair.map((v) => JSON.stringify(v)).join(':')).join(',')}]
         let keywords: Set<String> = ${JSON.stringify(rules.shellKeywords)}
         var names: [String] = []
         for segment in segments {
