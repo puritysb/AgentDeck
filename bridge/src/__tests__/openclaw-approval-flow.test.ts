@@ -162,30 +162,42 @@ describe('the prompt goes away when the approval does', () => {
     expect(parser.at(-1)?.event).toBe('idle');
   });
 
-  it('closes the approval when the run is cancelled under it', () => {
-    // The stuck state, exactly: approval requested at 13:18, run cancelled at
-    // 13:24, no `resolved` event ever — deck pinned on PERMIT?.
-    const { adapter, rows, parser, gw } = harness();
-    gw('exec.approval.requested', REQUESTED);
-    gw('chat', { state: 'aborted', runId: 'r1', sessionKey: 's1' });
+  /** A harness whose Gateway lists `rows`, over a socket that reads as open. */
+  const listing = (rows: unknown) => {
+    const h = harness(Promise.resolve(rows));
+    (h.adapter as unknown as { ws: unknown }).ws = { readyState: 1 };
+    return h;
+  };
+  const TURN_ENDS = [
+    { state: 'final', runId: 'r1', sessionKey: 's1' },
+    { state: 'aborted', runId: 'r1', sessionKey: 's1' },
+    { state: 'error', runId: 'r1', sessionKey: 's1', errorMessage: 'overloaded' },
+  ];
 
-    expect(adapter.getPendingApproval()).toBeNull();
-    const resolved = rows.find((r) => r.type === 'tool_resolved')!;
-    expect(resolved.approvalId).toBe(REQUESTED.id);
-    // `abandoned`, NOT `denied` — nobody refused this. Writing `denied` here
-    // made a user's deliberate refusal byte-identical to an approval that was
-    // never answered, and the second is by far the commoner case: of 8 real
-    // approvals on 2026-08-23, 7 closed exactly this way after 75–402s.
-    expect(resolved.status).toBe('abandoned');
-    expect(resolved.raw).toContain('run cancelled');
-    expect(parser.at(-1)?.event).toBe('idle');
+  it.each(TURN_ENDS)('a turn ending ($state) keeps an approval the Gateway still lists', async (end) => {
+    // Measured 2026-12-12: taken down as `turn ended` at 00:09, still pending
+    // in the Gateway until its timeout denied it at 00:37.
+    const { adapter, rows, parser, gw } = listing([REQUESTED]);
+    gw('exec.approval.requested', REQUESTED);
+    gw('chat', end);
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(adapter.getPendingApproval()?.id).toBe(REQUESTED.id);
+    expect(rows.some((r) => r.type === 'tool_resolved')).toBe(false);
+    // The row must not fall back to idle over a prompt that is still up.
+    expect(parser.at(-1)?.event).toBe('permission_prompt');
   });
 
-  it('closes the approval when the turn errors out', () => {
-    const { adapter, gw } = harness();
+  it.each(TURN_ENDS)('a turn ending ($state) closes an approval the Gateway dropped', async (end) => {
+    const { adapter, rows, parser, gw } = listing([]);
     gw('exec.approval.requested', REQUESTED);
-    gw('chat', { state: 'error', runId: 'r1', errorMessage: 'overloaded' });
+    gw('chat', end);
+    await new Promise((r) => setTimeout(r, 0));
+
     expect(adapter.getPendingApproval()).toBeNull();
+    // `abandoned`, NOT `denied`: nobody refused this.
+    expect(rows.find((r) => r.type === 'tool_resolved')?.status).toBe('abandoned');
+    expect(parser.at(-1)?.event).toBe('idle');
   });
 
   it('adopts an approval that was already waiting when the adapter connected', async () => {
@@ -236,20 +248,6 @@ describe('a non-decision is not a denial', () => {
     gw('exec.approval.requested', REQUESTED);
     gw('exec.approval.resolved', { id: REQUESTED.id, decision: 'deny' });
     expect(rows.find((r) => r.type === 'tool_resolved')!.status).toBe('denied');
-  });
-
-  it('every abandonment reason lands in `abandoned`, and names itself in raw', () => {
-    for (const [payload, reason] of [
-      [{ state: 'aborted', runId: 'r1' }, 'run cancelled'],
-      [{ state: 'error', runId: 'r1', errorMessage: 'overloaded' }, 'turn failed'],
-    ] as const) {
-      const { rows, gw } = harness();
-      gw('exec.approval.requested', REQUESTED);
-      gw('chat', payload as Record<string, unknown>);
-      const resolved = rows.find((r) => r.type === 'tool_resolved')!;
-      expect(resolved.status).toBe('abandoned');
-      expect(resolved.raw).toContain(reason);
-    }
   });
 
   it('names WHICH OpenClaw session asked, falling back to the tracked one', () => {

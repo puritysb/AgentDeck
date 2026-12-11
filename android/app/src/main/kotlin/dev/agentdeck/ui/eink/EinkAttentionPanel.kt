@@ -47,6 +47,7 @@ data class EinkAttentionFeatured(
     val actionable: Boolean = true,
     val queuedCount: Int,
     val permissionRequestId: String? = null,
+    val questionSummary: String? = null,
 )
 
 fun buildEinkAttentionFeatured(state: DashboardState): EinkAttentionFeatured? {
@@ -63,12 +64,9 @@ fun buildEinkAttentionFeatured(state: DashboardState): EinkAttentionFeatured? {
         question = featured.question ?: (if (isFocused) state.question else null),
         options = if (!featured.requestId.isNullOrBlank()) dev.agentdeck.state.DeviceControllerRules.permissionChoices.map {
             PromptOption(label = it.label, index = it.index)
-        } else if (featured.controlMode == "observed") {
-            featured.options.orEmpty()
-        } else if (isFocused) {
-            state.options
         } else {
-            emptyList()
+            dev.agentdeck.ui.monitor.rowAttentionOptions(featured)
+                ?: if (isFocused) state.options else emptyList()
         },
         promptType = featured.promptType ?: (if (isFocused) state.promptType else null),
         cursorIndex = if (isFocused) state.cursorIndex ?: 0 else 0,
@@ -83,6 +81,7 @@ fun buildEinkAttentionFeatured(state: DashboardState): EinkAttentionFeatured? {
             else featured.controlMode != "observed" || featured.liveAnswerable == true,
         queuedCount = (sessions.size - 1).coerceAtLeast(0),
         permissionRequestId = featured.requestId?.takeIf { it.isNotBlank() },
+        questionSummary = featured.questionSummary,
     )
 }
 
@@ -166,13 +165,13 @@ fun EinkAttentionPanel(
                 )
             }
 
-            featured.question?.takeIf { it.isNotBlank() }?.let { question ->
+            dev.agentdeck.ui.monitor.attentionQuestionText(featured.questionSummary, featured.question)?.let { question ->
                 Text(
                     text = question,
                     fontSize = 14.sp,
                     lineHeight = 18.sp,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
+                    maxLines = if (featured.questionSummary.isNullOrBlank()) 2 else 6,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

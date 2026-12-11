@@ -45,6 +45,9 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## Unreleased
 
+- OpenClaw approvals can now be answered on the Mac island, the Mac and iOS Dashboard, Control Tower and Android. Each shows what the command runs in plain words, the full command and why approval is needed.
+- An OpenClaw approval stays on screen until OpenClaw itself drops it. Another turn ending no longer hides it.
+
 ## 2026-12-10 — npm 2.3.3
 
 - Windows validates the operating-system account behind a loopback connection before granting local operator access.

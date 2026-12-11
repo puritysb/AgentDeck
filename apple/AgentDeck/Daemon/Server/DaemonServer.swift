@@ -10243,15 +10243,14 @@ final class DaemonServer {
         case "gateway_chat":
             let chatPayload = event["payload"] as? [String: Any] ?? [:]
             let chatState = chatPayload["state"] as? String
-            let hadApproval = gatewayPendingApproval != nil
             switch chatState {
             case "final", "aborted":
                 gatewaySessionState = "idle"
                 gatewayCurrentTool = nil
-                // A run cancelled while an approval was outstanding is what
-                // stranded the deck on PERMIT?: the Gateway drops the approval
-                // without emitting `resolved`, so this is its only close.
-                gatewayPendingApproval = nil
+                // The approval is NOT cleared here: this link multiplexes many
+                // runs, and one ending says nothing about another that is still
+                // blocked. The adapter asks the Gateway and reports
+                // `gateway_approval_abandoned` when the record is really gone.
                 // APME: record response text → triggers inline classification + eval
                 let response = chatPayload["response"] as? String ?? ""
                 if !response.isEmpty {
@@ -10261,18 +10260,14 @@ final class DaemonServer {
             case "error":
                 gatewaySessionState = "idle"
                 gatewayCurrentTool = nil
-                gatewayPendingApproval = nil
             default:
                 gatewaySessionState = "processing"
             }
             if let busy = event["busy"] as? Bool {
-                gatewaySessionState = gatewayPendingApproval != nil ? "awaiting_permission" : (busy ? "processing" : "idle")
+                gatewaySessionState = busy ? "processing" : "idle"
             }
+            if gatewayPendingApproval != nil { gatewaySessionState = "awaiting_permission" }
             broadcastStateUpdate()
-            // Only when the row's prompt actually went away — `default` fires on
-            // every streaming delta, and a sessions_list per delta is a broadcast
-            // storm on a fleet of boards.
-            if hadApproval && gatewayPendingApproval == nil { broadcastSessionsList() }
         case "gateway_session_message":
             guard (event["role"] as? String) == "assistant" else { break }
             let model = event["model"] as? String
@@ -11206,6 +11201,7 @@ final class DaemonServer {
                 // session has no terminal to answer in.
                 if let prompt = gatewayPendingApproval {
                     gatewaySession["question"] = prompt["question"]
+                    gatewaySession["questionSummary"] = prompt["summary"]
                     // The question is the command; `questionDetail` is what makes
                     // it a decision — the policy reason approval was demanded,
                     // the cwd, and WHICH OpenClaw session asked. Parsed all along

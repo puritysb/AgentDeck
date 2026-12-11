@@ -167,6 +167,50 @@ final class NotchSessionTests: XCTestCase {
                        "MCP speaks only when it is z.ai's only reading")
     }
 
+    /// The OpenClaw row as a daemon sends it: managed, never the focused PTY.
+    private func openClawApproval(_ command: String = "python3 -c 'x'", live: Bool? = true) -> SessionInfo {
+        var row = SessionInfo(id: "openclaw-gateway", port: 18789, projectName: "OpenClaw", state: "awaiting_permission")
+        row.controlMode = "managed"
+        row.question = command
+        row.questionSummary = "Run inline Python code in App?"
+        row.options = [PromptOption(index: 0, label: "Allow once"), PromptOption(index: 1, label: "Deny")]
+        row.liveAnswerable = live
+        return row
+    }
+
+    func testManagedGatewayApprovalOffersItsOwnButtons() {
+        XCTAssertEqual(AttentionAnswer.rowOptions(openClawApproval())?.map(\.label), ["Allow once", "Deny"])
+        XCTAssertEqual(AttentionAnswer.quickOptions(openClawApproval()).count, 2)
+        XCTAssertNil(AttentionAnswer.rowOptions(openClawApproval(live: nil)), "unknown delivery is not a button")
+        XCTAssertTrue(AttentionAnswer.quickOptions(openClawApproval(live: false)).isEmpty)
+        XCTAssertTrue(AttentionAnswer.isDeny(PromptOption(index: 2, label: "Deny")))
+        XCTAssertFalse(AttentionAnswer.isDeny(PromptOption(index: 1, label: "Always allow")))
+    }
+
+    func testIslandMakesRoomForAnAnswerAndDropsItWhenThePromptChanges() throws {
+        let now = Date()
+        func roster(_ row: SessionInfo) throws -> NotchSessionRoster {
+            try XCTUnwrap(NotchSessionRoster(
+                snapshot: AttentionSessionSnapshot(endpoint: "e", sessions: [row], receivedAt: now), at: now))
+        }
+        var working = openClawApproval()
+        working.state = "processing"
+        var tracker = NotchAlertTracker()
+        XCTAssertNil(tracker.observe(try roster(working)))
+        let alert = try XCTUnwrap(tracker.observe(try roster(openClawApproval())))
+        XCTAssertEqual(alert.detail, "Run inline Python code in App?")
+        XCTAssertEqual(alert.answers, "python3 -c 'x'", "the press echoes the command, not the headline")
+        XCTAssertTrue(alert.stillHolds(in: try roster(openClawApproval())))
+        XCTAssertFalse(alert.stillHolds(in: try roster(openClawApproval("rm -rf x"))))
+
+        let geometry = NotchIslandGeometry(virtualOn: CGRect(x: 0, y: 0, width: 1512, height: 982), menuBarHeight: 24)
+        let size = geometry.size(for: .alert(alert))
+        XCTAssertEqual(size.height, 24 + 64 + NotchContentMetrics.answerHeight)
+        XCTAssertTrue(geometry.windowFrame.contains(geometry.islandFrame(for: .alert(alert))))
+        let metrics = NotchContentMetrics(roster: try roster(openClawApproval()), quota: NotchQuotaSummary(state: DashboardState()))
+        XCTAssertEqual(metrics.answerRows, 1)
+    }
+
     func testAlertsAreEdgesAfterABaseline() throws {
         let start = Date()
         func roster(_ states: [String: String], at offset: TimeInterval = 0) -> NotchSessionRoster? {

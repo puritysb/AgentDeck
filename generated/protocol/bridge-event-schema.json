@@ -1598,6 +1598,10 @@
           "description": "Supporting lines under `question` — the cwd it runs in, the policy warning that says WHY approval is required, the originating session key. Newline separated, ordered most-decisive-first, and additive: a surface with no room ignores it.\n\nIt exists because `question` alone is not a decision. An OpenClaw exec approval arrives with the reason attached (\"strict inline-eval mode requires reviewer or explicit approval for sed inline program\") and the daemon dropped it at the session-row boundary — so every deck asked the user to approve a benign-looking `sed -n` with no statement of what was being asked or why, and 7 of 8 real approvals on 2026-08-23 timed out unanswered. The text was never missing; it just had no field to ride in.",
           "type": "string"
         },
+        "questionSummary": {
+          "description": "Plain-language headline for a command approval (\"Run inline Python code in BabelForge?\"). Display only: `question` stays the echo a press must carry, because two different commands can share one summary.",
+          "type": "string"
+        },
         "queuedDirectives": {
           "description": "Observed sessions: deck prompts queued for delivery at the current turn's end (Stop-hook directive queue).",
           "type": "number"

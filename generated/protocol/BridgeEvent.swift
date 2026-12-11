@@ -2649,6 +2649,10 @@ struct ADSessionInfo: Codable {
     /// being asked or why, and 7 of 8 real approvals on 2026-08-23 timed out unanswered. The
     /// text was never missing; it just had no field to ride in.
     var questionDetail: String?
+    /// Plain-language headline for a command approval ("Run inline Python code in BabelForge?").
+    /// Display only: `question` stays the echo a press must carry, because two different
+    /// commands can share one summary.
+    var questionSummary: String?
     /// Observed sessions: deck prompts queued for delivery at the current turn's end (Stop-hook
     /// directive queue).
     var queuedDirectives: Double?
@@ -2711,6 +2715,7 @@ struct ADSessionInfo: Codable {
         case promptType = "promptType"
         case question = "question"
         case questionDetail = "questionDetail"
+        case questionSummary = "questionSummary"
         case queuedDirectives = "queuedDirectives"
         case requestId = "requestId"
         case reviewFindings = "reviewFindings"
@@ -2778,6 +2783,7 @@ extension ADSessionInfo {
         promptType: ADPromptType?? = nil,
         question: String?? = nil,
         questionDetail: String?? = nil,
+        questionSummary: String?? = nil,
         queuedDirectives: Double?? = nil,
         requestId: String?? = nil,
         reviewFindings: Double?? = nil,
@@ -2825,6 +2831,7 @@ extension ADSessionInfo {
             promptType: promptType ?? self.promptType,
             question: question ?? self.question,
             questionDetail: questionDetail ?? self.questionDetail,
+            questionSummary: questionSummary ?? self.questionSummary,
             queuedDirectives: queuedDirectives ?? self.queuedDirectives,
             requestId: requestId ?? self.requestId,
             reviewFindings: reviewFindings ?? self.reviewFindings,

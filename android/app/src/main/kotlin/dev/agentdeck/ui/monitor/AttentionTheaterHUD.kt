@@ -177,14 +177,14 @@ fun AttentionTheaterHUD(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                val question = featured.question
+                val question = attentionQuestionText(featured.questionSummary, featured.question)
                 if (!question.isNullOrEmpty()) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = question,
                         color = TerrariumColors.HUDText,
                         fontSize = 12.sp,
-                        maxLines = 3,
+                        maxLines = if (featured.questionSummary.isNullOrBlank()) 3 else 8,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -289,6 +289,7 @@ data class AttentionFeatured(
     val projectName: String?,
     val agentType: String?,
     val modelName: String?,
+    /** What an answer echoes back to the daemon; never the summary. */
     val question: String?,
     val subtitle: String,
     val options: List<PromptOption> = emptyList(),
@@ -297,6 +298,7 @@ data class AttentionFeatured(
     val navigable: Boolean = false,
     val actionable: Boolean = true,
     val permissionRequestId: String? = null,
+    val questionSummary: String? = null,
 )
 
 @Composable
@@ -397,6 +399,21 @@ private fun TheaterListRow(
  * surface with an empty option set unless a native held permission request
  * supplies its own explicit Allow once/Deny semantics.
  */
+/** The choices the daemon put on the session's own row, or null when the caller
+ *  may only borrow the focused session's live prompt. A managed row counts once
+ *  the daemon says it can deliver the answer: the OpenClaw Gateway row is
+ *  managed, has no terminal, and is never the focused PTY. */
+fun rowAttentionOptions(session: SessionInfo): List<PromptOption>? {
+    val options = session.options.orEmpty()
+    if (session.controlMode == "observed") return options
+    return options.takeIf { session.liveAnswerable == true && it.isNotEmpty() }
+}
+
+/** Plain-language headline above the command, when the daemon sent one. */
+fun attentionQuestionText(summary: String?, question: String?): String? =
+    listOfNotNull(summary?.takeIf { it.isNotBlank() }, question?.takeIf { it.isNotBlank() })
+        .joinToString("\n").takeIf { it.isNotEmpty() }
+
 fun buildAttentionFeatured(
     session: SessionInfo,
     question: String?,
@@ -444,6 +461,7 @@ fun buildAttentionFeatured(
         actionable = if (!session.requestId.isNullOrBlank()) dev.agentdeck.state.DeviceControllerRules.heldReplyable(session.requestId, session.liveAnswerable)
             else session.controlMode != "observed" || session.liveAnswerable == true,
         permissionRequestId = session.requestId?.takeIf { it.isNotBlank() },
+        questionSummary = session.questionSummary,
     )
 }
 

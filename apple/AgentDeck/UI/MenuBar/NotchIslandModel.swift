@@ -215,6 +215,11 @@ struct NotchSessionRoster {
         AgentConnectionState(rawValue: row.state ?? "")
     }
 
+    /// Waiting on a prompt the island itself can answer.
+    static func canAnswer(_ session: SessionInfo) -> Bool {
+        state(session)?.isAwaiting == true && !AttentionAnswer.quickOptions(session).isEmpty
+    }
+
     static func title(_ row: SessionInfo) -> String {
         if let name = row.projectName, !name.isEmpty { return name }
         if let name = row.displayName, !name.isEmpty { return name }
@@ -397,6 +402,8 @@ struct NotchAlert: Equatable, Identifiable {
     let agentType: String?
     let state: AgentConnectionState?
     let detail: String?
+    /// The prompt this alert can answer in place; nil when it only points at the session.
+    var answers: String?
 
     var reference: AttentionSessionReference { AttentionSessionReference(endpoint: endpoint, sessionID: sessionID) }
 
@@ -405,12 +412,16 @@ struct NotchAlert: Equatable, Identifiable {
     func stillHolds(in roster: NotchSessionRoster?) -> Bool {
         guard let roster, roster.endpoint == endpoint,
               let row = roster.rows.first(where: { $0.id == sessionID }) else { return false }
-        return kind == .finished || NotchSessionRoster.state(row)?.isAwaiting == true
+        if kind == .finished { return true }
+        guard NotchSessionRoster.state(row)?.isAwaiting == true else { return false }
+        // The card drew buttons for one prompt; another prompt needs its own.
+        return answers == nil || answers == row.question
     }
 
     /// How long the island stays open by itself. A request for you stays
     /// longer; the compact island keeps its amber mark afterwards.
-    var lifetime: TimeInterval { kind == .needsYou ? 6 : 3.5 }
+    /// One with buttons stays long enough to read a command.
+    var lifetime: TimeInterval { answers != nil ? 20 : kind == .needsYou ? 6 : 3.5 }
 }
 
 /// Turns consecutive rosters into edge events. The first roster after a
@@ -490,7 +501,7 @@ struct NotchAlertTracker {
             let key = NotchIdentity.session(row.id)
             guard let now = current[key], let before = previous[key] else { continue }
             if now.isAwaiting, !before.isAwaiting {
-                return alert(.needsYou, row, roster, now, detail: row.question)
+                return alert(.needsYou, row, roster, now, detail: row.questionSummary ?? row.question)
             }
         }
         return done.first.map { alert(.finished, $0, roster, .idle, detail: nil) }
@@ -517,7 +528,8 @@ struct NotchAlertTracker {
                        _ state: AgentConnectionState, detail: String?) -> NotchAlert {
         NotchAlert(id: UUID(), kind: kind, sessionID: row.id, endpoint: roster.endpoint,
                    title: roster.distinctTitle(row), agentType: row.agentType, state: state,
-                   detail: detail.flatMap { $0.isEmpty ? nil : $0 })
+                   detail: detail.flatMap { $0.isEmpty ? nil : $0 },
+                   answers: kind == .needsYou && NotchSessionRoster.canAnswer(row) ? row.question : nil)
     }
 }
 
@@ -615,7 +627,8 @@ struct NotchIslandGeometry: Equatable {
         let wanted: CGSize = switch mode {
         case .compact: CGSize(width: compact, height: cutout.height)
         case .peek: CGSize(width: max(compact + 2 * 64, 360), height: cutout.height + 38)
-        case .alert: CGSize(width: max(compact + 2 * 70, 420), height: cutout.height + 64)
+        case .alert(let alert): CGSize(width: max(compact + 2 * 70, 420), height: cutout.height + 64
+            + (alert.answers == nil ? 0 : NotchContentMetrics.answerHeight))
         case .expanded: CGSize(width: max(compact + 2 * 90, 540),
                                height: cutout.height + min(content.expandedBodyHeight, Self.expandedBodyLimit))
         }
@@ -657,20 +670,26 @@ struct NotchContentMetrics: Equatable {
     var quotaWindows = 0
     /// The line that folds or unfolds older idle sessions.
     var hasOlderLine = false
+    /// Rows that also hold a prompt and its buttons.
+    var answerRows = 0
 
     static let largest = NotchContentMetrics(sessionRows: 99, quotaWindows: 2)
 
     static let rowHeight: CGFloat = 50
     static let rowSpacing: CGFloat = 4
     static let olderLineHeight: CGFloat = 26
+    static let answerHeight: CGFloat = 128
 
-    init(sessionRows: Int = 0, quotaWindows: Int = 0) {
+    init(sessionRows: Int = 0, quotaWindows: Int = 0, answerRows: Int = 0) {
+        self.answerRows = answerRows
         self.sessionRows = sessionRows
         self.quotaWindows = quotaWindows
     }
 
     init(roster: NotchSessionRoster?, quota: NotchQuotaSummary, showingOlder: Bool = false) {
-        sessionRows = roster?.visibleRows(showingOlder: showingOlder).count ?? 0
+        let visible = roster?.visibleRows(showingOlder: showingOlder) ?? []
+        sessionRows = visible.count
+        answerRows = visible.filter { NotchSessionRoster.canAnswer($0) }.count
         hasOlderLine = (roster?.olderCount ?? 0) > 0
         quotaWindows = quota.providers.map(\.windows.count).max() ?? 0
     }
@@ -679,7 +698,7 @@ struct NotchContentMetrics: Equatable {
         let quota: CGFloat = quotaWindows > 0 ? 34 + 43 * CGFloat(quotaWindows) + 10 : 0
         let header: CGFloat = 24 + 10
         let list: CGFloat = sessionRows > 0
-            ? CGFloat(sessionRows) * Self.rowHeight + CGFloat(sessionRows - 1) * Self.rowSpacing
+            ? CGFloat(sessionRows) * Self.rowHeight + CGFloat(answerRows) * Self.answerHeight + CGFloat(sessionRows - 1) * Self.rowSpacing
             : 72
         let older: CGFloat = hasOlderLine ? Self.olderLineHeight + Self.rowSpacing : 0
         return 6 + quota + header + list + older + 14

@@ -41,6 +41,10 @@ export function rulesFrom(mod) {
   return {
     decisions,
     operatorScopes: [...mod.OPENCLAW_APPROVAL_OPERATOR_SCOPES],
+    inlineLanguages: mod.INLINE_LANGUAGES,
+    shellKeywords: mod.SHELL_KEYWORDS,
+    maxPrograms: mod.SUMMARY_MAX_PROGRAMS,
+    inlineReason: mod.approvalReasonText('strict inline-eval mode requires'),
     display: Object.fromEntries(
       decisions.map((d) => [d, { label: mod.execApprovalDecisionLabel(d) }]),
     ),
@@ -116,6 +120,8 @@ struct ExecApprovalOption: Sendable, Equatable {
 struct OpenClawApprovalPrompt: Sendable, Equatable {
     let id: String
     let question: String
+    /// Plain-language headline. Display only, never the echo a press carries.
+    let summary: String
     let detail: String?
     let command: String
     let cwd: String?
@@ -167,7 +173,7 @@ enum OpenClawApprovalRules {
         // nothing).
         var detailParts: [String] = []
         let warning = firstNonEmpty([body["warningText"] as? String])
-        if let warning { detailParts.append(warning) }
+        if let warning { detailParts.append(reasonText(warning)) }
         if let analysis = firstNonEmpty([body["commandAnalysis"] as? String]), analysis != warning {
             detailParts.append(analysis)
         }
@@ -181,6 +187,7 @@ enum OpenClawApprovalRules {
         return OpenClawApprovalPrompt(
             id: id,
             question: command.isEmpty ? "Approve tool execution (command not reported)" : command,
+            summary: summarize(command: command, cwd: cwd),
             detail: detailParts.isEmpty ? nil : detailParts.joined(separator: "\\n"),
             command: command,
             cwd: cwd,
@@ -189,6 +196,128 @@ enum OpenClawApprovalRules {
             requestedAtMs: numeric(payload["createdAtMs"]) ?? nowMs,
             sessionKey: firstNonEmpty([body["sessionKey"] as? String])
         )
+    }
+
+    /// Names what a command runs. Mirror of \`summarizeApprovalCommand\`; both
+    /// replay shared/openclaw-approval-summary-vectors.json.
+    static func summarize(command: String, cwd: String?) -> String {
+        let folder = (cwd ?? "").split(whereSeparator: { $0 == "/" || $0 == "\\\\" }).last.map(String.init)
+        let place = folder.map { " in \\($0)" } ?? ""
+        let text = command.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? "Run a command\\(place)?" : "Run \\(describe(text))\\(place)?"
+    }
+
+    /// The Gateway's own reason, reworded only where we know what it means.
+    static func reasonText(_ warning: String) -> String {
+        warning.range(of: "strict inline-eval mode requires", options: .caseInsensitive) != nil
+            ? "${rules.inlineReason}"
+            : warning
+    }
+
+    private static func describe(_ text: String) -> String {
+        let opaque = "a shell script"
+        let chars = Array(text.unicodeScalars)
+        var segments: [[String]] = [[]]
+        var word = String.UnicodeScalarView()
+        var inWord = false
+        var writes = false
+        var quote: Unicode.Scalar?
+        func endWord() {
+            if inWord { segments[segments.count - 1].append(String(word)) }
+            word = String.UnicodeScalarView()
+            inWord = false
+        }
+        func isDigit(_ c: Unicode.Scalar) -> Bool { c.value >= 48 && c.value <= 57 }
+        var i = 0
+        while i < chars.count {
+            let ch = chars[i]
+            let next: Unicode.Scalar? = i + 1 < chars.count ? chars[i + 1] : nil
+            if quote == "'" {
+                if ch == "'" { quote = nil } else { word.append(ch) }
+                i += 1
+                continue
+            }
+            if ch == "\`" || (ch == "$" && next == "(") { return opaque }
+            if quote == "\\"" {
+                if ch == "\\"" { quote = nil } else if ch == "\\\\" {
+                    if let next { word.append(next) }
+                    i += 1
+                } else { word.append(ch) }
+                i += 1
+                continue
+            }
+            if ch == "\\n" || ch == "\\r" { return opaque }
+            if (ch == "<" || ch == ">") && next == "(" { return opaque }
+            if ch == "<" && next == "<" { return opaque }
+            if ch == "(" || ch == ")" || ch == "{" || ch == "}" { return opaque }
+            if ch == "\\\\" {
+                if let next { word.append(next) }
+                inWord = true
+                i += 2
+                continue
+            }
+            if ch == "'" || ch == "\\"" { quote = ch; inWord = true; i += 1; continue }
+            if ch == ">" || ch == "<" || (ch == "&" && next == ">") {
+                if !word.isEmpty, word.allSatisfy(isDigit) {
+                    word = String.UnicodeScalarView()
+                    inWord = false
+                }
+                endWord()
+                var j = i + (ch == "&" ? 2 : 1)
+                if ch != "<", j < chars.count, chars[j] == ">" || (chars[j] == "|" && ch == ">") { j += 1 }
+                var descriptor = false
+                if j < chars.count, chars[j] == "&" {
+                    var k = j + 1
+                    if k < chars.count, chars[k] == "-" { k += 1 } else {
+                        while k < chars.count, isDigit(chars[k]) { k += 1 }
+                    }
+                    if k > j + 1 { descriptor = true; j = k }
+                }
+                while j < chars.count, chars[j] == " " || chars[j] == "\\t" { j += 1 }
+                if !descriptor {
+                    let start = j
+                    while j < chars.count, !chars[j].properties.isWhitespace,
+                          !"; | & < > ' \\" \` $ ( ) \\\\".unicodeScalars.contains(chars[j]) { j += 1 }
+                    if j == start { return opaque }
+                    var target = String.UnicodeScalarView()
+                    target.append(contentsOf: chars[start..<j])
+                    if ch != "<", String(target) != "/dev/null" { writes = true }
+                }
+                i = j
+                continue
+            }
+            if ch == ";" || ch == "|" || ch == "&" { endWord(); segments.append([]); i += 1; continue }
+            if ch == " " || ch == "\\t" { endWord(); i += 1; continue }
+            if ch == "#" && !inWord { return opaque }
+            word.append(ch)
+            inWord = true
+            i += 1
+        }
+        if quote != nil { return opaque }
+        endWord()
+
+        let languages: [String: String] = [${Object.entries(rules.inlineLanguages).map((pair) => pair.map((v) => JSON.stringify(v)).join(':')).join(',')}]
+        let keywords: Set<String> = ${JSON.stringify(rules.shellKeywords)}
+        var names: [String] = []
+        for segment in segments {
+            guard let start = segment.firstIndex(where: {
+                $0.range(of: "^[A-Za-z_][A-Za-z0-9_]*=", options: .regularExpression) == nil
+            }) else {
+                if !segment.isEmpty { return opaque }
+                continue
+            }
+            let program = segment[start].components(separatedBy: "/").last ?? ""
+            guard program.range(of: "^[A-Za-z0-9_.+-]+$", options: .regularExpression) != nil,
+                  !keywords.contains(program) else { return opaque }
+            let base = program.lowercased().replacingOccurrences(
+                of: "[0-9.]+$", with: "", options: .regularExpression)
+            let isInline = segment[(start + 1)...].contains { ["-c", "-e", "--eval"].contains($0) }
+            let name = isInline ? languages[base].map { "inline \\($0) code" } ?? program : program
+            if !names.contains(name) { names.append(name) }
+        }
+        guard !names.isEmpty else { return opaque }
+        let shown = names.count > ${rules.maxPrograms} ? "\\(names.count) different programs" : names.joined(separator: ", ")
+        return shown + (writes ? ", writing to a file" : "")
     }
 
     /// Map a \`select_option\` index onto the decision that option represents.

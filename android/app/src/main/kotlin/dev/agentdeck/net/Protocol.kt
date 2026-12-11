@@ -374,6 +374,8 @@ data class SessionInfo(
     // A surface with no room ignores it; one that has room must show it, because
     // `question` alone (a bare shell command) is not enough to decide on.
     val questionDetail: String? = null,
+    // Plain-language headline; `question` stays the echo a press carries.
+    val questionSummary: String? = null,
     // For an observed session these are pressable only when liveAnswerable is
     // true; otherwise render them but send nothing (answer in the terminal).
     val options: List<PromptOption>? = null,

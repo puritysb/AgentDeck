@@ -60,6 +60,7 @@ describe('injectOpenClawSession', () => {
     });
     const oc = out.find(s => s.agentType === 'openclaw')!;
     expect(oc.question).toBe('rm -rf build');
+    expect(oc.questionSummary).toBe('Run rm?');
     expect(oc.options?.map(o => o.label)).toEqual(['Allow once', 'Deny']);
     expect(oc.promptType).toBe('yes_no_always');
     expect(oc.liveAnswerable).toBe(true);
