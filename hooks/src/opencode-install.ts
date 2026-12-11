@@ -60,7 +60,7 @@ function envOptOut(): boolean {
 
 export const OPENCODE_NATIVE_SETUP = { pluginFilename: OPENCODE_PLUGIN_FILENAME, receiverFilename: 'agentdeck-connection.json', owner: 'agentdeck-swift-opencode' } as const;
 
-const PLUGIN_VERSION = 10;
+const PLUGIN_VERSION = 11;
 
 /** Assemble the plugin source. Exported so tests can assert schema
  *  regressions (event names, payload fields, managed-session guard)
@@ -813,7 +813,10 @@ const V2 = globalThis.__agentdeckObserverV2 || (globalThis.__agentdeckObserverV2
 const V2_ACTIVE_JOB = new Set(["running", "pending", "queued"]);
 
 function v2State(ctx) {
-  if (V2.state) return V2.state;
+  if (V2.state) {
+    V2.state.deliveries ??= new Map();
+    return V2.state;
+  }
   V2.state = {
     ctx,
     cwdOf: new Map(),       // sessionID -> directory
@@ -832,6 +835,7 @@ function v2State(ctx) {
     jobs: new Map(),        // active job id -> root sessionID
     permissions: new Map(), // permission id -> the session that asked
     steering: new Set(),
+    deliveries: new Map(),
   };
   return V2.state;
 }
@@ -877,7 +881,22 @@ async function v2Root(s, sessionID) {
 
 function v2Post(s, event, sessionID, body) {
   const cwd = s.cwdOf.get(sessionID);
-  return deliver(event, { session_id: sessionID, ...(cwd ? { cwd } : {}), ...body });
+  // Preserve each turn's order across asynchronous receiver lookups and
+  // network sends. A slow receiver must not grow an unbounded backlog.
+  const payload = { session_id: sessionID, ...(cwd ? { cwd } : {}), ...body };
+  let queue = s.deliveries.get(sessionID);
+  if (!queue) {
+    if (s.deliveries.size >= 512) return;
+    queue = { pending: 0, tail: Promise.resolve() };
+    s.deliveries.set(sessionID, queue);
+  }
+  if (queue.pending >= 256) return;
+  queue.pending++;
+  queue.tail = queue.tail.then(() => deliver(event, payload)).finally(() => {
+    queue.pending--;
+    if (queue.pending === 0) s.deliveries.delete(sessionID);
+  });
+  return queue.tail;
 }
 
 function v2Announce(s, sessionID) {

@@ -127,7 +127,10 @@ describe('AgentDeckObserver event sequencing', () => {
         state: { status, input: status === 'pending' ? undefined : { command: 'gh pr checks 460 --watch', secret: 'must-not-forward' } },
       } } } });
     }
-    await flush();
+    await vi.waitFor(() => {
+      expect(posts.some(p => p.event === 'opencode_tool_start')).toBe(true);
+      expect(posts.some(p => p.event === 'opencode_tool_end')).toBe(true);
+    });
     expect(posts.find(p => p.event === 'opencode_tool_start')?.body).toMatchObject({
       tool_use_id: 'watch-1', tool_input: { command: 'gh pr checks 460 --watch' },
     });
@@ -587,7 +590,7 @@ describe('AgentDeckObserver on the OpenCode 2.x plugin API', () => {
     emit('experimental.job.updated', { info: { kind: 'subagent', id: 'ses_child', sessionID: 'ses_root', status: 'completed' } });
     emit('session.text.ended', { sessionID: 'ses_root', text: 'launched' });
     emit('session.execution.succeeded', { sessionID: 'ses_root' });
-    await flush();
+    await vi.waitFor(() => expect(posts).toHaveLength(8), { timeout: 3_000 });
 
     const names = posts.map((p) => p.event);
     expect(names).toEqual([
@@ -611,7 +614,9 @@ describe('AgentDeckObserver on the OpenCode 2.x plugin API', () => {
       emit('session.execution.started');
       emit(`session.execution.${outcome}`);
       emit(`session.execution.${outcome}`);
-      await flush();
+      await vi.waitFor(() => expect(posts.some(p =>
+        p.event === 'opencode_stop' && p.body.session_id === 'ses_outcome' && p.body.execution_outcome === outcome
+      )).toBe(true), { timeout: 3_000 });
     }
     expect(posts.filter(p => p.event === 'opencode_stop').map(p => p.body.execution_outcome))
       .toEqual(['failed', 'interrupted', 'succeeded']);
@@ -623,8 +628,11 @@ describe('AgentDeckObserver on the OpenCode 2.x plugin API', () => {
     events.emit({ type: 'session.tool.failed', data: { sessionID: 'ses_mid', id: 'tool_mid' }, location: loc });
     events.emit({ type: 'session.execution.failed', data: { sessionID: 'ses_mid' }, location: loc });
     events.emit({ type: 'session.execution.failed', data: { sessionID: 'ses_mid' }, location: loc });
-    await flush();
-    const midStops = posts.filter(p => p.event === 'opencode_stop' && p.body.session_id === 'ses_mid');
+    const midStops = await vi.waitFor(() => {
+      const stops = posts.filter(p => p.event === 'opencode_stop' && p.body.session_id === 'ses_mid');
+      expect(stops).toHaveLength(1);
+      return stops;
+    }, { timeout: 3_000 });
     expect(midStops).toHaveLength(1);
     expect(midStops[0].body.execution_outcome).toBe('failed');
   });
