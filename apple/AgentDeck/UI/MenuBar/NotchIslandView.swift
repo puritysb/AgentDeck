@@ -361,14 +361,14 @@ private struct NotchRightWing: View {
     let menuBarHeight: CGFloat
 
     var body: some View {
-        let providers = quota.wingProviders()
+        let providers = quota.wingProviders(activeAgentTypes: roster?.rows.map(\.agentType) ?? [])
         let wideQuota = wide && availableWidth >= 112
         let tightVertical = providers.count > 1 && menuBarHeight <= 26
         Group {
             if !providers.isEmpty {
                 VStack(alignment: .trailing, spacing: tightVertical ? 0.5 : 2) {
                     ForEach(providers) { provider in
-                        if let window = provider.binding {
+                        if let window = provider.summaryWindow {
                             NotchQuotaLine(provider: provider.agentType, window: window,
                                            wide: wideQuota, tightVertical: tightVertical)
                         }
@@ -395,7 +395,7 @@ private struct NotchRightWing: View {
 
     private func accessibilityText(_ providers: [NotchQuotaProvider]) -> String {
         providers.compactMap { provider in
-            provider.binding.map { "\(provider.title) \($0.label) \(Int($0.usedPercent.rounded())) percent used" }
+            provider.summaryWindow.map { "\(provider.title) \($0.label) \(Int($0.usedPercent.rounded())) percent used" }
         }.joined(separator: ", ")
     }
 }

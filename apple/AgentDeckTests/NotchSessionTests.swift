@@ -185,6 +185,32 @@ final class NotchSessionTests: XCTestCase {
         XCTAssertEqual(metrics.answerRows, 1)
     }
 
+    func testWingKeepsRunningAgentsAndShowsZaiFiveHourOverMCP() {
+        var state = DashboardState()
+        state.fiveHourPercent = 10
+        state.codexRateLimits = CodexRateLimits(
+            primary: CodexRateLimitWindow(usedPercent: 30, windowMinutes: 300, resetsAt: nil, stale: nil))
+        state.zaiRateLimits = ZaiRateLimits(
+            primary: ZaiWindow(usedPercent: 20, windowMinutes: 300),
+            secondary: ZaiWindow(usedPercent: 80, windowMinutes: 43200, quantity: "mcp"))
+        let summary = NotchQuotaSummary(state: state)
+
+        let zai = summary.providers.first { $0.agentType == "zai" }
+        XCTAssertEqual(zai?.windows.map(\.label), ["5h", "MCP"], "the expanded card still lists MCP")
+        XCTAssertEqual(zai?.summaryWindow?.label, "5h", "the wing speaks z.ai's 5h window, not MCP")
+        XCTAssertEqual(zai?.summaryWindow?.usedPercent, 20)
+        XCTAssertNotEqual(summary.headline?.label, "MCP")
+
+        XCTAssertEqual(summary.wingProviders().map(\.agentType), ["codex-cli", "zai"],
+                       "with no session, the most used providers win")
+        XCTAssertEqual(summary.wingProviders(activeAgentTypes: ["claude-code"]).map(\.agentType),
+                       ["claude-code", "codex-cli"], "a running Claude keeps its row beside Codex")
+
+        state.zaiRateLimits = ZaiRateLimits(primary: ZaiWindow(usedPercent: 55, windowMinutes: 43200, quantity: "mcp"))
+        XCTAssertEqual(NotchQuotaSummary(state: state).providers.last?.summaryWindow?.label, "MCP",
+                       "MCP speaks only when it is z.ai's only reading")
+    }
+
     func testAlertsAreEdgesAfterABaseline() throws {
         let start = Date()
         func roster(_ states: [String: String], at offset: TimeInterval = 0) -> NotchSessionRoster? {
