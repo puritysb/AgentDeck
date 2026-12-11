@@ -241,13 +241,12 @@ export async function fetchLocalOperator(port: number, path: string, init: {
   headers?: Record<string, string>;
   body?: string;
   signal?: AbortSignal;
-  redirect?: 'error' | 'follow' | 'manual';
+  redirect?: 'error';
 } = {}): Promise<Response> {
   const socketPath = swiftOwnerSocketPath(port);
-  if (!socketPath) return fetch(`http://127.0.0.1:${port}${path}`, init);
   return new Promise((resolve, reject) => {
     const req = request({
-      socketPath, path, method: init.method, signal: init.signal, agent: false,
+      hostname: '127.0.0.1', port, socketPath, path, method: init.method, signal: init.signal, agent: false,
       headers: {
         Host: '127.0.0.1:' + port,
         ...init.headers,
@@ -255,6 +254,10 @@ export async function fetchLocalOperator(port: number, path: string, init: {
       },
     }, async res => {
       try {
+        const status = res.statusCode ?? 500;
+        if (init.redirect === 'error' && [301, 302, 303, 307, 308].includes(status)) {
+          throw new Error('Local operator request cannot follow a redirect');
+        }
         const chunks: Buffer[] = [];
         let length = 0;
         for await (const chunk of res) {
@@ -262,12 +265,19 @@ export async function fetchLocalOperator(port: number, path: string, init: {
           if (length > 16 * 1024 * 1024) throw new Error('Local operator response too large');
           chunks.push(chunk);
         }
-        const status = res.statusCode ?? 500;
         const body = [204, 205, 304].includes(status) ? null : Uint8Array.from(Buffer.concat(chunks));
-        resolve(new Response(body, { status }));
-      } catch (error) { reject(error); }
+        const headers = new Headers();
+        for (const [name, value] of Object.entries(res.headers)) {
+          if (value !== undefined) headers.set(name, Array.isArray(value) ? value.join(', ') : value);
+        }
+        resolve(new Response(body, { status, headers }));
+      } catch (error) {
+        res.destroy();
+        reject(error);
+      }
     });
     req.on('error', reject);
-    req.end(init.body);
+    if (socketPath) req.end(init.body);
+    else endAfterOwnerCheck(req, init.body);
   });
 }
