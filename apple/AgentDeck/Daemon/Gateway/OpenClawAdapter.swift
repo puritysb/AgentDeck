@@ -185,6 +185,8 @@ actor OpenClawAdapter {
     private var reconnectTask: Task<Void, Never>?
     private var sessionsPollTask: Task<Void, Never>?
     private let gatewayUrl: String
+    private let gatewayTrust: OpenClawGatewayTrust?
+    private var gatewaySession: URLSession?
     private var isConnected = false
     private var isStopping = false
     /// Catalog retry — see `emitModelCatalog`. Cancelled on stop and on every
@@ -354,8 +356,9 @@ actor OpenClawAdapter {
     /// Web UI. Returns nil when the identity has not been loaded yet.
     func currentDeviceId() -> String? { deviceIdentity?.deviceId }
 
-    init(gatewayUrl: String = "ws://127.0.0.1:18789") {
-        self.gatewayUrl = gatewayUrl
+    init(gatewayUrl: String = "ws://127.0.0.1:18789", trust: OpenClawGatewayTrust? = nil) {
+        self.gatewayUrl = trust == nil ? gatewayUrl : OpenClawGatewayTrust.url.absoluteString
+        gatewayTrust = trust
     }
 
     func start() {
@@ -399,6 +402,8 @@ actor OpenClawAdapter {
             clearPendingRPCs(for: task, reason: "Adapter stopped")
         }
         wsTask = nil
+        gatewaySession?.invalidateAndCancel()
+        gatewaySession = nil
         let wasConnected = isConnected
         isConnected = false
         cancelDeckVoice()
@@ -437,7 +442,8 @@ actor OpenClawAdapter {
             catalogRetryTask?.cancel()
             catalogRetryTask = nil
         }
-        let task = URLSession.shared.webSocketTask(with: url)
+        if gatewaySession == nil { gatewaySession = gatewayTrust?.makeSession() }
+        let task = (gatewaySession ?? URLSession.shared).webSocketTask(with: url)
         self.wsTask = task
         task.resume()
 

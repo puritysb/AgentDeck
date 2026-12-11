@@ -10125,7 +10125,7 @@ final class DaemonServer {
         gatewayConnecting = true
         DaemonLogger.shared.info("OpenClaw Gateway detected, connecting...")
 
-        let adapter = OpenClawAdapter()
+        let adapter = OpenClawAdapter(trust: OpenClawGatewayTrust.saved())
         Task {
             await adapter.setOnEvent { [weak self] event in
                 let box = SendableDict(event)

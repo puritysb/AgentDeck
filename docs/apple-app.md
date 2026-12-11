@@ -188,6 +188,14 @@ AgentDeck connects to the OpenClaw Gateway over WebSocket (`ws://127.0.0.1:18789
 
 Both builds share the same RPC surface: `connect`, `health`, `models.list`, `logs.tail`, `sessions.list/subscribe`, `chat.send/abort`, `exec.approval.resolve`, `system-presence`. Events: `connect.challenge`, `health`, `sessions.changed`, `session.message/tool`, `chat`, `exec.approval.requested/resolved`, `presence`, `tick`, `shutdown`. All subprocess-based fallbacks (`openclaw doctor`, `openclaw logs --follow`, `openclaw models list`) are compile-out in the App Store build and replaced with Gateway RPCs. See [gateway-protocol.md](gateway-protocol.md) for wire format + parity fixtures.
 
-Auth failures (`missing_token`, `pairing_required`, `token_mismatch`, `device_auth_invalid`) do **not** auto-loop; the Settings pairing-state UI surfaces each case so the user can resolve deliberately. Remote / TLS-pinned Gateway support is deferred to v2; v1 officially targets loopback.
+Auth failures (`missing_token`, `pairing_required`, `token_mismatch`, `device_auth_invalid`) do **not** auto-loop; the Settings pairing-state UI surfaces each case so the user can resolve deliberately. The native adapter targets loopback.
+
+To use TLS in the native adapter, enable [TLS on the OpenClaw Gateway](https://docs.openclaw.ai/gateway/config-gateway#gatewaytls)
+and configure a certificate valid for `localhost`. In AgentDeck Settings →
+Integrations → OpenClaw → Advanced, choose **Import Gateway certificate** and
+select the public PEM or DER certificate. AgentDeck pins that certificate at
+`wss://localhost:18789` before sending a shared or device token. If the Gateway
+certificate changes, import the replacement public certificate before
+reconnecting.
 
 ---
