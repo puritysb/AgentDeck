@@ -60,7 +60,7 @@ function envOptOut(): boolean {
 
 export const OPENCODE_NATIVE_SETUP = { pluginFilename: OPENCODE_PLUGIN_FILENAME, receiverFilename: 'agentdeck-connection.json', owner: 'agentdeck-swift-opencode' } as const;
 
-const PLUGIN_VERSION = 9;
+const PLUGIN_VERSION = 10;
 
 /** Assemble the plugin source. Exported so tests can assert schema
  *  regressions (event names, payload fields, managed-session guard)
@@ -155,6 +155,7 @@ async function findOwnerSocket(port) {
 async function daemonFetch(url, options = {}) {
   const target = new URL(url);
   const socketPath = await findOwnerSocket(Number(target.port));
+  options.signal?.throwIfAborted();
   if (!socketPath) return fetch(url, options);
   return new Promise((resolve, reject) => {
     const headers = { Host: target.host, ...options.headers };
@@ -337,21 +338,24 @@ async function reconcileQuestions(client, sessionID, directory, post) {
 
 function startSteerLoop(client, sessionID, directory, post) {
   if (NATIVE_OBSERVER || !client || steerLoops.has(sessionID)) return;
+  const lifetime = new AbortController();
   steerLoops.add(sessionID);
   (async () => {
     let failures = 0;
-    while (steerLoops.has(sessionID)) {
+    while (!lifetime.signal.aborted) {
       const port = await resolvePort();
+      if (lifetime.signal.aborted) break;
       if (!port) { await new Promise((r) => setTimeout(r, 30000)); continue; }
       try {
         const r = await daemonFetch(
           "http://127.0.0.1:" + port + "/opencode/commands?sid=" + encodeURIComponent(sessionID) + "&wait=25",
-          { signal: AbortSignal.timeout(32000) },
+          { signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(32000)]) },
         );
         if (!r.ok) throw new Error("poll " + r.status);
         failures = 0;
         const { commands } = await r.json();
         for (const cmd of commands || []) {
+          if (lifetime.signal.aborted) break;
           try {
             if (cmd.type === "interrupt") {
               await client.session.abort({ path: { id: sessionID } });
@@ -378,18 +382,19 @@ function startSteerLoop(client, sessionID, directory, post) {
             }
           } catch { /* one bad command must not kill the loop */ }
         }
-        await reconcileQuestions(client, sessionID, directory, post);
+        if (!lifetime.signal.aborted) await reconcileQuestions(client, sessionID, directory, post);
       } catch {
+        if (lifetime.signal.aborted) break;
         failures += 1;
         // Backoff on repeated failures so a dead daemon costs one probe/30s.
         await new Promise((r) => setTimeout(r, Math.min(30000, 1000 * failures)));
       }
     }
   })();
-}
-
-function stopSteerLoop(sessionID) {
-  steerLoops.delete(sessionID);
+  return () => {
+    steerLoops.delete(sessionID);
+    lifetime.abort();
+  };
 }
 
 export const AgentDeckObserver = async ({ directory, client }) => {
@@ -400,6 +405,7 @@ export const AgentDeckObserver = async ({ directory, client }) => {
   if (NATIVE_OBSERVER && process.env.AGENTDECK_NO_OPENCODE_HOOKS === "1") return {};
 
   const cwd = directory;
+  const stopSteering = new Set();
   const announced = new Set();   // sessionIDs whose opencode_session_start was posted
   const userMsgs = new Map();    // user messageID -> sessionID
   const promptSent = new Set();  // user messageIDs whose prompt_submit was posted
@@ -590,7 +596,10 @@ export const AgentDeckObserver = async ({ directory, client }) => {
     // Steering: start draining device commands for this session (abort /
     // prompt injection through the in-process client). Loop lives for the
     // opencode process lifetime — sessions in one TUI are few and cheap.
-    startSteerLoop(client, sessionID, cwd, post);
+    if (!closing) {
+      const stop = startSteerLoop(client, sessionID, cwd, post);
+      if (stop) stopSteering.add(stop);
+    }
   }
 
   function sendPrompt(messageID, sessionID, prompt) {
@@ -765,6 +774,8 @@ export const AgentDeckObserver = async ({ directory, client }) => {
     },
     async dispose() {
       closing = true;
+      for (const stop of stopSteering) stop();
+      stopSteering.clear();
       for (const timer of promptTimers.values()) clearTimeout(timer);
       promptTimers.clear();
       let deadline;

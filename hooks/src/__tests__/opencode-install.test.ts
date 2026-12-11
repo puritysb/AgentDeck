@@ -68,6 +68,7 @@ describe('opencodePluginSource contract', () => {
  */
 describe('AgentDeckObserver event sequencing', () => {
   let dir: string | null = null;
+  let dispose: (() => Promise<void>) | undefined;
   let posts: Array<{ event: string; body: Record<string, unknown> }> = [];
 
   beforeEach(() => {
@@ -87,7 +88,9 @@ describe('AgentDeckObserver event sequencing', () => {
     });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await dispose?.();
+    dispose = undefined;
     vi.unstubAllGlobals();
     if (dir) rmSync(dir, { recursive: true, force: true });
     dir = null;
@@ -103,7 +106,9 @@ describe('AgentDeckObserver event sequencing', () => {
       'const readFile = async () => { throw new Error("fixture: no registry"); };',
     ), 'utf-8');
     const mod = await import(pathToFileURL(file).href);
-    return mod.AgentDeckObserver({ directory: '/tmp/proj', client });
+    const plugin = await mod.AgentDeckObserver({ directory: '/tmp/proj', client });
+    dispose = plugin.dispose;
+    return plugin;
   }
 
   /** post() is fire-and-forget through a promise chain — let it drain. */
@@ -148,7 +153,7 @@ describe('AgentDeckObserver event sequencing', () => {
     expect(posts.find(p => p.event === 'opencode_question_asked')?.body).toMatchObject({
       question_answerable: true, questions: [{ options: [{ label: ' local ' }, { label: 'Remote' }] }],
     });
-    expect(releasePoll).toBeTypeOf('function');
+    await vi.waitFor(() => expect(releasePoll).toBeTypeOf('function'));
     releasePoll!({ ok: true, json: async () => ({ commands: [{ type: 'question_reply', questionId: 'q-native', answers: [[' local ']] }] }) });
     await flush();
     expect(nativePost).toHaveBeenCalledWith(expect.objectContaining({
@@ -173,12 +178,13 @@ describe('AgentDeckObserver event sequencing', () => {
     const { event } = await observer({ _client: { post: async () => { throw error; } } });
     await event({ event: { type: 'question.asked', properties: { sessionID: 's1', id: 'q-native',
       questions: [{ question: 'Target?', options: [{ label: 'Local' }] }] } } });
-    await flush();
+    await vi.waitFor(() => expect(releasePoll).toBeTypeOf('function'));
     releasePoll!({ ok: true, json: async () => ({ commands: [{ type: 'question_reply', questionId: 'q-native', answers: [['Local']] }] }) });
-    await flush();
-    const last = posts.filter(p => p.event.startsWith('opencode_question_')).at(-1);
-    expect(last?.event).toBe(expected);
-    expect(last?.body.reply_failed === true).toBe(failed);
+    await vi.waitFor(() => {
+      const last = posts.filter(p => p.event.startsWith('opencode_question_')).at(-1);
+      expect(last?.event).toBe(expected);
+      expect(last?.body.reply_failed === true).toBe(failed);
+    });
     expect(posts.some(p => p.event === 'opencode_question_rejected')).toBe(false);
   });
 
@@ -199,9 +205,10 @@ describe('AgentDeckObserver event sequencing', () => {
     const ask = (id: string) => event({ event: { type: 'question.asked', properties: {
       sessionID: 's1', id, questions: [{ question: 'Target?', options: [{ label: 'Local' }] }],
     } } });
-    await ask('first'); await flush();
-    releasePoll!({ ok: true, json: async () => ({ commands: [] }) }); await flush();
-    expect(releaseList).toBeTypeOf('function');
+    await ask('first');
+    await vi.waitFor(() => expect(releasePoll).toBeTypeOf('function'));
+    releasePoll!({ ok: true, json: async () => ({ commands: [] }) });
+    await vi.waitFor(() => expect(releaseList).toBeTypeOf('function'));
     await ask('newer'); await flush();
     releaseList!({ data: [] }); await flush();
     expect(posts.some(p => p.event === 'opencode_question_unavailable')).toBe(false);
