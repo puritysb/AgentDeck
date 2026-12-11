@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { fetchLocalOperator, swiftOwnerSocketPath } from './local-peer.js';
+import { fetchLocalOperator } from './local-peer.js';
 import { registerDeviceSecurityCommands } from './device-security-cli.js';
 import { registerDotCommands } from './dot-cli.js';
 import { APME_RETENTION } from './apme/retention-policy.generated.js';
@@ -12,7 +12,6 @@ import { dirname, join, resolve } from 'path';
 import { execFileSync, execSync, spawn, spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
-import { request } from 'http';
 import { waitForDaemonSpawn } from './daemon-launcher.js';
 import { BRIDGE_WS_PORT } from './types.js';
 import { SESSION_WEIGHT_MIN, SESSION_WEIGHT_MAX, stopDeliveryLoss, judgeCoverage, ESP32_BOARDS,
@@ -206,41 +205,21 @@ function parseLookbackWindow(value: string): number | null {
   return n * unit;
 }
 
-function postJsonWithTimeout<T>(urlString: string, body: unknown, timeoutMs: number): Promise<{ statusCode: number; body: T }> {
-  return new Promise((resolve, reject) => {
-    const payload = JSON.stringify(body);
-    const url = new URL(urlString);
-    const req = request({
-      hostname: url.hostname,
-      socketPath: url.hostname === '127.0.0.1' ? swiftOwnerSocketPath(Number(url.port)) : undefined,
-      port: url.port,
-      path: `${url.pathname}${url.search}`,
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Content-Length': Buffer.byteLength(payload),
-      },
-    }, (res) => {
-      const chunks: Buffer[] = [];
-      res.on('data', (chunk: Buffer | string) => {
-        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-      });
-      res.on('end', () => {
-        const text = Buffer.concat(chunks).toString('utf8');
-        try {
-          resolve({ statusCode: res.statusCode ?? 0, body: JSON.parse(text) as T });
-        } catch (err) {
-          reject(new Error(`Invalid JSON response: ${err instanceof Error ? err.message : String(err)}`));
-        }
-      });
-    });
-    req.setTimeout(timeoutMs, () => {
-      req.destroy(new Error(`Request timed out after ${Math.round(timeoutMs / 1000)}s`));
-    });
-    req.on('error', reject);
-    req.write(payload);
-    req.end();
+async function postLocalOperatorJSON<T>(
+  port: number, path: string, body: unknown, timeoutMs: number,
+): Promise<{ statusCode: number; body: T }> {
+  const response = await fetchLocalOperator(port, path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(timeoutMs),
+    redirect: 'error',
   });
+  try {
+    return { statusCode: response.status, body: await response.json() as T };
+  } catch (error) {
+    throw new Error(`Invalid JSON response: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 // ===== LaunchAgent plist =====
@@ -2843,8 +2822,8 @@ program
       // Pull-OTA staging: for wake-sync-sleep boards (XTeink X3/X4) that never
       // hold a live WS. The daemon adverts the build on the board's feed pulls;
       // the board downloads + flashes itself on its next wake.
-      let { statusCode, body } = await postJsonWithTimeout<Record<string, any>>(
-        `http://127.0.0.1:${port}/esp32/ota`,
+      let { statusCode, body } = await postLocalOperatorJSON<Record<string, any>>(
+        port, '/esp32/ota',
         { target: daemonTarget, firmwarePath, stage: true, ...(otaIdentity ?? {}) },
         30_000,
       );
@@ -2856,8 +2835,8 @@ program
         log('Daemon cannot read the firmware path (sandbox) — resending stage inline...');
         const { readFileSync } = await import('fs');
         const firmwareB64 = readFileSync(firmwarePath).toString('base64');
-        ({ statusCode, body } = await postJsonWithTimeout<Record<string, any>>(
-          `http://127.0.0.1:${port}/esp32/ota`,
+        ({ statusCode, body } = await postLocalOperatorJSON<Record<string, any>>(
+          port, '/esp32/ota',
           inlineOtaPayload(daemonTarget, firmwareB64, { stage: true, identity: otaIdentity }),
           30_000,
         ));
@@ -2883,8 +2862,8 @@ program
       return;
     }
     log(`Uploading ${firmwarePath} to ${daemonTarget} via daemon :${port}...`);
-    let { statusCode, body } = await postJsonWithTimeout<Record<string, any>>(
-      `http://127.0.0.1:${port}/esp32/ota`,
+    let { statusCode, body } = await postLocalOperatorJSON<Record<string, any>>(
+      port, '/esp32/ota',
       { target: daemonTarget, firmwarePath },
       15 * 60_000,
     );
@@ -2895,8 +2874,8 @@ program
       log('Daemon cannot read the firmware path (sandbox) — resending inline...');
       const { readFileSync } = await import('fs');
       const firmwareB64 = readFileSync(firmwarePath).toString('base64');
-      ({ statusCode, body } = await postJsonWithTimeout<Record<string, any>>(
-        `http://127.0.0.1:${port}/esp32/ota`,
+      ({ statusCode, body } = await postLocalOperatorJSON<Record<string, any>>(
+        port, '/esp32/ota',
         inlineOtaPayload(daemonTarget, firmwareB64),
         15 * 60_000,
       ));
@@ -2927,8 +2906,8 @@ esp32Cmd
     const port = opts.port != null
       ? parseInt(opts.port, 10)
       : (info?.httpPort ?? info?.port ?? findDaemonPort() ?? BRIDGE_WS_PORT);
-    const { statusCode, body } = await postJsonWithTimeout<Record<string, unknown>>(
-      `http://127.0.0.1:${port}/esp32/orientation`, { target, layout: parsed }, 10_000,
+    const { statusCode, body } = await postLocalOperatorJSON<Record<string, unknown>>(
+      port, '/esp32/orientation', { target, layout: parsed }, 10_000,
     );
     if (statusCode !== 200 || body.ok !== true) {
       console.error(`Orientation request failed (${statusCode}): ${String(body.error ?? 'unknown error')}`);
@@ -3075,8 +3054,8 @@ async function runEsp32Flash(target: string, opts: Record<string, any>): Promise
       port: number, path: string, body: unknown,
     ): Promise<{ ok: boolean; statusCode: number | null; errCode: string | null }> => {
       try {
-        const { statusCode } = await postJsonWithTimeout<Record<string, unknown>>(
-          `http://127.0.0.1:${port}${path}`, body, 10_000,
+        const { statusCode } = await postLocalOperatorJSON<Record<string, unknown>>(
+          port, path, body, 10_000,
         );
         return { ok: statusCode >= 200 && statusCode < 300, statusCode, errCode: null };
       } catch (err) {
