@@ -90,10 +90,15 @@ private actor MemoryObservationStore: RemoteObservationTransport {
 final class RemoteObservationProductTests: XCTestCase {
     @MainActor private final class Fixture {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let store = MemoryObservationStore()
+        let store: MemoryObservationStore
         var time = Date(timeIntervalSince1970: 1_800_000_000)
         var roster: RemoteLocalRoster?
         var disk: RemoteProbeDisk { RemoteProbeDisk(directory: root) }
+
+        init(store: MemoryObservationStore = MemoryObservationStore()) {
+            self.store = store
+        }
+
         func model() -> RemoteObservationController {
             let model = RemoteObservationController(transport: store, disk: disk, now: { [self] in time },
                 localIdentity: { "local-account-a" }, automaticLifecycle: false)
@@ -136,6 +141,49 @@ final class RemoteObservationProductTests: XCTestCase {
         XCTAssertEqual(snapshot.waitingCount, 2)
         let finalCounts = await fixture.store.counts()
         XCTAssertEqual(finalCounts.creations, 1)
+    }
+
+    func testFreshInstallationCannotPublishUntilOriginalInstallationFinishesDeletion() async throws {
+        let original = Fixture()
+        original.rows([row(waiting: true)])
+        let publisher = original.model()
+        await publisher.enableSharing()
+        let originalSnapshot = try require(await original.store.latest)
+
+        await original.store.configure(offline: true)
+        await publisher.stopSharing(delete: true)
+        let revocation = try require(original.disk.read("publisher-revocation.json", as: RemoteSharingRevocation.self))
+        XCTAssertEqual(revocation.intent, .delete)
+
+        await original.store.configure()
+        let fresh = Fixture(store: original.store)
+        fresh.rows([row(waiting: true)])
+        let replacement = fresh.model()
+        await replacement.enableSharing()
+        assertFalse(try require(fresh.disk.read("publisher.json", as: RemotePublicationJournal.self)).enabled)
+        let ownerAfterConflict = await original.store.latest?.installationID
+        XCTAssertEqual(ownerAfterConflict, originalSnapshot.installationID)
+
+        let restored = original.model()
+        restored.restoreDisk()
+        await restored.publishIfNeeded(force: true)
+        assertNil(await original.store.latest)
+        assertNil(original.disk.read("publisher-revocation.json", as: RemoteSharingRevocation.self))
+
+        await replacement.enableSharing()
+        let recovered = try require(await original.store.latest)
+        XCTAssertNotEqual(recovered.installationID, originalSnapshot.installationID)
+        XCTAssertEqual(recovered.waitingCount, 1)
+        let counts = await original.store.counts()
+        XCTAssertEqual(counts.creations, 0, "a running wait is still a baseline after reinstall")
+
+        let account = try await original.store.account()
+        do {
+            try await original.store.publish(originalSnapshot, events: [], account: account)
+            XCTFail("a late write from the previous installation must preserve the new publisher")
+        } catch {
+            XCTAssertEqual(error as? RemoteObservationError, .anotherPublisher)
+        }
     }
 
     func testDetailsConsentIsSeparateAndClearsWithStop() async throws {
