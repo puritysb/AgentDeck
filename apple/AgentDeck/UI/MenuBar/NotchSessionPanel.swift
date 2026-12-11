@@ -34,6 +34,9 @@ final class NotchSessionPanel: ObservableObject {
     @Published private(set) var hovering = false
     /// Drives the expanded island's height and its hit area.
     @Published private(set) var content = NotchContentMetrics()
+    /// Unopened results, recency and turn evidence behind the list's order.
+    @Published private(set) var attention = NotchAttention()
+    @Published private(set) var showingOlder = false
     // Keep this binding after the label disappears so the menu can return.
     private var menuBar: Binding<Bool>?
 
@@ -44,6 +47,7 @@ final class NotchSessionPanel: ObservableObject {
     private var stateSubscription: AnyCancellable?
     private var lifecycle: Set<AnyCancellable> = []
     private var tracker = NotchAlertTracker()
+    private var turnsVersion: Int?
     private var pending: Task<Void, Never>?
     private var controlTower: NSPopover?
     private weak var stateHolder: AgentStateHolder?
@@ -121,7 +125,9 @@ final class NotchSessionPanel: ObservableObject {
         menuBar?.wrappedValue = false
         startMonitoring()
         pointerMoved()
-        stateSubscription = stateHolder.$state
+        // A turn's closing row can arrive after the state change it explains.
+        stateSubscription = stateHolder.$state.map { _ in () }
+            .merge(with: stateHolder.$timelineVersion.map { _ in () })
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.observeRoster() }
     }
@@ -150,6 +156,9 @@ final class NotchSessionPanel: ObservableObject {
         pending?.cancel()
         stateSubscription = nil
         tracker = NotchAlertTracker()
+        turnsVersion = nil
+        attention = NotchAttention()
+        showingOlder = false
         content = NotchContentMetrics()
         mode = .compact
         hovering = false
@@ -186,6 +195,7 @@ final class NotchSessionPanel: ObservableObject {
         pending?.cancel()
         panel?.allowsKey = false
         transition(to: hovering ? .peek : .compact)
+        showingOlder = false
         // A key non-activating panel keeps receiving keystrokes meant for the
         // frontmost app. Give the key status back once the island has settled;
         // re-ordering is the only way a panel can drop it without a successor.
@@ -261,19 +271,49 @@ final class NotchSessionPanel: ObservableObject {
 
     // MARK: Alerts
 
+    /// The session was opened, so its result is no longer news.
+    func markSeen(_ reference: AttentionSessionReference) {
+        tracker.markSeen(reference.sessionID)
+        attention.unseen.remove(NotchIdentity.session(reference.sessionID))
+    }
+
+    func toggleOlder() {
+        showingOlder.toggle()
+        observeRoster()
+    }
+
     private func observeRoster() {
         guard let stateHolder else { return }
-        let roster = NotchSessionRoster(snapshot: stateHolder.attentionSessionSnapshot, at: Date())
-        let metrics = NotchContentMetrics(roster: roster, quota: NotchQuotaSummary(state: stateHolder.state))
+        var next = attention
+        if turnsVersion != stateHolder.timelineVersion {
+            turnsVersion = stateHolder.timelineVersion
+            next.turns = NotchTurnEvidence.merge(
+                next.turns, with: NotchTurnEvidence.bySession(stateHolder.timelineStore.entries))
+            if let rows = stateHolder.attentionSessionSnapshot?.sessions {
+                let live = Set(rows.map { NotchIdentity.session($0.id) })
+                next.turns = next.turns.filter { live.contains($0.key) }
+            }
+        }
+        let now = Date()
+        func roster() -> NotchSessionRoster? {
+            NotchSessionRoster(snapshot: stateHolder.attentionSessionSnapshot, attention: next, at: now)
+        }
+        let alert = tracker.observe(roster(), turns: next.turns, at: now)
+        next.unseen = tracker.unseen
+        next.lastActive = tracker.lastActive
+        if next != attention { attention = next }
+        let current = roster()
+        let metrics = NotchContentMetrics(roster: current, quota: NotchQuotaSummary(state: stateHolder.state),
+                                          showingOlder: showingOlder)
         if metrics != content {
             withAnimation(Self.animation(opening: metrics.expandedBodyHeight > content.expandedBodyHeight)) {
                 content = metrics
             }
             pointerMoved()
         }
-        guard let alert = tracker.observe(roster) else {
+        guard let alert else {
             // The session an alert speaks for left the roster, or was answered elsewhere.
-            if case .alert(let shown) = mode, !shown.stillHolds(in: roster) {
+            if case .alert(let shown) = mode, !shown.stillHolds(in: current) {
                 transition(to: hovering ? .peek : .compact)
             }
             return

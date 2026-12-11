@@ -19,6 +19,7 @@
 //     job; a hook row that guessed them would flicker against the real values
 //     the moment the scan recovered.
 
+import { SESSION_PRESENCE_POLICY } from '@agentdeck/shared';
 import {
   CodexRolloutCache,
   type LocatedCodexRolloutSummary,
@@ -29,13 +30,13 @@ import { isCodexBackgroundCwd } from './codex-ambient-hooks.js';
 import { locateCodexRolloutAsync } from './codex-rollout-response.js';
 
 /** Reaped this long after the turn-ending hook — Swift's `codexPostTerminalTTL`. */
-const POST_TERMINAL_TTL_MS = 60_000;
+const POST_TERMINAL_TTL_MS = SESSION_PRESENCE_POLICY.codexFinishedMs;
 /**
  * Reaped this long after ANY hook when no terminal event arrived. A session
  * killed mid-turn (SIGKILL, closed laptop) fires no `codex_stop`, and without
  * this its creature would sit "processing" forever.
  */
-const SILENT_TTL_MS = 30 * 60_000;
+const SILENT_TTL_MS = SESSION_PRESENCE_POLICY.silentMs;
 /** A broadcast never walks or rereads a rollout on every frame. Includes misses. */
 const ROLLOUT_RECHECK_MS = 5_000;
 type RolloutResolver = (sessionId: string) => LocatedCodexRolloutSummary | null
@@ -71,6 +72,8 @@ export interface HookCodexSession {
   /** Latest opening/tool-start evidence; a delayed tool-end is not new work. */
   workEvidenceAt: number;
   terminalAt?: number;
+  /** The last hook was a permission request, so silence may be a human wait. */
+  approvalPending?: boolean;
 }
 
 export interface HookCodexPayload {
@@ -182,6 +185,7 @@ export class HookCodexSessions {
     };
     const before = JSON.stringify(session);
     session.lastHookAt = now;
+    session.approvalPending = event === 'codex_permission_request' || undefined;
     if (event === 'codex_user_prompt_submit' || event === 'codex_tool_start'
       || event === 'codex_permission_request') session.workEvidenceAt = now;
 
@@ -241,7 +245,8 @@ export class HookCodexSessions {
     for (const [sessionId, session] of this.sessions) {
       const finished = session.terminalAt !== undefined
         && now - session.terminalAt > POST_TERMINAL_TTL_MS;
-      if (finished || now - session.lastHookAt > SILENT_TTL_MS) this.sessions.delete(sessionId);
+      const silence = session.approvalPending ? SESSION_PRESENCE_POLICY.awaitingMs : SILENT_TTL_MS;
+      if (finished || now - session.lastHookAt > silence) this.sessions.delete(sessionId);
     }
     for (const sessionId of this.rolloutReads.keys()) {
       if (!this.sessions.has(sessionId)) {

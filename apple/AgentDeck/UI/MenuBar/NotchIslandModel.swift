@@ -8,48 +8,240 @@ import Foundation
 
 // MARK: - Sessions
 
+/// Names for one thing that each local daemon spells its own way, so what the
+/// island remembers survives the app's daemon and the CLI's replacing each other.
+enum NotchIdentity {
+    static func session(_ id: String) -> String {
+        let raw = ObservedAgentRules.rawSessionId(id)
+        for prefix in ["opencode:", "hermes:"] where raw.hasPrefix(prefix) { return String(raw.dropFirst(prefix.count)) }
+        return raw
+    }
+
+    /// Every daemon on this Mac is the same machine, whatever its port.
+    static func machine(_ endpoint: String) -> String {
+        for host in ["127.0.0.1", "localhost", "[::1]", "::1"] where endpoint.hasPrefix(host + ":") { return "local" }
+        return endpoint
+    }
+}
+
+/// What the timeline proves about one session's turns. A row that merely
+/// stopped reporting also turns idle, so state alone cannot say a turn ended.
+struct NotchTurnEvidence: Equatable {
+    /// Latest prompt, epoch ms.
+    private(set) var openedAt: Double?
+    /// Latest turn close, epoch ms, and when that turn began if the row says.
+    private(set) var closedAt: Double?
+    private(set) var closedTurnStart: Double?
+    private var closeCompleted = false
+    private(set) var lastRequest: String?
+    private(set) var lastActivityAt: Double?
+
+    /// The latest turn ended by itself; false while a newer prompt is open and
+    /// for a turn that was interrupted or failed.
+    var finished: Bool {
+        guard closeCompleted, let closedAt else { return false }
+        return closedAt >= (openedAt ?? 0)
+    }
+
+    /// When the finished turn began.
+    var turnStart: Double? { closedTurnStart ?? openedAt }
+
+    /// Names one turn, so its response row and its close row count once.
+    var turnKey: Double? { turnStart ?? closedAt }
+
+    /// Keyed by the bare session id, the form timeline rows and roster rows share.
+    static func bySession(_ entries: [TimelineEntry]) -> [String: NotchTurnEvidence] {
+        var result: [String: NotchTurnEvidence] = [:]
+        for entry in entries {
+            guard let id = entry.sessionId, !id.isEmpty else { continue }
+            result[NotchIdentity.session(id), default: .init()].add(entry)
+        }
+        return result
+    }
+
+    /// A new history may be shorter than the last one, so absence erases nothing.
+    static func merge(_ old: [String: Self], with new: [String: Self]) -> [String: Self] {
+        old.merging(new) { before, after in
+            let (older, newer) = (before.latest ?? 0) > (after.latest ?? 0) ? (after, before) : (before, after)
+            var merged = newer
+            merged.openedAt = newer.openedAt ?? older.openedAt
+            merged.lastRequest = newer.lastRequest ?? older.lastRequest
+            merged.lastActivityAt = newer.lastActivityAt ?? older.lastActivityAt
+            return merged
+        }
+    }
+
+    private var latest: Double? { [openedAt, closedAt].compactMap { $0 }.max() }
+
+    private mutating func add(_ entry: TimelineEntry) {
+        let at = entry.endedAt ?? entry.ts
+        switch entry.type {
+        case .chatStart:
+            guard entry.ts >= openedAt ?? 0 else { return }
+            openedAt = entry.ts
+            let text = entry.raw.split(whereSeparator: \.isNewline).first?
+                .trimmingCharacters(in: .whitespaces) ?? ""
+            lastRequest = text.isEmpty ? nil : text
+            noteActivity(entry.ts)
+        case .chatResponse, .chatEnd:
+            let completed = entry.type == .chatResponse || entry.raw.hasPrefix("Completed")
+            // A synthesized close is stamped when it was noticed, not when work stopped.
+            if completed { noteActivity(at) }
+            guard at >= closedAt ?? 0 else { return }
+            closeCompleted = completed || (at == closedAt && closeCompleted)
+            closedAt = at
+            closedTurnStart = entry.startedAt
+        case .toolRequest, .toolResolved, .toolExec, .modelCall, .modelResponse:
+            noteActivity(at)
+        default:
+            break
+        }
+    }
+
+    private mutating func noteActivity(_ at: Double) { lastActivityAt = max(lastActivityAt ?? 0, at) }
+}
+
+/// What the island remembers beside the daemon's roster.
+struct NotchAttention: Equatable {
+    // All keyed by `NotchIdentity.session`.
+    /// Sessions whose finished turn has not been opened yet.
+    var unseen: Set<String> = []
+    /// When this app last saw each session at work.
+    var lastActive: [String: Date] = [:]
+    var turns: [String: NotchTurnEvidence] = [:]
+}
+
+/// What to handle now, then what to pick up again: waiting sessions, finished
+/// ones not opened yet, working ones, and idle ones with the latest first.
 struct NotchSessionRoster {
     let endpoint: String
     let rows: [SessionInfo]
     let working: Int
     let waiting: Int
+    let finished: Int
+    /// How many trailing idle rows the open list folds away.
+    let olderCount: Int
+    private let date: Date
+    private let attention: NotchAttention
+    private let activity: [String: Date]
+    private let sharedTitles: Set<String>
+    private let sharedNames: Set<String>
 
-    init?(snapshot: AttentionSessionSnapshot?, at date: Date) {
+    /// An idle session this recent is never folded.
+    static let recentWindow: TimeInterval = 60 * 60
+    /// Someone who keeps a few sessions open all day always sees them.
+    static let minimumIdleRows = 3
+
+    init?(snapshot: AttentionSessionSnapshot?, attention: NotchAttention = .init(), at date: Date) {
         guard let snapshot, snapshot.isFresh(at: date) else { return nil }
         endpoint = snapshot.endpoint
-        rows = snapshot.sessions.filter(\.alive).sorted {
-            let left = Self.rank($0)
-            let right = Self.rank($1)
+        self.date = date
+        self.attention = attention
+        let live = snapshot.sessions.filter(\.alive)
+        let activity = live.reduce(into: [String: Date]()) { result, row in
+            result[row.id] = Self.lastActivity(row, attention)
+        }
+        self.activity = activity
+        rows = live.sorted {
+            let left = Self.rank($0, attention)
+            let right = Self.rank($1, attention)
             if left != right { return left < right }
+            // Rows in use keep their place; resting rows follow recency.
+            if left == .finished || left == .idle {
+                let leftAt = activity[$0.id] ?? .distantPast
+                let rightAt = activity[$1.id] ?? .distantPast
+                if leftAt != rightAt { return leftAt > rightAt }
+            }
             let name = DashboardDataRules.naturalLabelCompare($0.projectName ?? "", $1.projectName ?? "")
             if name != .orderedSame { return name == .orderedAscending }
             return $0.id < $1.id
         }
-        working = rows.count { Self.state($0)?.isActive == true }
-        waiting = rows.count { Self.state($0)?.isAwaiting == true }
+        let ranks = rows.map { Self.rank($0, attention) }
+        waiting = ranks.count { $0 == .waiting }
+        finished = ranks.count { $0 == .finished }
+        working = ranks.count { $0 == .working }
+        let idleRows = rows.filter { Self.rank($0, attention) == .idle }
+        let recent = idleRows.count { row in
+            activity[row.id].map { date.timeIntervalSince($0) < Self.recentWindow } ?? false
+        }
+        let older = idleRows.count - max(recent, Self.minimumIdleRows)
+        // Folding one row would only replace it with another.
+        olderCount = older > 1 ? older : 0
+        sharedTitles = Set(Dictionary(grouping: rows, by: Self.title).filter { $0.value.count > 1 }.keys)
+        sharedNames = Set(Dictionary(grouping: rows, by: { $0.displayName ?? "" }).filter { $0.value.count > 1 }.keys)
     }
 
-    var idle: Int { rows.count - working - waiting }
+    var idle: Int { rows.count - working - waiting - finished }
 
-    /// The session the compact island speaks for: the one that needs you,
-    /// else the one doing work, else the first live row.
+    /// The session the compact island speaks for: the first one to handle.
     var lead: SessionInfo? { rows.first }
+
+    func visibleRows(showingOlder: Bool) -> [SessionInfo] {
+        showingOlder ? rows : Array(rows.dropLast(olderCount))
+    }
+
+    func isFinished(_ row: SessionInfo) -> Bool { Self.rank(row, attention) == .finished }
+
+    private func turn(_ row: SessionInfo) -> NotchTurnEvidence? { attention.turns[NotchIdentity.session(row.id)] }
+
+    /// The user's latest request, which tells apart sessions in one project.
+    func request(_ row: SessionInfo) -> String? {
+        turn(row)?.lastRequest
+    }
+
+    /// The project, plus whatever tells apart two sessions in it. Only the CLI
+    /// daemon can name a session, so the name is never the title by itself.
+    func distinctTitle(_ row: SessionInfo) -> String {
+        let title = Self.title(row)
+        guard sharedTitles.contains(title) else { return title }
+        if let name = row.displayName, !name.isEmpty, name != title, !sharedNames.contains(name) {
+            return "\(title) · \(name)"
+        }
+        return request(row) == nil ? "\(title) #\(row.id.suffix(4))" : title
+    }
+
+    /// Time since a resting session last did something; nil when unknown.
+    func age(_ row: SessionInfo) -> String? {
+        let rank = Self.rank(row, attention)
+        guard rank == .finished || rank == .idle, let at = activity[row.id] else { return nil }
+        let minutes = Int(max(0, date.timeIntervalSince(at)) / 60)
+        if minutes < 1 { return "now" }
+        if minutes < 60 { return "\(minutes)m" }
+        if minutes < 24 * 60 { return "\(minutes / 60)h" }
+        return "\(minutes / (24 * 60))d"
+    }
 
     static func state(_ row: SessionInfo) -> AgentConnectionState? {
         AgentConnectionState(rawValue: row.state ?? "")
     }
 
     static func title(_ row: SessionInfo) -> String {
-        if let name = row.displayName, !name.isEmpty { return name }
         if let name = row.projectName, !name.isEmpty { return name }
+        if let name = row.displayName, !name.isEmpty { return name }
         return "Session"
     }
 
-    private static func rank(_ row: SessionInfo) -> Int {
+    private enum Rank: Int, Comparable {
+        case waiting, finished, working, idle
+        static func < (left: Self, right: Self) -> Bool { left.rawValue < right.rawValue }
+    }
+
+    private static func rank(_ row: SessionInfo, _ attention: NotchAttention) -> Rank {
         let state = state(row)
-        if state?.isAwaiting == true { return 0 }
-        if state?.isActive == true { return 1 }
-        return 2
+        if state?.isAwaiting == true { return .waiting }
+        if state?.isActive == true { return .working }
+        return state == .idle && attention.unseen.contains(NotchIdentity.session(row.id)) ? .finished : .idle
+    }
+
+    /// Starting or resuming a session counts; an unknown time stays unknown.
+    private static func lastActivity(_ row: SessionInfo, _ attention: NotchAttention) -> Date? {
+        let timeline = attention.turns[NotchIdentity.session(row.id)]?.lastActivityAt
+            .map { Date(timeIntervalSince1970: $0 / 1000) }
+        let started = row.startedAt.flatMap { text in
+            (try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
+                ?? (try? Date(text, strategy: .iso8601))
+        }
+        return [timeline, started, attention.lastActive[NotchIdentity.session(row.id)]].compactMap { $0 }.max()
     }
 }
 
@@ -229,52 +421,102 @@ struct NotchAlertTracker {
     /// reply is visible in the wings, and announcing every one is noise.
     static let minimumAnnouncedTurn: TimeInterval = 15
 
+    /// Antigravity has no turn rows in the timeline. Its transcript states idle
+    /// outright, and a silent turn leaves the roster instead of turning idle.
+    private static let explicitIdleAgents: Set<String> = ["antigravity"]
+
+    private(set) var unseen: Set<String> = []
+    private(set) var lastActive: [String: Date] = [:]
     private var previous: [String: AgentConnectionState]?
     private var endpoint: String?
+    private var baseline = Date.distantPast
     /// When each session was first seen working in its current turn.
     private var workingSince: [String: Date] = [:]
+    private var handledTurns: [String: Double] = [:]
 
-    mutating func observe(_ roster: NotchSessionRoster?, at time: Date = Date()) -> NotchAlert? {
+    mutating func markSeen(_ sessionID: String) { unseen.remove(NotchIdentity.session(sessionID)) }
+
+    mutating func observe(_ roster: NotchSessionRoster?, turns: [String: NotchTurnEvidence] = [:],
+                          at time: Date = Date()) -> NotchAlert? {
         guard let roster else {
+            // A lost roster is not an answer about the sessions in it, so
+            // unopened results survive until the same daemon lists them again.
             previous = nil
-            endpoint = nil
             workingSince = [:]
             return nil
         }
-        let current = Dictionary(roster.rows.map { ($0.id, NotchSessionRoster.state($0) ?? .disconnected) },
+        let machine = NotchIdentity.machine(roster.endpoint)
+        if endpoint != machine {
+            previous = nil
+            workingSince = [:]
+            unseen = []
+            lastActive = [:]
+            handledTurns = [:]
+        }
+        endpoint = machine
+        let current = Dictionary(roster.rows.map { (NotchIdentity.session($0.id), NotchSessionRoster.state($0) ?? .disconnected) },
                                  uniquingKeysWith: { first, _ in first })
-        let started = workingSince
-        workingSince = current.reduce(into: [:]) { result, entry in
-            if entry.value == .processing { result[entry.key] = started[entry.key] ?? time }
-        }
-        defer { previous = current; endpoint = roster.endpoint }
-        guard let previous, endpoint == roster.endpoint else {
-            // Baseline: a turn already running when we connected has no known start.
-            workingSince = [:]
+        // A session that went back to work, or left, has nothing left to open.
+        unseen = unseen.filter { current[$0] == .idle }
+        lastActive = lastActive.filter { current[$0.key] != nil }
+        handledTurns = handledTurns.filter { current[$0.key] != nil }
+        workingSince = workingSince.filter { current[$0.key] != nil }
+        for (id, state) in current where state.isActive { lastActive[id] = time }
+
+        defer { previous = current }
+        guard let previous else {
+            baseline = time
             return nil
+        }
+        for (id, state) in current where state.isActive {
+            // Waiting for an answer is part of the turn that asked.
+            guard let before = previous[id], !before.isActive, !before.isAwaiting else { continue }
+            workingSince[id] = time
+        }
+
+        // Record every finished turn before choosing the one to announce.
+        var done: [SessionInfo] = []
+        for row in roster.rows {
+            let key = NotchIdentity.session(row.id)
+            guard current[key] == .idle,
+                  let seconds = finishedTurn(row, key: key, before: previous[key], turns: turns, at: time),
+                  seconds >= Self.minimumAnnouncedTurn else { continue }
+            unseen.insert(key)
+            done.append(row)
         }
 
         // Rows are ranked, so the first match is the most urgent one.
         for row in roster.rows {
-            guard let now = current[row.id], let before = previous[row.id] else { continue }
+            let key = NotchIdentity.session(row.id)
+            guard let now = current[key], let before = previous[key] else { continue }
             if now.isAwaiting, !before.isAwaiting {
                 return alert(.needsYou, row, roster, now, detail: row.question)
             }
         }
-        for row in roster.rows {
-            guard let now = current[row.id], let before = previous[row.id] else { continue }
-            if before == .processing, now == .idle,
-               let start = started[row.id], time.timeIntervalSince(start) >= Self.minimumAnnouncedTurn {
-                return alert(.finished, row, roster, now, detail: nil)
-            }
+        return done.first.map { alert(.finished, $0, roster, .idle, detail: nil) }
+    }
+
+    /// How long a turn ran, the first time it is known to have finished.
+    private mutating func finishedTurn(_ row: SessionInfo, key id: String, before: AgentConnectionState?,
+                                       turns: [String: NotchTurnEvidence], at time: Date) -> TimeInterval? {
+        if Self.explicitIdleAgents.contains(row.agentType ?? "") {
+            guard let before, before.isActive || before.isAwaiting, let start = workingSince[id] else { return nil }
+            return time.timeIntervalSince(start)
         }
-        return nil
+        guard let turn = turns[id], turn.finished,
+              let closedAt = turn.closedAt, let key = turn.turnKey, handledTurns[id] != key else { return nil }
+        handledTurns[id] = key
+        let end = Date(timeIntervalSince1970: closedAt / 1000)
+        // Finished before we were watching: history, not news.
+        guard end > baseline else { return nil }
+        let start = turn.turnStart.map { Date(timeIntervalSince1970: $0 / 1000) } ?? workingSince[id]
+        return start.map { end.timeIntervalSince($0) }
     }
 
     private func alert(_ kind: NotchAlert.Kind, _ row: SessionInfo, _ roster: NotchSessionRoster,
                        _ state: AgentConnectionState, detail: String?) -> NotchAlert {
         NotchAlert(id: UUID(), kind: kind, sessionID: row.id, endpoint: roster.endpoint,
-                   title: NotchSessionRoster.title(row), agentType: row.agentType, state: state,
+                   title: roster.distinctTitle(row), agentType: row.agentType, state: state,
                    detail: detail.flatMap { $0.isEmpty ? nil : $0 })
     }
 }
@@ -413,19 +655,23 @@ struct NotchContentMetrics: Equatable {
     var sessionRows = 0
     /// Most windows any one provider card shows; zero hides the quota row.
     var quotaWindows = 0
+    /// The line that folds or unfolds older idle sessions.
+    var hasOlderLine = false
 
     static let largest = NotchContentMetrics(sessionRows: 99, quotaWindows: 2)
 
     static let rowHeight: CGFloat = 50
     static let rowSpacing: CGFloat = 4
+    static let olderLineHeight: CGFloat = 26
 
     init(sessionRows: Int = 0, quotaWindows: Int = 0) {
         self.sessionRows = sessionRows
         self.quotaWindows = quotaWindows
     }
 
-    init(roster: NotchSessionRoster?, quota: NotchQuotaSummary) {
-        sessionRows = roster?.rows.count ?? 0
+    init(roster: NotchSessionRoster?, quota: NotchQuotaSummary, showingOlder: Bool = false) {
+        sessionRows = roster?.visibleRows(showingOlder: showingOlder).count ?? 0
+        hasOlderLine = (roster?.olderCount ?? 0) > 0
         quotaWindows = quota.providers.map(\.windows.count).max() ?? 0
     }
 
@@ -435,7 +681,8 @@ struct NotchContentMetrics: Equatable {
         let list: CGFloat = sessionRows > 0
             ? CGFloat(sessionRows) * Self.rowHeight + CGFloat(sessionRows - 1) * Self.rowSpacing
             : 72
-        return 6 + quota + header + list + 14
+        let older: CGFloat = hasOlderLine ? Self.olderLineHeight + Self.rowSpacing : 0
+        return 6 + quota + header + list + older + 14
     }
 }
 #endif

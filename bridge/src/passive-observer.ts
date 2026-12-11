@@ -19,6 +19,7 @@ import {
   statSync,
 } from 'node:fs';
 import { basename, join } from 'node:path';
+import { SESSION_PRESENCE_POLICY } from '@agentdeck/shared';
 import { homedir } from 'node:os';
 import type { EnrichedSession } from './session-aggregator.js';
 import { resolveProjectNameFromCwdCached } from './utils/project-name.js';
@@ -218,16 +219,16 @@ export function nextScanIntervalMs(lastScanMs: number): number {
 }
 
 /** Transcript/rollout silence after which an end-event-less turn is presumed dead. */
-const STALE_TURN_MS = 10 * 60 * 1000;
+const STALE_TURN_MS = SESSION_PRESENCE_POLICY.staleTurnMs;
 /**
  * A desktop app-server keeps rollout descriptors open for chats retained by
  * the Codex App, including conversations that have not done work for days.
  * An idle descriptor is therefore only a recent observation, not process
- * liveness. Mirror the Swift daemon's `codexIdleObservationStaleTTL`: after
+ * liveness. The Swift daemon applies the same shared window: after
  * this window the chat remains resumable in Codex, but leaves AgentDeck's
  * active-session roster until its rollout changes again.
  */
-export const CODEX_APP_IDLE_ROLLOUT_TTL_MS = 90_000;
+export const CODEX_APP_IDLE_ROLLOUT_TTL_MS = SESSION_PRESENCE_POLICY.codexSharedHostIdleMs;
 
 export function observedStateAfterSilence(
   state: ObservedState,

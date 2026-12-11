@@ -20,14 +20,10 @@
  * never two creatures.
  */
 
-import { OPENCODE_PERMISSION_CHOICES, OPENCODE_PENDING_REQUEST_LIMIT, OPENCODE_QUESTION_RULES, openCodeQuestionPrompt, type OpenCodeQuestionPrompt, type PromptOption } from '@agentdeck/shared';
+import { OPENCODE_PERMISSION_CHOICES, OPENCODE_PENDING_REQUEST_LIMIT, OPENCODE_QUESTION_RULES, SESSION_PRESENCE_POLICY, openCodeQuestionPrompt, type OpenCodeQuestionPrompt, type PromptOption } from '@agentdeck/shared';
 import { askEchoMatches } from './ask-gate.js';
 import type { ObservedSession } from './passive-observer.js';
 import { resolveProjectNameFromCwdCached } from './utils/project-name.js';
-
-/** A row with no hook at all for this long is gone (the plugin posts on every
- *  turn edge and tool, so an attended session refreshes constantly). */
-const SILENT_TTL_MS = 30 * 60_000;
 
 export type HookOpenCodeState = 'idle' | 'processing' | 'awaiting_permission' | 'awaiting_option';
 
@@ -82,6 +78,8 @@ export class HookOpenCodeSessions {
   }) {}
   private readonly waits = new Map<string, Map<string, { kind: string; id: string; title: string; prompt?: OpenCodeQuestionPrompt; answerable?: boolean; sending?: boolean; replyError?: boolean }>>();
   private readonly sessions = new Map<string, HookOpenCodeSession>();
+  /** Scanned OpenCode processes that host a session; a 2.x server is not one. */
+  private sessionPids = new Set<number>();
 
   /** Fired when a hook changed something worth broadcasting. */
   onChanged: (() => void) | undefined;
@@ -237,9 +235,19 @@ export class HookOpenCodeSessions {
   }
 
   private reap(now: number): void {
+    // One TUI shows one session at a time: its newest.
+    const newest = new Map<number, HookOpenCodeSession>();
+    for (const session of this.sessions.values()) {
+      if (session.pid === undefined || !this.sessionPids.has(session.pid)) continue;
+      const other = newest.get(session.pid);
+      if (!other || session.lastHookAt >= other.lastHookAt) newest.set(session.pid, session);
+    }
     for (const [sessionId, session] of this.sessions) {
-      if ((session.pid !== undefined && this.processAlive(session.pid) === false)
-        || now - session.lastHookAt > SILENT_TTL_MS) {
+      const alive = session.pid === undefined ? undefined : this.processAlive(session.pid);
+      const held = alive === true && newest.get(session.pid!) === session;
+      const silence = session.state.startsWith('awaiting')
+        ? SESSION_PRESENCE_POLICY.awaitingMs : SESSION_PRESENCE_POLICY.silentMs;
+      if (alive === false || (!held && now - session.lastHookAt > silence)) {
         this.sessions.delete(sessionId);
         this.waits.delete(sessionId);
       }
@@ -252,6 +260,7 @@ export class HookOpenCodeSessions {
    * while the hook row knows its session, its turn and its prompt.
    */
   applyTo(observed: ObservedSession[], now = Date.now()): ObservedSession[] {
+    this.sessionPids = new Set(observed.filter((s) => /^observed:opencode:\d+$/.test(s.id) && s.pid).map((s) => s.pid!));
     this.reap(now);
     if (this.sessions.size === 0) return observed;
 

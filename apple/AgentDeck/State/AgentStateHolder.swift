@@ -78,6 +78,7 @@ final class AgentStateHolder: ObservableObject, @unchecked Sendable {
     let timelineStore = TimelineStore()
     /// App-layer handover cache; only snapshots from the preferred local daemon qualify.
     var onLocalTimelineSnapshot: (([TimelineEntry]) -> Void)?
+    var onLocalSessions: (([SessionInfo]) -> Void)?
     var onLocalDaemonCheckpoint: (@MainActor (String, Int, BridgeDeliveryToken) async -> String?)?
     var onLocalDeviceSecurityTransfer: (@MainActor (String, BridgeDeliveryToken) async -> String?)?
     var onLocalDeviceSecurityRecovery: (@MainActor (String, BridgeDeliveryToken) async -> (nonce: String, transfer: String)?)?
@@ -942,6 +943,9 @@ final class AgentStateHolder: ObservableObject, @unchecked Sendable {
                 var row = row
                 if row.displayName == nil { row.displayName = previousNames[row.id] ?? nil }
                 return row
+            }
+            if let preferredLocalBridgeUrl, PairingCredential.sameEndpoint(preferredLocalBridgeUrl, connection.url) {
+                onLocalSessions?(e.sessions)
             }
             #if AGENTDECK_DOT_PREVIEW
             state.dot = e.dot
