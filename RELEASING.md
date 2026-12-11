@@ -111,6 +111,25 @@ above and PR review own that judgment. After delivery, update the
 [README release table](README.md#releases) and the per-channel receipt from
 observed portal/artifact state; do not present a candidate as public.
 
+### 2.3.1 desktop store patch decision (2026-12-11)
+
+| Target / route | Last verified public version | Uploaded or reserved version and build | Candidate | Reason |
+| --- | --- | --- | --- | --- |
+| [Mac App Store](https://apps.apple.com/us/app/agentdeck-dashboard/id6784822497?platform=mac) | 2.3.0 | Confirm the App Store Connect floor before upload. | 2.3.1, macOS-only CI build | Restrict local daemon control to the account that owns the daemon while retaining Codex hooks, telemetry, and local deck connections. |
+| [Elgato Marketplace](https://marketplace.elgato.com/product/agentdeck-dce3806b-176e-40f2-be7d-e029bec0f464) | 2.3 (package 2.3.0.0) | Confirm the Maker Console floor before upload. | 2.3.1.0 | Keep Stream Deck connected to the secured standalone Mac daemon. |
+| [Ulanzi Workshop](https://ugc.ulanzistudio.com/contentView/1239890184745660416) | 2.1.1 | 2.3.0 was previously submitted. Confirm its review state before replacing it. | 2.3.1 | Include the 2.3.0 keypad improvements and keep Ulanzi Studio connected to the secured standalone Mac daemon. |
+
+This is a patch to the 2.3 desktop integrations. The Apple project shares its
+version mirrors across platforms. Build macOS only for this candidate.
+
+On the installed, sandboxed macOS app from
+[#886](https://github.com/puritysb/AgentDeck/pull/886), Swift alone owned
+port 9120. Codex reported all ten AgentDeck hooks as trusted and a real turn
+automatically delivered session-start, prompt-submit, tool-start, tool-end, and
+stop events. Stream Deck and Ulanzi Studio both registered with Swift. Recheck
+the four physical Stream Deck+ dials on the DRM-processed package and the
+Ulanzi Studio keypad on the packaged build before publication.
+
 ### npm 2.3.2 release decision (2026-12-07)
 
 Move shared, hooks, bridge and setup together from 2.3.1 to 2.3.2. This patch

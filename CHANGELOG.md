@@ -45,6 +45,19 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## Unreleased
 
+## 2026-12-11 — Apple 2.3.1 (macOS)
+
+- The built-in daemon verifies the macOS account behind local control requests and keeps Codex lifecycle hooks and supported deck plugins connected.
+- If Codex asks to review the updated AgentDeck hooks, open `/hooks` in the Codex CLI and review the AgentDeck entries to resume session updates.
+
+## 2026-12-11 — Stream Deck 2.3.1
+
+- The Stream Deck plugin can connect to the secured local daemon in AgentDeck for Mac 2.3.1, so session updates and supported controls keep working when the Mac app runs on its own.
+
+## 2026-12-11 — Ulanzi 2.3.1
+
+- The Ulanzi Studio plugin can connect to the secured local daemon in AgentDeck for Mac 2.3.1. The update also includes the 2.3.0 LCD keypad improvements for supported Ulanzi decks.
+
 ## 2026-12-10 — npm 2.3.3
 
 - Windows validates the operating-system account behind a loopback connection before granting local operator access.
