@@ -38,17 +38,18 @@ struct OpenClawGatewayTrust: Sendable {
     }
 
     func accepts(_ trust: SecTrust, host: String, port: Int) -> Bool {
+        // Restrict the trust policy before asking Security to evaluate or
+        // resolve a chain, including for a connection we will refuse.
         guard host == Self.host, port == Self.port,
               let anchor = SecCertificateCreateWithData(nil, certificateDER as CFData),
+              SecTrustSetPolicies(trust, SecPolicyCreateSSL(true, host as CFString)) == errSecSuccess,
+              SecTrustSetAnchorCertificates(trust, [anchor] as CFArray) == errSecSuccess,
+              SecTrustSetAnchorCertificatesOnly(trust, true) == errSecSuccess,
+              SecTrustSetNetworkFetchAllowed(trust, false) == errSecSuccess,
+              SecTrustEvaluateWithError(trust, nil),
               let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
-              let leaf = chain.first, SecCertificateCopyData(leaf) as Data == certificateDER else { return false }
-        // Pin the exact leaf. Also check its current validity and TLS host
-        // policy, using this trust anchor alone and without network lookups.
-        return SecTrustSetPolicies(trust, SecPolicyCreateSSL(true, host as CFString)) == errSecSuccess
-            && SecTrustSetAnchorCertificates(trust, [anchor] as CFArray) == errSecSuccess
-            && SecTrustSetAnchorCertificatesOnly(trust, true) == errSecSuccess
-            && SecTrustSetNetworkFetchAllowed(trust, false) == errSecSuccess
-            && SecTrustEvaluateWithError(trust, nil)
+              let leaf = chain.first else { return false }
+        return SecCertificateCopyData(leaf) as Data == certificateDER
     }
 
     func makeSession() -> URLSession {
