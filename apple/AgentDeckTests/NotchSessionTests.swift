@@ -303,6 +303,29 @@ final class NotchSessionTests: XCTestCase {
         XCTAssertEqual(merged?.finished, true)
     }
 
+    func testWorkingProgressUsesLatestTimelineEvidenceAndDoesNotLabelWaits() throws {
+        let start = Date()
+        let session = SessionInfo(id: "observed:codex:t", port: 0, projectName: "ViewDisk",
+                                  agentType: "codex-cli", state: "processing")
+        let before = notchTurns([("codex:t", .chatStart, "go", 1, nil), ("codex:t", .toolExec, "build", 70, nil)], start)
+        let partial = notchTurns([("codex:t", .chatStart, "go", 1, nil), ("codex:t", .modelCall, "model", 10, nil)], start)
+        let turns = NotchTurnEvidence.merge(before, with: partial)
+        let roster = try XCTUnwrap(notchRoster([session], .init(turns: turns), at: start + 140))
+        XCTAssertEqual(roster.lastProgress(session)?.source, "Tool activity")
+        XCTAssertEqual(roster.lastProgress(session)?.age, "1m")
+        var waiting = session
+        waiting.state = "awaiting_permission"
+        let waitingRoster = try XCTUnwrap(notchRoster([waiting], .init(turns: turns), at: start + 140))
+        XCTAssertNil(waitingRoster.lastProgress(waiting))
+        var ci = session
+        ci.waitingOn = CiWaitStatus(kind: "ci", provider: "github", phase: "running", agentWaiting: true,
+                                    evidence: "fixture", openedAt: Int(start.timeIntervalSince1970 * 1000))
+        let ciRoster = try XCTUnwrap(notchRoster([ci], .init(turns: turns), at: start + 140))
+        XCTAssertNil(ciRoster.lastProgress(ci))
+        let disconnected = NotchSessionRoster(snapshot: nil, attention: .init(turns: turns), at: start + 140)
+        XCTAssertNil(disconnected)
+    }
+
     func testRosterPutsWhatNeedsHandlingFirstAndFoldsOldIdleRows() throws {
         let now = Date()
         func row(_ id: String, _ state: String, hoursAgo: Double? = nil) -> SessionInfo {

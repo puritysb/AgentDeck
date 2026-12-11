@@ -965,6 +965,14 @@ private struct NotchSessionRow: View {
                                 .foregroundStyle(Island.faint)
                                 .fixedSize()
                                 .accessibilityLabel("Last active \(age)")
+                        } else if let progress = roster.lastProgress(session) {
+                            Text(progress.age)
+                                .font(.system(size: 10))
+                                .monospacedDigit()
+                                .foregroundStyle(Island.faint)
+                                .fixedSize()
+                                .help("\(progress.source) · \(progress.age)")
+                                .accessibilityLabel("\(progress.source) · \(progress.age)")
                         }
                     }
                     Text(subtitle(state))

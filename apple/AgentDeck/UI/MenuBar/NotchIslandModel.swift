@@ -34,7 +34,19 @@ struct NotchTurnEvidence: Equatable {
     private(set) var closedTurnStart: Double?
     private var closeCompleted = false
     private(set) var lastRequest: String?
-    private(set) var lastActivityAt: Double?
+    struct Progress: Equatable {
+        enum Source: String {
+            case prompt = "Prompt received"
+            case tool = "Tool activity"
+            case model = "Model activity"
+            case response = "Response received"
+        }
+
+        let at: Double
+        let source: Source
+    }
+    private(set) var lastProgress: Progress?
+    var lastActivityAt: Double? { lastProgress?.at }
 
     /// The latest turn ended by itself; false while a newer prompt is open and
     /// for a turn that was interrupted or failed.
@@ -66,7 +78,7 @@ struct NotchTurnEvidence: Equatable {
             var merged = newer
             merged.openedAt = newer.openedAt ?? older.openedAt
             merged.lastRequest = newer.lastRequest ?? older.lastRequest
-            merged.lastActivityAt = newer.lastActivityAt ?? older.lastActivityAt
+            merged.lastProgress = [older.lastProgress, newer.lastProgress].compactMap { $0 }.max { $0.at < $1.at }
             return merged
         }
     }
@@ -82,23 +94,28 @@ struct NotchTurnEvidence: Equatable {
             let text = entry.raw.split(whereSeparator: \.isNewline).first?
                 .trimmingCharacters(in: .whitespaces) ?? ""
             lastRequest = text.isEmpty ? nil : text
-            noteActivity(entry.ts)
+            noteProgress(entry.ts, source: .prompt)
         case .chatResponse, .chatEnd:
             let completed = entry.type == .chatResponse || entry.raw.hasPrefix("Completed")
             // A synthesized close is stamped when it was noticed, not when work stopped.
-            if completed { noteActivity(at) }
+            if completed { noteProgress(at, source: .response) }
             guard at >= closedAt ?? 0 else { return }
             closeCompleted = completed || (at == closedAt && closeCompleted)
             closedAt = at
             closedTurnStart = entry.startedAt
-        case .toolRequest, .toolResolved, .toolExec, .modelCall, .modelResponse:
-            noteActivity(at)
+        case .toolRequest, .toolResolved, .toolExec:
+            noteProgress(at, source: .tool)
+        case .modelCall, .modelResponse:
+            noteProgress(at, source: .model)
         default:
             break
         }
     }
 
-    private mutating func noteActivity(_ at: Double) { lastActivityAt = max(lastActivityAt ?? 0, at) }
+    private mutating func noteProgress(_ at: Double, source: Progress.Source) {
+        guard at.isFinite, at > 0, at >= (lastProgress?.at ?? 0) else { return }
+        lastProgress = Progress(at: at, source: source)
+    }
 }
 
 /// What the island remembers beside the daemon's roster.
@@ -189,6 +206,17 @@ struct NotchSessionRoster {
         turn(row)?.lastRequest
     }
 
+    /// Only a timeline event from the current turn can timestamp work.
+    func lastProgress(_ row: SessionInfo) -> (source: String, age: String)? {
+        guard Self.state(row)?.isActive == true, row.waitingOn?.agentWaiting != true,
+              let evidence = turn(row), let progress = evidence.lastProgress,
+              progress.at >= (evidence.openedAt ?? 0),
+              progress.at > (evidence.closedAt ?? 0) else { return nil }
+        let occurredAt = Date(timeIntervalSince1970: progress.at / 1000)
+        guard occurredAt <= date else { return nil }
+        return (progress.source.rawValue, ageLabel(since: occurredAt))
+    }
+
     /// The project, plus whatever tells apart two sessions in it. Only the CLI
     /// daemon can name a session, so the name is never the title by itself.
     func distinctTitle(_ row: SessionInfo) -> String {
@@ -204,6 +232,10 @@ struct NotchSessionRoster {
     func age(_ row: SessionInfo) -> String? {
         let rank = Self.rank(row, attention)
         guard rank == .finished || rank == .idle, let at = activity[row.id] else { return nil }
+        return ageLabel(since: at)
+    }
+
+    private func ageLabel(since at: Date) -> String {
         let minutes = Int(max(0, date.timeIntervalSince(at)) / 60)
         if minutes < 1 { return "now" }
         if minutes < 60 { return "\(minutes)m" }
