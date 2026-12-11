@@ -1505,6 +1505,13 @@ data class SessionInfo (
     val questionDetail: String? = null,
 
     /**
+     * Plain-language headline for a command approval ("Run inline Python code in BabelForge?").
+     * Display only: `question` stays the echo a press must carry, because two different
+     * commands can share one summary.
+     */
+    val questionSummary: String? = null,
+
+    /**
      * Observed sessions: deck prompts queued for delivery at the current turn's end (Stop-hook
      * directive queue).
      */

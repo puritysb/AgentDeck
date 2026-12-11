@@ -221,7 +221,14 @@ struct NotchIsland: View {
                 .accessibilityAction(.default, topRowAction)
                 .transition(Self.bodyTransition)
         case .alert(let alert):
-            NotchAlertCard(alert: alert, reduceMotion: reduceMotion)
+            VStack(spacing: 0) {
+                NotchAlertCard(alert: alert, reduceMotion: reduceMotion)
+                    .frame(maxHeight: .infinity)
+                if let session = answerable(alert) {
+                    NotchAnswerBlock(session: session, stateHolder: stateHolder)
+                        .frame(height: NotchContentMetrics.answerHeight)
+                }
+            }
                 .padding(.horizontal, horizontal)
                 .padding(.bottom, 6)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -250,6 +257,12 @@ struct NotchIsland: View {
                 .combined(with: .offset(y: -6))
                 .animation(.spring(response: 0.38, dampingFraction: 0.86).delay(0.07)),
             removal: .opacity.animation(.easeOut(duration: 0.1)))
+    }
+
+    /// The live row behind an alert, while it still asks what the alert showed.
+    private func answerable(_ alert: NotchAlert) -> SessionInfo? {
+        guard let question = alert.answers else { return nil }
+        return roster?.rows.first { $0.id == alert.sessionID && $0.question == question && NotchSessionRoster.canAnswer($0) }
     }
 
     private func open(_ reference: AttentionSessionReference) {
@@ -651,6 +664,62 @@ private struct NotchAlertCard: View {
     }
 }
 
+/// What is being asked and the buttons that answer it, inside the island.
+private struct NotchAnswerBlock: View {
+    let session: SessionInfo
+    let stateHolder: AgentStateHolder
+    /// The prompt a press was sent for; a different prompt re-arms the buttons.
+    @State private var sent: String?
+
+    var body: some View {
+        let question = session.question ?? ""
+        VStack(alignment: .leading, spacing: 6) {
+            // Scrolls rather than truncates: the whole command is what a press approves.
+            ScrollView(.vertical) {
+                Text(question)
+                    .font(.system(size: 10.5, design: .monospaced))
+                    .foregroundStyle(Island.text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(6)
+            }
+            .frame(height: 62)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Island.card))
+            Text(session.questionDetail?.split(separator: "\n").first.map(String.init) ?? " ")
+                .font(.system(size: 9.5))
+                .foregroundStyle(Island.subtext)
+                .lineLimit(1)
+                .help(session.questionDetail ?? "")
+            HStack(spacing: 6) {
+                ForEach(AttentionAnswer.quickOptions(session)) { option in
+                    Button {
+                        sent = question
+                        AttentionAnswer.send(option.index, for: session, question: question, via: stateHolder)
+                    } label: {
+                        let color = AttentionAnswer.isDeny(option) ? DesignTokens.UI.error : DesignTokens.UI.ok
+                        Text(option.label)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .lineLimit(1)
+                            .foregroundStyle(color)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 26)
+                            .background(Capsule().fill(color.opacity(0.18)))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .disabled(sent == question)
+            .opacity(sent == question ? 0.45 : 1)
+        }
+        .task(id: sent) {
+            // No answer came back: let the user press again.
+            guard sent != nil else { return }
+            try? await Task.sleep(for: .seconds(5))
+            if !Task.isCancelled { sent = nil }
+        }
+    }
+}
+
 // MARK: - Expanded
 
 private struct NotchExpandedBody: View {
@@ -719,13 +788,20 @@ private struct NotchExpandedBody: View {
                 LazyVStack(spacing: NotchContentMetrics.rowSpacing) {
                     ForEach(Array(roster.rows.enumerated()), id: \.element.id) { index, session in
                         let reference = AttentionSessionReference(endpoint: roster.endpoint, sessionID: session.id)
-                        NotchSessionRow(session: session, reference: reference, daemonService: daemonService,
-                                        busy: pending == reference) {
-                            navigate(to: reference)
-                        } viewDashboard: {
-                            navigate(to: reference, dashboardOnly: true)
+                        VStack(spacing: 0) {
+                            NotchSessionRow(session: session, reference: reference, daemonService: daemonService,
+                                            busy: pending == reference) {
+                                navigate(to: reference)
+                            } viewDashboard: {
+                                navigate(to: reference, dashboardOnly: true)
+                            }
+                            .disabled(pending != nil)
+                            if NotchSessionRoster.canAnswer(session) {
+                                NotchAnswerBlock(session: session, stateHolder: stateHolder)
+                                    .padding(.horizontal, 8)
+                                    .frame(height: NotchContentMetrics.answerHeight)
+                            }
                         }
-                        .disabled(pending != nil)
                         .transition(.opacity.combined(with: .offset(y: 8)))
                         .animation(.spring(response: 0.4, dampingFraction: 0.85).delay(0.03 * Double(min(index, 6))),
                                    value: roster.rows.count)
@@ -899,7 +975,7 @@ private struct NotchSessionRow: View {
     }
 
     private func subtitle(_ state: AgentConnectionState?) -> String {
-        if state?.isAwaiting == true, let question = session.question, !question.isEmpty { return question }
+        if state?.isAwaiting == true, let question = session.questionSummary ?? session.question, !question.isEmpty { return question }
         var parts = [displayAgentLabel(session.agentType)]
         if let model = session.modelName, !model.isEmpty { parts.append(displayShortModelName(model, maxLength: 18)) }
         if state?.isActive == true, let tool = session.currentTool, !tool.isEmpty { parts.append(tool) }

@@ -104,11 +104,29 @@ struct AttentionTheaterHUD: View {
                         .foregroundStyle(TerrariumHUD.subtext)
                         .lineLimit(1)
                     if let question, !question.isEmpty {
-                        Text(question)
-                            .font(.system(size: 12))
-                            .foregroundStyle(TerrariumHUD.text)
-                            .lineLimit(3)
-                            .padding(.top, 6)
+                        // What it does, in words, above the command itself.
+                        // The command stays: the summary is not the thing
+                        // being approved.
+                        if let summary = session.questionSummary, !summary.isEmpty {
+                            Text(summary)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(TerrariumHUD.text)
+                                .lineLimit(2)
+                                .padding(.top, 6)
+                            Text(question)
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(TerrariumHUD.text)
+                                .lineLimit(10)
+                                .textSelection(.enabled)
+                                .help(question)
+                                .padding(.top, 2)
+                        } else {
+                            Text(question)
+                                .font(.system(size: 12))
+                                .foregroundStyle(TerrariumHUD.text)
+                                .lineLimit(3)
+                                .padding(.top, 6)
+                        }
                         // The question is WHAT is being asked; this is why it is
                         // being asked (policy reason), where it runs, and which
                         // OpenClaw session asked. Read off the session rather
@@ -337,6 +355,7 @@ struct AttentionTheaterHUD: View {
             if isDenyLabel(option.label) { return TerrariumHUD.ledRed.opacity(0.85) }
             return Color.white.opacity(0.85)
         }
+        if isDenyLabel(option.label) { return TerrariumHUD.ledRed }
         switch option.index {
         case 0: return TerrariumHUD.ledGreen
         case 1: return TerrariumHUD.ledRed
@@ -346,8 +365,7 @@ struct AttentionTheaterHUD: View {
     }
 
     private func isDenyLabel(_ label: String) -> Bool {
-        let l = label.lowercased()
-        return l.hasPrefix("no") || l.hasPrefix("deny") || l.contains("don't") || l.contains("don\u{2019}t")
+        AttentionAnswer.isDeny(PromptOption(index: 0, label: label))
     }
 
     private func shortcutHint(for option: PromptOption) -> String? {

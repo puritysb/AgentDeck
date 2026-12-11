@@ -80,6 +80,9 @@ export function injectOpenClawSession(
     // (`question`), so no wire-shape change is needed on any device.
     const isPlugin = isPluginApprovalPrompt(opts.approval);
     injected.question = isPlugin ? `[Plugin] ${opts.approval.question}` : opts.approval.question;
+    if (!isPlugin) {
+      injected.questionSummary = (opts.approval as OpenClawApprovalPrompt).summary;
+    }
     // The question is the command (or plugin title); `questionDetail` is
     // everything that makes it a decision — the policy reason approval was
     // demanded, the cwd, and WHICH OpenClaw session asked. All three were

@@ -817,10 +817,16 @@ export class OpenClawAdapter extends EventEmitter implements AgentAdapter {
     this.settleApprovalActivity(false);
   }
 
-  /** Called from the turn-end paths (`final` / `aborted` / `error`). */
-  private abandonPendingApprovalForTurnEnd(reason: string): void {
-    const pending = this.pendingApproval;
-    if (pending) this.abandonPendingApproval(pending.id, reason);
+  /**
+   * A chat turn ended. That does NOT end the approval: one Gateway multiplexes
+   * many sessions and runs, and a run that yields (or a cron tick, or a voice
+   * turn) ends while another is still blocked. Measured 2026-12-12: a prompt
+   * taken down as `turn ended` stayed pending in the Gateway for another 28
+   * minutes, until its own timeout denied it. So ask the Gateway instead; only
+   * a readable list without our id takes the prompt down.
+   */
+  private reconcileApprovalAfterTurn(): void {
+    void this.reconcilePendingApproval();
   }
 
   /**
@@ -901,14 +907,10 @@ export class OpenClawAdapter extends EventEmitter implements AgentAdapter {
   // shape, same "gone vs no information" resolve-failure split (reusing
   // `isApprovalGoneError`, which classifies the Gateway's OWN error codes and
   // is shared code on the Gateway side between `exec.approval.resolve` and
-  // `plugin.approval.resolve`). One deliberate divergence: exec approvals are
-  // abandoned on every turn-end path (`abandonPendingApprovalForTurnEnd`)
-  // because an exec approval blocks the CURRENT chat turn's tool call by
-  // construction. A plugin approval carries `runId`/`sessionKey` too, but
-  // nothing in the Gateway's own types guarantees it is scoped to the turn
-  // that happens to be ending elsewhere in this adapter (a cron job's plugin
-  // approval has no relationship to the user's own chat turn finishing) — so
-  // plugin approvals are NOT abandoned on turn-end, only on Gateway disconnect
+  // `plugin.approval.resolve`). Like an exec approval, a plugin approval is
+  // not scoped to whichever turn happens to be ending elsewhere in this adapter
+  // (a cron job's approval has no relationship to the user's chat finishing), so
+  // neither kind is abandoned on turn-end, only on Gateway disconnect
   // (where every id becomes meaningless regardless of kind), its own record
   // expiry, a `plugin.approval.resolved`/`removed` event, or a reconcile miss.
 
@@ -1478,11 +1480,11 @@ export class OpenClawAdapter extends EventEmitter implements AgentAdapter {
       this.invalidateCatalogFetch();
       // Pending approvals are Gateway-process state: a reconnect issues new
       // ids, so holding the old one would offer buttons that resolve to
-      // "unknown or expired approval id". Unlike the turn-end paths below,
-      // this one DOES abandon a pending plugin approval too — a dropped link
-      // invalidates every id regardless of kind, no turn-scoping question
-      // involved.
-      this.abandonPendingApprovalForTurnEnd('gateway disconnected');
+      // "unknown or expired approval id". A turn ending never abandons one; a dropped
+      // link invalidates every id regardless of kind.
+      if (this.pendingApproval) {
+        this.abandonPendingApproval(this.pendingApproval.id, 'gateway disconnected');
+      }
       if (this.pendingPluginApproval) {
         this.abandonPendingPluginApproval(this.pendingPluginApproval.id, 'gateway disconnected');
       }
@@ -1913,7 +1915,7 @@ export class OpenClawAdapter extends EventEmitter implements AgentAdapter {
             this.lastPrompt = null;
             this.accumulatedResponse = '';
             this.currentRunId = null;
-            this.abandonPendingApprovalForTurnEnd('turn ended');
+            this.reconcileApprovalAfterTurn();
             this.emitAdapterEvent({ source: 'parser', event: 'idle' });
             break;
           }
@@ -1946,10 +1948,9 @@ export class OpenClawAdapter extends EventEmitter implements AgentAdapter {
             this.lastPrompt = null;
             this.accumulatedResponse = '';
             this.currentRunId = null;
-            // A run cancelled while an approval was outstanding is the shape
-            // that stranded the deck on PERMIT?: the Gateway drops the approval
-            // silently, so this is the only place that can close it.
-            this.abandonPendingApprovalForTurnEnd('run cancelled');
+            // A run cancelled under its own approval drops that approval
+            // without an event; the list no longer carrying it is what says so.
+            this.reconcileApprovalAfterTurn();
             this.emitAdapterEvent({ source: 'parser', event: 'idle' });
             break;
           }
@@ -2006,7 +2007,7 @@ export class OpenClawAdapter extends EventEmitter implements AgentAdapter {
             this.accumulatedResponse = '';
             this.currentRunId = null;
             debug('adapter:openclaw', `Chat error: ${errLabel}`);
-            this.abandonPendingApprovalForTurnEnd('turn failed');
+            this.reconcileApprovalAfterTurn();
             this.emitAdapterEvent({ source: 'parser', event: 'idle' });
             break;
           }
@@ -2705,7 +2706,7 @@ export class OpenClawAdapter extends EventEmitter implements AgentAdapter {
   private emitAdapterEvent(evt: AdapterEvent): void {
     if (evt.source === 'parser' && (evt.event === 'idle' || evt.event === 'spinner_start')) {
       // Active permissions outrank work, including while a voice turn is open.
-      if ((this.personalActivity.size > 0 || this.liveActivity.busy) && this.activePendingApproval()) {
+      if (this.activePendingApproval()) {
         this.rebroadcastActivePrompt();
         return;
       }

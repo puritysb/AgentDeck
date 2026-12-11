@@ -83,3 +83,49 @@ func displayRelativeTime(_ iso: String?) -> String? {
     if hours < 24 { return "\(hours)h" }
     return "\(hours / 24)d"
 }
+
+/// One rule for which choices an attention surface may offer, and one path for
+/// sending the answer.
+enum AttentionAnswer {
+    /// The choices the daemon put on the session's own row, or nil when the
+    /// caller may only borrow the focused session's live prompt. A managed row
+    /// counts too once the daemon says it can deliver the answer: the OpenClaw
+    /// Gateway row is managed, has no terminal, and is never the focused PTY,
+    /// so reading `controlMode` alone left it with no buttons at all.
+    static func rowOptions(_ session: SessionInfo) -> [PromptOption]? {
+        let options = session.options ?? []
+        if session.controlMode == "observed" { return options }
+        return session.liveAnswerable == true && !options.isEmpty ? options : nil
+    }
+
+    /// Choices small enough to answer in place (the Mac island).
+    static func quickOptions(_ session: SessionInfo) -> [PromptOption] {
+        guard session.liveAnswerable == true, session.question?.isEmpty == false,
+              session.promptType != .multiSelect,
+              let options = rowOptions(session), (1...3).contains(options.count),
+              !options.contains(where: \.isFreeformInput) else { return [] }
+        return options
+    }
+
+    /// Deny is a colour the eye relies on, so it follows the label, not the
+    /// position: the second of three choices is "Always allow".
+    static func isDeny(_ option: PromptOption) -> Bool {
+        let label = option.label.lowercased()
+        return label.hasPrefix("no") || label.hasPrefix("deny") || label.contains("don't") || label.contains("don\u{2019}t")
+    }
+
+    /// Focus keeps the UI in step, but the answer addresses the session by id,
+    /// and the question echo lets the daemon drop a press aimed at a prompt it
+    /// has already moved past. The echo is the question, never its summary.
+    @MainActor
+    static func send(_ index: Int, for session: SessionInfo, question: String?, via stateHolder: AgentStateHolder) {
+        if let requestId = session.requestId, requestId.hasPrefix("ocperm:") {
+            if let choice = ObservedAgentRules.openCodePermissionChoices.first(where: { $0.index == index }) {
+                stateHolder.sendCommand(.permissionDecision(requestId: requestId, decision: choice.decision))
+            }
+            return
+        }
+        stateHolder.sendCommand(.focusSession(sessionId: session.id))
+        stateHolder.sendCommand(.selectOption(index: index, sessionId: session.id, question: question))
+    }
+}
