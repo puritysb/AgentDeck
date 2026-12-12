@@ -74,7 +74,19 @@ When the notch island is unavailable or disabled, the app lives in the menu bar 
 
 ## Session status at the notch
 
-In Settings, **Session island** defaults to **Automatic**. It uses the camera notch when available and otherwise keeps the menu bar icon. Choose **Always Show** to put the island at the top center of any display. Select **Main Display** to follow the system setting or choose a specific monitor. If that monitor disconnects, the island moves to the main display until it reconnects. The left wing shows sessions and the lead agent. The right wing shows available Codex usage and adds a Claude row when the Node daemon supplies it. Hover for detail, click for waiting sessions first and all available usage windows, or right-click for Control Tower. Brief notices identify a session needing attention or completing a long turn.
+In Settings, **Session island** defaults to **Automatic**. It uses the camera notch when available and otherwise keeps the menu bar icon. Choose **Always Show** to put the island at the top center of any display. Select **Main Display** to follow the system setting or choose a specific monitor. If that monitor disconnects, the island moves to the main display until it reconnects. The left wing shows sessions and the lead agent. The right wing shows available Codex usage and adds a Claude row when the Node daemon supplies it. Hover for detail, click for the session list and all available usage windows, or right-click for Control Tower. Brief notices identify a session needing attention or completing a long turn.
+
+For working sessions, the expanded list shows how long ago the timeline last
+recorded activity. Hover over the time to see its source. Turn on **Show when
+no progress is reported** to see a notice after 15 minutes of continuous
+observation without activity in an open turn. The island skips turns waiting
+for a person or CI, turns with known work in progress, and periods when the
+Mac is asleep or the connection is unavailable. The notice clears as soon as
+progress is observed again.
+
+The list puts what needs handling first: sessions waiting for you, then finished turns you have not opened (**DONE**), then working sessions, then idle ones with the latest first. **DONE** appears only when a turn of 15 seconds or more ended by itself; an interrupted or failed turn, or a session that stopped reporting, does not show it. It stays until you open the session, choose **Mark as Read**, or the session starts working again. Each row shows the project, your last request and, when resting, the time since it was last active. Idle sessions older than an hour fold into one line, with at least three always shown.
+
+A session stays listed while its own terminal process runs, up to six hours while it waits for an answer, and otherwise for 30 minutes of silence (a finished Codex thread with no known process for one minute). The app's own daemon and the CLI daemon follow the same rules, and unopened results survive a handover between them. When a daemon starts it lists sessions that were already running as idle until each one reports again, so a wait in progress can read idle until then.
 
 Select a session to return to a known Codex thread, Claude desktop chat or iTerm2 pane (**Go to session**). **Open** with an app name brings that running app forward without promising a particular tab. **Dashboard** opens the session in Work when no local destination can be verified. A Claude desktop chat requires a unique mapping from its CLI session to its desktop record. Without that mapping the app can still activate a verified host.
 
@@ -176,6 +188,14 @@ AgentDeck connects to the OpenClaw Gateway over WebSocket (`ws://127.0.0.1:18789
 
 Both builds share the same RPC surface: `connect`, `health`, `models.list`, `logs.tail`, `sessions.list/subscribe`, `chat.send/abort`, `exec.approval.resolve`, `system-presence`. Events: `connect.challenge`, `health`, `sessions.changed`, `session.message/tool`, `chat`, `exec.approval.requested/resolved`, `presence`, `tick`, `shutdown`. All subprocess-based fallbacks (`openclaw doctor`, `openclaw logs --follow`, `openclaw models list`) are compile-out in the App Store build and replaced with Gateway RPCs. See [gateway-protocol.md](gateway-protocol.md) for wire format + parity fixtures.
 
-Auth failures (`missing_token`, `pairing_required`, `token_mismatch`, `device_auth_invalid`) do **not** auto-loop; the Settings pairing-state UI surfaces each case so the user can resolve deliberately. Remote / TLS-pinned Gateway support is deferred to v2; v1 officially targets loopback.
+Auth failures (`missing_token`, `pairing_required`, `token_mismatch`, `device_auth_invalid`) do **not** auto-loop; the Settings pairing-state UI surfaces each case so the user can resolve deliberately. The native adapter targets loopback.
+
+To use TLS in the native adapter, enable [TLS on the OpenClaw Gateway](https://docs.openclaw.ai/gateway/config-gateway#gatewaytls)
+and configure a certificate valid for `localhost`. In AgentDeck Settings →
+Integrations → OpenClaw → Advanced, choose **Import Gateway certificate** and
+select the public PEM or DER certificate. AgentDeck pins that certificate at
+`wss://localhost:18789` before sending a shared or device token. If the Gateway
+certificate changes, import the replacement public certificate before
+reconnecting.
 
 ---

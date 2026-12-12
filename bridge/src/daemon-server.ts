@@ -92,7 +92,7 @@ import {
   CODEX_APPROVAL_HOLD_HEADER, codexApprovalNeedsHuman, codexApprovalDecisionBody, codexApprovalHoldMs, codexHoldDecision, codexHoldReleasedBy,
 } from '@agentdeck/shared';
 import { CodexApprovalHolds } from './codex-approval-hold.js';
-import { CodexApprovalProbes } from './codex-approval-probe.js';
+import { CodexApprovalProbes, codexApprovalTurnId } from './codex-approval-probe.js';
 import {
   shouldHoldPreToolUse, beginAskGate, gateReleased, buildGateQuestion, buildAskAnswerReason,
   consumeStop, requestStop, clearStop, STOP_DENY_REASON,
@@ -250,7 +250,7 @@ import { LegacyRearmLedger } from './legacy-rearm-ledger.js';
 import { CodexOtelTracker, CODEX_OTEL_TRACES_PATH, spanNameSummary } from './codex-otel.js';
 import { CodexDesktopApprovals } from './codex-desktop-status.js';
 import { CodexHookReplayGuard } from './codex-hook-replay.js';
-import { HookCodexSessions, buildCodexPermissionQuestion } from './hook-codex-sessions.js';
+import { CODEX_TERMINAL_EVENTS, HookCodexSessions, buildCodexPermissionQuestion } from './hook-codex-sessions.js';
 import { HubStateDriverTracker, resolveHubFrameIdentity, shapeHubFrame } from './hub-state-identity.js';
 import { CodexAmbientSessions, isCodexBackgroundCwd } from './codex-ambient-hooks.js';
 import { HermesSessions, isHermesAttentionEvent } from './hermes-sessions.js';
@@ -1402,11 +1402,8 @@ export function enrichGatewayTimelineEntry<T extends { agentType?: string; proje
  * same way, and the caller's open-turn guard collapses a stop +
  * turn_complete pair into a single completion row.
  *
- * `antigravity_*` is accepted for forward-compatibility: Antigravity has
- * no hook installer yet (the IDE exposes no lifecycle hook config; its
- * sessions surface via PassiveSessionObserver transcript polling), but
- * anything that starts POSTing these names gets full turn parity with no
- * daemon change.
+ * `antigravity_*` is accepted for forward-compatibility. AgentDeck observes
+ * Antigravity through PassiveSessionObserver and has no hook installer for it.
  */
 export function classifyObservedHookEvent(
   eventName: string,
@@ -3825,8 +3822,20 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
         }
         eventName = harness.eventName;
         if (eventName.startsWith('codex_') && typeof json.session_id === 'string') {
-          if (eventName === 'codex_permission_request') approvalProbe = codexApprovalProbes.begin(json.session_id);
-          else codexApprovalProbes.invalidate(json.session_id, codexHoldReleasedBy(eventName) || eventName === 'codex_session_start');
+          const sid = json.session_id;
+          const turn = codexApprovalTurnId(json);
+          if (eventName === 'codex_permission_request') {
+            if (codexApprovalProbes.isClosed(sid, turn)) {
+              res.writeHead(200, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ received: true }));
+              return;
+            }
+            approvalProbe = codexApprovalProbes.begin(sid);
+          } else if (CODEX_TERMINAL_EVENTS.has(eventName)) {
+            codexApprovalProbes.close(sid, turn);
+          } else {
+            codexApprovalProbes.invalidate(sid, codexHoldReleasedBy(eventName) || eventName === 'codex_session_start');
+          }
         }
         // Generic `<agent>_background_*` hooks (and each agent's session-reset
         // and child-stop events) feed the shared background-work tracker. The
@@ -3872,6 +3881,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
         // A Codex/OpenCode Interrupt is the user's Ctrl+C: the turn ended with
         // no Stop, and the collector must not read it as a normal stop.
         if (/_interrupt$/.test(eventName)) json.interrupted = true;
+        if (eventName === 'opencode_stop') {
+          if (json.execution_outcome === 'interrupted') json.interrupted = true;
+          if (json.execution_outcome === 'failed') json.aborted = true;
+        }
         // Codex Desktop ambient-suggestions threads fire the user-global hooks
         // for prompts the user never typed. Drop them before any pipeline sees
         // them, and retract what the thread's `codex_session_start` (~90 ms
@@ -4450,6 +4463,17 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
           const respRaw = responseText.length > 0
             ? cleanRawText(responseText.length > 200 ? responseText.slice(0, 197) + '...' : responseText)
             : '';
+          // This label describes the execution, never verification of the task.
+          // Keep chat_response.raw as the clean assistant text so Dashboard
+          // detail-redundancy, lead-promotion, and progress-response filters
+          // behave identically to Claude/Codex; abnormal OpenCode terminations
+          // emit a trailing chat_end close row alongside any partial output.
+          const openCodeEnd = hookAgentType !== 'opencode' ? undefined
+            : json.interrupted === true ? 'Interrupted'
+            : json.aborted === true ? 'Execution failed'
+            : json.execution_outcome === 'succeeded' ? 'Turn ended (OpenCode reported success)'
+            : 'Turn ended';
+          const openCodeAbnormalEnd = openCodeEnd === 'Interrupted' || openCodeEnd === 'Execution failed';
           // APME: the text below is the assistant half of the turn — hand it to
           // the collector on the SAME branch that decides the timeline row.
           // `setTurnResponse` was reachable only from the PTY session bridge
@@ -4482,49 +4506,58 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
           }
           if (turnOpen && lastStart) {
             const now = Date.now();
+            const startMs = lastStart.startedAt ?? lastStart.ts;
+            const anchorFloor = Math.max(startMs, lastStart.ts);
             const taskId = (apme
               ? apme.collector.getActiveTaskId(hookSid)
               : fallbackTasks?.getActiveTaskId(hookSid)) ?? lastStart.taskId ?? undefined;
             const base = {
               sessionId: hookSid,
               agentType: hookAgentType,
-              startedAt: lastStart.startedAt ?? lastStart.ts,
-              endedAt: now,
+              startedAt: startMs,
               ...(taskId ? { taskId } : {}),
               ...(hookProject ? { projectName: hookProject } : {}),
             };
+            const respTs = openCodeAbnormalEnd ? Math.max(now - 1, anchorFloor) : Math.max(now, anchorFloor);
             if (responseText.length > 0) {
               core.bridgeTimeline.addEntry({
-                ts: now, type: 'chat_response',
+                ts: respTs, type: 'chat_response',
                 raw: respRaw,
                 detail: prepareMarkdownDetail(responseText.slice(0, 3000)) || undefined,
+                endedAt: Math.max(now, respTs),
                 ...base,
               } as TimelineEntry);
-            } else {
-              // No readable response (interrupted / tool-only turn / failure) —
-              // still close the row so the dashboards stop the spinner.
-              const durS = Math.max(0, Math.round((now - (lastStart.startedAt ?? lastStart.ts)) / 1000));
+            }
+            if (responseText.length === 0 || openCodeAbnormalEnd) {
+              // No readable response (interrupted / tool-only turn / failure),
+              // or an abnormal OpenCode stop after partial/progress output —
+              // always emit the close row so spinners stop and failures stay
+              // visible even when progress-shaped partial text is folded away.
+              const endTs = responseText.length > 0 ? Math.max(now, respTs + 1) : Math.max(now, anchorFloor);
+              const durS = Math.max(0, Math.round((endTs - startMs) / 1000));
               // A turn that failed says so, in the words Codex used. The text
               // is on disk in the rollout and used to be dropped, so a quota
               // refusal read as an ordinary quiet turn.
               if (rolloutOutcome.error) {
                 core.bridgeTimeline.addEntry({
-                  ts: now, type: 'error',
+                  ts: endTs, type: 'error',
                   raw: cleanRawText(rolloutOutcome.error.slice(0, 197)),
                   detail: prepareMarkdownDetail(rolloutOutcome.error) || undefined,
+                  endedAt: endTs,
                   ...base,
                 } as TimelineEntry);
               }
               core.bridgeTimeline.addEntry({
-                ts: now, type: 'chat_end',
-                raw: `${json.interrupted === true ? 'Interrupted'
+                ts: endTs, type: 'chat_end',
+                raw: `${openCodeEnd ?? (json.interrupted === true ? 'Interrupted'
                   : rolloutOutcome.error || json.aborted === true ? 'Failed'
-                  : 'Completed'} · ${formatDurationSec(durS)}`,
+                  : 'Completed')} · ${formatDurationSec(durS)}`,
                 summaryKind: 'none',
+                endedAt: endTs,
                 ...base,
               } as TimelineEntry);
             }
-          } else if (respRaw && lastResponse?.raw !== respRaw) {
+          } else if (!openCodeAbnormalEnd && respRaw && lastResponse?.raw !== respRaw) {
             // Response-only close (Swift daemon parity): the turn's prompt
             // hook was missed — notify-only Codex configs emit just
             // turn_complete, and an OpenCode prompt can surface empty — so
@@ -5834,16 +5867,19 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
   const coordinationTick = () => {
     // A lost background finish must not hold a creature working forever.
     if (backgroundWork.reap(Date.now()).length > 0) core.maybeBroadcastSessionsList();
-    // Antigravity has no hooks: its background commands come from the
-    // transcript the passive scan already read, into the same trackers.
+    // Antigravity background commands come from the transcript. Only sessions
+    // the observer still lists may reassert them.
+    const passiveSessions = passiveSessionObserver.collect([]);
+    const antigravityIds = new Set(passiveSessions.filter(row => row.agentType === 'antigravity').map(row => rawSessionId(row.id)));
+    const visibleTasks = new Map([...antigravityBackgroundTasks].filter(([id]) => antigravityIds.has(id)));
     const agNow = Date.now();
-    const ag = antigravityBackground.sync(antigravityBackgroundTasks, backgroundWork, ciWaits, agNow);
+    const ag = antigravityBackground.sync(visibleTasks, backgroundWork, ciWaits, agNow);
     for (const id of ag.unconfirmed) {
       core.bridgeTimeline.addEntry({ ts: agNow, type: 'scheduled', raw: 'CI watcher ended · result unconfirmed', sessionId: id, summaryKind: 'none' });
     }
     if (ag.changed) core.broadcastSessionsList().catch(() => {});
     pollCiWaits();
-    const peers = coordination.mergePeers(passiveSessionObserver.collect([])
+    const peers = coordination.mergePeers(passiveSessions
       .filter((s) => typeof s.pid === 'number' && s.pid > 0)
       .map((s) => ({ sessionId: rawSessionId(s.id), pid: s.pid })));
     let changed = false;
@@ -5995,6 +6031,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
    *  leaves the prompt as display-only, since Codex is drawing it now. */
   async function holdCodexApproval(json: Record<string, unknown>, header: string, res: import('http').ServerResponse): Promise<void> {
     const sid = typeof json.session_id === 'string' ? json.session_id : '';
+    if (codexApprovalProbes.isClosed(sid, codexApprovalTurnId(json))) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end('');
+      return;
+    }
     // Only confirmed human review belongs on a device. Unreadable evidence
     // passes without intercepting the agent's own approval flow.
     const probe = codexApprovalProbes.begin(sid, () => !res.destroyed);

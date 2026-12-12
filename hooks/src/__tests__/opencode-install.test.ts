@@ -68,6 +68,7 @@ describe('opencodePluginSource contract', () => {
  */
 describe('AgentDeckObserver event sequencing', () => {
   let dir: string | null = null;
+  let dispose: (() => Promise<void>) | undefined;
   let posts: Array<{ event: string; body: Record<string, unknown> }> = [];
 
   beforeEach(() => {
@@ -87,7 +88,9 @@ describe('AgentDeckObserver event sequencing', () => {
     });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await dispose?.();
+    dispose = undefined;
     vi.unstubAllGlobals();
     if (dir) rmSync(dir, { recursive: true, force: true });
     dir = null;
@@ -103,7 +106,9 @@ describe('AgentDeckObserver event sequencing', () => {
       'const readFile = async () => { throw new Error("fixture: no registry"); };',
     ), 'utf-8');
     const mod = await import(pathToFileURL(file).href);
-    return mod.AgentDeckObserver({ directory: '/tmp/proj', client });
+    const plugin = await mod.AgentDeckObserver({ directory: '/tmp/proj', client });
+    dispose = plugin.dispose;
+    return plugin;
   }
 
   /** post() is fire-and-forget through a promise chain — let it drain. */
@@ -122,7 +127,10 @@ describe('AgentDeckObserver event sequencing', () => {
         state: { status, input: status === 'pending' ? undefined : { command: 'gh pr checks 460 --watch', secret: 'must-not-forward' } },
       } } } });
     }
-    await flush();
+    await vi.waitFor(() => {
+      expect(posts.some(p => p.event === 'opencode_tool_start')).toBe(true);
+      expect(posts.some(p => p.event === 'opencode_tool_end')).toBe(true);
+    });
     expect(posts.find(p => p.event === 'opencode_tool_start')?.body).toMatchObject({
       tool_use_id: 'watch-1', tool_input: { command: 'gh pr checks 460 --watch' },
     });
@@ -148,7 +156,7 @@ describe('AgentDeckObserver event sequencing', () => {
     expect(posts.find(p => p.event === 'opencode_question_asked')?.body).toMatchObject({
       question_answerable: true, questions: [{ options: [{ label: ' local ' }, { label: 'Remote' }] }],
     });
-    expect(releasePoll).toBeTypeOf('function');
+    await vi.waitFor(() => expect(releasePoll).toBeTypeOf('function'));
     releasePoll!({ ok: true, json: async () => ({ commands: [{ type: 'question_reply', questionId: 'q-native', answers: [[' local ']] }] }) });
     await flush();
     expect(nativePost).toHaveBeenCalledWith(expect.objectContaining({
@@ -173,12 +181,13 @@ describe('AgentDeckObserver event sequencing', () => {
     const { event } = await observer({ _client: { post: async () => { throw error; } } });
     await event({ event: { type: 'question.asked', properties: { sessionID: 's1', id: 'q-native',
       questions: [{ question: 'Target?', options: [{ label: 'Local' }] }] } } });
-    await flush();
+    await vi.waitFor(() => expect(releasePoll).toBeTypeOf('function'));
     releasePoll!({ ok: true, json: async () => ({ commands: [{ type: 'question_reply', questionId: 'q-native', answers: [['Local']] }] }) });
-    await flush();
-    const last = posts.filter(p => p.event.startsWith('opencode_question_')).at(-1);
-    expect(last?.event).toBe(expected);
-    expect(last?.body.reply_failed === true).toBe(failed);
+    await vi.waitFor(() => {
+      const last = posts.filter(p => p.event.startsWith('opencode_question_')).at(-1);
+      expect(last?.event).toBe(expected);
+      expect(last?.body.reply_failed === true).toBe(failed);
+    });
     expect(posts.some(p => p.event === 'opencode_question_rejected')).toBe(false);
   });
 
@@ -199,9 +208,10 @@ describe('AgentDeckObserver event sequencing', () => {
     const ask = (id: string) => event({ event: { type: 'question.asked', properties: {
       sessionID: 's1', id, questions: [{ question: 'Target?', options: [{ label: 'Local' }] }],
     } } });
-    await ask('first'); await flush();
-    releasePoll!({ ok: true, json: async () => ({ commands: [] }) }); await flush();
-    expect(releaseList).toBeTypeOf('function');
+    await ask('first');
+    await vi.waitFor(() => expect(releasePoll).toBeTypeOf('function'));
+    releasePoll!({ ok: true, json: async () => ({ commands: [] }) });
+    await vi.waitFor(() => expect(releaseList).toBeTypeOf('function'));
     await ask('newer'); await flush();
     releaseList!({ data: [] }); await flush();
     expect(posts.some(p => p.event === 'opencode_question_unavailable')).toBe(false);
@@ -580,7 +590,7 @@ describe('AgentDeckObserver on the OpenCode 2.x plugin API', () => {
     emit('experimental.job.updated', { info: { kind: 'subagent', id: 'ses_child', sessionID: 'ses_root', status: 'completed' } });
     emit('session.text.ended', { sessionID: 'ses_root', text: 'launched' });
     emit('session.execution.succeeded', { sessionID: 'ses_root' });
-    await flush();
+    await vi.waitFor(() => expect(posts).toHaveLength(8), { timeout: 3_000 });
 
     const names = posts.map((p) => p.event);
     expect(names).toEqual([
@@ -592,6 +602,39 @@ describe('AgentDeckObserver on the OpenCode 2.x plugin API', () => {
     expect(posts[3].body).toMatchObject({ item_id: 'sh_1', item_kind: 'process' });
     expect(posts[5].body).toMatchObject({ item_id: 'ses_child', item_kind: 'job' });
     expect(posts[7].body).toMatchObject({ last_assistant_message: 'launched', model: 'gemma', model_provider: 'mlx' });
+  });
+
+  it('preserves v2 terminal outcomes and ignores a duplicate without a new execution', async () => {
+    const mod = await plugin();
+    const events = bus();
+    const loc = { directory: '/work/outcomes' };
+    await mod.default.setup({ location: loc, event: events });
+    const emit = (type: string) => events.emit({ type, data: { sessionID: 'ses_outcome' }, location: loc });
+    for (const outcome of ['failed', 'interrupted', 'succeeded']) {
+      emit('session.execution.started');
+      emit(`session.execution.${outcome}`);
+      emit(`session.execution.${outcome}`);
+      await vi.waitFor(() => expect(posts.some(p =>
+        p.event === 'opencode_stop' && p.body.session_id === 'ses_outcome' && p.body.execution_outcome === outcome
+      )).toBe(true), { timeout: 3_000 });
+    }
+    expect(posts.filter(p => p.event === 'opencode_stop').map(p => p.body.execution_outcome))
+      .toEqual(['failed', 'interrupted', 'succeeded']);
+    expect(posts.filter(p => p.event === 'opencode_user_prompt_submit')).toHaveLength(3);
+
+    // Mid-turn attach (e.g. tool observed after execution.started was missed)
+    // still delivers its failure stop once without latching processing forever.
+    events.emit({ type: 'session.tool.called', data: { sessionID: 'ses_mid', id: 'tool_mid' }, location: loc });
+    events.emit({ type: 'session.tool.failed', data: { sessionID: 'ses_mid', id: 'tool_mid' }, location: loc });
+    events.emit({ type: 'session.execution.failed', data: { sessionID: 'ses_mid' }, location: loc });
+    events.emit({ type: 'session.execution.failed', data: { sessionID: 'ses_mid' }, location: loc });
+    const midStops = await vi.waitFor(() => {
+      const stops = posts.filter(p => p.event === 'opencode_stop' && p.body.session_id === 'ses_mid');
+      expect(stops).toHaveLength(1);
+      return stops;
+    }, { timeout: 3_000 });
+    expect(midStops).toHaveLength(1);
+    expect(midStops[0].body.execution_outcome).toBe('failed');
   });
 
   it('stays out of a managed PTY', async () => {

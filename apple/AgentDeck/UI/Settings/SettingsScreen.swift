@@ -28,6 +28,9 @@ private struct SessionIslandSettings: View {
                 }
                 .accessibilityIdentifier("session-island-display")
             }
+            if preferences.islandMode != .off {
+                Toggle("Show when no progress is reported", isOn: $preferences.showIslandProgressNotices)
+            }
             Text(detail)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -106,6 +109,8 @@ struct SettingsScreen: View {
     @State private var openClawGatewayTokenInput: String = ""
     @State private var openClawGatewayTokenSaved: Bool = false
     @State private var openClawGatewayTokenError: String?
+    @State private var openClawGatewayCertificateMessage: String?
+    @State private var openClawGatewayCertificateSaved = false
     @State private var openClawIdentityResetMessage: String?
     @State private var openClawIdentityResetSucceeded: Bool = false
     @State private var anthropicAdminApiKeyInput: String = ""
@@ -1482,6 +1487,46 @@ struct SettingsScreen: View {
         #endif
     }
 
+    #if os(macOS) && AGENTDECK_APP_STORE
+    private var openClawGatewayCertificateEditor: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button(openClawGatewayCertificateSaved ? "Replace Gateway certificate" : "Import Gateway certificate") {
+                let panel = NSOpenPanel()
+                panel.allowsMultipleSelection = false
+                panel.canChooseDirectories = false
+                panel.message = "Select the public TLS certificate from your local OpenClaw Gateway."
+                panel.begin { result in
+                    guard result == .OK, let url = panel.url else { return }
+                    do {
+                        let input = try FileHandle(forReadingFrom: url)
+                        defer { try? input.close() }
+                        let data = try input.read(upToCount: OpenClawGatewayTrust.maximumCertificateBytes + 1) ?? Data()
+                        guard let trust = OpenClawGatewayTrust(certificateData: data) else {
+                            openClawGatewayCertificateMessage = "Choose a public certificate in PEM or DER format."
+                            return
+                        }
+                        trust.save()
+                        openClawGatewayCertificateSaved = true
+                        openClawGatewayCertificateMessage = nil
+                        Task { await daemonService.reconnectGatewayAdapter() }
+                    } catch {
+                        openClawGatewayCertificateMessage = "The selected certificate could not be read."
+                    }
+                }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            Text(openClawGatewayCertificateMessage ?? (openClawGatewayCertificateSaved
+                ? "The app trusts this certificate at localhost:18789."
+                : "Choose the public certificate for your local Gateway to use TLS."))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .onAppear { openClawGatewayCertificateSaved = OpenClawGatewayTrust.saved() != nil }
+    }
+    #endif
+
     private func loadOpenClawGatewayTokenState() {
         #if os(macOS) && AGENTDECK_APP_STORE
         openClawGatewayTokenSaved = OpenClawGatewayTokenStore.loadToken() != nil
@@ -2127,6 +2172,7 @@ struct SettingsScreen: View {
                             openClawRepairButtons(prominentImport: false)
                             Divider().opacity(0.4)
                         }
+                        openClawGatewayCertificateEditor
                         openClawGatewayTokenEditor
                     }
                     .padding(.top, 6)

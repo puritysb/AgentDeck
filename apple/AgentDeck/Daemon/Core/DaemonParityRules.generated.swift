@@ -37,6 +37,11 @@ enum DaemonParityRules {
     static let localHandoverKeyBytes = 32
     static let localHandoverKeySuffix = ".key"
     static let kiroObservationWindowMs = 1800000
+    static let sessionSilentSeconds: Double = 1800
+    static let sessionAwaitingSeconds: Double = 21600
+    static let codexFinishedSeconds: Double = 60
+    static let codexSharedHostIdleSeconds: Double = 90
+    static let staleTurnSeconds: Double = 600
     static let defaultPortWindow = 9120...9139
     static func daemonPortWindow(_ raw: String?) -> ClosedRange<Int> {
         let whitespace = CharacterSet(charactersIn: String(String.UnicodeScalarView(

@@ -60,7 +60,7 @@ function envOptOut(): boolean {
 
 export const OPENCODE_NATIVE_SETUP = { pluginFilename: OPENCODE_PLUGIN_FILENAME, receiverFilename: 'agentdeck-connection.json', owner: 'agentdeck-swift-opencode' } as const;
 
-const PLUGIN_VERSION = 8;
+const PLUGIN_VERSION = 11;
 
 /** Assemble the plugin source. Exported so tests can assert schema
  *  regressions (event names, payload fields, managed-session guard)
@@ -155,6 +155,7 @@ async function findOwnerSocket(port) {
 async function daemonFetch(url, options = {}) {
   const target = new URL(url);
   const socketPath = await findOwnerSocket(Number(target.port));
+  options.signal?.throwIfAborted();
   if (!socketPath) return fetch(url, options);
   return new Promise((resolve, reject) => {
     const headers = { Host: target.host, ...options.headers };
@@ -337,21 +338,24 @@ async function reconcileQuestions(client, sessionID, directory, post) {
 
 function startSteerLoop(client, sessionID, directory, post) {
   if (NATIVE_OBSERVER || !client || steerLoops.has(sessionID)) return;
+  const lifetime = new AbortController();
   steerLoops.add(sessionID);
   (async () => {
     let failures = 0;
-    while (steerLoops.has(sessionID)) {
+    while (!lifetime.signal.aborted) {
       const port = await resolvePort();
+      if (lifetime.signal.aborted) break;
       if (!port) { await new Promise((r) => setTimeout(r, 30000)); continue; }
       try {
         const r = await daemonFetch(
           "http://127.0.0.1:" + port + "/opencode/commands?sid=" + encodeURIComponent(sessionID) + "&wait=25",
-          { signal: AbortSignal.timeout(32000) },
+          { signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(32000)]) },
         );
         if (!r.ok) throw new Error("poll " + r.status);
         failures = 0;
         const { commands } = await r.json();
         for (const cmd of commands || []) {
+          if (lifetime.signal.aborted) break;
           try {
             if (cmd.type === "interrupt") {
               await client.session.abort({ path: { id: sessionID } });
@@ -378,18 +382,19 @@ function startSteerLoop(client, sessionID, directory, post) {
             }
           } catch { /* one bad command must not kill the loop */ }
         }
-        await reconcileQuestions(client, sessionID, directory, post);
+        if (!lifetime.signal.aborted) await reconcileQuestions(client, sessionID, directory, post);
       } catch {
+        if (lifetime.signal.aborted) break;
         failures += 1;
         // Backoff on repeated failures so a dead daemon costs one probe/30s.
         await new Promise((r) => setTimeout(r, Math.min(30000, 1000 * failures)));
       }
     }
   })();
-}
-
-function stopSteerLoop(sessionID) {
-  steerLoops.delete(sessionID);
+  return () => {
+    steerLoops.delete(sessionID);
+    lifetime.abort();
+  };
 }
 
 export const AgentDeckObserver = async ({ directory, client }) => {
@@ -400,6 +405,7 @@ export const AgentDeckObserver = async ({ directory, client }) => {
   if (NATIVE_OBSERVER && process.env.AGENTDECK_NO_OPENCODE_HOOKS === "1") return {};
 
   const cwd = directory;
+  const stopSteering = new Set();
   const announced = new Set();   // sessionIDs whose opencode_session_start was posted
   const userMsgs = new Map();    // user messageID -> sessionID
   const promptSent = new Set();  // user messageIDs whose prompt_submit was posted
@@ -590,7 +596,10 @@ export const AgentDeckObserver = async ({ directory, client }) => {
     // Steering: start draining device commands for this session (abort /
     // prompt injection through the in-process client). Loop lives for the
     // opencode process lifetime — sessions in one TUI are few and cheap.
-    startSteerLoop(client, sessionID, cwd, post);
+    if (!closing) {
+      const stop = startSteerLoop(client, sessionID, cwd, post);
+      if (stop) stopSteering.add(stop);
+    }
   }
 
   function sendPrompt(messageID, sessionID, prompt) {
@@ -765,6 +774,8 @@ export const AgentDeckObserver = async ({ directory, client }) => {
     },
     async dispose() {
       closing = true;
+      for (const stop of stopSteering) stop();
+      stopSteering.clear();
       for (const timer of promptTimers.values()) clearTimeout(timer);
       promptTimers.clear();
       let deadline;
@@ -802,7 +813,10 @@ const V2 = globalThis.__agentdeckObserverV2 || (globalThis.__agentdeckObserverV2
 const V2_ACTIVE_JOB = new Set(["running", "pending", "queued"]);
 
 function v2State(ctx) {
-  if (V2.state) return V2.state;
+  if (V2.state) {
+    V2.state.deliveries ??= new Map();
+    return V2.state;
+  }
   V2.state = {
     ctx,
     cwdOf: new Map(),       // sessionID -> directory
@@ -813,6 +827,7 @@ function v2State(ctx) {
     toolStarted: new Set(),
     inbox: new Map(),       // inboxID -> { text, user }
     promptPosted: new Set(),// sessionIDs whose current execution has a prompt
+    turnActive: new Set(),  // sessionIDs with observed in-flight parent turn work
     promptTimers: new Map(),
     responses: new Map(),
     models: new Map(),
@@ -820,6 +835,7 @@ function v2State(ctx) {
     jobs: new Map(),        // active job id -> root sessionID
     permissions: new Map(), // permission id -> the session that asked
     steering: new Set(),
+    deliveries: new Map(),
   };
   return V2.state;
 }
@@ -865,7 +881,22 @@ async function v2Root(s, sessionID) {
 
 function v2Post(s, event, sessionID, body) {
   const cwd = s.cwdOf.get(sessionID);
-  return deliver(event, { session_id: sessionID, ...(cwd ? { cwd } : {}), ...body });
+  // Preserve each turn's order across asynchronous receiver lookups and
+  // network sends. A slow receiver must not grow an unbounded backlog.
+  const payload = { session_id: sessionID, ...(cwd ? { cwd } : {}), ...body };
+  let queue = s.deliveries.get(sessionID);
+  if (!queue) {
+    if (s.deliveries.size >= 512) return;
+    queue = { pending: 0, tail: Promise.resolve() };
+    s.deliveries.set(sessionID, queue);
+  }
+  if (queue.pending >= 256) return;
+  queue.pending++;
+  queue.tail = queue.tail.then(() => deliver(event, payload)).finally(() => {
+    queue.pending--;
+    if (queue.pending === 0) s.deliveries.delete(sessionID);
+  });
+  return queue.tail;
 }
 
 function v2Announce(s, sessionID) {
@@ -880,6 +911,7 @@ function v2PromptSubmit(s, sessionID, prompt) {
   const timer = s.promptTimers.get(sessionID);
   if (timer) { clearTimeout(timer); s.promptTimers.delete(sessionID); }
   s.promptPosted.add(sessionID);
+  s.turnActive.add(sessionID); cap(s.turnActive, 1024);
   v2Post(s, "opencode_user_prompt_submit", sessionID, { prompt: prompt || "" });
 }
 
@@ -1023,6 +1055,7 @@ async function v2Handle(s, ev) {
     }
     case "session.execution.started": {
       v2Announce(s, sid);
+      s.turnActive.add(sid); cap(s.turnActive, 1024);
       // The prompt flag is cleared by the turn's stop, not here: a user
       // message can be delivered just before its execution starts.
       if (!s.promptTimers.has(sid)) {
@@ -1033,12 +1066,16 @@ async function v2Handle(s, ev) {
       return;
     }
     case "session.step.started":
+      s.turnActive.add(sid); cap(s.turnActive, 1024);
       if (d.model && typeof d.model.id === "string" && d.model.id.trim()) {
         s.models.set(sid, { model: d.model.id.trim().slice(0, 200), provider: typeof d.model.providerID === "string" ? d.model.providerID.trim().slice(0, 80) : "" });
       }
       return;
     case "session.text.ended":
-      if (typeof d.text === "string" && d.text.trim()) s.responses.set(sid, d.text);
+      if (typeof d.text === "string" && d.text.trim()) {
+        s.responses.set(sid, d.text);
+        s.turnActive.add(sid); cap(s.turnActive, 1024);
+      }
       return;
     case "session.tool.input.started":
       if (d.id && d.name) { s.toolNames.set(d.id, d.name); cap(s.toolNames, 512); }
@@ -1052,6 +1089,7 @@ async function v2Handle(s, ev) {
       const tool_input = name === "shell" && typeof input.command === "string" && input.command.length <= 4096
         ? { command: input.command, run_in_background: input.background === true } : undefined;
       v2Announce(s, sid);
+      s.turnActive.add(sid); cap(s.turnActive, 1024);
       v2Post(s, "opencode_tool_start", sid, { tool_name: name, tool_use_id: d.id, tool_input });
       return;
     }
@@ -1065,6 +1103,7 @@ async function v2Handle(s, ev) {
     case "permission.asked":
       if (!d.id) return;
       v2Announce(s, sid);
+      s.turnActive.add(sid); cap(s.turnActive, 1024);
       s.permissions.set(d.id, sid); cap(s.permissions, 256);
       v2Post(s, "opencode_permission_asked", sid, { permission_id: d.id, title: v2PermissionTitle(d) });
       return;
@@ -1075,6 +1114,7 @@ async function v2Handle(s, ev) {
     case "form.created":
       if (!d.form || !d.form.id) return;
       v2Announce(s, sid);
+      s.turnActive.add(sid); cap(s.turnActive, 1024);
       v2Post(s, "opencode_question_asked", sid, v2Question(d.form, sid));
       return;
     case "form.replied":
@@ -1085,21 +1125,31 @@ async function v2Handle(s, ev) {
     case "session.execution.failed":
     case "session.execution.interrupted": {
       if (!s.announced.has(sid)) return;
+      // A duplicated terminal event must not open a new turn, while a turn
+      // observed mid-flight (tool/step/approval before failure) still closes.
+      if (!s.turnActive.has(sid) && !s.promptPosted.has(sid) && !s.promptTimers.has(sid) && !s.responses.has(sid)) return;
       if (!s.promptPosted.has(sid)) v2PromptSubmit(s, sid, "");
+      const timer = s.promptTimers.get(sid);
+      if (timer) { clearTimeout(timer); s.promptTimers.delete(sid); }
       const answered = s.models.get(sid);
       v2Post(s, "opencode_stop", sid, {
+        execution_outcome: type.slice("session.execution.".length),
         last_assistant_message: s.responses.get(sid) || "",
         ...(answered ? { model: answered.model } : {}),
         ...(answered && answered.provider ? { model_provider: answered.provider } : {}),
       });
-      s.responses.delete(sid); s.models.delete(sid); s.promptPosted.delete(sid);
+      s.responses.delete(sid); s.models.delete(sid); s.promptPosted.delete(sid); s.turnActive.delete(sid);
       return;
     }
-    case "session.deleted":
+    case "session.deleted": {
+      const timer = s.promptTimers.get(sid);
+      if (timer) { clearTimeout(timer); s.promptTimers.delete(sid); }
+      s.responses.delete(sid); s.models.delete(sid); s.promptPosted.delete(sid); s.turnActive.delete(sid);
       if (!s.announced.has(sid)) return;
       v2Post(s, "opencode_session_end", sid, {});
       s.announced.delete(sid); s.steering.delete(sid);
       return;
+    }
     default:
       return;
   }

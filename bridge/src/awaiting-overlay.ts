@@ -1,5 +1,5 @@
 import type { PromptOption } from '@agentdeck/shared';
-import { CLAUDE_PERMISSION_NOTIFICATION_PATTERN, rawSessionId } from '@agentdeck/shared';
+import { CLAUDE_PERMISSION_NOTIFICATION_PATTERN, SESSION_PRESENCE_POLICY, rawSessionId } from '@agentdeck/shared';
 
 /**
  * Hook-driven awaiting overlay for observed (non-PTY) sessions.
@@ -80,7 +80,7 @@ export interface AwaitingEntry {
  *  the instant the user answers), and a dead `claude` process is reaped by the
  *  passive observer / liveness — so this TTL is only a last-resort backstop for
  *  a truly orphaned entry and is deliberately generous. */
-const OVERLAY_TTL_MS = 6 * 60 * 60_000; // 6 hours
+const OVERLAY_TTL_MS = SESSION_PRESENCE_POLICY.awaitingMs;
 
 /** A display-only permission Notification (no requestId) is cleared the instant
  *  the user answers via a subsequent hook — but pressing ESC to dismiss the

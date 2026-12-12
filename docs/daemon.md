@@ -401,6 +401,14 @@ dns-sd -Z _agentdeck._tcp local     # TXT must carry project/agent/v/port/ip onl
 # UDP beacon: bind 0.0.0.0:9121 with SO_REUSEADDR+SO_REUSEPORT alongside the daemon
 ```
 
+### Migrating LAN devices to authenticated transport
+
+For new Vobot Mini Dock connections, use [USB provisioning with device TLS](../integrations/vobot/README.md#device-tls-transport). Updated docks can still read their existing legacy pairing file. The current Stream Deck and Ulanzi Studio plugins connect to the daemon on the same computer. ESP32 and other LAN clients still need authenticated enrollment and transport for the controls they use.
+
+For each LAN client family, ship and verify authenticated enrollment first. Authenticate the daemon before sending a credential, and keep that requirement on reconnect when discovery finds an older daemon or the configured server is unavailable. Issue device-specific credentials so revoking one device leaves the others connected.
+
+Update and re-pair existing devices as their client support becomes available. Keep their legacy endpoint available during the transition. Retire plaintext access only after verifying the migrated fleet with both daemon implementations, including reconnect, revocation and owner handover.
+
 ## Enterprise and shared-network posture
 
 AgentDeck is designed for one human at a desk with a fleet of LAN gadgets. On a

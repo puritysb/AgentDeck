@@ -137,7 +137,9 @@ export function warmWindowsPeerOwner(): Promise<boolean> {
   child.unref();
   child.stderr.resume();
   ready = new Promise(resolve => {
-    const timeout = setTimeout(() => { resolve(false); child.kill(); }, 6000);
+    // Cold Add-Type compilation competes with other startup work on Windows.
+    // Allow time for READY without extending the deadline for a live lookup.
+    const timeout = setTimeout(() => { resolve(false); child.kill(); }, 10_000);
     const lines = createInterface({ input: child.stdout });
     const finish = () => {
       clearTimeout(timeout);

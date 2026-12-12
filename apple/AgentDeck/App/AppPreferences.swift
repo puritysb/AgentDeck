@@ -118,6 +118,9 @@ final class AppPreferences: ObservableObject, @unchecked Sendable {
     @Published var islandDisplayID: String {
         didSet { defaults.set(islandDisplayID, forKey: Keys.islandDisplayID) }
     }
+    @Published var showIslandProgressNotices: Bool {
+        didSet { defaults.set(showIslandProgressNotices, forKey: Keys.showIslandProgressNotices) }
+    }
     var showNotchSummary: Bool { islandMode != .off }
     @Published var playPermissionWaitSound: Bool {
         didSet { defaults.set(playPermissionWaitSound, forKey: Keys.playPermissionWaitSound) }
@@ -388,6 +391,7 @@ final class AppPreferences: ObservableObject, @unchecked Sendable {
         self.islandMode = SessionIslandMode(rawValue: defaults.string(forKey: Keys.islandMode) ?? "")
             ?? (legacyEnabled ? .automatic : .off)
         self.islandDisplayID = defaults.string(forKey: Keys.islandDisplayID) ?? ""
+        self.showIslandProgressNotices = defaults.bool(forKey: Keys.showIslandProgressNotices)
         self.playPermissionWaitSound = defaults.bool(forKey: Keys.playPermissionWaitSound)
         #endif
         self.menuBarIconStyle = MenuBarIconStyle(rawValue: defaults.string(forKey: Keys.menuBarIconStyle) ?? "") ?? .status
@@ -1012,6 +1016,7 @@ final class AppPreferences: ObservableObject, @unchecked Sendable {
         static let islandMode = "prefs.islandMode"
         static let islandDisplayID = "prefs.islandDisplayID"
         static let showNotchSummary = "prefs.showNotchSummary"
+        static let showIslandProgressNotices = "prefs.showIslandProgressNotices"
         static let playPermissionWaitSound = "prefs.playPermissionWaitSound"
         #endif
         static let menuBarIconStyle = "prefs.menuBarIconStyle"

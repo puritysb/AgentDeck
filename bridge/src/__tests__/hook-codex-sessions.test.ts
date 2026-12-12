@@ -127,6 +127,15 @@ describe('HookCodexSessions', () => {
     expect(killed.applyTo([], 1_000 + 31 * 60_000)).toHaveLength(0);
   });
 
+  it('keeps an unanswered approval for hours, until any later hook', () => {
+    const waiting = new HookCodexSessions();
+    waiting.note('codex_user_prompt_submit', { sessionId: SID, cwd: CWD }, 0);
+    waiting.note('codex_permission_request', { sessionId: SID, cwd: CWD, toolName: 'shell' }, 1);
+    expect(waiting.applyTo([], 31 * 60_000)).toHaveLength(1);
+    waiting.note('codex_tool_start', { sessionId: SID, toolName: 'shell' }, 32 * 60_000);
+    expect(waiting.applyTo([], 63 * 60_000)).toHaveLength(0);
+  });
+
   it('lets a follow-up prompt revive a finished session', () => {
     const hooks = new HookCodexSessions();
     hooks.note('codex_session_start', { sessionId: SID, cwd: CWD }, 1_000);

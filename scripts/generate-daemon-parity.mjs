@@ -47,6 +47,11 @@ enum DaemonParityRules {
     static let localHandoverKeyBytes = ${rules.DAEMON_HANDOVER.localKeyBytes}
     static let localHandoverKeySuffix = ${JSON.stringify(rules.DAEMON_HANDOVER.localKeySuffix)}
     static let kiroObservationWindowMs = ${rules.KIRO_OBSERVATION_WINDOW_MS}
+    static let sessionSilentSeconds: Double = ${rules.SESSION_PRESENCE_POLICY.silentMs / 1000}
+    static let sessionAwaitingSeconds: Double = ${rules.SESSION_PRESENCE_POLICY.awaitingMs / 1000}
+    static let codexFinishedSeconds: Double = ${rules.SESSION_PRESENCE_POLICY.codexFinishedMs / 1000}
+    static let codexSharedHostIdleSeconds: Double = ${rules.SESSION_PRESENCE_POLICY.codexSharedHostIdleMs / 1000}
+    static let staleTurnSeconds: Double = ${rules.SESSION_PRESENCE_POLICY.staleTurnMs / 1000}
     static let defaultPortWindow = ${rules.DEFAULT_DAEMON_PORT_WINDOW[0]}...${rules.DEFAULT_DAEMON_PORT_WINDOW[1]}
     static func daemonPortWindow(_ raw: String?) -> ClosedRange<Int> {
         let whitespace = CharacterSet(charactersIn: String(String.UnicodeScalarView(
