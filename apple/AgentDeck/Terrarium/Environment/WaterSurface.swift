@@ -59,7 +59,9 @@ final class WaterSurface {
 
         let twoPi = Float.pi * 2
 
-        // Build wave path
+        // Quantize only the water, leaving resident poses and hit targets continuous.
+        let cell = max(1, (min(w, h) / Float(TerrariumRules.pixelShortEdge)).rounded())
+        var previousY: Float = 0
         var wavePath = Path()
         for i in 0...Self.waveSegments {
             let nx = Float(i) / Float(Self.waveSegments)
@@ -76,6 +78,9 @@ final class WaterSurface {
                 y -= amplitude1 * 0.6 * ((nx - 0.95) / 0.05)
             }
 
+            y = (y / cell).rounded() * cell
+            if i > 0 { wavePath.addLine(to: CGPoint(x: CGFloat(x), y: CGFloat(previousY))) }
+            previousY = y
             let pt = CGPoint(x: CGFloat(x), y: CGFloat(y))
             if i == 0 { wavePath.move(to: pt) } else { wavePath.addLine(to: pt) }
         }
@@ -110,9 +115,9 @@ final class WaterSurface {
             guard sparkleAlpha > 0.02 else { continue }
 
             let sparkleRect = CGRect(
-                x: CGFloat(x - w * 0.006), y: CGFloat(waveY - h * 0.002),
-                width: CGFloat(w * 0.012), height: CGFloat(h * 0.003))
-            context.fill(Path(ellipseIn: sparkleRect),
+                x: CGFloat(x - w * 0.006), y: CGFloat((waveY / cell).rounded() * cell - cell),
+                width: CGFloat(w * 0.012), height: CGFloat(cell))
+            context.fill(Path(sparkleRect),
                          with: .color(.white.opacity(Double(sparkleAlpha))))
         }
     }

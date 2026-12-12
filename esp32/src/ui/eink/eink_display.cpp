@@ -427,6 +427,7 @@ struct Snap {
     char tickerText[TICKER_ROWS][104];
     // Freshness band (never hashed — see STAMP_REFRESH_MS). Empty when the host
     // has not told us its clock: the band then says nothing rather than guess.
+    Aquarium::Sky sky;
     char asOf[6];          // host-local "HH:MM" at paint time
     char since[6];         // host-local "HH:MM" of the last host contact
     bool hostDisplayOn;
@@ -635,6 +636,7 @@ void snapshot(Snap& s) {
         s.tickerCount++;
     }
     const uint32_t clockNow = millis();
+    s.sky = g_state.aquariumSky.current(clockNow);
     g_state.hostClock.formatNow(clockNow, s.asOf, sizeof(s.asOf));
     g_state.hostClock.formatLastObserved(s.since, sizeof(s.since));
     s.hostDisplayOn = g_state.hostDisplayOn;
@@ -798,10 +800,22 @@ void textRight(int16_t xRight, int16_t y, const char* s, const GFXfont* f) {
 void drawFreshness(const Snap& s, int16_t xRight, int16_t y, const GFXfont* f) {
     const char* hm = s.bridgeConnected ? s.asOf : s.since;
     if (!hm[0]) return;
-    char line[20];
+    char line[56];
     snprintf(line, sizeof(line), "%s %s", s.bridgeConnected ? "as of" : "since", hm);
     const bool was = display.hash.paused;
     display.hash.paused = true;
+    if (s.bridgeConnected && s.sky.known) {
+        char caption[32];
+        s.sky.caption(caption, sizeof(caption));
+        if (W <= 420) {
+            // Keep the timestamp legible. The smaller face has two short
+            // baselines to the right of the wordmark.
+            textRight(xRight, 17, caption, CLASSIC_FONT);
+            y = 39;
+        } else {
+            snprintf(line, sizeof(line), "%s  as of %s", caption, hm);
+        }
+    }
     textRight(xRight, y, line, f);
     display.hash.paused = was;
 }
@@ -1147,6 +1161,7 @@ void drawBrandHeader(const Snap& s, const AgentDeckEink::Layout& /*layout*/) {
     }
 
     const int16_t dotWidth = 0;
+    int16_t freeRight = chipX - dotWidth - 14;
     // Session counts by state, left of the chip.
     if (s.totalSessions > 0) {
         // Degrade by dropping the quiet categories, then the font — never by
@@ -1160,7 +1175,16 @@ void drawBrandHeader(const Snap& s, const AgentDeckEink::Layout& /*layout*/) {
             if (textWidth(cnt, &FreeSans9pt7b) <= available) countFont = &FreeSans9pt7b;
             else if (textWidth(cnt, CLASSIC_FONT) <= available) countFont = CLASSIC_FONT;
         }
-        if (countFont) textRight(chipX - dotWidth - 14, 38, cnt, countFont);
+        if (countFont) {
+            textRight(freeRight, 38, cnt, countFont);
+            freeRight -= textWidth(cnt, countFont) + 14;
+        }
+    }
+    if (s.bridgeConnected && s.sky.known) {
+        char skyLabel[32];
+        s.sky.caption(skyLabel, sizeof(skyLabel));
+        if (textWidth(skyLabel, CLASSIC_FONT) <= freeRight - 270)
+            textAt(270, 38, skyLabel, CLASSIC_FONT);
     }
 
     // Double rule (print-style)
@@ -1754,6 +1778,7 @@ uint32_t paperHash(const Snap& s, PaperFace face) {
     if (face == PaperFace::Glance) h = fnv(h, &epd47Page, sizeof(epd47Page));
 #endif
     if (face == PaperFace::Aquarium) {
+        if (s.bridgeConnected) h = fnv(h, &s.sky, sizeof(s.sky));
         // Only the footer is dynamic. Tool strings, ticker and reset countdowns
         // cannot repaint the plate or spend a panel cleanup cycle.
         h = fnv(h, &s.totalSessions, sizeof(s.totalSessions));
@@ -1873,6 +1898,11 @@ void drawPaperHeader(const Snap& s, PaperFace face) {
         // makes "is this current?" a real question on this panel.
         drawFreshness(s, W - pad, 34, &FreeSans9pt7b);
 #endif
+    } else if (W > 420 && face == PaperFace::Glance && s.sky.known) {
+        char caption[32];
+        s.sky.caption(caption, sizeof(caption));
+        if (textWidth(caption, &FreeSans9pt7b) < W / 2)
+            textRight(W - pad, 42, caption, &FreeSans9pt7b);
     } else if (W > 420 && face != PaperFace::Glance && s.totalSessions > 0) {
         // A held page (DECISION, DIGEST) still says what the other
         // sessions are doing, so a held page never hides that
@@ -2963,7 +2993,9 @@ void drawAquariumFace(const Snap& s) {
         s.totalSessions, working, attention);
     else snprintf(summary, sizeof(summary), "%s", s.pairingRequired ? "CONNECT USB TO RE-PAIR" : "OFFLINE  -  RECONNECTING");
     textAt(16, 405, summary, CLASSIC_FONT);
-    textRight(W - 16, 405, "AQUARIUM", CLASSIC_FONT);
+    char caption[32];
+    s.sky.caption(caption, sizeof(caption));
+    textRight(W - 16, 405, s.bridgeConnected && caption[0] ? caption : "AQUARIUM", CLASSIC_FONT);
     const bool known = s.bridgeConnected && !s.usageStale;
     const int16_t stride = (W - 32) / 3;
     drawMiniUsage(16, 418, stride - 14, "Claude 5h", known ? s.fiveH : -1, 62);

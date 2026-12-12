@@ -14,10 +14,19 @@ The Apple app is a SwiftUI multiplatform app that connects to the dashboard hub 
 
 ## Choose your dashboard
 
-In **Settings → Dashboard**, choose **Default** or **3D aquarium · Preview**.
+In **Settings → Dashboard**, choose **Pixel Aquarium** or **Living Aquarium**.
+New installations start in Living Aquarium on Apple GPU family 7 or newer with
+iOS/iPadOS 18 or macOS 15 or later. Other devices start in Pixel Aquarium.
 Your saved choice is preserved across updates. The native 3D view uses the same
-session data, usage information, and activity panels as the standard dashboard.
-It requires iOS/iPadOS 18 or later; the standard view remains available on iOS 17.
+session data, usage information, and activity panels as Pixel Aquarium.
+On iOS 17, only Pixel Aquarium is available.
+
+Both aquariums follow the device’s local clock. Seasonal colors follow the
+calendar month, with seasons reversed for a configured location south of the
+equator. On Mac, the aquarium follows the dashboard’s weather source, including
+Apple Weather when available. iPhone and iPad use the paired daemon’s MET Norway
+data. Reduce Motion keeps precipitation still. Without fresh weather, the light
+still changes through the day and the surface shows no precipitation.
 
 On iPhone and iPad, tap empty water to enter viewing mode: panels and labels fade
 away while the camera moves closer. Tap again to return. Reduce Motion removes

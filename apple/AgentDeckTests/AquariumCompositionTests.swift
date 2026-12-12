@@ -10,6 +10,33 @@ import simd
 /// timeline begins, and nearer bodies paint over farther ones.
 @MainActor
 final class AquariumCompositionTests: XCTestCase {
+    func testLocalSkyAndWeatherExpiry() throws {
+        let utc = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let jan = Date(timeIntervalSince1970: 0)
+        let north = AquariumSky(date: jan, reading: AquariumReading(), zone: utc)
+        XCTAssertEqual(north.season, "winter")
+        XCTAssertEqual(north.daylight, 0)
+        XCTAssertNil(north.condition)
+        let reading = AquariumReading(southern: true, code: 63, issuedAt: 0, validUntil: 1000, source: "met-no")
+        XCTAssertEqual(reading.condition(at: jan), "rain")
+        XCTAssertNil(reading.condition(at: jan.addingTimeInterval(1)))
+        XCTAssertNil(reading.condition(at: jan.addingTimeInterval(-1)))
+        let south = AquariumSky(date: jan.addingTimeInterval(43200), reading: reading, zone: utc)
+        XCTAssertEqual(south.season, "summer")
+        XCTAssertEqual(south.daylight, 1)
+        XCTAssertNil(south.condition)
+        XCTAssertEqual(north.displayStamp, "030")
+        XCTAssertEqual(south.displayStamp, "210")
+        let stamp = AquariumSky(date: jan, reading: reading, zone: utc).displayStamp
+        XCTAssertEqual(stamp, "014")
+        var pixels = Data(repeating: 0, count: 11 * 11 * 3)
+        pixels[0] = 255
+        let painted = MatrixExpression.ambient(pixels, width: 11, stamp: stamp)
+        XCTAssertEqual(painted[0], 255)
+        XCTAssertEqual(Array(painted[12..<15]), [81, 159, 223])
+        XCTAssertEqual(pixels[12], 0)
+    }
+
     func testOpenClawUsesForegroundSizeButStillFitsCrowdedFloor() async throws {
         let scene = AquariumResidents()
         let url = try XCTUnwrap(Bundle.main.url(forResource: "3d-residents", withExtension: "usdz"))
@@ -141,6 +168,23 @@ final class AquariumCompositionTests: XCTestCase {
         }
         let folder = URL(fileURLWithPath: output, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let samples = [("dawn", 6, 0), ("rain", 12, 63), ("snow", 19, 75), ("night", 23, 0)]
+        let sampleState = try Self.releaseRoster(["processing", "processing", "awaiting_permission", "processing", "idle"])
+        let sampleSize = CGSize(width: 1000, height: 560)
+        let sampleRenderer = TerrariumRenderer()
+        Self.settle(sampleRenderer, sampleState, seconds: 2, size: sampleSize)
+        for (label, hour, code) in samples {
+            let date = Date(timeIntervalSince1970: Double(hour * 3600))
+            let ms = date.timeIntervalSince1970 * 1000
+            let weather = AquariumReading(code: code, issuedAt: ms, validUntil: ms + 60000, source: "met-no")
+            let sky = AquariumSky(date: date, reading: weather, zone: TimeZone(secondsFromGMT: 0)!)
+            let image = ImageRenderer(content: Canvas { context, size in
+                sampleRenderer.draw(context: &context, size: size, sky: sky, skyTick: 2)
+            }.frame(width: sampleSize.width, height: sampleSize.height))
+            let data = try XCTUnwrap(image.nsImage?.tiffRepresentation)
+            try XCTUnwrap(NSBitmapImageRep(data: data)?.representation(using: .png, properties: [:]))
+                .write(to: folder.appendingPathComponent("sky-\(label).png"))
+        }
         let scenes: [(String, TerrariumState)] = [
             ("mixed", try Self.releaseRoster(["processing", "processing", "awaiting_permission", "processing", "idle"])),
             ("idle", try Self.releaseRoster(["idle", "idle", "idle", "idle", "idle"])),

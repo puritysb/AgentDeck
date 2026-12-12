@@ -21,6 +21,24 @@ component matches. Minor and patch values are ignored in both directions for
 compatibility: for example, `1.0.9` and `1.3.0` are compatible regardless of which
 side is newer.
 
+## Next combined release (draft, 2026-12-12)
+
+Hold the aquarium changes for the same release round as the macOS session
+island improvements. The island work is still pending. Add its user-facing
+notes to [Unreleased](CHANGELOG.md#unreleased) after it lands.
+
+| Target | Check on the combined candidate |
+| --- | --- |
+| macOS | Verify the island on screens with and without a notch. Open the Dashboard from a waiting session, answer once, then check that the island and both aquarium views agree. Repeat with Swift and Node as the daemon. |
+| iOS and Android | Check the default on a fresh install and the saved view after an upgrade. Verify that expired weather clears without hiding an approval. |
+| npm and connected displays | Check the terminal reef, Pixoo loop and smaller matrices. Compare a current daemon with an older peer that omits `aquariumSky`. |
+| ESP32 and e-ink | Check USB and Wi-Fi clock sync, reconnect after a missed update, and confirm paper refresh and LED dimming on hardware. |
+
+Decide versions and build numbers per channel once the combined scope is
+known. Check the latest public and reserved builds, then run
+`pnpm verify:full --record` on the combined candidate and the relevant
+Apple archive checks. Keep the existing desktop store patch separate.
+
 ## Close out a release branch
 
 When a release ships from a branch, verify that the next build from `master` will include the shipped fixes. Record the channel, version, build or artifact identifier, and the full source commit from the build that produced it. Link the build run or provenance record. If a submission was replaced, use the build that actually shipped. Platforms sharing a version can ship from different commits.

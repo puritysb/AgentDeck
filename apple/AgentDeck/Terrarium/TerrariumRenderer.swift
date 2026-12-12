@@ -369,10 +369,11 @@ final class TerrariumRenderer {
 
     // MARK: - Draw (layer order matching Android ColorRenderer)
 
-    func draw(context: inout GraphicsContext, size: CGSize, includeHabitat: Bool = true, residentLabels: Bool = true) {
+    func draw(context: inout GraphicsContext, size: CGSize, includeHabitat: Bool = true, residentLabels: Bool = true,
+              sky: AquariumSky? = nil, skyTick: Int = 0) {
         if size.height > 0 { canvasAspect = Float(size.width / size.height) }
         if includeHabitat {
-            // Layer 1: Deep-sea 3-color gradient background
+            // Layer 1: Pixel Aquarium depth bands and reef
             drawBackground(context: &context, size: size)
 
             // Layer 2: Caustics overlay
@@ -397,6 +398,7 @@ final class TerrariumRenderer {
             rocks.drawLEDs(context: &context, size: size, envState: envState)
 
             // Layer 6.5: Back-layer fish (behind creatures for 3D depth)
+            sky?.paint(&context, size: size, pixel: true, tick: skyTick)
             tetra.drawBackLayer(context: &context, size: size)
         }
 
@@ -993,7 +995,7 @@ final class TerrariumRenderer {
         }
     }
 
-    // MARK: - Background (3-color gradient, environment-adaptive)
+    // MARK: - Pixel Aquarium (environment-adaptive)
 
     private func drawBackground(context: inout GraphicsContext, size: CGSize) {
         let topColor: Color
@@ -1008,15 +1010,36 @@ final class TerrariumRenderer {
             topColor = Color(red: 0.102, green: 0.239, blue: 0.361) // #1A3D5C
         }
 
-        let rect = CGRect(origin: .zero, size: size)
-        context.fill(
-            Path(rect),
-            with: .linearGradient(
-                Gradient(colors: [topColor, TerrariumColors.midWater, TerrariumColors.deepSea]),
-                startPoint: .zero,
-                endPoint: CGPoint(x: 0, y: size.height)
-            )
-        )
+        guard size.width > 0, size.height > 0, size.width.isFinite, size.height.isFinite else { return }
+        let bands = TerrariumRules.pixelDepthBands
+        let half = bands / 2
+        for index in 0..<bands {
+            let top = (size.height * CGFloat(index) / CGFloat(bands)).rounded()
+            let bottom = (size.height * CGFloat(index + 1) / CGFloat(bands)).rounded()
+            let strip = Path(CGRect(x: 0, y: top, width: size.width, height: bottom - top))
+            let base = index < half ? topColor : TerrariumColors.midWater
+            let shade = index < half ? TerrariumColors.midWater : TerrariumColors.deepSea
+            let mix = Double(index % half) / Double(index < half ? half : half - 1)
+            context.fill(strip, with: .color(base))
+            context.fill(strip, with: .color(shade.opacity(mix)))
+        }
+
+        // Batch the repeating silhouette behind the existing state and creature layers.
+        let cell = max(1, (min(size.width, size.height) / CGFloat(TerrariumRules.pixelShortEdge)).rounded())
+        let floor = size.height * CGFloat(1 - TerrariumLayout.sandHeightFraction)
+        let reef = TerrariumRules.pixelReef
+        let step = cell * CGFloat(TerrariumRules.pixelColumnCells)
+        var ridge = Path()
+        var rim = Path()
+        for column in 0..<Int(ceil(size.width / step)) {
+            let height = CGFloat(reef[column % reef.count]) * cell
+            let x = CGFloat(column) * step
+            let y = (floor - height).rounded()
+            ridge.addRect(CGRect(x: x, y: y, width: step, height: size.height - y))
+            rim.addRect(CGRect(x: x, y: y, width: step, height: cell))
+        }
+        context.fill(ridge, with: .color(TerrariumColors.deepSea))
+        context.fill(rim, with: .color(TerrariumColors.shallowWater.opacity(TerrariumRules.pixelRimOpacity)))
     }
 
     // MARK: - Octopus Lifecycle

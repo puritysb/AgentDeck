@@ -1,5 +1,6 @@
 package dev.agentdeck.data
 
+import android.app.ActivityManager
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -18,12 +19,18 @@ import kotlinx.coroutines.withTimeoutOrNull
 private val Context.dataStore by preferencesDataStore("display_prefs")
 
 enum class DashboardType(val storageId: String, val title: String, val description: String) {
-    Default("standard", "Default", "Live agents, usage and activity in the familiar dashboard."),
+    Default("standard", "Pixel Aquarium", "Follow live sessions in a retro pixel aquarium."),
     Paper("paper", "Paper", "A quiet, high-contrast dashboard with the same live information."),
-    Aquarium3D("aquarium3d", "3D aquarium · Preview", "A dimensional habitat with live information panels. Fish are decorative."),
+    Aquarium3D("aquarium3d", "Living Aquarium", "Watch your sessions in 3D. Small fish are decorative."),
     ;
     companion object {
         fun fromStored(value: String?) = entries.firstOrNull { it.storageId == value } ?: Default
+        // Conservative first-run heuristic. Users can still choose either view on LCD.
+        fun initial(isEink: Boolean, lowRam: Boolean, shortEdge: Int, totalRam: Long, glVersion: Int) =
+            if (!isEink && !lowRam && shortEdge >= 1080 && totalRam >= 5L * 1024 * 1024 * 1024 &&
+                glVersion >= 0x30001
+            ) Aquarium3D else Default
+
         fun available(isEink: Boolean) = if (isEink) listOf(Default) else entries.toList()
         fun resolve(type: DashboardType, isEink: Boolean) =
             if (type in available(isEink)) type else Default
@@ -58,10 +65,23 @@ class DisplayPreferences(
     /** Null while the one-time migration is loading; never flash setup over an existing dashboard. */
     val onboardingCompletedFlow: Flow<Boolean?> = context.dataStore.data.map { it[ONBOARDING_COMPLETED_KEY] }
 
+    private fun initialDashboard(): DashboardType {
+        if (isEink) return DashboardType.Default
+        val manager = context.getSystemService(ActivityManager::class.java) ?: return DashboardType.Default
+        val display = context.resources.displayMetrics
+        val memory = ActivityManager.MemoryInfo().also { manager.getMemoryInfo(it) }
+        return DashboardType.initial(
+            isEink, manager.isLowRamDevice, minOf(display.widthPixels, display.heightPixels),
+            memory.totalMem, manager.deviceConfigurationInfo?.reqGlEsVersion ?: 0,
+        )
+    }
+
     suspend fun initializeOnboarding(isUpgrade: Boolean) {
         context.dataStore.edit { prefs ->
             if (prefs[ONBOARDING_COMPLETED_KEY] == null) {
-                prefs[ONBOARDING_COMPLETED_KEY] = isUpgrade || prefs.asMap().isNotEmpty()
+                val returning = isUpgrade || prefs.asMap().isNotEmpty()
+                if (!returning) prefs[DASHBOARD_TYPE_KEY] = initialDashboard().storageId
+                prefs[ONBOARDING_COMPLETED_KEY] = returning
             }
         }
     }

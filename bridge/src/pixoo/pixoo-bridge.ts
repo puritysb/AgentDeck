@@ -21,6 +21,7 @@ import { paintDotPixels, TERRARIUM_RULES, DOT_HABITAT_RULES, DOT_APPEARANCE_RULE
  */
 
 import { MatrixExpression, type MatrixBroadcast } from '@agentdeck/shared';
+import { matrixSky } from '../display-atmosphere.js';
 import { renderMatrixScene } from './matrix-art.js';
 import { State } from '../types.js';
 import type { BridgeEvent, StateUpdateEvent, UsageEvent } from '../types.js';
@@ -64,6 +65,14 @@ const deviceTideUploaded = new Map<string, TideUploadRecord>();
 const deviceTideRetryAt = new Map<string, number>();
 
 // Cached latest events
+let skyStamp = '';
+export function setMatrixSky(next: string): void {
+  if (next === skyStamp) return;
+  skyStamp = next;
+  deviceLastBakedSignature.clear();
+  deviceTideUploaded.clear();
+}
+
 let lastStateEvent: StateUpdateEvent | null = null;
 let lastUsageEvent: UsageEvent | null = null;
 const matrixExpression = new MatrixExpression();
@@ -556,7 +565,7 @@ function doStateCheckAndPush(): void {
         const count = frames.length;
         const speed = mode === 'tide' ? TIDE_LOOP.picSpeedMs : count > 1 ? PIXOO_LOOP.picSpeedMs : 1000;
         const epoch = displayEpoch;
-        const ok = await pushFrames(dev.ip, frames, speed, () => epoch === displayEpoch && !displayDimmed);
+        const ok = await pushFrames(dev.ip, frames.map(f => matrixSky(f, 64, skyStamp)), speed, () => epoch === displayEpoch && !displayDimmed);
         if (epoch !== displayEpoch || displayDimmed) return;
         if (ok) {
           deviceLastPushTime.set(dev.ip, Date.now());
@@ -596,12 +605,12 @@ function paintBakedDot(frame: Uint8Array, now: number): Uint8Array {
  * Used by the live preview endpoint when no Pixoo device is connected.
  */
 export function renderPreviewFrame(size?: 11 | 32 | 64, layout: 'standard' | 'micro' = 'standard'): Uint8Array {
-  if (size === 11 || size === 32) return renderMatrixScene(size, matrixExpression.scene(Date.now()));
+  if (size === 11 || size === 32) return matrixSky(renderMatrixScene(size, matrixExpression.scene(Date.now())), size, skyStamp);
   const now = Date.now();
   // With no explicit alternate layout, preview the configured device scene.
   if (layout === 'standard' && devices[0]?.animation === 'tide')
-    return renderTideFrame(lastStateEvent, lastUsageEvent, lastSessions, now,
-      Math.floor(now / TIDE_LOOP.picSpeedMs), lastDot);
+    return matrixSky(renderTideFrame(lastStateEvent, lastUsageEvent, lastSessions, now,
+      Math.floor(now / TIDE_LOOP.picSpeedMs), lastDot), 64, skyStamp);
   const frame = renderFrame(
     lastStateEvent,
     lastUsageEvent,
@@ -612,7 +621,7 @@ export function renderPreviewFrame(size?: 11 | 32 | 64, layout: 'standard' | 'mi
     currentSubagentActivity(now),
     { dot: lastDot },
   );
-  return frame;
+  return matrixSky(frame, 64, skyStamp);
 }
 
 /**

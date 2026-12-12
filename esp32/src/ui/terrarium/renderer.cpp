@@ -524,6 +524,7 @@ void render(float dt) {
         else dotFrame.configured = false;
         if (!g_state.wsConnected || !g_state.dataReceived) dotFrame.configured = false;
     }
+    const auto sky = g_state.aquariumSky.current(millis());
     bool hasData = g_state.dataReceived;
     CreatureState cState = g_state.creatureState;
     CrayfishState cfState = g_state.crayfishState;
@@ -798,6 +799,37 @@ void render(float dt) {
         // 4. Caustic light patterns on sand
         Water::renderCaustics(canvas_buf, canvasW, canvasH, totalTime);
         PROF(pCau);
+    }
+
+    // Keep cached terrain immutable. Surface light goes underneath every resident.
+    if (hasData && sky.known) {
+        const int band = max(2, canvasH / 12);
+        const uint32_t phase = TerrariumRules::SkyPhaseInk[sky.phase];
+        const uint32_t season = TerrariumRules::SkySeasonInk[sky.season];
+        const uint32_t weather = TerrariumRules::SkyWeatherInk[sky.weather];
+        for (int y = 0; y < band; ++y) {
+            const uint8_t alpha = 96 * (band - y) / band;
+            Draw::line(0, y, canvasW - 1, y, y < band / 2 ? phase : season, alpha);
+        }
+        const char* condition = TerrariumRules::SkyWeatherNames[sky.weather];
+        const bool snow = !strcmp(condition, "snow");
+        const bool rain = !strcmp(condition, "rain") || !strcmp(condition, "storm");
+        const bool night = !strcmp(TerrariumRules::SkyPhases[sky.phase], "night");
+        if (snow || rain) {
+            const int step = int(totalTime * (snow ? 5 : 18));
+            for (int x = 3; x < canvasW; x += 13) {
+                const int y = (step + x * 7) % band;
+                if (snow) Draw::circle(x + (y / 3) % 3, y, 1, weather, 200);
+                else Draw::line(x, y, x - 1, y + 2, weather, 210);
+            }
+        } else if (sky.weather && strcmp(condition, "clear")) {
+            for (int y = 0; y < band; ++y) Draw::line(0, y, canvasW - 1, y, weather, 55);
+        } else {
+            if (night) for (int x = 5; x < canvasW; x += 17) Draw::pixelA(x, x * 5 % band, 0xFFFFFF, 155);
+            const int r = max(1, band / 4);
+            Draw::circle(canvasW / 3, band / 2, r, 0xFFF6DA, 180);
+            if (night) Draw::circle(canvasW / 3 + r, band / 2 - 1, r, phase, 230);
+        }
     }
 
     // 5. Kelp (animated sway)

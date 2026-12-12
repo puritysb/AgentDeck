@@ -52,9 +52,9 @@ struct OnboardingAppearance: View {
             Text("Make yourself at home").font(.title.bold())
             Text("See your AI work, recent results and usage in one place. Choose a view — you can change it later in Settings.")
                 .foregroundStyle(.secondary)
-            Picker("Appearance", selection: $preferences.dashboardType) {
+            Picker("Appearance", selection: Binding(get: { preferences.effectiveDashboardType }, set: { preferences.dashboardType = $0 })) {
                 ForEach(AppPreferences.DashboardType.available) { theme in
-                    Text(theme == .standard ? "2D aquarium" : "3D aquarium · Preview").tag(theme)
+                    Text(theme.title).tag(theme)
                 }
             }
             .pickerStyle(.segmented)

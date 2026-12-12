@@ -668,6 +668,13 @@ private final class SerialEventSnapshot: @unchecked Sendable {
     private var usageEvent: [String: Any]?
     private var sessionsEvent: [String: Any]?
     private var timelineSeedEntries: [[String: Any]] = []
+    private var atmosphere = ""
+    func setAtmosphere(_ stamp: String) {
+        lock.lock()
+        atmosphere = stamp
+        lock.unlock()
+    }
+
     private var displayOn = true
     private var displayDim: [String: Any] = ["enabled": true, "mode": "off", "level": 10]
 
@@ -729,7 +736,7 @@ private final class SerialEventSnapshot: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return ["type": "display_state", "displayOn": displayOn, "dim": displayDim,
-                "hostHm": displayStateHostHm()]
+                "hostHm": displayStateHostHm(), "aquariumSky": atmosphere]
     }
 
     func initialEvents() -> [[String: Any]] {
@@ -737,8 +744,6 @@ private final class SerialEventSnapshot: @unchecked Sendable {
         let state = stateEvent
         let usage = usageEvent
         let sessions = sessionsEvent
-        let display = displayOn
-        let dim = displayDim
         lock.unlock()
 
         var events: [[String: Any]] = []
@@ -761,8 +766,7 @@ private final class SerialEventSnapshot: @unchecked Sendable {
         if !seed.isEmpty {
             events.append(["type": "timeline_history", "entries": Array(seed)])
         }
-        events.append(["type": "display_state", "displayOn": display, "dim": dim,
-                       "hostHm": displayStateHostHm()])
+        events.append(currentDisplayStateEvent())
         return events
     }
 }
@@ -2617,14 +2621,45 @@ final class DaemonServer {
     /// change. Node carries the same heartbeat (daemon-server.ts) for exactly
     /// this reason. Cheap — a handful of bytes per client per interval, and
     /// every consumer already de-dupes on an unchanged signature.
+    private var deviceReading = AquariumReading()
+    private var deviceWeatherKey = ""
+    private var nextDeviceWeather = Date.distantPast
+
+    private func refreshDisplaySky() async {
+        let config = weatherConfig()
+        let key = config.map { "\($0.latitude),\($0.longitude),\($0.timeZone)" } ?? ""
+        if key != deviceWeatherKey || Date() >= nextDeviceWeather {
+            var reading = AquariumReading()
+            if let config {
+                reading.southern = config.latitude < 0
+                if let report = await portableWeather.get(config) {
+                    reading.source = "met-no"
+                    reading.code = report["code"] as? Int
+                    reading.issuedAt = (report["issuedAt"] as? NSNumber)?.doubleValue
+                    reading.validUntil = (report["validUntil"] as? NSNumber)?.doubleValue
+                }
+            }
+            guard !Task.isCancelled else { return }
+            deviceReading = reading
+            deviceWeatherKey = key
+            nextDeviceWeather = Date().addingTimeInterval(Double(TerrariumRules.skyRefreshMs) / 1000)
+        }
+        let stamp = AquariumSky(date: Date(), reading: deviceReading).displayStamp
+        serialEventSnapshot.setAtmosphere(stamp)
+        await pixooModule?.setAtmosphere(stamp)
+        await idotMatrixModule?.setAtmosphere(stamp)
+        await timeboxModule?.setAtmosphere(stamp)
+    }
+
     private func startDisplayStateResync() {
         displayStateResyncTask?.cancel()
         let snapshot = serialEventSnapshot
         displayStateResyncTask = Task { @DaemonActor [weak self] in
             while !Task.isCancelled {
+                await self?.refreshDisplaySky()
+                guard !Task.isCancelled else { return }
+                self?.broadcastRaw(snapshot.currentDisplayStateEvent())
                 try? await Task.sleep(for: .seconds(15))
-                guard !Task.isCancelled, let self else { return }
-                self.broadcastRaw(snapshot.currentDisplayStateEvent())
             }
         }
     }
@@ -3148,6 +3183,24 @@ final class DaemonServer {
         } catch {
             return .json(["error": "Glance frame rendering failed"], status: 500)
         }
+    }
+
+    // The native WeatherKit result stays in the Mac HUD. This route shares
+    // the portable MET cache without registering a dashboard as a reader.
+    private func aquariumWeatherResponse() async -> HTTPServer.HTTPResponse {
+        var body: [String: Any] = [:]
+        if let config = weatherConfig() {
+            body["southern"] = config.latitude < 0
+            if let snapshot = await portableWeather.get(config),
+               let code = snapshot["code"], let issued = snapshot["issuedAt"], let valid = snapshot["validUntil"] {
+                body["source"] = "met-no"
+                body["code"] = code
+                body["issuedAt"] = issued
+                body["validUntil"] = valid
+            }
+        }
+        return .init(status: 200, headers: ["Content-Type": "application/json", "Cache-Control": "no-store"],
+                     body: try? JSONSerialization.data(withJSONObject: body))
     }
 
     private func portableWeatherFeedResponse(
@@ -3731,6 +3784,10 @@ final class DaemonServer {
             )).allowingAnyOrigin()
         }
 
+        await httpServer.get(TerrariumRules.skyPath) { [weak self] _ in
+            guard let self else { return .json(["error": "unavailable"], status: 503) }
+            return await self.aquariumWeatherResponse()
+        }
         await httpServer.get("/dashboard/providers") { [weak self] _ in
             guard let self else { return .json(["error": "unavailable"], status: 503) }
             return await self.providerDisplayResponse(nil)

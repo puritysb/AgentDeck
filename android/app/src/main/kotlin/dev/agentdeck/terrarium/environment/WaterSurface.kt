@@ -13,8 +13,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import dev.agentdeck.terrarium.EnvironmentVisualState
+import dev.agentdeck.terrarium.TerrariumRules
 import dev.agentdeck.terrarium.creature.Creature
 import kotlin.math.PI
+import kotlin.math.round
 import kotlin.math.sin
 
 /**
@@ -68,7 +70,8 @@ class WaterSurface : Creature {
             EnvironmentVisualState.ALERT -> 0.08f
         }
 
-        // Build wave path
+        val cell = round(minOf(w, h) / TerrariumRules.PIXEL_SHORT_EDGE).coerceAtLeast(1f)
+        var previousY = 0f
         wavePath.reset()
         for (i in 0..WAVE_SEGMENTS) {
             val nx = i.toFloat() / WAVE_SEGMENTS
@@ -85,7 +88,12 @@ class WaterSurface : Creature {
                 -amplitude1 * 0.6f * ((nx - 0.95f) / 0.05f)
             } else 0f
 
-            if (i == 0) wavePath.moveTo(x, y + meniscus) else wavePath.lineTo(x, y + meniscus)
+            val level = round((y + meniscus) / cell) * cell
+            if (i == 0) wavePath.moveTo(x, level) else {
+                wavePath.lineTo(x, previousY)
+                wavePath.lineTo(x, level)
+            }
+            previousY = level
         }
 
         // Air/water gradient above surface line
@@ -112,7 +120,7 @@ class WaterSurface : Creature {
             style = Stroke(width = 1.5f, cap = StrokeCap.Round),
         )
 
-        // Sparkle highlights on wave crests (3-4 small bright ovals)
+        // Sparkle highlights on wave crests (3-4 small pixel glints)
         for (i in 0 until SPARKLE_COUNT) {
             val nx = SPARKLE_POSITIONS[i] + sin(time * 0.2f + i * 1.3f) * 0.03f
             val x = nx * w
@@ -123,10 +131,10 @@ class WaterSurface : Creature {
             // Only show sparkle near crests
             val sparkleAlpha = lineAlpha * 0.6f * ((sin(time * 0.8f + i * 2.1f) + 1f) * 0.5f)
             if (sparkleAlpha > 0.02f) {
-                scope.drawOval(
+                scope.drawRect(
                     color = Color.White.copy(alpha = sparkleAlpha),
-                    topLeft = Offset(x - baseWidth * 0.006f, waveY - baseWidth * 0.001f),
-                    size = Size(baseWidth * 0.012f, baseWidth * 0.0015f),
+                    topLeft = Offset(x - baseWidth * 0.006f, round(waveY / cell) * cell - cell),
+                    size = Size(baseWidth * 0.012f, cell),
                 )
             }
         }

@@ -40,6 +40,7 @@ import { createHash, randomUUID } from 'crypto';
 import WebSocket from 'ws';
 import { trackDaemonSockets } from './daemon-socket-drain.js';
 import { BridgeCore } from './bridge-core.js';
+import { displaySky, type Observation } from './display-atmosphere.js';
 import { buildDisplayStateEvent } from './display-dim.js';
 import { SERIAL_FORWARDED_EVENTS } from '@agentdeck/shared/protocol';
 import { prepareForSerial } from './esp32-serial.js';
@@ -240,7 +241,7 @@ import {
   recordKnock,
   revokePeer,
 } from './pairing-knocks.js';
-import { broadcastMatrix, getLastFrame, renderPreviewFrame, onFrameRendered, offFrameRendered } from './pixoo/pixoo-bridge.js';
+import { setMatrixSky, broadcastMatrix, getLastFrame, renderPreviewFrame, onFrameRendered, offFrameRendered } from './pixoo/pixoo-bridge.js';
 import { loadIDotMatrixDevices } from './idotmatrix/idotmatrix-settings.js';
 import { handlePixooWake } from './pixoo/pixoo-client.js';
 import { triggerMdnsRecovery } from './mdns.js';
@@ -323,7 +324,8 @@ import {
   createAutonomousPocketModules,
   parsePocketAutonomyConfig,
 } from './pocket-autonomy.js';
-import { WeatherProvider, parseWeatherSettings } from './weather.js';
+import { NATIVE_AQUARIUM_LAYOUT } from '@agentdeck/shared';
+import { WeatherProvider, parseWeatherSettings, aquariumConditions } from './weather.js';
 import { fenceCredentialResponse } from './credential-response-fence.js';
 import { PAIRING_CREDENTIALS } from '@agentdeck/shared';
 import { CalendarProvider, parseCalendarSettings } from './calendar.js';
@@ -1636,6 +1638,30 @@ export async function handleSessionSettingsSocketRequest(
 }
 
 export async function startDaemon(opts: DaemonOptions): Promise<void> {
+  let observation: Observation = {};
+  let weatherKey = '';
+  let nextWeather = 0;
+  const deviceDisplayState = () => {
+    const now = new Date();
+    return { ...buildDisplayStateEvent(core.displayMonitor.isDisplayOn(), now),
+      aquariumSky: displaySky(now, observation) };
+  };
+  function updateSky(): void {
+    const config = parseWeatherSettings(loadDaemonSettings());
+    const key = JSON.stringify([config?.lat, config?.lon, config?.timeZone, config?.provider]);
+    if (key !== weatherKey || Date.now() >= nextWeather) {
+      if (key !== weatherKey) observation = aquariumConditions(config);
+      weatherKey = key;
+      nextWeather = Date.now() + NATIVE_AQUARIUM_LAYOUT.atmosphere.refreshMs;
+      if (config && config.provider !== 'open-meteo') {
+        void glanceWeather.get(config).then(snapshot => {
+          if (key === weatherKey) observation = aquariumConditions(config, snapshot);
+        });
+      }
+    }
+    setMatrixSky(displaySky(new Date(), observation));
+  }
+
   let dotHost: Awaited<ReturnType<typeof startConfiguredDotHost>>;
   startupBuildId = distBuildId();
   if (opts.debug) {
@@ -2587,6 +2613,20 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
           res.writeHead(500); res.end('Could not update z.ai credentials.');
         }
       })();
+      return;
+    }
+
+    // Standard HTTP auth has already run. A dashboard is not a reader feed pull.
+    if (req.method === 'GET' && pathname === NATIVE_AQUARIUM_LAYOUT.atmosphere.path) {
+      void (async () => {
+        const config = parseWeatherSettings(loadDaemonSettings());
+        const snapshot = config && config.provider !== 'open-meteo' ? await glanceWeather.get(config) : undefined;
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify(aquariumConditions(config, snapshot)));
+      })().catch(() => {
+        if (!res.headersSent) res.writeHead(503);
+        res.end();
+      });
       return;
     }
 
@@ -3633,7 +3673,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
         'Cache-Control': 'no-store',
         'Access-Control-Allow-Origin': '*',
       });
-      res.end(JSON.stringify(buildDisplayStateEvent(core.displayMonitor.isDisplayOn())));
+      res.end(JSON.stringify(deviceDisplayState()));
       return;
     }
     if (req.method === 'GET' && pathname === '/diag') {
@@ -5047,7 +5087,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
   });
   deviceSecurity = new DeviceSecurityManager(getDataDir(), async () => ({
     sessions: await core.buildSessionsSnapshot(), usage: core.buildUsage(),
-    display: buildDisplayStateEvent(core.displayMonitor.isDisplayOn()),
+    display: deviceDisplayState(),
   }), posture.loopbackOnly ? '127.0.0.1' : '0.0.0.0');
   for (const socketPath of nodeOwnerSocketPaths(port)) {
     const ownerHealth = createServer((req, res) => {
@@ -5544,7 +5584,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
       const events: BridgeEvent[] = [];
       if (lastStateEvent) events.push(lastStateEvent);
       events.push(core.buildUsage());
-      events.push(buildDisplayStateEvent(core.displayMonitor.isDisplayOn()) as BridgeEvent);
+      events.push(deviceDisplayState() as BridgeEvent);
       // Seed the last few timeline entries so a freshly (re)connected board's
       // ticker shows the real latest event instead of whatever its ring last
       // held. Kept to 6 entries — the whole line must stay well under the
@@ -5562,7 +5602,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     // Heartbeat re-sync: display_state is otherwise edge-triggered, and a board
     // that misses the wake edge stays dark until power-cycled.
     serialModule.setDisplayStateProvider(
-      () => buildDisplayStateEvent(core.displayMonitor.isDisplayOn()) as BridgeEvent,
+      () => deviceDisplayState() as BridgeEvent,
     );
     // Heartbeat re-sync: sessions_list is edge-triggered too, so a board that
     // reconnects across a daemon handoff during a quiet window would otherwise
@@ -5596,9 +5636,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
   // panel showing the sleep card forever. Re-broadcast at a slow cadence so
   // any board that missed the edge self-heals within 15s.
   {
+    updateSky();
     const displayResync = setInterval(() => {
+      updateSky();
       if (core.wsServer.getClientCount() > 0) {
-        core.wsServer.broadcast(buildDisplayStateEvent(core.displayMonitor.isDisplayOn()) as BridgeEvent);
+        core.wsServer.broadcast(deviceDisplayState() as BridgeEvent);
       }
     }, 15_000);
     displayResync.unref?.();

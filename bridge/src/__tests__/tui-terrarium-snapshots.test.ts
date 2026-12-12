@@ -7,6 +7,8 @@
  */
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach, afterAll } from 'vitest';
 
+import { ReefWeather, reefSky } from '../tui/atmosphere.js';
+
 type TerrariumModule = typeof import('../tui/terrarium.js');
 
 let initTerrarium: TerrariumModule['initTerrarium'];
@@ -361,3 +363,59 @@ print(String(data:try! JSONSerialization.data(withJSONObject:["frames":output as
   } finally { rmSync(dir, { recursive: true, force: true }); }
   // swiftc alone may take 30 s on a cold or busy host; the 10 s default timed out a pre-release run.
 }, 60_000);
+
+
+describe('terminal aquarium atmosphere', () => {
+  const noon = new Date(2026, 0, 15, 12);
+  const issuedAt = noon.getTime();
+  const rain = { source: 'met-no', code: 63, issuedAt, validUntil: issuedAt + 60000 };
+
+  it('follows local civil time and ignores future, expired and nonportable weather', () => {
+    expect(reefSky(noon).season).toBe('winter');
+    expect(reefSky(noon, { southern: true }).season).toBe('summer');
+    expect(reefSky(new Date(2026, 0, 15, 0)).daylight).toBeLessThan(reefSky(noon).daylight);
+    expect(reefSky(noon, rain).condition).toBe('rain');
+    expect(reefSky(noon, { ...rain, code: 75 }).condition).toBe('snow');
+    expect(reefSky(new Date(issuedAt - 1), rain).condition).toBeUndefined();
+    expect(reefSky(new Date(rain.validUntil), rain).condition).toBeUndefined();
+    expect(reefSky(noon, { ...rain, source: 'apple-weather' }).condition).toBeUndefined();
+  });
+
+  it('keeps the roster and request markers in place at compact and full size', () => {
+    const ctx = initTerrarium();
+    setJellyfish(ctx, [{ id: 'q', state: 'awaiting_permission', name: 'ask', agentType: 'codex-cli' }]);
+    updateTerrarium(ctx, 0, 0.05); // Place newly bound residents before comparing frames.
+    for (const [width, height] of [[38, 8], [120, 32]] as const) {
+      const dry = renderTerrariumScene(ctx, width, height, reefSky(noon));
+      const wet = renderTerrariumScene(ctx, width, height, reefSky(noon, rain));
+      expect(wet.lines).toHaveLength(height);
+      expect(wet.lines).not.toEqual(dry.lines);
+      expect(wet.bodies).toEqual(dry.bodies);
+      expect(wet.bodies).toHaveLength(1);
+      expect(wet.lines.join('')).toContain('!');
+    }
+  });
+
+  it('fetches once across frames and discards a late response after a socket switch', async () => {
+    const weather = new ReefWeather();
+    let resolve!: (value: Response) => void;
+    const pending = new Promise<Response>(done => { resolve = done; });
+    const fetchWeather = vi.fn().mockReturnValueOnce(pending).mockResolvedValue(Response.json({ ...rain, code: 75 }));
+    vi.stubGlobal('fetch', fetchWeather);
+    try {
+      weather.current(9120, noon);
+      weather.current(9120, noon);
+      expect(fetchWeather).toHaveBeenCalledTimes(1);
+      expect(fetchWeather.mock.calls[0][0]).toBe('http://127.0.0.1:9120/dashboard/atmosphere');
+      weather.reset();
+      expect(fetchWeather.mock.calls[0][1].signal.aborted).toBe(true);
+      weather.current(9121, noon);
+      await vi.waitFor(() => expect(weather.current(9121, noon).condition).toBe('snow'));
+      resolve(Response.json(rain));
+      await new Promise(done => setImmediate(done));
+      expect(weather.current(9121, noon).condition).toBe('snow');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

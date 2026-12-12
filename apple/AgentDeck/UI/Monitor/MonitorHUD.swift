@@ -31,12 +31,14 @@ private struct DashboardWeatherSnapshot: Decodable {
     let todayMinC: Int?
     let todayMaxC: Int?
     let source: Source?
+    var issuedAt: Double? = nil
+    var validUntil: Double? = nil
 
     static func wmo(_ raw: String) -> Int {
         let value = raw.lowercased()
         if value.contains("thunder") { return 95 }
         if value.contains("snow") || value.contains("sleet") { return 75 }
-        if value.contains("rain") { return 63 }
+        if value.contains("rain") || value.contains("drizzle") { return 63 }
         if value.contains("fog") || value.contains("haze") { return 45 }
         if value.contains("cloud") || value.contains("overcast") { return 3 }
         if value.contains("clear") { return 0 }
@@ -180,6 +182,17 @@ struct MonitorHUD: View {
     @State private var weather: DashboardWeatherSnapshot?
     @State private var weatherDeckSig: String?
     @State private var nativeWeatherFetchedAt: Date?
+    @State private var southern: Bool?
+    @State private var weatherRevision = 0
+
+    private var aquariumReading: AquariumReading {
+        let apple = weather?.source?.id == "apple-weather"
+        let fetched = nativeWeatherFetchedAt.map { $0.timeIntervalSince1970 * 1000 }
+        return AquariumReading(southern: southern, code: weather?.code,
+            issuedAt: apple ? fetched : weather?.issuedAt,
+            validUntil: apple ? fetched.map { $0 + 3_600_000 } : weather?.validUntil,
+            source: weather?.source?.id, appleLegalURL: apple ? weather?.source?.attributionUrl : nil)
+    }
     #endif
 
     var body: some View {
@@ -275,10 +288,13 @@ struct MonitorHUD: View {
             #endif
         }
         #if os(macOS)
-        .task(id: daemonService.port) { await weatherRefreshLoop() }
+        .preference(key: AquariumReadingKey.self, value: aquariumReading)
+        .task(id: "\(daemonService.port)-\(weatherRevision)") { await weatherRefreshLoop() }
         .onReceive(NotificationCenter.default.publisher(for: .weatherSettingsChanged)) { _ in
             weatherDeckSig = nil
-            Task { await refreshWeather() }
+            weather = nil
+            southern = nil
+            weatherRevision &+= 1
         }
         #endif
     }
@@ -422,7 +438,7 @@ struct MonitorHUD: View {
 
     @MainActor
     private func refreshWeather() async {
-        if await refreshNativeWeather() {
+        if await refreshNativeWeather() || Task.isCancelled {
             weatherDeckSig = nil
             return
         }
@@ -436,7 +452,9 @@ struct MonitorHUD: View {
         }
         guard let url = components?.url else { return }
         do {
-            let (data, response) = try await URLSession.shared.data(from: url)
+            let request = URLRequest(url: url, timeoutInterval: Double(TerrariumRules.skyTimeoutMs) / 1000)
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard !Task.isCancelled else { return }
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { return }
             let feed = try JSONDecoder().decode(DashboardWeatherFeed.self, from: data)
             weatherDeckSig = feed.deckSig
@@ -460,10 +478,12 @@ struct MonitorHUD: View {
               let latitude = (config["lat"] as? NSNumber)?.doubleValue,
               let longitude = (config["lon"] as? NSNumber)?.doubleValue else { return false }
         do {
+            southern = latitude < 0
             let result = try await WeatherService.shared.weather(
                 for: CLLocation(latitude: latitude, longitude: longitude)
             )
             let attribution = try await WeatherService.shared.attribution
+            guard !Task.isCancelled else { return false }
             let currentCondition = String(describing: result.currentWeather.condition)
             let today = result.dailyForecast.forecast.first
             weather = DashboardWeatherSnapshot(

@@ -21,6 +21,7 @@ struct TerrariumView: View {
     /// Cross-platform safe; the call site decides whether to wire it up.
     var onBackgroundTapped: (() -> Void)?
 
+    @Environment(\.pixelSky) private var pixelSky
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var renderer = TerrariumRenderer()
 
@@ -33,7 +34,8 @@ struct TerrariumView: View {
                 renderer.animateCompanions = !reduceMotion && !animationPaused
                 renderer.update(dt: dt, state: terrariumState)
                 renderer.draw(context: &context, size: size, includeHabitat: includeHabitat,
-                              residentLabels: showsResidentLabels)
+                              residentLabels: showsResidentLabels, sky: pixelSky,
+                              skyTick: reduceMotion ? 0 : Int(timeline.date.timeIntervalSinceReferenceDate * Double(TerrariumRules.skyPixelHz)) % TerrariumRules.skyCycle)
 
             }
         }

@@ -183,6 +183,56 @@ export function ciCompanionSeed(sessionId: string): number {
 
 // Native composition is excluded from fixed pixel-display bundles.
 export const NATIVE_AQUARIUM_LAYOUT = {
+  // Local civil time, independent of session state and provider time zone.
+  // Linear interpolation between hourly samples keeps the midnight seam dark.
+  atmosphere: {
+    // Wire order is append-only. Each display_state digit indexes one palette.
+    phases: ['night','dawn','day','dusk'],
+    seasonNames: ['spring','summer','autumn','winter'],
+    weatherNames: ['none','clear','cloud','fog','rain','snow','storm'],
+    phaseInk: ['374B82','E49371','64CEE0','CC7460'],
+    seasonInk: ['82D5AB','23ADA7','E18A55','BCDCEE'],
+    weatherInk: ['000000','FFE1A2','8795AE','B2B8BF','519FDF','D5F5FF','897AC8'],
+    // A lost link must not freeze rain on an unattended display.
+    leaseMs: 45000,
+    // Three rows, four columns. Only Pixoo64 has room for silhouettes.
+    rimPhase: ['.##.#...###.', '....###.####', '.##.####.##.', '#######.....'],
+    rimSeason: ['.#..###..#..', '#.#..#.#..#.', '..##.##.#...', '##.#.##.#.##'],
+    rimWeather: ['............', '.##.####.##.', '.##.####....', '###..###....', '.#.#....#.#.', '#..#.##.#..#', '.###.##..#..'],
+    rimScale: 16, rimRed: 20, rimGreen: 46, rimBlue: 75,
+    day:  [0,0,0,0,0,0,0.18,0.55,0.84,1,1,1,1,1,1,1,0.95,0.8,0.55,0.25,0.05,0,0,0],
+    glow: [0,0,0,0,0,0.3,1,0.7,0.15,0,0,0,0,0,0,0,0.1,0.45,1,0.65,0.1,0,0,0],
+    seasons: ['winter','winter','spring','spring','spring','summer','summer','summer','autumn','autumn','autumn','winter'],
+    conditions: {
+      clear: [0,1], cloud: [2,3], fog: [45,48],
+      rain: [51,53,55,56,57,61,63,65,66,67,80,81,82],
+      snow: [71,73,75,77,85,86], storm: [95,96,99],
+    },
+    path: '/dashboard/atmosphere',
+    refreshMs: 1800000,
+    maxAgeMs: 10800000,
+    timeoutMs: 8000,
+    fraction: 0.12,
+    // Small neutral sky sprites are decorations, never agent or status marks.
+    sun: ['..###..','.#####.','#######','#######','#######','.#####.','..###..'],
+    moon: ['..##...','.##....','###....','###....','####..#','.#####.','..###..'],
+    cycle: 48, rainStep: 5, pixelHz: 8, livingHz: 12,
+    minDrops: 6, maxDrops: 40, spacing: 26,
+    dropStride: 137, dropOffset: 41, dropPeriod: 997, phaseStride: 37,
+    nightLevel: 0.25, splashStart: 0.7, waterline: 0.62,
+    lightBase: 0.12, lightClear: 0.28, lightOvercast: 0.08,
+    shadow: 0.32, mist: 0.42, haze: 0.24,
+  },
+  // Pixel Aquarium. A repeating reef in columns, measured up from the floor.
+  // The same short-axis grid snaps the moving waterline on both color canvases.
+  pixelHabitat: {
+    shortEdgeCells: 128,
+    depthBands: 8,
+    columnCells: 4,
+    rimOpacity: 0.55,
+    reef: [18,18,21,22,22,27,27,31,31,26,26,21,20,20,16,16,
+           13,13,15,13,12,12,16,16,19,23,23,20,19,19,18,18],
+  },
   nativeCameraTargetY: 0.85,
   nativeCameraRise: 3.15,
   nativeOpenClawScale: 0.95,

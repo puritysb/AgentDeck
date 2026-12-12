@@ -9,7 +9,7 @@
 // Sync pin — verified by `scripts/check-preview-mirror-sync.mjs` (CI). When the
 // origin changes, re-port (or confirm no visual impact given the deliberate
 // simplifications below) and bump the pin in the same commit.
-// SYNC-HASH bridge/src/tui/terrarium.ts 3a667c5cc074485fdd262e532ff1beab0537f01a
+// SYNC-HASH bridge/src/tui/terrarium.ts 1f09d698784995e450b9535e6922b11ef55baf5e
 //
 // Scope / deliberate simplifications (vs the TS original):
 //   - The four canonical TUI creatures use generated colored half-cells,
