@@ -290,6 +290,29 @@ struct MatrixExpression {
         if !results.isEmpty { return ("done", 0) }
         return live.isEmpty ? ("empty", 0) : ("idle", live.count)
     }
+    // Match the Node rim before the transport applies gamma or dimming.
+    static func ambient(_ frame: Data, width: Int, stamp: String) -> Data {
+        guard stamp.utf8.count == 3, frame.count == width * width * 3 else { return frame }
+        let palettes = [TerrariumRules.skyPhaseInk, TerrariumRules.skySeasonInk, TerrariumRules.skyWeatherInk]
+        let marks = [TerrariumRules.skyRimPhase, TerrariumRules.skyRimSeason, TerrariumRules.skyRimWeather]
+        let span = max(1, width / TerrariumRules.skyRimScale)
+        var result = frame
+        for (i, byte) in stamp.utf8.enumerated() {
+            let index = Int(byte) - 48
+            guard palettes[i].indices.contains(index), let color = Int(palettes[i][index], radix: 16), color != 0 else { continue }
+            let mark = width == 64 ? Array(marks[i][index].utf8) : nil
+            for cell in 0..<(mark?.count ?? span) {
+                if let mark, mark[cell] != 35 { continue }
+                let x = i * (span + 1) + cell % span
+                let offset = frame.startIndex + ((cell / span) * width + x) * 3
+                guard frame[offset] <= TerrariumRules.skyRimRed, frame[offset + 1] <= TerrariumRules.skyRimGreen,
+                      frame[offset + 2] <= TerrariumRules.skyRimBlue else { continue }
+                for c in 0..<3 { result[offset+c] = UInt8(truncatingIfNeeded: color >> (16 - 8*c)) }
+            }
+        }
+        return result
+    }
+
     func render(size: Int, now: Double) -> Data {
         let value=scene(now:now)
         let frame=Self.render(size:size,scene:value)

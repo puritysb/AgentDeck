@@ -481,6 +481,9 @@
           "$ref": "#/definitions/ReviewRunCommand"
         },
         {
+          "$ref": "#/definitions/PromptDecisionCommand"
+        },
+        {
           "$ref": "#/definitions/QuerySessionSettingsCommand"
         },
         {
@@ -493,6 +496,40 @@
           "$ref": "#/definitions/Esp32OtaErrorCommand"
         }
       ]
+    },
+    "PromptDecisionCommand": {
+      "additionalProperties": false,
+      "description": "Scoped to the issuing daemon. Never route by focus or relay.",
+      "properties": {
+        "decisionId": {
+          "type": "string"
+        },
+        "index": {
+          "type": "number"
+        },
+        "promptInstanceId": {
+          "type": "string"
+        },
+        "question": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "type": {
+          "const": "prompt_decision",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "sessionId",
+        "promptInstanceId",
+        "decisionId",
+        "question",
+        "index"
+      ],
+      "type": "object"
     },
     "QuerySessionSettingsCommand": {
       "additionalProperties": false,

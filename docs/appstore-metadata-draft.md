@@ -12,6 +12,55 @@ Copy-ready text for the App Store Connect submission form. Each field respects A
 **Content Rating**: 4+ (no user-generated content, no ads, no external links to age-restricted sites)
 **Price**: Free
 
+## Prepared macOS 2.4.0 update text
+
+### English — macOS What's New
+
+```text
+• Try Session Island with two sample sessions. Browse with the keyboard, hide preview details and respond to supported requests without leaving your work.
+• Choose Pixel Aquarium or Living Aquarium. Both follow the time of day and seasons, with weather effects when recent data is available.
+• Review the full command and reason before answering an OpenClaw approval.
+```
+
+### Korean — macOS 새로운 기능
+
+```text
+• 샘플 세션 두 개로 세션 아일랜드를 체험해 보세요. 키보드로 세션을 탐색하고 미리보기에서 세부 내용을 숨길 수 있습니다. 바로 응답할 수 있는 요청은 아일랜드에서 처리하세요.
+• Pixel Aquarium과 Living Aquarium 중 하나를 선택하세요. 두 화면 모두 시간대와 계절에 따라 바뀌고, 최신 날씨 정보가 있으면 비나 눈도 표시합니다.
+• OpenClaw 승인 요청에 답하기 전에 명령어 전체와 승인이 필요한 이유를 확인할 수 있습니다.
+```
+
+### Japanese — macOS このバージョンの新機能
+
+```text
+• 2つのサンプルセッションでセッションアイランドを試せます。キーボードでセッションを選び、プレビューの詳細を隠したり、対応するリクエストにその場で回答したりできます。
+• Pixel AquariumとLiving Aquariumから選べます。どちらも時間帯や季節に合わせて変化し、最新の天気情報があれば雨や雪も表示します。
+• OpenClawの承認リクエストに回答する前に、コマンド全文と承認が必要な理由を確認できます。
+```
+
+## Prepared iOS 2.4.0 update text
+
+### English — iOS What's New
+
+```text
+• Choose Pixel Aquarium or Living Aquarium on iPhone and iPad. Both reflect the time of day, seasons and recent weather. Updates keep your saved choice.
+• On the Dashboard connected to your Mac, review the full command and reason before answering an OpenClaw approval.
+```
+
+### Korean — iOS 새로운 기능
+
+```text
+• iPhone과 iPad에서 Pixel Aquarium과 Living Aquarium 중 하나를 선택하세요. 시간대와 계절, 최근 날씨에 따라 풍경이 바뀝니다. 업데이트해도 기존 선택은 유지됩니다.
+• Mac에 연결한 대시보드에서 OpenClaw 승인 요청에 답하기 전에 명령어 전체와 승인이 필요한 이유를 확인할 수 있습니다.
+```
+
+### Japanese — iOS このバージョンの新機能
+
+```text
+• iPhoneとiPadでPixel AquariumとLiving Aquariumから選べます。時間帯や季節、最近の天気に合わせて景色が変わります。アップデート後も選択した水槽を引き継ぎます。
+• Macに接続したダッシュボードで、OpenClawの承認リクエストに回答する前にコマンド全文と承認が必要な理由を確認できます。
+```
+
 ## Prepared macOS 2.3.1 update text
 
 ### English — macOS What's New

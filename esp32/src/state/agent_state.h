@@ -7,6 +7,7 @@
 #include <freertos/semphr.h>
 #include "config.h"
 #include "../util/host_clock.h"
+#include "../util/aquarium_sky.h"
 
 // ===== Agent state enums =====
 enum class AgentState : uint8_t {
@@ -325,6 +326,7 @@ struct DashboardState {
     // Host-local wall clock from display_state.hostHm (util/host_clock.h).
     // Trivial; reset() zero-fills it, then clear() marks it unknown.
     HostClock::Clock hostClock;
+    Aquarium::SkyAnchor aquariumSky;
     uint8_t userBrightness; // user-set brightness (restored when host wakes)
     // Host-pushed dim instruction (from the display_state event's `dim` object).
     // Defaults reproduce legacy full-off so an un-upgraded host (no `dim` field)

@@ -12,6 +12,7 @@ import type {
 } from '@agentdeck/shared';
 import type { TimelineEntry } from '@agentdeck/shared';
 import { listActive, findDaemonPort, findDaemonPortAsync, DAEMON_DEFAULT_PORT } from '../session-registry.js';
+import { ReefWeather } from './atmosphere.js';
 import { Screen } from './screen.js';
 import {
   renderDashboard, renderDashboardRows, aquariumSize, defaultView, followTarget, type ViewState, type ViewTab,
@@ -28,6 +29,7 @@ import {
 export type LayoutMode = 'wide' | 'standard' | 'narrow';
 
 export interface DashboardState {
+  hasReefWeather?: boolean;
   dot?: import("@agentdeck/shared").DotDeckSnapshot | null;
   state: string;
   connectionStatus: 'connected' | 'reconnecting' | 'disconnected';
@@ -153,6 +155,7 @@ export async function startDashboard(opts: DashboardOptions): Promise<void> {
   };
 
   const terrCtx = initTerrarium();
+  const weather = new ReefWeather();
   let frame = 0;
   let scrollOffset = 0;
   const view: ViewState = defaultView();
@@ -210,7 +213,9 @@ export async function startDashboard(opts: DashboardOptions): Promise<void> {
     let terrLines: string[] = [];
     if (aq) {
       setVoiceAssistantState(terrCtx, state.voiceAssistantState);
-      terrLines = renderTerrariumFrame(terrCtx, aq.width, aq.height, frame);
+      const sky = weather.current(state.connectionStatus === 'connected' ? targetPort : undefined);
+      state.hasReefWeather = !!sky.condition;
+      terrLines = renderTerrariumFrame(terrCtx, aq.width, aq.height, frame, sky);
     }
 
     if (state.helpVisible || cols < 40 || rows < 10) {
@@ -317,6 +322,7 @@ export async function startDashboard(opts: DashboardOptions): Promise<void> {
   }
 
   function closeSocket(): void {
+    weather.reset();
     if (!ws) return;
     const socket = ws;
     ws = null;
@@ -345,6 +351,7 @@ export async function startDashboard(opts: DashboardOptions): Promise<void> {
     activityTimer = setTimeout(() => {
       if (socket !== ws) return;
       // No message from daemon for 20s — treat as dead connection.
+      weather.reset();
       state.connectionStatus = 'disconnected';
       state.isStale = true;
       receivingBridgeTimeline = false;
@@ -417,6 +424,7 @@ export async function startDashboard(opts: DashboardOptions): Promise<void> {
     socket.on('close', () => {
       if (socket !== ws) return;
       clearActivityTimer();
+      weather.reset();
       state.connectionStatus = 'disconnected';
       state.isStale = true;
       receivingBridgeTimeline = false;

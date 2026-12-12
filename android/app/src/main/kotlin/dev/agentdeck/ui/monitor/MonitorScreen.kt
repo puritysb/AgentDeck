@@ -259,19 +259,22 @@ fun MonitorScreen(
             .background(TerrariumColors.DeepSea),
     ) {
         // Layer 1: Terrarium background (always renders)
-        if (nativeAquarium) {
-            dev.agentdeck.AquariumBackground(
-                Modifier.fillMaxSize(),
-                terrariumState, inspection?.sessionId, viewingMode = hudHidden, onUnavailable = { aquariumUnavailable = true },
-                onHitTestReady = { creatureHitTest = it })
+        val skyEnabled = !showDisconnected && connectionStatus == ConnectionStatus.CONNECTED
+        dev.agentdeck.terrarium.AquariumSkyLayer(currentUrl.takeIf { skyEnabled }, !nativeAquarium, skyEnabled) {
+            if (nativeAquarium) {
+                dev.agentdeck.AquariumBackground(
+                    Modifier.fillMaxSize(),
+                    terrariumState, inspection?.sessionId, viewingMode = hudHidden, onUnavailable = { aquariumUnavailable = true },
+                    onHitTestReady = { creatureHitTest = it })
 
-        } else ColorTerrariumBackground(
-            state = terrariumState,
-            mainCrayfish = mainCrayfish,
-            mainCrayfishCenterXFraction = crayfishCenterX,
-            mainCrayfishCenterYFraction = crayfishCenterY,
-            drawMainCrayfishInBackground = !drawCrayfishForeground,
-        )
+            } else ColorTerrariumBackground(
+                state = terrariumState,
+                mainCrayfish = mainCrayfish,
+                mainCrayfishCenterXFraction = crayfishCenterX,
+                mainCrayfishCenterYFraction = crayfishCenterY,
+                drawMainCrayfishInBackground = !drawCrayfishForeground,
+            )
+        }
 
         // Layer 1.5: Background tap detector — sits between terrarium and
         // HUD so panel children (which don't consume taps) still fall

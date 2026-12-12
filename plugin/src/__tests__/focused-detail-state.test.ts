@@ -152,3 +152,22 @@ it('binds one-time approval to the displayed request and drops cross-question an
   expect(permissionCommandForDetail({ ...permission, liveAnswerable: false }, displayed, 0, permission.question)).toBeUndefined();
   expect(store.prime({ ...claude, question: 'Choose target' }).requestId).toBeUndefined();
 });
+
+it('locks only the displayed held group and ignores late receipts', async () => {
+  const { SessionSlotManager } = await import('../session-slot-manager.js');
+  const manager = new SessionSlotManager();
+  const row = { ...claude, question: 'Again?', promptInstanceId: 'one' };
+  const next = { ...row, promptInstanceId: 'two' };
+  const detail = new FocusedDetailState();
+  detail.prime(row);
+  expect(detail.applyOptions({ type: 'prompt_options', sessionId: row.id, promptType: 'yes_no', options: [] },
+    next)?.promptInstanceId).toBe('two');
+  expect(manager.beginDecision(row, 'a')).toBe(true);
+  expect(manager.beginDecision(row, 'b')).toBe(false);
+  manager.reconcileDecisions([next]);
+  expect(manager.beginDecision(next, 'c')).toBe(true);
+  const receipt = { type: 'prompt_decision_result', sessionId: row.id, promptInstanceId: 'one',
+    decisionId: 'a', status: 'recorded' } as const;
+  expect(manager.receiveDecision(receipt)).toBe(false);
+  expect(manager.receiveDecision({ ...receipt, promptInstanceId: 'two', decisionId: 'c' })).toBe(true);
+});

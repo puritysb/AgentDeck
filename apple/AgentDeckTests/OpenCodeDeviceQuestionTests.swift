@@ -13,15 +13,24 @@ final class OpenCodeDeviceQuestionTests: XCTestCase {
         XCTAssertNil(OpenCodeDevicePermission.decision(command: ["index": 0], question: "bash: harmless probe"))
     }
 
+    func testOpenCodeInputAndAnswerabilityUseTheSamePollKey() {
+        for row in ["opencode:ses_1", "observed:opencode:ses_1", "ses_1"] {
+            XCTAssertEqual(DaemonServer.openCodePollKey(row), "ses_1")
+        }
+    }
+
     func testPendingAnswerRequiresUpstreamResolutionAndFailedReplyCanRetry() throws {
         let prompt = try XCTUnwrap(OpenCodeDeviceQuestion.parse([["question": "Target?", "options": [["label": "Local"], ["label": "Review"]]]]))
         var state = OpenCodeWaitState()
         state.consume(event: "opencode_question_asked", id: "q", title: "Target?", prompt: prompt, answerable: true)
+        let initial = try XCTUnwrap(state.first?.instance)
         state.markSending(id: "q")
         XCTAssertEqual(state.first?.sending, true)
         state.consume(event: "opencode_question_asked", id: "q", title: "Target?", prompt: prompt, answerable: true)
+        XCTAssertEqual(state.first?.instance, initial)
         XCTAssertEqual(state.first?.sending, true, "a duplicate hook is not an acknowledgement")
         state.consume(event: "opencode_question_asked", id: "q", title: "Target?", prompt: prompt, answerable: true, replyFailed: true)
+        XCTAssertNotEqual(state.first?.instance, initial)
         XCTAssertEqual(state.first?.sending, false)
         XCTAssertEqual(state.first?.replyError, true)
         state.consume(event: "opencode_question_replied", id: "old", title: nil)

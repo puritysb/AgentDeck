@@ -150,6 +150,7 @@ struct OnboardingSheet: View {
             } else {
                 Text("You can look around now. Connect an agent later from Settings → Dashboard → Set Up AgentDeck to see live work.")
             }
+            IslandPracticeButton(preferences: preferences)
             Text("Want to use a device you already have?").font(.headline)
             Picker("Optional devices", selection: $flow.interest) {
                 ForEach(OnboardingFlow.Interest.allCases) { item in Text(item.title).tag(item) }

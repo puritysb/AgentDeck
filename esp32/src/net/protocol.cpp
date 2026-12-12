@@ -1789,6 +1789,7 @@ void parseMessage(const char* json, size_t length, bool allowOta) {
         // Optional host-local "HH:MM" riding the same re-sync: the wall clock
         // for boards that never reach NTP (util/host_clock.h). Absent ⇒ keep.
         g_state.hostClock.observe(obj["hostHm"] | "", millis());
+        g_state.aquariumSky.observe(obj["aquariumSky"] | "", millis());
         unlockState();
         if (changed) {
             Serial.printf("[Host] display %s (dim=%d mode=%d level=%d)\n",

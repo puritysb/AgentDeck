@@ -37,6 +37,8 @@ enum BridgeEventParser {
                 return .voiceState(try lenient.decode(VoiceStateEvent.self, from: data))
             case "display_state":
                 return .displayState(try lenient.decode(DisplayStateEvent.self, from: data))
+            case "prompt_decision_result":
+                return .promptDecisionResult(try lenient.decode(PromptDecisionResult.self, from: data))
             case "sessions_list":
                 return .sessionsList(try lenient.decode(SessionsListEvent.self, from: data))
             case "prompt_options":

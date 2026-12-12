@@ -46,6 +46,7 @@ export interface EnrichedSession {
    *  (observed steering, or the OpenClaw Gateway's approval RPC). Without it the
    *  option cells render display-only. Mirrors `SessionInfo.liveAnswerable`. */
   liveAnswerable?: boolean;
+  promptInstanceId?: string;
   /** Explicit delivery denial from observation-only producers. */
   controllerInput?: boolean;
   /** Seconds since startedAt — derived at broadcast time so NTP-less devices (ESP32) render elapsed per session. */

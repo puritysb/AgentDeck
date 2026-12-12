@@ -23,7 +23,8 @@
  */
 
 import { terminalCaps } from './ansi.js';
-import { TERRARIUM_RULES, UI, Coral, Kelp, agentBrandColor, type AgentType } from '@agentdeck/shared';
+import type { ReefSky } from './atmosphere.js';
+import { NATIVE_AQUARIUM_LAYOUT, TERRARIUM_RULES, UI, Coral, Kelp, agentBrandColor, type AgentType } from '@agentdeck/shared';
 import { OFFICIAL_DOT_GLYPHS, OFFICIAL_DOT_GLYPH_SIZE, OFFICIAL_STANDARD_FEATURES } from '../pixoo/official-dot-glyphs.generated.js';
 import { ReefCanvas, desaturate, hexRGB, mix, scale, type RGB } from './reef-canvas.js';
 
@@ -489,7 +490,64 @@ function sandLine(W: number, H: number): Int16Array {
   return top;
 }
 
-function drawWater(cv: ReefCanvas, env: Env, t: number): void {
+const skyRules = NATIVE_AQUARIUM_LAYOUT.atmosphere;
+
+function drawAtmosphere(cv: ReefCanvas, sky: ReefSky, t: number): void {
+  const { daylight, twilight, condition, season } = sky;
+  const tint = season === 'spring' ? P.kelpLit : season === 'summer' ? P.kelp
+    : season === 'autumn' ? P.anemone : P.foam;
+  const overcast = condition && condition !== 'clear';
+  const light = overcast ? skyRules.lightOvercast : skyRules.lightClear;
+  const depth = Math.max(1, Math.round(cv.height * skyRules.fraction));
+  for (let y = 0; y < depth; y++) {
+    const fade = 1 - y / depth;
+    for (let x = 0; x < cv.width; x++) {
+      cv.blend(x, y, tint, fade * (skyRules.lightBase + daylight * light));
+      cv.blend(x, y, P.anemone, fade * twilight * light);
+      cv.blend(x, y, P.deep, fade * (1 - daylight) * skyRules.shadow);
+      if (overcast) cv.blend(x, y, condition === 'storm' ? P.deep : P.tetraSilver,
+        fade * (condition === 'fog' ? skyRules.mist : skyRules.haze));
+    }
+  }
+  // Reserve tiny tanks for the residents. Larger tanks get one-cell marks
+  // or the shared sprite when the surface has seven half-block rows.
+  if (cv.rows < 6) return;
+  const night = daylight < skyRules.nightLevel;
+  if (!overcast) {
+    const sprite = night ? skyRules.moon : skyRules.sun;
+    const center = Math.round((cv.width - 1) * (0.16 + sky.orbit * 0.68));
+    if (depth >= sprite.length) {
+      sprite.forEach((row, y) => {
+        for (let i = 0; i < row.length; i++) {
+          if (row[i] === '#') cv.blend(center + i - Math.floor(row.length / 2), y, P.foam, 0.8);
+        }
+      });
+    } else {
+      cv.glyph(center, 0, { ch: night ? ')' : 'o', rgb: P.foam, z: 1 });
+    }
+  }
+  const rain = condition === 'rain' || condition === 'storm';
+  const snow = condition === 'snow';
+  if (!rain && !snow && (overcast || !night)) return;
+  const count = Math.min(skyRules.maxDrops, Math.max(2, Math.floor(cv.width / 8)));
+  const tick = Math.floor(t * skyRules.pixelHz);
+  for (let i = 0; i < count; i++) {
+    const x = Math.floor((i + hash(i)) * cv.width / count);
+    const phase = ((rain ? skyRules.rainStep : 1) * tick + i * skyRules.phaseStride) % skyRules.cycle / skyRules.cycle;
+    if (rain || snow) {
+      if (depth < 3) {
+        cv.glyph(x, 0, { ch: snow ? '*' : phase < skyRules.splashStart ? '/' : '-',
+          rgb: mix(P.surface, P.foam, 1 - phase), z: 1 });
+        continue;
+      }
+      const y = Math.floor(phase * depth);
+      cv.blend(x, y, P.foam, snow ? 0.95 : 0.66);
+      if (rain && phase >= skyRules.splashStart) cv.blend(x + 1, y, P.foam, 1 - phase);
+    } else cv.blend(x, 0, P.foam, 0.48);
+  }
+}
+
+function drawWater(cv: ReefCanvas, env: Env, t: number, sky?: ReefSky): void {
   const { W, H } = env;
   for (let x = 0; x < W; x++) {
     const surf = 1 + Math.round(Math.sin(x * 0.3 + t * 1.7) * 0.55 + Math.sin(x * 0.11 - t * 0.9) * 0.45);
@@ -504,12 +562,14 @@ function drawWater(cv: ReefCanvas, env: Env, t: number): void {
       }
     }
   }
+  if (sky) drawAtmosphere(cv, sky, t);
   // Light shafts: three slanted bands drifting slowly, fading with depth.
   t = Math.floor(t * 2) / 2;
   for (let k = 0; k < 3; k++) {
     const center = W * (0.2 + 0.3 * k) + Math.sin(t * 0.13 + k * 2.1) * W * 0.08;
     const width = Math.max(3, W * (0.04 + 0.02 * Math.sin(t * 0.21 + k)));
-    const strength = 0.32 + 0.14 * Math.sin(t * 0.37 + k * 1.7);
+    const strength = (0.32 + 0.14 * Math.sin(t * 0.37 + k * 1.7))
+      * (sky ? sky.daylight * (sky.condition && sky.condition !== 'clear' ? 0.4 : 1) : 1);
     for (let y = 0; y < H; y++) {
       const fade = Math.pow(1 - y / H, 1.6) * strength;
       const cx = center + y * 0.55;
@@ -725,8 +785,8 @@ function creatureSide(W: number, H: number, count: number): number {
   return Math.max(4, Math.min(16, byHeight, Math.max(4, byWidth)));
 }
 
-export function renderTerrariumFrame(ctx: TerrariumContext, width: number, height: number, _frame = 0): string[] {
-  return renderTerrariumScene(ctx, width, height).lines;
+export function renderTerrariumFrame(ctx: TerrariumContext, width: number, height: number, _frame = 0, sky?: ReefSky): string[] {
+  return renderTerrariumScene(ctx, width, height, sky).lines;
 }
 
 export interface TerrariumScene {
@@ -738,7 +798,7 @@ export interface TerrariumScene {
   canvas: ReefCanvas | null;
 }
 
-export function renderTerrariumScene(ctx: TerrariumContext, width: number, height: number): TerrariumScene {
+export function renderTerrariumScene(ctx: TerrariumContext, width: number, height: number, sky?: ReefSky): TerrariumScene {
   const bodiesOut: TerrariumScene['bodies'] = [];
   if (height < 3 || width < 20) return { lines: [], bodies: bodiesOut, sandTop: [], canvas: null };
   const t = ctx.time;
@@ -756,7 +816,7 @@ export function renderTerrariumScene(ctx: TerrariumContext, width: number, heigh
   // their clock at 6 Hz looks the same and keeps most water cells unchanged
   // between frames, which is what the cell differ streams.
   const slow = Math.floor(t * 6) / 6;
-  drawWater(cv, env, slow);
+  drawWater(cv, env, slow, sky);
   drawRidge(cv, env);
   drawKelp(cv, env, slow, bodies);
   drawSand(cv, env, slow);

@@ -203,7 +203,12 @@ describe('verification tiers', () => {
 
   it('has no changed-area path that matches no tracked file', () => {
     const tracked = execFileSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean);
-    const dead = catalog.steps.flatMap((s) => (s.paths ?? []).filter((g) => !tracked.some((f) => pathGlob(g).test(f))).map((g) => `${s.id}: ${g}`));
+    const dead = catalog.steps.flatMap((step) =>
+      (step.paths ?? []).flatMap((glob) => {
+        const pattern = pathGlob(glob);
+        return tracked.some((file) => pattern.test(file)) ? [] : [`${step.id}: ${glob}`];
+      }),
+    );
     expect(dead).toEqual([]);
   });
 

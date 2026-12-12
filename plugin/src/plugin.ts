@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { canRevealSession, revealSession } from './system/reveal-session.js';
 import { hasControllerAnswer, hasControllerInput } from '@agentdeck/shared';
 import { captureRuntimeIdentity, writeRuntimeIdentity } from './runtime-identity.js';
@@ -126,6 +127,19 @@ function primeDetailViewFromSession(session?: SessionInfo): void {
 function sendFocusedSessionCommand(command: { type: string; [key: string]: unknown }): void {
   const focused = getFocusedSession();
   const detail = focusedDetailState.snapshot;
+  if (command.type === 'select_option' && (focused?.promptInstanceId || detail?.promptInstanceId)) {
+    if (focused?.liveAnswerable && focused.promptInstanceId && detail?.sessionId === focused.id
+      && detail.promptInstanceId === focused.promptInstanceId && focused.question
+      && command.question === focused.question && detail.question === focused.question
+      && typeof command.index === 'number' && focused.options?.some(o => o.index === command.index)) {
+      const decisionId = randomUUID();
+      if (!getSessionSlotManager().beginDecision(focused, decisionId)) return;
+      refreshSessionSlots();
+      connMgr.send({ type: 'prompt_decision', sessionId: focused.id, promptInstanceId: focused.promptInstanceId,
+        decisionId, question: focused.question, index: command.index });
+    }
+    return;
+  }
   if (command.type === 'select_option' && (focused?.requestId?.startsWith('ocperm:') || detail?.requestId?.startsWith('ocperm:'))) {
     const decision = permissionCommandForDetail(focused, detail, command.index, command.question);
     if (decision) connMgr.send(decision as any);
@@ -450,7 +464,12 @@ connMgr.on('connection', (ev: ConnectionEvent) => {
 });
 
 // ---- v4 Session Slot: sessions_list → slot assignment ----
+connMgr.on('prompt_decision_result', (ev: import('@agentdeck/shared').PromptDecisionResultEvent) => {
+  if (getSessionSlotManager().receiveDecision(ev)) refreshSessionSlots();
+});
+
 connMgr.on('sessions_list', (ev: import('@agentdeck/shared').SessionsListEvent) => {
+  getSessionSlotManager().reconcileDecisions(ev.sessions);
   dlog('Plugin', `sessions_list: ${ev.sessions.length} sessions`);
   updateSessionSlotSessions(ev.sessions, ev.dot);
   // Provider "last heavy use" signal for the auto usage dial (#349): the wire
@@ -475,7 +494,7 @@ connMgr.on('sessions_list', (ev: import('@agentdeck/shared').SessionsListEvent) 
     const snapshot = focusedDetailState.snapshot;
     // Legacy folded rows can replace a selected thread id. Observed sessions have
     // no focused bridge relay, so their sessions_list row is always canonical.
-    if (focused && (snapshot?.sessionId !== focused.id || focused.controlMode === 'observed')) {
+    if (focused && (snapshot?.sessionId !== focused.id || focused.controlMode === 'observed' || focused.promptInstanceId || snapshot?.promptInstanceId)) {
       primeDetailViewFromSession(focused);
     }
   } else {
@@ -606,6 +625,7 @@ connMgr.on('stale-changed', (stale: boolean) => {
 });
 
 connMgr.on('disconnected', () => {
+  getSessionSlotManager().reconcileDecisions([]);
   getSessionSlotManager().updateVoiceState('idle',null);
   getSessionSlotManager().disconnectSettings();
   dinfo('Plugin', `disconnected (agentType=${proxiedAgentType} prevState=${currentState})`);

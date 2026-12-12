@@ -65,6 +65,7 @@ struct AttentionSessionSnapshot: Sendable {
     let endpoint: String
     let sessions: [SessionInfo]
     let receivedAt: Date
+    var generation: UInt64 = 0
 
     func isFresh(at now: Date = Date()) -> Bool {
         let age = now.timeIntervalSince(receivedAt)

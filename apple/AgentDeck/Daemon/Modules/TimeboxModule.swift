@@ -231,7 +231,7 @@ actor TimeboxModule: DeviceModule {
             guard await ensureConnected(device) else { return }
         }
 
-        let rgb11Data = expression.render(size: 11, now: Date().timeIntervalSince1970 * 1000)
+        let rgb11Data = MatrixExpression.ambient(expression.render(size: 11, now: Date().timeIntervalSince1970 * 1000), width: 11, stamp: atmosphere)
 
         // Software brightness: device brightness, or the dim override while the host
         // display is asleep (0 = panel goes black for dim mode "off").
@@ -298,6 +298,9 @@ actor TimeboxModule: DeviceModule {
     }
 
     // MARK: - Broadcast events (cache for next render) — mirrors IDotMatrixModule
+
+    private var atmosphere = ""
+    func setAtmosphere(_ stamp: String) { atmosphere = stamp }
 
     func handleEvent(_ event: [String: Any]) {
         expression.ingest(event, now: Date().timeIntervalSince1970 * 1000)

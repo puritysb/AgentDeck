@@ -28,6 +28,17 @@ export interface WeatherSettings {
   apiKey?: string;
 }
 
+/** Only the current MET observation is portable. Never project a place,
+ * coordinates, forecast days or provider credentials into the scene. */
+export function aquariumConditions(config: WeatherSettings | null, snapshot?: GlanceWeather) {
+  if (!config) return {};
+  const hemisphere = { southern: config.lat < 0 };
+  if (snapshot?.source?.id !== 'met-no' || snapshot.code == null ||
+      snapshot.issuedAt == null || snapshot.validUntil == null) return hemisphere;
+  return { ...hemisphere, code: snapshot.code, issuedAt: snapshot.issuedAt,
+    validUntil: snapshot.validUntil, source: snapshot.source.id };
+}
+
 /** Serve from cache inside this window — weather cadence is slower than the
  *  fastest pull cadence (900s), so a fresh fetch per pull would be waste. */
 export const WEATHER_CACHE_MS = 30 * 60 * 1000;

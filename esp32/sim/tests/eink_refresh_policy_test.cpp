@@ -11,6 +11,7 @@
 #include "ui/eink/epd47_refresh_policy.h"
 #include "ui/eink/nm_refresh_policy.h"
 #include "util/host_clock.h"
+#include "util/aquarium_sky.h"
 
 namespace {
 
@@ -258,6 +259,17 @@ int main() {
     epd47Bands();
     nmGate();
     hostClock();
+    Aquarium::SkyAnchor sky{};
+    assert(!sky.current(0).known);
+    sky.observe("014", UINT32_MAX - 10);
+    sky.observe("93x", 1);
+    char caption[32];
+    sky.current(2).caption(caption, sizeof(caption));
+    assert(strcmp(caption, "summer / night / rain") == 0);
+    assert(!sky.current(TerrariumRules::SkyLeaseMs).known);
+    sky.observe("230", 100000);
+    sky.current(100001).caption(caption, sizeof(caption));
+    assert(strcmp(caption, "winter / day") == 0);
     radioPark();
     return 0;
 }

@@ -668,6 +668,13 @@ private final class SerialEventSnapshot: @unchecked Sendable {
     private var usageEvent: [String: Any]?
     private var sessionsEvent: [String: Any]?
     private var timelineSeedEntries: [[String: Any]] = []
+    private var atmosphere = ""
+    func setAtmosphere(_ stamp: String) {
+        lock.lock()
+        atmosphere = stamp
+        lock.unlock()
+    }
+
     private var displayOn = true
     private var displayDim: [String: Any] = ["enabled": true, "mode": "off", "level": 10]
 
@@ -729,7 +736,7 @@ private final class SerialEventSnapshot: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return ["type": "display_state", "displayOn": displayOn, "dim": displayDim,
-                "hostHm": displayStateHostHm()]
+                "hostHm": displayStateHostHm(), "aquariumSky": atmosphere]
     }
 
     func initialEvents() -> [[String: Any]] {
@@ -737,8 +744,6 @@ private final class SerialEventSnapshot: @unchecked Sendable {
         let state = stateEvent
         let usage = usageEvent
         let sessions = sessionsEvent
-        let display = displayOn
-        let dim = displayDim
         lock.unlock()
 
         var events: [[String: Any]] = []
@@ -761,8 +766,7 @@ private final class SerialEventSnapshot: @unchecked Sendable {
         if !seed.isEmpty {
             events.append(["type": "timeline_history", "entries": Array(seed)])
         }
-        events.append(["type": "display_state", "displayOn": display, "dim": dim,
-                       "hostHm": displayStateHostHm()])
+        events.append(currentDisplayStateEvent())
         return events
     }
 }
@@ -1286,6 +1290,7 @@ final class DaemonServer {
     /// it on the virtual row. Cleared on resolve, on any turn end, and on
     /// disconnect — the Gateway emits no `resolved` event for the last two, so
     /// nothing else would ever take the prompt off the deck.
+    private var submittedGatewayInstance: String?
     private var gatewayPendingApproval: [String: Any]? = nil
 
     // State caches
@@ -1376,6 +1381,7 @@ final class DaemonServer {
         /// device answer (the ask-gate). Nil means display-only: the picker is
         /// on the user's own screen and only they can answer it.
         var gateRequestId: String?
+        var promptInstanceId = UUID().uuidString
 
         var activeGroup: Group? { groups.indices.contains(activeIndex) ? groups[activeIndex] : nil }
     }
@@ -2617,14 +2623,45 @@ final class DaemonServer {
     /// change. Node carries the same heartbeat (daemon-server.ts) for exactly
     /// this reason. Cheap — a handful of bytes per client per interval, and
     /// every consumer already de-dupes on an unchanged signature.
+    private var deviceReading = AquariumReading()
+    private var deviceWeatherKey = ""
+    private var nextDeviceWeather = Date.distantPast
+
+    private func refreshDisplaySky() async {
+        let config = weatherConfig()
+        let key = config.map { "\($0.latitude),\($0.longitude),\($0.timeZone)" } ?? ""
+        if key != deviceWeatherKey || Date() >= nextDeviceWeather {
+            var reading = AquariumReading()
+            if let config {
+                reading.southern = config.latitude < 0
+                if let report = await portableWeather.get(config) {
+                    reading.source = "met-no"
+                    reading.code = report["code"] as? Int
+                    reading.issuedAt = (report["issuedAt"] as? NSNumber)?.doubleValue
+                    reading.validUntil = (report["validUntil"] as? NSNumber)?.doubleValue
+                }
+            }
+            guard !Task.isCancelled else { return }
+            deviceReading = reading
+            deviceWeatherKey = key
+            nextDeviceWeather = Date().addingTimeInterval(Double(TerrariumRules.skyRefreshMs) / 1000)
+        }
+        let stamp = AquariumSky(date: Date(), reading: deviceReading).displayStamp
+        serialEventSnapshot.setAtmosphere(stamp)
+        await pixooModule?.setAtmosphere(stamp)
+        await idotMatrixModule?.setAtmosphere(stamp)
+        await timeboxModule?.setAtmosphere(stamp)
+    }
+
     private func startDisplayStateResync() {
         displayStateResyncTask?.cancel()
         let snapshot = serialEventSnapshot
         displayStateResyncTask = Task { @DaemonActor [weak self] in
             while !Task.isCancelled {
+                await self?.refreshDisplaySky()
+                guard !Task.isCancelled else { return }
+                self?.broadcastRaw(snapshot.currentDisplayStateEvent())
                 try? await Task.sleep(for: .seconds(15))
-                guard !Task.isCancelled, let self else { return }
-                self.broadcastRaw(snapshot.currentDisplayStateEvent())
             }
         }
     }
@@ -3148,6 +3185,24 @@ final class DaemonServer {
         } catch {
             return .json(["error": "Glance frame rendering failed"], status: 500)
         }
+    }
+
+    // The native WeatherKit result stays in the Mac HUD. This route shares
+    // the portable MET cache without registering a dashboard as a reader.
+    private func aquariumWeatherResponse() async -> HTTPServer.HTTPResponse {
+        var body: [String: Any] = [:]
+        if let config = weatherConfig() {
+            body["southern"] = config.latitude < 0
+            if let snapshot = await portableWeather.get(config),
+               let code = snapshot["code"], let issued = snapshot["issuedAt"], let valid = snapshot["validUntil"] {
+                body["source"] = "met-no"
+                body["code"] = code
+                body["issuedAt"] = issued
+                body["validUntil"] = valid
+            }
+        }
+        return .init(status: 200, headers: ["Content-Type": "application/json", "Cache-Control": "no-store"],
+                     body: try? JSONSerialization.data(withJSONObject: body))
     }
 
     private func portableWeatherFeedResponse(
@@ -3731,6 +3786,10 @@ final class DaemonServer {
             )).allowingAnyOrigin()
         }
 
+        await httpServer.get(TerrariumRules.skyPath) { [weak self] _ in
+            guard let self else { return .json(["error": "unavailable"], status: 503) }
+            return await self.aquariumWeatherResponse()
+        }
         await httpServer.get("/dashboard/providers") { [weak self] _ in
             guard let self else { return .json(["error": "unavailable"], status: 503) }
             return await self.providerDisplayResponse(nil)
@@ -4886,6 +4945,78 @@ final class DaemonServer {
     /// registration when that exact connection closes); everything else
     /// falls through to the connection-agnostic `handleCommand`. Module
     /// callers (ADB, D200H) keep using `handleCommand` directly.
+    struct DecisionHistory {
+        private var receipts: [(id: String, digest: SHA256.Digest, status: PromptDecisionResult.Status)] = []
+
+        mutating func decide(id: String, binding: Data, consume: () -> PromptDecisionResult.Status) -> PromptDecisionResult.Status {
+            let digest = SHA256.hash(data: binding)
+            if let prior = receipts.first(where: { $0.id == id }) {
+                return prior.digest == digest ? prior.status : .rejected
+            }
+            let status = consume()
+            if receipts.count >= 64 { receipts.removeFirst() }
+            receipts.append((id, digest, status))
+            return status
+        }
+    }
+    private var decisionHistory: [UUID: DecisionHistory] = [:]
+
+    private func handlePromptDecision(_ cmd: [String: Any], from conn: WebSocketConnection) {
+        guard activeWSConnectionIds.contains(conn.id), !startupStopped, !handoverPreparing,
+              let sid = cmd["sessionId"] as? String, !sid.isEmpty,
+              let instance = cmd["promptInstanceId"] as? String, !instance.isEmpty,
+              let id = cmd["decisionId"] as? String, !id.isEmpty else { return }
+        var history = decisionHistory[conn.id] ?? DecisionHistory()
+        var status = PromptDecisionResult.Status.rejected
+        if let question = cmd["question"] as? String, !question.isEmpty,
+           let number = cmd["index"] as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+           let index = number as? Int,
+           let binding = try? JSONEncoder().encode([sid, instance, question, String(index)]) {
+            status = history.decide(id: id, binding: binding) {
+                if sid == "openclaw-gateway" {
+                    guard let gw = gatewayAdapter, let approval = gatewayPendingApproval,
+                          approval["promptInstanceId"] as? String == instance,
+                          let live = approval["question"] as? String, live.utf8.elementsEqual(question.utf8)
+                    else { return .expired }
+                    guard let options = approval["options"] as? [[String: Any]],
+                          options.contains(where: { $0["index"] as? Int == index }) else { return .rejected }
+                    guard submittedGatewayInstance != instance else { return .expired }
+                    submittedGatewayInstance = instance
+                    Task {
+                        let started = await gw.submitApproval(instance: instance, question: question, index: index)
+                        if !started && submittedGatewayInstance == instance { submittedGatewayInstance = nil }
+                    }
+                    return .submitted
+                }
+                if sid.hasPrefix(Self.openCodeSessionPrefix) {
+                    guard let wait = openCodeWaits[sid]?.first, wait.instance == instance,
+                          canAnswerOpenCodeQuestion(sessionId: sid), let row = pushedSessionsById[sid],
+                          let live = row.question, live.utf8.elementsEqual(question.utf8) else { return .expired }
+                    let selection: [String: Any] = ["type": "select_option", "index": index, "question": question]
+                    if wait.kind == "permission" {
+                        guard let rid = row.requestId,
+                              let decision = OpenCodeDevicePermission.decision(command: selection, question: live)
+                        else { return .rejected }
+                        handleCommand(["type": "permission_decision", "requestId": rid, "decision": decision])
+                    } else {
+                        answerOpenCodeQuestion(sessionId: sid, command: selection)
+                    }
+                    return openCodeWaits[sid]?.first?.sending == true ? .submitted : .rejected
+                }
+                guard let ask = pendingAskBySession[sid], let rid = ask.gateRequestId,
+                      ask.promptInstanceId == instance, let group = ask.activeGroup,
+                      group.question.utf8.elementsEqual(question.utf8) else { return .expired }
+                return recordAsk(sessionId: sid, ask: ask, rid: rid, command: [
+                    "type": "select_option", "question": question, "index": index,
+                ])
+            }
+        }
+        decisionHistory[conn.id] = history
+        let event: [String: Any] = ["type": "prompt_decision_result", "sessionId": sid,
+            "promptInstanceId": instance, "decisionId": id, "status": status.rawValue]
+        if let data = event.jsonData { conn.send(data) }
+    }
+
     private func handleWSCommand(_ cmd: [String: Any], from conn: WebSocketConnection) {
         guard !startupStopped, !handoverPreparing, !conn.isDisconnected else { return }
         if cmd["type"] as? String == "client_register" {
@@ -4917,6 +5048,10 @@ final class DaemonServer {
                 if let data = failure.jsonData { conn.send(data) }
                 return
             }
+        }
+        if cmd["type"] as? String == "prompt_decision" {
+            handlePromptDecision(cmd, from: conn)
+            return
         }
         // The catalog is request-scoped and can be large. Reply only on this
         // authenticated requesting socket, never into every ESP32/serial feed.
@@ -5095,6 +5230,7 @@ final class DaemonServer {
     /// close frame never arrives.
     private func handleClientDisconnect(_ conn: WebSocketConnection) {
         relayHub.drop(conn.id)
+        decisionHistory.removeValue(forKey: conn.id)
         activeWSConnectionIds.remove(conn.id)
         surfaceNegotiations.removeValue(forKey: conn.id)
         if let sd = cachedStreamDeck, sd.connectionId == conn.id {
@@ -5570,14 +5706,19 @@ final class DaemonServer {
                     let rowId = Self.openCodeSessionPrefix + rawSid
                     guard !rawSid.isEmpty, !permId.isEmpty,
                           pushedSessionsById[rowId]?.requestId == requestId,
-                          canAnswerOpenCodeQuestion(sessionId: rowId) else { return }
+                          canAnswerOpenCodeQuestion(sessionId: rowId),
+                          let wait = openCodeWaits[rowId]?.first, wait.kind == "permission", wait.id == permId else { return }
+                    openCodeWaits[rowId]?.markSending(id: permId)
+                    broadcastSessionsList()
                     Task {
                         let queued = await OpenCodeCommandQueue.shared.enqueue(
                             sessionId: rawSid,
                             command: .init(type: "permission_respond", text: nil,
                                            permissionId: permId, response: decision))
-                        let rowId = Self.openCodeSessionPrefix + rawSid
+                        guard openCodeWaits[rowId]?.first?.instance == wait.instance else { return }
                         guard queued else {
+                            openCodeWaits[rowId]?.consume(event: "opencode_permission_asked", id: permId,
+                                title: wait.title, answerable: wait.answerable, replyFailed: true)
                             DaemonLogger.shared.info(
                                 "[OpenCode] permission \(requestId) not queued: command queue full")
                             broadcastSessionsList()
@@ -7861,12 +8002,18 @@ final class DaemonServer {
         }
     }
 
+    nonisolated static func openCodePollKey(_ id: String) -> String {
+        if id.hasPrefix(openCodeSessionPrefix) { return String(id.dropFirst(openCodeSessionPrefix.count)) }
+        return ObservedAgentRules.rawSessionId(id)
+    }
+
     private func canAnswerOpenCodeQuestion(sessionId: String) -> Bool {
-        guard let pending = openCodeWaits[sessionId]?.first,
+        guard pushedSessionsById[sessionId]?.controllerInput != false,
+              let pending = openCodeWaits[sessionId]?.first, pending.answerable, !pending.sending,
               (pending.kind == "permission" && pushedSessionsById[sessionId]?.requestId != nil)
-                || (pending.kind == "question" && pending.prompt?.replyable == true && pending.answerable && !pending.sending)
+                || (pending.kind == "question" && pending.prompt?.replyable == true)
         else { return false }
-        let raw = String(sessionId.dropFirst(Self.openCodeSessionPrefix.count))
+        let raw = Self.openCodePollKey(sessionId)
         guard let polledAt = openCodeQuestionPollAt[raw] else { return false }
         let age = Date().timeIntervalSince(polledAt)
         return age >= 0 && age < ObservedAgentRules.openCodeQuestionPollFreshSeconds
@@ -7888,7 +8035,7 @@ final class DaemonServer {
         Task {
             let queued = await OpenCodeCommandQueue.shared.enqueue(sessionId: raw,
                 command: .init(type: "question_reply", text: nil, questionId: wait.id, answers: [[option.label]]))
-            if !queued, openCodeWaits[sessionId]?.first?.id == wait.id,
+            if !queued, openCodeWaits[sessionId]?.first?.instance == wait.instance,
                openCodeWaits[sessionId]?.first?.sending == true {
                 // Queue refusal is not an upstream answer. Restore the same prompt.
                 var state = openCodeWaits[sessionId] ?? OpenCodeWaitState()
@@ -8698,6 +8845,7 @@ final class DaemonServer {
         guard var ask = pendingAskBySession[sessionId], let group = ask.activeGroup else { return false }
         ask.answers.append((question: group.question, label: label))
         ask.activeIndex += 1
+        ask.promptInstanceId = UUID().uuidString
         pendingAskBySession[sessionId] = ask
         guard ask.activeGroup != nil else { return false }
         projectPendingAsk(sessionId: sessionId)
@@ -9074,6 +9222,7 @@ final class DaemonServer {
             _ = await ObservedSteering.shared.endGate(requestId: requestId)
             return .text("")
         }
+        pendingAskBySession[sid]?.promptInstanceId = UUID().uuidString
         pendingAskBySession[sid]?.gateRequestId = requestId
         Self.releaseHoldOnPeerClose(requestId: requestId)
         // The gate owns this session's prompt until it resolves — parallel tool
@@ -9857,6 +10006,63 @@ final class DaemonServer {
         return text
     }
 
+    private func recordAsk(sessionId: String, ask: PendingAsk, rid: String,
+                           command: [String: Any]) -> PromptDecisionResult.Status {
+        let type = command["type"] as? String ?? ""
+        guard type == "select_option", let index = command["index"] as? Int else {
+            DaemonLogger.shared.debug(
+                "Daemon", "observed \(type) ignored: ask-gate expects select_option (\(sessionId.prefix(8)))")
+            return .rejected
+        }
+        // The press must NAME the question it answers. Not decoration:
+        // several surfaces map a hardware "approve" key to
+        // select_option(0) as a stand-in for a yes/no gate (ESP32
+        // hudSendApprove, NFC approve tags). Against a permission gate
+        // that is meaningful; against a four-way question it is a guess,
+        // and this rung would submit it as the user's stated answer,
+        // irreversibly. A surface rendering the real options can name
+        // the one it answers; a binary approve key cannot.
+        guard let echo = command["question"] as? String, !echo.isEmpty else {
+            DaemonLogger.shared.debug(
+                "Daemon", "ask-gate press dropped: answer did not name its question (\(sessionId.prefix(8)))")
+            return .rejected
+        }
+        guard let live = ask.activeGroup?.question,
+              ObservedSteering.askEchoMatches(echo, live) else {
+            DaemonLogger.shared.debug(
+                "Daemon", "ask-gate press dropped: answers a superseded question (\(sessionId.prefix(8)))")
+            broadcastSessionsList()
+            return .rejected
+        }
+        // An answer is irreversible and a grouped prompt advances on
+        // each one, so two frames from a bouncing key would answer two
+        // different questions with the same index.
+        let now = Date()
+        if let until = askPressGuardUntil[sessionId], now < until {
+            DaemonLogger.shared.debug(
+                "Daemon", "ask-gate press dropped: too soon after the last one (\(sessionId.prefix(8)))")
+            return .rejected
+        }
+        guard let label = ask.activeGroup?.options
+            .first(where: { ($0["index"]?.value as? Int) == index })?["label"]?.value as? String else {
+            DaemonLogger.shared.debug(
+                "Daemon", "observed select_option \(index) out of range (\(sessionId.prefix(8)))")
+            broadcastSessionsList()
+            return .rejected
+        }
+        askPressGuardUntil[sessionId] = now.addingTimeInterval(0.4)
+        if advancePendingAsk(sessionId: sessionId, label: label) {
+            // Next question group — devices swap to it on this broadcast.
+            broadcastSessionsList()
+        } else {
+            // Every group answered: release the held hook with them.
+            Task {
+                _ = await ObservedSteering.shared.resolveGate(requestId: rid, decision: "answered")
+            }
+        }
+        return .recorded
+    }
+
     private func handleObservedClaudeCommand(sessionId: String, command: [String: Any]) {
         let type = command["type"] as? String ?? ""
         switch type {
@@ -9889,57 +10095,7 @@ final class DaemonServer {
             // decision. Routing it through the allow/deny path below would
             // answer "deny" for every option past the first.
             if let ask = pendingAskBySession[sessionId], let rid = ask.gateRequestId {
-                guard type == "select_option", let index = command["index"] as? Int else {
-                    DaemonLogger.shared.debug(
-                        "Daemon", "observed \(type) ignored: ask-gate expects select_option (\(sessionId.prefix(8)))")
-                    return
-                }
-                // The press must NAME the question it answers. Not decoration:
-                // several surfaces map a hardware "approve" key to
-                // select_option(0) as a stand-in for a yes/no gate (ESP32
-                // hudSendApprove, NFC approve tags). Against a permission gate
-                // that is meaningful; against a four-way question it is a guess,
-                // and this rung would submit it as the user's stated answer,
-                // irreversibly. A surface rendering the real options can name
-                // the one it answers; a binary approve key cannot.
-                guard let echo = command["question"] as? String, !echo.isEmpty else {
-                    DaemonLogger.shared.debug(
-                        "Daemon", "ask-gate press dropped: answer did not name its question (\(sessionId.prefix(8)))")
-                    return
-                }
-                guard let live = ask.activeGroup?.question,
-                      ObservedSteering.askEchoMatches(echo, live) else {
-                    DaemonLogger.shared.debug(
-                        "Daemon", "ask-gate press dropped: answers a superseded question (\(sessionId.prefix(8)))")
-                    broadcastSessionsList()
-                    return
-                }
-                // An answer is irreversible and a grouped prompt advances on
-                // each one, so two frames from a bouncing key would answer two
-                // different questions with the same index.
-                let now = Date()
-                if let until = askPressGuardUntil[sessionId], now < until {
-                    DaemonLogger.shared.debug(
-                        "Daemon", "ask-gate press dropped: too soon after the last one (\(sessionId.prefix(8)))")
-                    return
-                }
-                guard let label = ask.activeGroup?.options
-                    .first(where: { ($0["index"]?.value as? Int) == index })?["label"]?.value as? String else {
-                    DaemonLogger.shared.debug(
-                        "Daemon", "observed select_option \(index) out of range (\(sessionId.prefix(8)))")
-                    broadcastSessionsList()
-                    return
-                }
-                askPressGuardUntil[sessionId] = now.addingTimeInterval(0.4)
-                if advancePendingAsk(sessionId: sessionId, label: label) {
-                    // Next question group — devices swap to it on this broadcast.
-                    broadcastSessionsList()
-                } else {
-                    // Every group answered: release the held hook with them.
-                    Task {
-                        _ = await ObservedSteering.shared.resolveGate(requestId: rid, decision: "answered")
-                    }
-                }
+                _ = recordAsk(sessionId: sessionId, ask: ask, rid: rid, command: command)
                 return
             }
             guard let rid = pushedSessionsById[sessionId]?.requestId else {
@@ -11207,6 +11363,7 @@ final class DaemonServer {
                 // absent — and this row never carried them, while the Gateway
                 // session has no terminal to answer in.
                 if let prompt = gatewayPendingApproval {
+                    gatewaySession["promptInstanceId"] = prompt["promptInstanceId"]
                     gatewaySession["question"] = prompt["question"]
                     gatewaySession["questionSummary"] = prompt["summary"]
                     // The question is the command; `questionDetail` is what makes
@@ -13161,13 +13318,18 @@ final class DaemonServer {
             // that only ever arrives as `true` latches one-way once a
             // CLI-daemon roster has been seen on the same device.
             if cm == "observed" {
-                d["liveAnswerable"] = pendingAskBySession[s.id]?.gateRequestId != nil
-                    || canAnswerOpenCodeQuestion(sessionId: s.id)
+                if let ask = pendingAskBySession[s.id], ask.gateRequestId != nil, ask.activeGroup != nil {
+                    d["promptInstanceId"] = ask.promptInstanceId
+                }
+                if canAnswerOpenCodeQuestion(sessionId: s.id) {
+                    d["promptInstanceId"] = openCodeWaits[s.id]?.first?.instance
+                }
+                d["liveAnswerable"] = d["promptInstanceId"] != nil
             }
         }
         if s.agentType == "opencode" {
             if s.controlMode == "observed" {
-                let raw = ObservedAgentRules.rawSessionId(s.id)
+                let raw = Self.openCodePollKey(s.id)
                 let age = openCodeQuestionPollAt[raw].map { Date().timeIntervalSince($0) }
                 d["controllerInput"] = s.controllerInput != false && age.map { $0 >= 0 && $0 < ObservedAgentRules.openCodeQuestionPollFreshSeconds } == true
             }

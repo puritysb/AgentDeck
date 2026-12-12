@@ -8,6 +8,13 @@
 // what each value means and the clearance invariant they encode.
 // C++11-safe (util/-grade): plain constexpr values; standard integer types only.
 namespace TerrariumRules {
+constexpr uint32_t SkyLeaseMs = 45000u;
+constexpr const char* SkyPhases[] = { "night", "dawn", "day", "dusk" };
+constexpr const char* SkySeasonNames[] = { "spring", "summer", "autumn", "winter" };
+constexpr const char* SkyWeatherNames[] = { "none", "clear", "cloud", "fog", "rain", "snow", "storm" };
+constexpr uint32_t SkyPhaseInk[] = { 0x374B82, 0xE49371, 0x64CEE0, 0xCC7460 };
+constexpr uint32_t SkySeasonInk[] = { 0x82D5AB, 0x23ADA7, 0xE18A55, 0xBCDCEE };
+constexpr uint32_t SkyWeatherInk[] = { 0x000000, 0xFFE1A2, 0x8795AE, 0xB2B8BF, 0x519FDF, 0xD5F5FF, 0x897AC8 };
 constexpr float CiCompanionOrbitRadiusX = 0.08f;
 constexpr float CiCompanionOrbitRadiusY = 0.07f;
 constexpr float CiCompanionSizeFrac = 0.05f;

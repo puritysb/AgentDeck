@@ -37,8 +37,8 @@ android {
         applicationId = "dev.agentdeck"
         minSdk = 29
         targetSdk = 36
-        versionCode = 33
-        versionName = "2.3.0"
+        versionCode = 34
+        versionName = "2.4.0"
         buildConfigField("boolean", "APK_UPDATES", "false")
     }
 

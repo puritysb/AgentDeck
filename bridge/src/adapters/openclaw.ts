@@ -212,6 +212,31 @@ export class OpenClawAdapter extends EventEmitter implements AgentAdapter {
    *  AND for answering — the options carry their own decision so an index press
    *  is never re-derived at the answer site. `null` ⇒ nothing to approve. */
   private pendingApproval: OpenClawApprovalPrompt | null = null;
+  private execInstance = randomUUID();
+  private pluginInstance = randomUUID();
+  private readonly resolving = new Set<string>();
+
+  getApprovalInstance(): string | undefined {
+    const active = this.activePendingApproval();
+    if (active) return active.kind === 'exec' ? this.execInstance : this.pluginInstance;
+  }
+
+  submitApproval(instance: string, question: string, index: number): 'expired' | 'submitted' | 'rejected' {
+    const active = this.activePendingApproval();
+    if (!active || this.getApprovalInstance() !== instance || this.resolving.has(instance)) return 'expired';
+    if (active.kind === 'plugin') {
+      if (question !== '[Plugin] ' + active.prompt.question) return 'expired';
+      const choice = pluginDecisionForOptionIndex(active.prompt, index);
+      if (!choice) return 'rejected';
+      this.resolvePluginApproval(active.prompt, choice);
+    } else {
+      if (question !== active.prompt.question) return 'expired';
+      const choice = decisionForOptionIndex(active.prompt, index);
+      if (!choice) return 'rejected';
+      this.resolveApproval(active.prompt, choice);
+    }
+    return 'submitted';
+  }
   /** Fires at `expiresAtMs`. The Gateway drops an expired approval without
    *  emitting `exec.approval.resolved`, so without this the deck would keep
    *  offering buttons that resolve to "unknown or expired approval id". */
@@ -714,6 +739,7 @@ export class OpenClawAdapter extends EventEmitter implements AgentAdapter {
   }
 
   private setPendingApproval(prompt: OpenClawApprovalPrompt): void {
+    if (this.pendingApproval?.id !== prompt.id) this.execInstance = randomUUID();
     this.clearPendingApproval();
     // Which OpenClaw session asked is the single most orienting fact about an
     // approval — `agent:main:main` (the chat the user is looking at) vs
@@ -837,6 +863,9 @@ export class OpenClawAdapter extends EventEmitter implements AgentAdapter {
    * by default.
    */
   private resolveApproval(prompt: OpenClawApprovalPrompt, decision: ExecApprovalDecision): void {
+    const instance = this.execInstance;
+    if (this.resolving.has(instance)) return;
+    this.resolving.add(instance);
     debug('adapter:openclaw', `exec.approval.resolve ${prompt.id} → ${decision}`);
     this.rpcCall('exec.approval.resolve', { id: prompt.id, decision })
       .then(() => {
@@ -867,7 +896,7 @@ export class OpenClawAdapter extends EventEmitter implements AgentAdapter {
         // Put the prompt back on every surface so the user can retry rather
         // than staring at a deck that silently did nothing.
         this.rebroadcastPendingApproval();
-      });
+      }).finally(() => this.resolving.delete(instance));
   }
 
   /** Re-emit the pending prompt so devices re-sync after a dropped press. */
@@ -915,6 +944,7 @@ export class OpenClawAdapter extends EventEmitter implements AgentAdapter {
   // expiry, a `plugin.approval.resolved`/`removed` event, or a reconcile miss.
 
   private setPendingPluginApproval(prompt: OpenClawPluginApprovalPrompt): void {
+    if (this.pendingPluginApproval?.id !== prompt.id) this.pluginInstance = randomUUID();
     // Unlike exec approvals — serialized by the single chat turn that blocks on
     // them — plugin approvals come from independent plugins and cron jobs and
     // can genuinely overlap. `adoptPendingApprovals` only runs at handshake and
@@ -995,6 +1025,9 @@ export class OpenClawAdapter extends EventEmitter implements AgentAdapter {
     prompt: OpenClawPluginApprovalPrompt,
     decision: PluginApprovalDecision,
   ): void {
+    const instance = this.pluginInstance;
+    if (this.resolving.has(instance)) return;
+    this.resolving.add(instance);
     debug('adapter:openclaw', `plugin.approval.resolve ${prompt.id} → ${decision}`);
     this.rpcCall('plugin.approval.resolve', { id: prompt.id, decision })
       .then(() => {
@@ -1013,7 +1046,7 @@ export class OpenClawAdapter extends EventEmitter implements AgentAdapter {
           return;
         }
         this.rebroadcastPendingPluginApproval();
-      });
+      }).finally(() => this.resolving.delete(instance));
   }
 
   /** Re-emit the pending plugin prompt so devices re-sync after a dropped press. */

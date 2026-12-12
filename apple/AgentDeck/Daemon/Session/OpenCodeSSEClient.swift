@@ -177,6 +177,7 @@ struct OpenCodeObservationOwnership {
 /// Mirrors HookOpenCodeSessions; shared/opencode-wait-vectors.json gates transitions.
 struct OpenCodeWaitState {
     struct Pending {
+        var instance = UUID().uuidString
         var kind: String
         var id: String
         var title: String
@@ -202,6 +203,9 @@ struct OpenCodeWaitState {
             value.prompt = prompt
             value.answerable = answerable
             if let index = pending.firstIndex(where: { $0.kind == kind && $0.id == id }) {
+                if !replyFailed && value.title == pending[index].title && value.prompt == pending[index].prompt {
+                    value.instance = pending[index].instance
+                }
                 value.sending = replyFailed ? false : pending[index].sending
                 value.replyError = replyFailed || pending[index].replyError
                 pending[index] = value
@@ -217,7 +221,8 @@ struct OpenCodeWaitState {
         return false
     }
     mutating func markSending(id: String) {
-        guard let index = pending.firstIndex(where: { $0.kind == "question" && $0.id == id }) else { return }
+        guard first?.id == id else { return }
+        let index = 0
         pending[index].sending = true
         pending[index].replyError = false
     }

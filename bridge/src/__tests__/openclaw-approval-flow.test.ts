@@ -408,3 +408,20 @@ describe('only live exec approvals need attention', () => {
     expect(rows.at(-1)?.type).toBe('tool_resolved');
   });
 });
+
+it('binds identical Gateway questions to their own approval and reserves one RPC across clients', () => {
+  const { adapter, gw, rpcs } = harness();
+  gw('exec.approval.requested', REQUESTED);
+  const old = adapter.getApprovalInstance()!;
+  gw('exec.approval.requested', { ...REQUESTED, id: 'next' });
+  const current = adapter.getApprovalInstance()!;
+  const question = adapter.getPendingApproval()!.question;
+  expect(current).not.toBe(old);
+  expect(adapter.submitApproval(old, question, 0)).toBe('expired');
+  expect(adapter.submitApproval(current, 'wrong', 0)).toBe('expired');
+  expect(adapter.submitApproval(current, question, 42)).toBe('rejected');
+  expect(adapter.submitApproval(current, question, 0)).toBe('submitted');
+  adapter.handleCommand({ type: 'select_option', index: 1, question });
+  expect(adapter.submitApproval(current, question, 1)).toBe('expired');
+  expect(rpcs).toEqual([{ method: 'exec.approval.resolve', params: { id: 'next', decision: 'allow-once' } }]);
+});

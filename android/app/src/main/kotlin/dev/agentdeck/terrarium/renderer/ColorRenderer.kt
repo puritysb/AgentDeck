@@ -13,6 +13,7 @@ import dev.agentdeck.terrarium.visibleAquariumResidents
 import androidx.compose.runtime.remember
 import dev.agentdeck.ui.theme.DesignTokens
 import dev.agentdeck.terrarium.TerrariumRules
+import dev.agentdeck.terrarium.TerrariumLayout
 
 import android.graphics.Paint
 import androidx.compose.foundation.Canvas
@@ -20,7 +21,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -87,11 +87,12 @@ fun ColorTerrariumCanvas(
             typeface = dev.agentdeck.terrarium.ciCompanionTypeface(context)
         }
     }
+    val sky = dev.agentdeck.terrarium.LocalPixelSky.current
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
 
-        // Layer 1: Deep-sea gradient background
+        // Layer 1: Pixel Aquarium depth bands and reef
         drawDeepSeaBackground(w, h, state.environment)
 
         // Layer 2: Caustics overlay
@@ -114,6 +115,7 @@ fun ColorTerrariumCanvas(
 
         // Layer 6: LED cables on rocks
         rockFormation.drawLEDs(this, state.environment)
+        sky?.invoke(this)
 
         val visibleIDs = visibleAquariumResidents(aquariumResidents(state),state.focusedSessionId).map { it.id }.toSet()
         val originals = mutableMapOf<String, Pair<Float, Float>>()
@@ -364,7 +366,7 @@ private fun DrawScope.drawSubagentOrbit(
     }
 }
 
-/** Gradient background — shifts with environment state. */
+/** Pixel Aquarium backdrop. Keep all state overlays and residents above it. */
 private fun DrawScope.drawDeepSeaBackground(w: Float, h: Float, env: EnvironmentVisualState) {
     val topColor = when (env) {
         EnvironmentVisualState.DARK -> BG_DARK_TOP
@@ -372,16 +374,29 @@ private fun DrawScope.drawDeepSeaBackground(w: Float, h: Float, env: Environment
         EnvironmentVisualState.ACTIVE -> BG_ACTIVE_TOP
         EnvironmentVisualState.ALERT -> BG_ALERT_TOP
     }
-    val bottomColor = TerrariumColors.DeepSea
+    if (w <= 0f || h <= 0f || !w.isFinite() || !h.isFinite()) return
+    val bands = TerrariumRules.PIXEL_DEPTH_BANDS
+    val half = bands / 2
+    repeat(bands) { index ->
+        val top = kotlin.math.round(h * index / bands)
+        val bottom = kotlin.math.round(h * (index + 1) / bands)
+        val base = if (index < half) topColor else TerrariumColors.MidWater
+        val shade = if (index < half) TerrariumColors.MidWater else TerrariumColors.DeepSea
+        val mix = (index % half).toFloat() / (if (index < half) half else half - 1)
+        drawRect(base, Offset(0f, top), Size(w, bottom - top))
+        drawRect(shade, Offset(0f, top), Size(w, bottom - top), alpha = mix)
+    }
 
-    drawRect(
-        brush = Brush.verticalGradient(
-            colors = listOf(topColor, TerrariumColors.MidWater, bottomColor),
-            startY = 0f,
-            endY = h,
-        ),
-        size = Size(w, h),
-    )
+    val cell = kotlin.math.round(minOf(w, h) / TerrariumRules.PIXEL_SHORT_EDGE).coerceAtLeast(1f)
+    val floor = h * (1f - TerrariumLayout.SAND_HEIGHT_FRACTION)
+    val reef = TerrariumRules.PIXEL_REEF
+    val step = cell * TerrariumRules.PIXEL_COLUMN_CELLS
+    repeat(kotlin.math.ceil(w / step).toInt()) { column ->
+        val height = reef[column % reef.size] * cell
+        val start = Offset(column * step, kotlin.math.round(floor - height))
+        drawRect(TerrariumColors.DeepSea, start, Size(step, h - start.y))
+        drawRect(TerrariumColors.ShallowWater, start, Size(step, cell), alpha = TerrariumRules.PIXEL_RIM_OPACITY)
+    }
 }
 
 /** Spaces the octopuses standing on the floor; swimmers keep their own lanes. */

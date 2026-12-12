@@ -208,6 +208,15 @@ actor PixooModule: DeviceModule {
         urlSession.invalidateAndCancel()
         urlSession = Self.makeURLSession()
     }
+    private var atmosphere = ""
+    func setAtmosphere(_ stamp: String) {
+        guard stamp != atmosphere else { return }
+        atmosphere = stamp
+        lastBakedDigestByIP.removeAll()
+        deviceTideUploaded.removeAll()
+        lastStateDigest = nil
+    }
+
     private let frameWidth = 64
     private let frameHeight = 64
     private let requestTimeout: TimeInterval = 2
@@ -839,7 +848,7 @@ actor PixooModule: DeviceModule {
             if firstFrameForPreview == nil { firstFrameForPreview = frames.first }
             await pushSequenceToDevice(device, frames: frames)
         }
-        if let firstFrameForPreview { shadow.writeFrame(firstFrameForPreview) }
+        if let firstFrameForPreview { shadow.writeFrame(MatrixExpression.ambient(firstFrameForPreview, width: frameWidth, stamp: atmosphere)) }
         refreshShadow()
     }
 
@@ -873,7 +882,7 @@ actor PixooModule: DeviceModule {
         }
 
         if let firstFrame = frames.first {
-            shadow.writeFrame(firstFrame)
+            shadow.writeFrame(MatrixExpression.ambient(firstFrame, width: frameWidth, stamp: atmosphere))
         }
 
         await pushSequenceToDevice(device, frames: frames, force: true, reason: reason)
@@ -887,7 +896,7 @@ actor PixooModule: DeviceModule {
     ) async {
         let ip = device.ip
         let now = self.now()
-        let effectiveFrames = frames
+        let effectiveFrames = frames.map { MatrixExpression.ambient($0, width: frameWidth, stamp: atmosphere) }
 
         // Rate-limit attempts as well as successes. A failed Pixoo endpoint
         // must not turn the 500 ms scheduler into a retry flood while its HTTP
@@ -969,7 +978,7 @@ actor PixooModule: DeviceModule {
                 anchorX: Int((64 * DotHabitatRules.homeX).rounded()),
                 anchorY: min(Int((64 * DotHabitatRules.homeY).rounded()), bottom - 3)) }
             #endif
-            if let first = frames.first { shadow.writeFrame(first) }
+            if let first = frames.first { shadow.writeFrame(MatrixExpression.ambient(first, width: frameWidth, stamp: atmosphere)) }
             if !loop { await pushSequenceToDevice(device, frames: frames, reason: reason); return }
             let ok = await pushLoopToDevice(device, frames: frames, speedMs: PixooLoopPolicy.picSpeedMs, reason: reason)
             guard epoch == displayEpoch, !displayDimmed, !Task.isCancelled else { return }
@@ -1064,7 +1073,7 @@ actor PixooModule: DeviceModule {
         let ip = device.ip
         let nowMs = Date().timeIntervalSince1970 * 1000
         let frames = renderer.renderTideLoop(dashboardState: scene.state, marks: scene.marks, nowMs: nowMs)
-        if let first = frames.first { shadow.writeFrame(first) }
+        if let first = frames.first { shadow.writeFrame(MatrixExpression.ambient(first, width: frameWidth, stamp: atmosphere)) }
         let started = Date()
         let ok = await pushLoopToDevice(device, frames: frames, speedMs: PixooTide.picSpeedMs, reason: reason)
         // One line per upload: each one makes the panel show its loading hourglass,
@@ -1109,7 +1118,9 @@ actor PixooModule: DeviceModule {
         guard let picId = await acquirePicId(for: device) else { return false }
 
         var lastResponse: [String: Any] = [:]
-        for (offset, frame) in frames.enumerated() {
+        let stamp = atmosphere
+        for (offset, original) in frames.enumerated() {
+            let frame = MatrixExpression.ambient(original, width: frameWidth, stamp: stamp)
             guard epoch == displayEpoch, !displayDimmed, !Task.isCancelled else { devicePicIds.removeValue(forKey: ip); return false }
             if offset > 0 { try? await Task.sleep(for: Self.animationFrameGap) }
             guard epoch == displayEpoch, !displayDimmed, !Task.isCancelled else { devicePicIds.removeValue(forKey: ip); return false }
@@ -1136,7 +1147,7 @@ actor PixooModule: DeviceModule {
         lastPushError = nil
         lastPushAt = Date()
         recordPushSuccess(ip: ip, picId: picId, response: lastResponse)
-        lastPushedFrames[ip] = frames[0]
+        lastPushedFrames[ip] = MatrixExpression.ambient(frames[0], width: frameWidth, stamp: stamp)
         deviceLastPushTime[ip] = now()
         return true
     }

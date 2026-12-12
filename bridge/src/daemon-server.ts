@@ -36,10 +36,12 @@ import { transcribeDeviceAudio, type VoiceTranscriptionSettings } from './device
  */
 
 import { createServer, type Server, type IncomingMessage, type ServerResponse } from 'http';
+import { PromptDecisions } from './prompt-decisions.js';
 import { createHash, randomUUID } from 'crypto';
 import WebSocket from 'ws';
 import { trackDaemonSockets } from './daemon-socket-drain.js';
 import { BridgeCore } from './bridge-core.js';
+import { displaySky, type Observation } from './display-atmosphere.js';
 import { buildDisplayStateEvent } from './display-dim.js';
 import { SERIAL_FORWARDED_EVENTS } from '@agentdeck/shared/protocol';
 import { prepareForSerial } from './esp32-serial.js';
@@ -240,7 +242,7 @@ import {
   recordKnock,
   revokePeer,
 } from './pairing-knocks.js';
-import { broadcastMatrix, getLastFrame, renderPreviewFrame, onFrameRendered, offFrameRendered } from './pixoo/pixoo-bridge.js';
+import { setMatrixSky, broadcastMatrix, getLastFrame, renderPreviewFrame, onFrameRendered, offFrameRendered } from './pixoo/pixoo-bridge.js';
 import { loadIDotMatrixDevices } from './idotmatrix/idotmatrix-settings.js';
 import { handlePixooWake } from './pixoo/pixoo-client.js';
 import { triggerMdnsRecovery } from './mdns.js';
@@ -323,7 +325,8 @@ import {
   createAutonomousPocketModules,
   parsePocketAutonomyConfig,
 } from './pocket-autonomy.js';
-import { WeatherProvider, parseWeatherSettings } from './weather.js';
+import { NATIVE_AQUARIUM_LAYOUT } from '@agentdeck/shared';
+import { WeatherProvider, parseWeatherSettings, aquariumConditions } from './weather.js';
 import { fenceCredentialResponse } from './credential-response-fence.js';
 import { PAIRING_CREDENTIALS } from '@agentdeck/shared';
 import { CalendarProvider, parseCalendarSettings } from './calendar.js';
@@ -1636,6 +1639,30 @@ export async function handleSessionSettingsSocketRequest(
 }
 
 export async function startDaemon(opts: DaemonOptions): Promise<void> {
+  let observation: Observation = {};
+  let weatherKey = '';
+  let nextWeather = 0;
+  const deviceDisplayState = () => {
+    const now = new Date();
+    return { ...buildDisplayStateEvent(core.displayMonitor.isDisplayOn(), now),
+      aquariumSky: displaySky(now, observation) };
+  };
+  function updateSky(): void {
+    const config = parseWeatherSettings(loadDaemonSettings());
+    const key = JSON.stringify([config?.lat, config?.lon, config?.timeZone, config?.provider]);
+    if (key !== weatherKey || Date.now() >= nextWeather) {
+      if (key !== weatherKey) observation = aquariumConditions(config);
+      weatherKey = key;
+      nextWeather = Date.now() + NATIVE_AQUARIUM_LAYOUT.atmosphere.refreshMs;
+      if (config && config.provider !== 'open-meteo') {
+        void glanceWeather.get(config).then(snapshot => {
+          if (key === weatherKey) observation = aquariumConditions(config, snapshot);
+        });
+      }
+    }
+    setMatrixSky(displaySky(new Date(), observation));
+  }
+
   let dotHost: Awaited<ReturnType<typeof startConfiguredDotHost>>;
   startupBuildId = distBuildId();
   if (opts.debug) {
@@ -1945,7 +1972,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
    *  a device answer, keyed by the bare Claude session UUID. Its presence is
    *  what makes the session's options pressable (`liveAnswerable`) and what
    *  routes a `select_option` press to the gate instead of terminal injection. */
-  const pendingAskGateBySession = new Map<string, { requestId: string; toolUseId?: string }>();
+  const decisionHistory = new WeakMap<WebSocket, PromptDecisions>();
+  const pendingAskGateBySession = new Map<string, { promptInstanceId: string; requestId: string; toolUseId?: string }>();
   /** Per session UUID: the timestamp until which `select_option` presses are
    *  swallowed because a terminal injection is typing (or has just finished).
    *  A second press landing mid-injection would aim its arrow keys at a picker
@@ -2587,6 +2615,20 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
           res.writeHead(500); res.end('Could not update z.ai credentials.');
         }
       })();
+      return;
+    }
+
+    // Standard HTTP auth has already run. A dashboard is not a reader feed pull.
+    if (req.method === 'GET' && pathname === NATIVE_AQUARIUM_LAYOUT.atmosphere.path) {
+      void (async () => {
+        const config = parseWeatherSettings(loadDaemonSettings());
+        const snapshot = config && config.provider !== 'open-meteo' ? await glanceWeather.get(config) : undefined;
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify(aquariumConditions(config, snapshot)));
+      })().catch(() => {
+        if (!res.headersSent) res.writeHead(503);
+        res.end();
+      });
       return;
     }
 
@@ -3633,7 +3675,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
         'Cache-Control': 'no-store',
         'Access-Control-Allow-Origin': '*',
       });
-      res.end(JSON.stringify(buildDisplayStateEvent(core.displayMonitor.isDisplayOn())));
+      res.end(JSON.stringify(deviceDisplayState()));
       return;
     }
     if (req.method === 'GET' && pathname === '/diag') {
@@ -4634,7 +4676,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
                 const requestId = gate.requestId;
                 const askToolUseId = typeof json.tool_use_id === 'string' ? json.tool_use_id : undefined;
                 debug('daemon', `AskUserQuestion gate held: req=${requestId} sid=${claudeSid.slice(0, 8)}`);
-                pendingAskGateBySession.set(claudeSid, { requestId, toolUseId: askToolUseId });
+                pendingAskGateBySession.set(claudeSid, { promptInstanceId: randomUUID(), requestId, toolUseId: askToolUseId });
                 core.broadcastSessionsList().catch(() => {}); // liveAnswerable → true
                 registerPending(requestId, res, {
                   sessionId: claudeSid,
@@ -5047,7 +5089,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
   });
   deviceSecurity = new DeviceSecurityManager(getDataDir(), async () => ({
     sessions: await core.buildSessionsSnapshot(), usage: core.buildUsage(),
-    display: buildDisplayStateEvent(core.displayMonitor.isDisplayOn()),
+    display: deviceDisplayState(),
   }), posture.loopbackOnly ? '127.0.0.1' : '0.0.0.0');
   for (const socketPath of nodeOwnerSocketPaths(port)) {
     const ownerHealth = createServer((req, res) => {
@@ -5544,7 +5586,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
       const events: BridgeEvent[] = [];
       if (lastStateEvent) events.push(lastStateEvent);
       events.push(core.buildUsage());
-      events.push(buildDisplayStateEvent(core.displayMonitor.isDisplayOn()) as BridgeEvent);
+      events.push(deviceDisplayState() as BridgeEvent);
       // Seed the last few timeline entries so a freshly (re)connected board's
       // ticker shows the real latest event instead of whatever its ring last
       // held. Kept to 6 entries — the whole line must stay well under the
@@ -5562,7 +5604,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     // Heartbeat re-sync: display_state is otherwise edge-triggered, and a board
     // that misses the wake edge stays dark until power-cycled.
     serialModule.setDisplayStateProvider(
-      () => buildDisplayStateEvent(core.displayMonitor.isDisplayOn()) as BridgeEvent,
+      () => deviceDisplayState() as BridgeEvent,
     );
     // Heartbeat re-sync: sessions_list is edge-triggered too, so a board that
     // reconnects across a daemon handoff during a quiet window would otherwise
@@ -5596,9 +5638,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
   // panel showing the sleep card forever. Re-broadcast at a slow cadence so
   // any board that missed the edge self-heals within 15s.
   {
+    updateSky();
     const displayResync = setInterval(() => {
+      updateSky();
       if (core.wsServer.getClientCount() > 0) {
-        core.wsServer.broadcast(buildDisplayStateEvent(core.displayMonitor.isDisplayOn()) as BridgeEvent);
+        core.wsServer.broadcast(deviceDisplayState() as BridgeEvent);
       }
     }, 15_000);
     displayResync.unref?.();
@@ -6230,9 +6274,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
       .map((s) => {
         // Steering feedback for observed Claude sessions: devices render
         // "stopping at next tool" / queued-directive badges from these.
-        if (s.id.startsWith('observed:opencode:')) return { ...s,
-          controllerInput: s.controllerInput !== false && isOpenCodeSteerable(s.id.slice('observed:opencode:'.length)),
-          liveAnswerable: s.liveAnswerable === true && isOpenCodeSteerable(s.id.slice('observed:opencode:'.length)) };
+        if (s.id.startsWith('observed:opencode:')) {
+          const sid = s.id.slice('observed:opencode:'.length);
+          const controllerInput = s.controllerInput !== false && isOpenCodeSteerable(sid);
+          const wait = hookOpenCodeSessions.currentPrompt(sid);
+          const liveAnswerable = controllerInput && s.liveAnswerable === true && !!wait && wait.question === s.question;
+          return { ...s, controllerInput, liveAnswerable, promptInstanceId: liveAnswerable ? wait?.instance : undefined };
+        }
         if (!s.id.startsWith('observed:claude:')) return { ...s, liveAnswerable: false };
         // Will a device press on this session's options reach the agent? Two
         // rungs qualify: this daemon can type into the session's live prompt
@@ -6248,6 +6296,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
           voiceInputRoute: voiceSettings?.claudeDelivery !== 'terminal' && claudeInbox.hasTarget(uuid, s.pid)
             ? 'peer-first' as const : 'terminal' as const,
           liveAnswerable,
+          promptInstanceId: pendingAskGateBySession.get(uuid)?.promptInstanceId,
           ...(snap.stopRequested ? { stopRequested: true } : {}),
           ...(snap.queuedDirectives > 0 ? { queuedDirectives: snap.queuedDirectives } : {}),
         };
@@ -6324,6 +6373,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
       // "awaiting_permission" while carrying no options is exactly the
       // dead end this fixes.
       approval: gatewayAdapter?.getPendingApproval() ?? null,
+      promptInstanceId: gatewayAdapter?.getApprovalInstance(),
     });
     const localRows = roster.filter((r) => !relayedIds.has(r.id));
     localRosterIds = new Set(localRows.map((r) => r.id));
@@ -6942,7 +6992,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
   //   interrupt/escape → soft STOP (deny at the next tool call)
   //   send_prompt      → queued, delivered when the current turn ends
   //   respond/select_option → resolve an open device-approval gate
-  function handleObservedClaudeCommand(uuid: string, command: Record<string, unknown>): void {
+  function handleObservedClaudeCommand(uuid: string, command: Record<string, unknown>): 'recorded' | 'expired' | void {
     const type = typeof command?.type === 'string' ? command.type : '';
     if (type === 'interrupt' || type === 'escape') {
       requestStop(uuid);
@@ -6992,15 +7042,16 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
         const { label } = verdict;
         const step = advanceAskUserQuestionOverlay(uuid, label);
         if (step === 'complete') {
-          resolvePendingWithReason(
+          const resolved = resolvePendingWithReason(
             askGate.requestId, 'deny', buildAskAnswerReason(getAskUserQuestionAnswers(uuid)),
           );
           debug('daemon', `ask-gate answered (${uuid.slice(0, 8)}): "${label.slice(0, 40)}"`);
-        } else {
-          // Next question group — devices swap to it on this broadcast.
-          core.broadcastSessionsList().catch(() => {});
+          return resolved === uuid ? 'recorded' : 'expired';
         }
-        return;
+        if (step !== 'advanced') return;
+        askGate.promptInstanceId = randomUUID();
+        core.broadcastSessionsList().catch(() => {});
+        return 'recorded';
       }
 
       if (ov?.requestId) {
@@ -7103,6 +7154,37 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     }
     if (ownerStopping) return;
     debug('daemon', `cmd: ${cmd.type}`);
+    if (cmd.type === 'prompt_decision') {
+      if (!sender || surfaceNegotiations.has(sender)) return;
+      const history = decisionHistory.get(sender) ?? new PromptDecisions();
+      decisionHistory.set(sender, history);
+      const { sessionId, promptInstanceId, decisionId, question, index } = cmd;
+      const status = history.decide(cmd, target => {
+        if (target === OPENCLAW_SESSION_ID) {
+          return gatewayAdapter?.submitApproval(promptInstanceId, question, index) ?? 'expired';
+        }
+        if (target.startsWith('observed:opencode:')) {
+          const sid = target.slice('observed:opencode:'.length);
+          const wait = hookOpenCodeSessions.currentPrompt(sid);
+          if (!wait || wait.instance !== promptInstanceId || wait.question !== question || !isOpenCodeSteerable(sid)) return 'expired';
+          return hookOpenCodeSessions.answerOption(sid, index, question,
+            (questionId, answers) => enqueueOpenCodeCommand(sid, { type: 'question_reply', questionId, answers }),
+            (permissionId, response) => enqueueOpenCodeCommand(sid, { type: 'permission_respond', permissionId, response }))
+            ? 'submitted' : 'rejected';
+        }
+        if (!target.startsWith('observed:claude:')) return 'rejected';
+        const uuid = target.slice('observed:claude:'.length);
+        const gate = pendingAskGateBySession.get(uuid);
+        if (!gate || gate.promptInstanceId !== promptInstanceId || !isPendingRequest(gate.requestId)) return 'expired';
+        const overlay = getAwaitingOverlay(uuid);
+        if (overlay?.kind !== 'option' || overlay.question !== question) return 'expired';
+        return handleObservedClaudeCommand(uuid, { type: 'select_option', question, index }) || 'rejected';
+      });
+      if ([sessionId, promptInstanceId, decisionId].every(id => typeof id === 'string')) {
+        core.wsServer.sendTo(sender, { type: 'prompt_decision_result', sessionId, promptInstanceId, decisionId, status });
+      }
+      return;
+    }
     // Host push-to-talk is the daemon's own capability (host mic + speakers),
     // so claim it ahead of the gateway-first-dibs routing below — it must not
     // depend on what any adapter chooses to do with the legacy `voice` shape.

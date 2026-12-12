@@ -46,6 +46,7 @@ export interface InjectOpenClawOptions {
    * Gateway session has no terminal to answer in, so that fallback left the user
    * with no route at all.
    */
+  promptInstanceId?: string;
   approval?: OpenClawApprovalPrompt | OpenClawPluginApprovalPrompt | null;
 }
 
@@ -104,6 +105,7 @@ export function injectOpenClawSession(
     // makes surfaces render a binary Allow/Deny gate over a list that may carry
     // three real choices.
     injected.liveAnswerable = true;
+    if (opts.promptInstanceId) injected.promptInstanceId = opts.promptInstanceId;
   }
   return [...sessions, injected];
 }

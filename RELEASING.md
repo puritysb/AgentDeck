@@ -21,6 +21,50 @@ component matches. Minor and patch values are ignored in both directions for
 compatibility: for example, `1.0.9` and `1.3.0` are compatible regardless of which
 side is newer.
 
+## 2.4.0 candidate decision (2026-12-12)
+
+Session Island and Living Aquarium form one minor milestone. The Mac can
+follow individual requests across sessions. Displays can show time and
+weather without displacing approvals. Older peers can omit the optional sky
+and request details. The compatibility anchor stays at 2.0.0.
+
+The [December 11 App Store Connect readback](https://github.com/puritysb/AgentDeck/actions/runs/48806287360)
+listed 2.3.0 as ready for sale on both Apple platforms.
+
+| Target | Last verified public version | Pending or reserved | Proposed version and scope |
+| --- | --- | --- | --- |
+| Mac | 2.3.0 | [2.3.1 build run](https://github.com/puritysb/AgentDeck/actions/runs/48799670324), archive 13801, upload skipped | 2.4.0, new CI build for Session Island and both aquariums |
+| iPhone and iPad | 2.3.0 | Check for newer builds | 2.4.0, new CI build for both aquariums and approval details, with embedded Watch app |
+| Android on GitHub and Play | 2.3.0 (33) on GitHub | Check all Play tracks | 2.4.0 (34 if available) for both aquariums and approval details |
+| npm | 2.3.3 | Recheck registry before publishing | 2.4.0 for request handling, terminal reef and display updates |
+| Stream Deck | 2.3.0.0 | 2.3.1.0 desktop patch | 2.4.0.0 for individual decisions |
+| ESP32 | 2.1.1 | Check tags and artifacts | 2.4.0 for ambient cues on supported boards |
+
+Keep Ulanzi on the separate 2.3.1 patch and Vobot unchanged. Recheck each
+store's consumed versions and builds before upload. The historical 36a542a
+receipt covers the desktop patch only. Run `pnpm verify:full --record` on
+the combined source and verify the signed Apple archives before submission.
+
+### Open issues outside the candidate's claims
+
+- [#862](https://github.com/puritysb/AgentDeck/issues/862) needs a recovery
+  path when the original Mac installation is gone. Keep publishing blocked
+  during pending deletion. Test reinstall, account changes and late writes
+  across two Macs before claiming recovery.
+- [#875](https://github.com/puritysb/AgentDeck/issues/875) still needs the
+  expected commit, run attempt, job and step attached to the task and its
+  receipt in the Mac timeline. A successful turn or a read-only CI lookup
+  cannot close the task.
+
+### Checks before distribution
+
+| Target | Check on the combined candidate |
+| --- | --- |
+| macOS | Verify the island on screens with and without a notch. Open the Dashboard from a waiting session, answer once, then check that the island and both aquarium views agree. Repeat with Swift and Node as the daemon. |
+| iOS and Android | Check the default on a fresh install and the saved view after an upgrade. Verify that expired weather clears without hiding an approval. |
+| npm and connected displays | Check the terminal reef, Pixoo loop and smaller matrices. Compare a current daemon with an older peer that omits `aquariumSky`. |
+| ESP32 and e-ink | Check USB and Wi-Fi clock sync, reconnect after a missed update, and confirm paper refresh and LED dimming on hardware. |
+
 ## Close out a release branch
 
 When a release ships from a branch, verify that the next build from `master` will include the shipped fixes. Record the channel, version, build or artifact identifier, and the full source commit from the build that produced it. Link the build run or provenance record. If a submission was replaced, use the build that actually shipped. Platforms sharing a version can ship from different commits.

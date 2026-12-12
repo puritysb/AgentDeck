@@ -15,9 +15,10 @@ validators: [bash apple/scripts/verify-appstore-archive.sh]
 
 # AgentDeck Dashboard — App Review Notes
 
-**Selected submission — macOS and iOS 2.0.0, November 2:** the owner authorized
-build, upload and submission with updated media and localized copy. The marked
-Notes fields below are selected for 2.0.0. Submission/build readback is recorded
+**Prepared candidate — macOS and iOS 2.4.0, December 12.** The marked fields below are drafts for review.
+
+**Historical submission — macOS and iOS 2.0.0, November 2:** the owner authorized
+build, upload and submission with updated media and localized copy. Submission/build readback is recorded
 separately in RELEASING.md; preparation alone does not assert review or public availability.
 
 **Historical prepared candidate — macOS 1.9.5, October 30:** the marked macOS Notes field
@@ -374,6 +375,8 @@ Claude Code hooks run `python3` / `curl` at the user's shell prompt, in their ow
 ### Bundled helpers
 
 The island appears by default on a MacBook with a notch and optionally on any display.
+To try the island without an agent, choose Try Session Island in Settings → Dashboard. Click the sample island and choose an answer. The exercise sends no commands. On a live island, right-click and choose Browse Sessions with Keyboard. Use the arrow keys to select a row and Esc to leave. Global shortcuts are optional and off by default.
+Right-click the island and choose Presentation Mode to hide it. Use the eye icon in the menu bar to resume. Other windows and notifications remain visible. In Settings, hide project and question details until expansion to keep previews brief.
 On click, AppKit can reveal a known iTerm2 pane, Codex thread or Claude chat in
 a running app, or activate the local agent's host. The active local connection
 supplies identifiers only. Unknown destinations open in AgentDeck's Dashboard.
@@ -664,8 +667,8 @@ long-form sections above are for the Resolution Center reply, where length is no
 ```text
 NO ACCOUNT REQUIRED. A paired Mac is optional for reviewing the offline Device Previews.
 
-NEW IN 2.3.0
-The aquarium adjusts the 3D camera and OpenClaw size and separates residents near the sand in 2D. Check the Dashboard in portrait and landscape on iPhone or iPad. Remote monitoring and the included Watch app remain read-only.
+NEW IN 2.4.0
+Choose Pixel Aquarium or Living Aquarium during setup. With a paired Mac, Dashboard shows the command and reason for OpenClaw approvals. The Remote tab and Watch remain read-only.
 
 REMOTE MONITORING
 Remote tab: a read-only summary the user's own Mac shares to the user's private CloudKit database (same Apple Account; no AgentDeck server). It needs no Local Network access. Optional alerts are content-free and only requested from the Remote tab. Included Apple Watch app: read-only glance, sessions, allowance and complications from the same summary; no listener, no push registration, cannot answer. Without a sharing Mac both show how to turn sharing on. Entitlements: iCloud (CloudKit, one container) and push for those alerts.
@@ -695,8 +698,8 @@ Contact: admin@foundby.kr
 ```text
 NO ACCOUNT REQUIRED. Review on a clean Mac with only AgentDeck installed.
 
-NEW IN 2.3.1 — MACOS ONLY
-The built-in daemon verifies that local control requests come from the same macOS account. Optional Codex hooks and compatible deck plugins can still deliver local session updates. AgentDeck uses native APIs and starts no external process. The steps below work on a clean Mac with no integrations configured.
+NEW IN 2.4.0 — MACOS ONLY
+Settings > Dashboard > Try Session Island shows two sample sessions. Click the island and answer the sample question. No live agent receives it. Close the preview to keep current settings. Setup also offers Pixel Aquarium and Living Aquarium.
 
 REMOTE MONITORING (INTRODUCED IN 2.2.0)
 Settings > Remote monitoring: optional sharing of encrypted work counts and attention updates to the user's private CloudKit database for the iPhone, iPad and Watch apps (same Apple Account; no AgentDeck server). Session/allowance details are a separate switch. No prompts, project names, paths or credentials are uploaded. Stop sharing and Delete remote data are durable offline. Off by default.

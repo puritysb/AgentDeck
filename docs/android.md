@@ -67,12 +67,26 @@ the app's **Manual URL** or **USB Connect** fallback described in
 
 ## Choose a view for your screen
 
-On LCD devices, **Settings → Display → Dashboard type** offers **Default** and
-**3D aquarium · Preview**. Existing preferences are preserved. The native aquarium
+On LCD devices, **Settings → Display → Dashboard type** offers **Pixel Aquarium**,
+**Paper** and **Living Aquarium**. Fresh installs start in Living Aquarium on
+screens with at least 1080 pixels on the short edge, OpenGL ES 3.1 or later,
+and at least 5 GiB of total RAM. Low-RAM devices and
+other LCDs start in Pixel Aquarium. Existing preferences are preserved. The native aquarium
 keeps the roster, provider information, and timeline over a dimensional habitat.
 Tap empty water to hide the panels and move closer; tap again to return. Up to
 eight foreground residents keep busy scenes readable while the roster retains
 all sessions. Fish are decorative and respond to nearby creatures.
+
+Both aquariums follow the device’s local clock. Seasonal colors follow the
+calendar month, with seasons reversed for a configured location south of the
+equator. The color dashboards use the paired daemon’s MET Norway data. Disabling
+system animations keeps precipitation still. Paper and e-ink retain their
+existing refresh behavior. Without fresh weather, the light still changes
+through the day and the surface shows no precipitation.
+
+The e-ink header keeps the capture time first and adds the connected host’s
+season, light and available MET Norway weather. Frame mode shares this
+caption. The reader does not start a precipitation animation or weather poll.
 
 E-ink readers start with one **work-and-usage dashboard**. Portrait places the
 full work list above usage; landscape places them side by side. Each region

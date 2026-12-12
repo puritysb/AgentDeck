@@ -88,7 +88,7 @@ fun OnboardingScreen(displayPrefs: DisplayPreferences, connection: BridgeConnect
                                             MaterialTheme.colorScheme.outline),
                                     ) {
                                         Column(Modifier.fillMaxWidth()) {
-                                            Text((if (appearance == type) "✓ " else "") + if (type == DashboardType.Default) "2D aquarium" else type.title)
+                                            Text((if (appearance == type) "✓ " else "") + type.title)
                                             Text(type.description, style = MaterialTheme.typography.bodySmall)
                                         }
                                     }
@@ -167,7 +167,7 @@ private fun AppearancePreview(appearance: DashboardType, isEink: Boolean) {
         }
     }
     Text(if (unavailable && appearance == DashboardType.Aquarium3D)
-        "3D is unavailable on this device. Showing the 2D preview."
+        "3D is unavailable on this device. Showing Pixel Aquarium."
     else "Appearance preview · No live sessions", style = MaterialTheme.typography.bodySmall)
 }
 

@@ -41,6 +41,8 @@ import Foundation
 /// every session type qualifies. Results flow back as review_status / review_result events
 /// plus SessionInfo badge fields.
 ///
+/// Scoped to the issuing daemon. Never route by focus or relay.
+///
 /// Ask the daemon which settings this session can switch (→ `session_settings`).
 ///
 /// Switch a session setting to one of the agent-offered option ids. `null` clears the
@@ -92,6 +94,8 @@ struct ADPluginCommand: Codable, Equatable {
     var taskKind: String?
     var decision: ADDecision?
     var requestId: String?
+    var decisionId: String?
+    var promptInstanceId: String?
     var key: ADKey?
     /// Echo the queried conversation. A changed active target refuses the write.
     var targetSessionKey: String?
@@ -132,6 +136,8 @@ struct ADPluginCommand: Codable, Equatable {
         case taskKind = "taskKind"
         case decision = "decision"
         case requestId = "requestId"
+        case decisionId = "decisionId"
+        case promptInstanceId = "promptInstanceId"
         case key = "key"
         case targetSessionKey = "targetSessionKey"
         case offset = "offset"
@@ -191,6 +197,8 @@ extension ADPluginCommand {
         taskKind: String?? = nil,
         decision: ADDecision?? = nil,
         requestId: String?? = nil,
+        decisionId: String?? = nil,
+        promptInstanceId: String?? = nil,
         key: ADKey?? = nil,
         targetSessionKey: String?? = nil,
         offset: Double?? = nil,
@@ -230,6 +238,8 @@ extension ADPluginCommand {
             taskKind: taskKind ?? self.taskKind,
             decision: decision ?? self.decision,
             requestId: requestId ?? self.requestId,
+            decisionId: decisionId ?? self.decisionId,
+            promptInstanceId: promptInstanceId ?? self.promptInstanceId,
             key: key ?? self.key,
             targetSessionKey: targetSessionKey ?? self.targetSessionKey,
             offset: offset ?? self.offset,
@@ -545,6 +555,7 @@ enum ADType: String, Codable, Equatable {
     case interrupt = "interrupt"
     case navigateOption = "navigate_option"
     case permissionDecision = "permission_decision"
+    case promptDecision = "prompt_decision"
     case querySessionSettings = "query_session_settings"
     case querySessionTimeline = "query_session_timeline"
     case queryUsage = "query_usage"

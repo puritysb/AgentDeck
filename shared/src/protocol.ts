@@ -490,6 +490,9 @@ export interface DisplayStateEvent {
    *  knows UTC. E-ink panels print it as their "as of HH:MM" freshness band.
    *  Absent ⇒ no information; a client keeps its last estimate. */
   hostHm?: string;
+  /** Three ASCII indices into the shared phase, season and portable weather tables.
+   * Optional on older hosts. Never carries a location or Apple Weather. */
+  aquariumSky?: string;
 }
 
 // ===== Multi-session Discovery =====
@@ -649,6 +652,8 @@ export interface SessionInfo {
    *  makes devices render a binary Allow/Deny, which would collapse a 4-option
    *  question into a permission decision. Answers ride `select_option`. */
   liveAnswerable?: boolean;
+  /** Opaque, per actionable question or approval. Presence opts this row into prompt_decision. */
+  promptInstanceId?: string;
   /** Producer-verified compact-display delivery; false also covers truncated context. */
   controllerAnswerable?: boolean;
   /** User input/interrupt delivery exists for this compact session row. */
@@ -1714,6 +1719,7 @@ export type BridgeEvent =
   | ApmeRecommendationEvent
   | ReviewStatusEvent
   | ReviewResultEvent
+  | PromptDecisionResultEvent
   | SessionSettingsEvent
   | SurfaceWelcomeEvent
   | Esp32OtaBeginEvent
@@ -1727,6 +1733,25 @@ export type BridgeEvent =
 export interface ResponseCommand {
   type: 'respond';
   value: string; // 'y' | 'n' | 'a' or option text
+}
+
+/** Scoped to the issuing daemon. Never route by focus or relay. */
+export interface PromptDecisionCommand {
+  type: 'prompt_decision';
+  sessionId: string;
+  promptInstanceId: string;
+  decisionId: string;
+  question: string;
+  index: number;
+}
+
+export interface PromptDecisionResultEvent {
+  type: 'prompt_decision_result';
+  sessionId: string;
+  promptInstanceId: string;
+  decisionId: string;
+  /** Recorded locally or submitted for asynchronous delivery. Neither confirms agent success. */
+  status: 'recorded' | 'submitted' | 'expired' | 'rejected';
 }
 
 export interface SelectOptionCommand {
@@ -1967,6 +1992,7 @@ export type PluginCommand =
   | ApmeRecommendCommand
   | PermissionDecisionCommand
   | ReviewRunCommand
+  | PromptDecisionCommand
   | QuerySessionSettingsCommand
   | SetSessionSettingCommand
   | Esp32OtaAckCommand
@@ -2016,3 +2042,6 @@ export const WS_ACTIVITY_TIMEOUT_MS = 30_000;
  *  daemon pings every WS_PING_INTERVAL_MS, so this only trips when the daemon
  *  genuinely stops responding. Mirrors the 20s stale window in the TUI/Apple. */
 export const WS_STALE_TIMEOUT_MS = 20_000;
+
+/** Per authenticated WebSocket. Closing it discards all decision receipts. */
+export const PROMPT_DECISION_HISTORY_LIMIT = 64;

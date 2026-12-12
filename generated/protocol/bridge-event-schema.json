@@ -431,6 +431,9 @@
           "$ref": "#/definitions/ReviewResultEvent"
         },
         {
+          "$ref": "#/definitions/PromptDecisionResultEvent"
+        },
+        {
           "$ref": "#/definitions/SessionSettingsEvent"
         },
         {
@@ -852,6 +855,10 @@
     "DisplayStateEvent": {
       "additionalProperties": false,
       "properties": {
+        "aquariumSky": {
+          "description": "Three ASCII indices into the shared phase, season and portable weather tables. Optional on older hosts. Never carries a location or Apple Weather.",
+          "type": "string"
+        },
         "dim": {
           "$ref": "#/definitions/DisplayDimInstruction",
           "description": "How to dim on sleep. Absent ⇒ legacy full-off."
@@ -1297,6 +1304,42 @@
       ],
       "type": "string"
     },
+    "PromptDecisionResultEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "decisionId": {
+          "type": "string"
+        },
+        "promptInstanceId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "status": {
+          "description": "Recorded locally or submitted for asynchronous delivery. Neither confirms agent success.",
+          "enum": [
+            "recorded",
+            "submitted",
+            "expired",
+            "rejected"
+          ],
+          "type": "string"
+        },
+        "type": {
+          "const": "prompt_decision_result",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "sessionId",
+        "promptInstanceId",
+        "decisionId",
+        "status"
+      ],
+      "type": "object"
+    },
     "PromptOption": {
       "additionalProperties": false,
       "properties": {
@@ -1580,6 +1623,10 @@
           "type": "number"
         },
         "projectName": {
+          "type": "string"
+        },
+        "promptInstanceId": {
+          "description": "Opaque, per actionable question or approval. Presence opts this row into prompt_decision.",
           "type": "string"
         },
         "promptType": {

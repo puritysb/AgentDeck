@@ -844,13 +844,13 @@ export function renderDashboardRows(
 
   if (view.reef && g.aquarium && g.widths.length === 1) {
     const counts = rosterCounts(cards);
-    const reefTitle = title('REEF', `${counts.total} session${counts.total === 1 ? '' : 's'} · z to return`);
+    const reefTitle = title('REEF', `${state.hasReefWeather ? 'MET Norway · ' : ''}${counts.total} session${counts.total === 1 ? '' : 's'} · z to return`);
     out.push(...compose([{ width: g.widths[0]!, sections: [{ title: reefTitle, lines: terrariumLines, want: g.bodyH, min: 1, fixed: true }] }], g.bodyH));
   } else if (g.layout === 'wide') {
     const [lw, cw, rw] = g.widths as [number, number, number];
     const left = [sessionsSection(state, cards, view, lw, g.bodyH, frame)];
     const center: Section[] = [];
-    if (g.aquarium) center.push({ title: title('AQUARIUM'), lines: terrariumLines, want: g.aquarium.height, min: 3, fixed: true });
+    if (g.aquarium) center.push({ title: title('AQUARIUM', state.hasReefWeather ? 'MET Norway' : ''), lines: terrariumLines, want: g.aquarium.height, min: 3, fixed: true });
     if (view.detail) {
       const d = renderDetail(card, cw, frame);
       center.push({ title: title('DETAIL', card?.displayName ?? ''), lines: d, want: d.length, min: Math.min(d.length, 4), fixed: true });
@@ -877,7 +877,7 @@ export function renderDashboardRows(
     const heights = allocate(left, g.bodyH);
     left[left.length - 1]!.lines = renderActivity(state, card, view, lw, heights[heights.length - 1]!, scrollOffset);
     const right: Section[] = [];
-    if (g.aquarium) right.push({ title: title('AQUARIUM'), lines: terrariumLines, want: g.aquarium.height, min: 3, fixed: true });
+    if (g.aquarium) right.push({ title: title('AQUARIUM', state.hasReefWeather ? 'MET Norway' : ''), lines: terrariumLines, want: g.aquarium.height, min: 3, fixed: true });
     right.push(...rightSections(state, rw, g.bodyH - (g.aquarium ? g.aquarium.height + 1 : 0)));
     out.push(...compose([{ width: lw, sections: left }, { width: rw, sections: right }], g.bodyH));
   } else {

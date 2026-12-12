@@ -104,6 +104,16 @@ final class OnboardingFlowTests: XCTestCase {
 
 @MainActor
 final class OnboardingPreferenceTests: XCTestCase {
+    func testDashboardChoicePrecedesAutomaticSelection() {
+        typealias Style = AppPreferences.DashboardType
+        XCTAssertEqual(Style.initial(stored: nil, returning: false) { true }, .aquarium3D)
+        XCTAssertEqual(Style.initial(stored: nil, returning: false) { false }, .standard)
+        XCTAssertEqual(Style.initial(stored: nil, returning: true) { true }, .standard)
+        XCTAssertEqual(Style.initial(stored: "standard", returning: false) { true }, .standard)
+        XCTAssertEqual(Style.initial(stored: "aquarium3d", returning: true) { false }, .aquarium3D)
+        XCTAssertEqual(Style.initial(stored: "unknown", returning: false) { true }, .standard)
+    }
+
     func testAppearanceAndExplicitSkipSurviveReopeningWithoutChangingConsent() {
         let suite = "OnboardingTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

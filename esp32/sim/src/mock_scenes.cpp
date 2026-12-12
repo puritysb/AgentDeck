@@ -9,6 +9,7 @@
 #include "state/agent_state.h"
 #include "util/memory.h"
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace {
@@ -90,6 +91,8 @@ void base(CreatureState cs) {
   // Host-local wall clock as display_state.hostHm delivers it, so the e-ink
   // freshness band ("as of" / "since") renders in previews.
   g_state.hostClock.observe("14:32", (uint32_t)millis());
+  // Optional deterministic display_state input. Preserve legacy scenes by default.
+  g_state.aquariumSky.observe(std::getenv("AGENTDECK_SIM_SKY"), (uint32_t)millis());
   g_state.userBrightness = 255;
   // Usage — drives the 5H/7D rate gauges (matrix usage page, HUD, e-ink).
   g_state.fiveHourPercent = 42.0f;
