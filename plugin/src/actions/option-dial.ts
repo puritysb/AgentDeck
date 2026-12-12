@@ -22,7 +22,6 @@ import { encoderRegistry, isDaemonConnected } from '../encoder-registry.js';
 import { svgToDataUrl } from '../renderers/button-renderer.js';
 import {
   type UsageModeData,
-  type UsageProviderId,
   updateUsageModeData,
   getUsageModeData,
   fireUsageRefresh,

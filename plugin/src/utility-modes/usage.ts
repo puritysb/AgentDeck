@@ -4,7 +4,7 @@ import { selectedLunaReserve, selectedCodexCredits } from '@agentdeck/shared';
  * Usage data types and shared formatting helpers.
  * Used by the dedicated Usage Dial (E3) renderer.
  */
-import type { CodexLunaReserve, CodexRateLimits, ScopedUsageLimit, ZaiRateLimits } from '@agentdeck/shared';
+import type { CodexRateLimits, ScopedUsageLimit, ZaiRateLimits } from '@agentdeck/shared';
 // Codex freshness footnote (SSOT `shared/format-utils`): "stale" for an ended
 // window, "3h ago" for a still-live window whose snapshot has gone cold.
 import { codexUsageFootnote, isCodexFreePlan } from '@agentdeck/shared';

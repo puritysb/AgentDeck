@@ -60,10 +60,6 @@ import {
 
 // ===== Test data factories =====
 
-function makeOption(overrides: Partial<PromptOption> = {}): PromptOption {
-  return { index: 0, label: 'Allow', ...overrides };
-}
-
 function makeSession(overrides: Partial<SessionInfo> = {}): SessionInfo {
   return {
     id: 'session-1',
@@ -75,25 +71,6 @@ function makeSession(overrides: Partial<SessionInfo> = {}): SessionInfo {
     modelName: 'opus-4',
     effortLevel: 'high',
     ...overrides,
-  };
-}
-
-function makeGroupedEntry(overrides: Partial<{
-  ts: number; type: string; raw: string; detail?: string; status?: string;
-  count: number; firstTs: number; lastTs: number;
-}> = {}) {
-  const ts = overrides.ts ?? 1700000000000;
-  return {
-    entry: {
-      ts,
-      type: (overrides.type ?? 'tool_request') as any,
-      raw: overrides.raw ?? 'Read file.ts',
-      detail: overrides.detail,
-      status: overrides.status as any,
-    },
-    count: overrides.count ?? 1,
-    firstTs: overrides.firstTs ?? ts,
-    lastTs: overrides.lastTs ?? ts,
   };
 }
 

@@ -27,6 +27,15 @@ function state(overrides: Partial<StateUpdateEvent>): StateUpdateEvent {
 }
 
 describe('FocusedDetailState', () => {
+  it('keeps turn suggestions out of the keypad snapshot', () => {
+    const store = new FocusedDetailState();
+    const snapshot = store.applyState(state({
+      sessionId: claude.id, state: State.IDLE, suggestedPrompt: 'run the test suite',
+    }), claude);
+    expect(snapshot?.state).toBe(State.IDLE);
+    expect(snapshot).not.toHaveProperty('suggestedPrompt');
+  });
+
   it('does not carry an OpenClaw GLM model into a focused Claude session', () => {
     const store = new FocusedDetailState();
     store.prime(claude);
@@ -164,10 +173,12 @@ it('locks only the displayed held group and ignores late receipts', async () => 
     next)?.promptInstanceId).toBe('two');
   expect(manager.beginDecision(row, 'a')).toBe(true);
   expect(manager.beginDecision(row, 'b')).toBe(false);
-  manager.reconcileDecisions([next]);
+  manager.updateSessions([next]);
   expect(manager.beginDecision(next, 'c')).toBe(true);
   const receipt = { type: 'prompt_decision_result', sessionId: row.id, promptInstanceId: 'one',
     decisionId: 'a', status: 'recorded' } as const;
   expect(manager.receiveDecision(receipt)).toBe(false);
   expect(manager.receiveDecision({ ...receipt, promptInstanceId: 'two', decisionId: 'c' })).toBe(true);
+  manager.updateSessions([]);
+  expect(manager.beginDecision(next, 'd')).toBe(true);
 });
