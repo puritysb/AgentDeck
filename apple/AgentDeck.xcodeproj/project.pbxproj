@@ -2107,7 +2107,7 @@
 				2A19A20A106E79B114EDF545 /* AgentDeckTests */,
 				887F062C04839853BB8EBEA6 /* AgentDeckWatch */,
 				89EB85A81F12C76E801622AD /* AgentDeckWatchWidgets */,
-				CE4565EB6D43640FCD486D65 /* island-session-open */,
+				CE4565EB6D43640FCD486D65 /* AgentDeck */,
 				64AA1BD02816AC44948E2CFF /* Products */,
 			);
 			sourceTree = "<group>";
@@ -2535,13 +2535,13 @@
 			path = Monitor;
 			sourceTree = "<group>";
 		};
-		CE4565EB6D43640FCD486D65 /* island-session-open */ = {
+		CE4565EB6D43640FCD486D65 /* AgentDeck */ = {
 			isa = PBXGroup;
 			children = (
 				D048182DBC111FC752278549 /* bridge */,
 				E8D15E8457C9608B23A2B838 /* design */,
 			);
-			name = "island-session-open";
+			name = AgentDeck;
 			path = ..;
 			sourceTree = "<group>";
 		};

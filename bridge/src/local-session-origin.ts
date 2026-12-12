@@ -32,7 +32,10 @@ export function webSessionOrigin(id: string, ctx: WebOriginContext) {
   if (id === OPENCLAW_SESSION_ID) {
     const gateway = ctx.gatewayConnected ? ctx.gatewayUrl : undefined;
     if (!gateway || !openClawControlUiUrl(gateway, ctx.gatewaySessionKey)) return;
-    return { id, openClawGateway: gateway, ...(ctx.gatewaySessionKey ? { openClawSessionKey: ctx.gatewaySessionKey } : {}) };
+    // Only the authority is needed. Gateway paths and queries can carry credentials.
+    const endpoint = gateway.match(/^wss?:\/\/[^/?#]+/i)?.[0];
+    if (!endpoint) return;
+    return { id, openClawGateway: endpoint, ...(ctx.gatewaySessionKey ? { openClawSessionKey: ctx.gatewaySessionKey } : {}) };
   }
   const hermes = ctx.hermes(id);
   if (!hermes) return;

@@ -27,11 +27,13 @@ struct NotchSessionDestination {
     @discardableResult
     static func navigate(_ reference: AttentionSessionReference, stateHolder: AgentStateHolder,
                          daemonService: DaemonService, dismiss: () -> Void = {}) async -> Bool {
-        guard let snapshot = stateHolder.attentionSessionSnapshot,
-              snapshot.endpoint == reference.endpoint, snapshot.isFresh(),
-              snapshot.sessions.contains(where: { $0.id == reference.sessionID && $0.alive }),
-              let target = await resolve(reference, daemonService: daemonService),
-              !Task.isCancelled, await target.reveal() else { return false }
+        func isCurrent() -> Bool {
+            guard let snapshot = stateHolder.attentionSessionSnapshot,
+                  snapshot.endpoint == reference.endpoint, snapshot.isFresh() else { return false }
+            return snapshot.sessions.contains { $0.id == reference.sessionID && $0.alive }
+        }
+        guard isCurrent(), let target = await resolve(reference, daemonService: daemonService),
+              !Task.isCancelled, isCurrent(), await target.reveal() else { return false }
         dismiss()
         return true
     }
@@ -150,15 +152,21 @@ final class WebReachability {
         config.timeoutIntervalForResource = 2
         config.urlCache = nil
         config.httpCookieStorage = nil
-        return URLSession(configuration: config)
+        config.connectionProxyDictionary = [:]
+        return URLSession(configuration: config, delegate: IslandNoRedirect(), delegateQueue: nil)
     }()
+
+    static func accepts(_ response: URLResponse, for url: URL) -> Bool {
+        guard let http = response as? HTTPURLResponse, http.url == url else { return false }
+        return (200..<300).contains(http.statusCode)
+    }
 
     func answers(_ url: URL) async -> Bool {
         if let verdict = verdicts[url], Date().timeIntervalSince(verdict.at) < 15 { return verdict.ok }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
-        let status = (try? await session.data(for: request)).flatMap { ($0.1 as? HTTPURLResponse)?.statusCode }
-        let ok = status.map { (200..<400).contains($0) } ?? false
+        let result = try? await session.data(for: request)
+        let ok = result.map { Self.accepts($0.1, for: url) } ?? false
         verdicts[url] = (ok, Date())
         if verdicts.count > 32 { verdicts = verdicts.filter { Date().timeIntervalSince($0.value.at) < 15 } }
         return ok

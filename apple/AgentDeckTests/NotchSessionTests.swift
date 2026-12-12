@@ -6,6 +6,17 @@ import XCTest
 
 final class NotchSessionTests: XCTestCase {
     @MainActor
+    func testIslandProbeRequiresDirectSuccessAtTheRequestedURL() throws {
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:18789/chat"))
+        func response(_ target: URL, _ status: Int) throws -> HTTPURLResponse {
+            try XCTUnwrap(HTTPURLResponse(url: target, statusCode: status, httpVersion: nil, headerFields: nil))
+        }
+        XCTAssertTrue(WebReachability.accepts(try response(url, 200), for: url))
+        XCTAssertFalse(WebReachability.accepts(try response(url, 302), for: url))
+        XCTAssertFalse(WebReachability.accepts(try response(url.appendingPathComponent("other"), 200), for: url))
+    }
+
+    @MainActor
     func testIslandSettingsMigrateAndRememberDisplay() throws {
         let suite = "island-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

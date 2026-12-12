@@ -71,6 +71,12 @@ describe('webSessionOrigin', () => {
     expect(webSessionOrigin('openclaw-gateway', { ...base, gatewayUrl: 'http://127.0.0.1:18789' })).toBeUndefined();
   });
 
+  it('omits Gateway paths, query parameters and fragments from the origin response', () => {
+    expect(webSessionOrigin('openclaw-gateway', {
+      ...base, gatewayUrl: 'wss://localhost:18789/private?token=fixture#fragment',
+    })).toEqual({ id: 'openclaw-gateway', openClawGateway: 'wss://localhost:18789' });
+  });
+
   it('offers nothing for a disconnected Gateway', () => {
     expect(webSessionOrigin('openclaw-gateway', { ...base, gatewayConnected: false })).toBeUndefined();
   });
