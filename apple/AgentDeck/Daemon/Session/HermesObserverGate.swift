@@ -114,6 +114,15 @@ struct HermesObserverGate: Sendable {
     }
 
     /// The daemon evicted the row (silence TTL): forget it here too.
+    /// What Session Island may open: the CLI process in its terminal, or
+    /// nothing local for a messaging-platform conversation. Mirror of
+    /// `HermesSessions.origin` (Node).
+    func origin(rowId: String) -> (pid: Int32?, cli: Bool, observedAt: Date)? {
+        guard rowId.hasPrefix(Self.sessionPrefix),
+              let entry = live[String(rowId.dropFirst(Self.sessionPrefix.count))] else { return nil }
+        return (entry.pid, entry.cli == true, entry.lastAt)
+    }
+
     mutating func forget(sessionKey: String) {
         guard sessionKey.hasPrefix(Self.sessionPrefix) else { return }
         live[String(sessionKey.dropFirst(Self.sessionPrefix.count))] = nil

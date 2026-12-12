@@ -47,6 +47,10 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## 2026-12-12 — Apple 2.4.0
 
+- Session Island opens OpenClaw chats and the Hermes Sessions page in
+  your browser when their local web interfaces are available. For Hermes
+  CLI sessions, it brings the terminal forward. If the Mac cannot locate
+  a destination, right-click the row and choose **View in Dashboard**.
 - Try Session Island on Mac with two sample sessions, then choose a display.
   Inspect sessions from supported agents and answer individual requests when
   the agent supports replies. The island blocks repeat clicks while sending.
@@ -73,6 +77,8 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## 2026-12-12 — npm 2.4.0
 
+- The CLI daemon now supplies local OpenClaw and Hermes session details
+  so Session Island on Mac can open the corresponding app or web interface.
 - The terminal reef follows local time and seasons. The daemon supplies
   weather and time cues to supported displays.
 - Keep concurrent Claude, OpenCode and OpenClaw requests separate. An

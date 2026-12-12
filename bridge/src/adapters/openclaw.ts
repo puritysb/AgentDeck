@@ -204,6 +204,8 @@ export class OpenClawAdapter extends EventEmitter implements AgentAdapter {
   private steeringSessionKey: string | null = null;
 
   get deckConversationKey(): string | null { return this.steeringSessionKey; }
+  /** The Gateway WebSocket URL this adapter dials (Control UI links derive from it). */
+  get endpoint(): string { return this.gatewayUrl; }
   /** `hello-ok.snapshot.sessionDefaults.mainSessionKey` of this connection —
    *  the deck's target when a paged `sessions.list` shows no conversation. */
   private gatewayMainSessionKey: string | null = null;

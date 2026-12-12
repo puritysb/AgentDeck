@@ -47,8 +47,18 @@ export function hermesPidLiveness(pid: number): HermesPidLiveness {
   }
 }
 
+/** What Session Island may open for a Hermes conversation: the CLI process
+ *  running in a terminal, or nothing local (a messaging-platform session). */
+export interface HermesOrigin { pid?: number; cli: boolean; observedAt: number }
+
 export class HermesSessions {
   private readonly sessions = new Map<string, Entry>();
+
+  origin(rowId: string): HermesOrigin | undefined {
+    const entry = rowId.startsWith('observed:hermes:') ? this.sessions.get(rowId.slice('observed:hermes:'.length)) : undefined;
+    if (!entry) return;
+    return { ...(entry.pid ? { pid: entry.pid } : {}), cli: entry.cli === true, observedAt: entry.lastAt };
+  }
   private readonly ended = new Map<string, number>();
   private readonly attention = new Map<string, { inputs: Map<string, InputKind>; expiresAt: number }>();
   onChanged?: () => void;

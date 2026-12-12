@@ -358,9 +358,9 @@ final class NotchSessionPanel: NSObject, ObservableObject {
         case .open(let reference):
             guard let stateHolder, let daemonService else { return }
             markSeen(reference)
-            dismiss()
             Task { @MainActor in
-                await NotchSessionDestination.navigate(reference, stateHolder: stateHolder, daemonService: daemonService)
+                await NotchSessionDestination.navigate(reference, stateHolder: stateHolder, daemonService: daemonService,
+                                                       dismiss: dismiss)
             }
         }
     }

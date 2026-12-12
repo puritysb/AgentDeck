@@ -51,7 +51,7 @@ import { deliverOrientation, OrientationRequestError, parseEsp32Layout } from '.
 import { OpenClawAdapter } from './adapters/openclaw.js';
 import { BridgeLogStream } from './log-stream.js';
 import { distBuildId } from './daemon-build-identity.js';
-import { LocalSessionOrigins, trustedOriginRequest } from './local-session-origin.js';
+import { LocalSessionOrigins, trustedOriginRequest, webSessionOrigin } from './local-session-origin.js';
 import { PassiveSessionObserver, antigravityBackgroundTasks, codexRolloutSummaryForSession, collectProcessInfo, type ProcInfo } from './passive-observer.js';
 import { AntigravityBackgroundFeed } from './antigravity-background.js';
 import { claudeBackgroundRoleForHook, isClaudeSpareHook, isParkedClaudeSession, parkedClaudeSessionId } from './claude-spare-hooks.js';
@@ -2331,7 +2331,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
         res.writeHead(403); res.end(); return;
       }
       const id = parsedUrl.searchParams.get('id') ?? '';
-      void localOrigins.lookup(id).catch(() => undefined).then(origin => {
+      const web = webSessionOrigin(id, {
+        gatewayConnected: core.cachedGatewayConnected,
+        gatewayUrl: gatewayAdapter?.endpoint,
+        gatewaySessionKey: gatewayAdapter?.getPendingApproval()?.sessionKey ?? gatewayAdapter?.deckConversationKey,
+        hermes: (rowId) => hermesSessions.origin(rowId),
+      });
+      void (web ? Promise.resolve(web) : localOrigins.lookup(id)).catch(() => undefined).then(origin => {
         if (res.destroyed) return;
         res.writeHead(origin ? 200 : 404, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
         res.end(JSON.stringify(origin ?? {}));

@@ -717,15 +717,12 @@ struct ControlTowerPanel: View {
                         tool: currentToolFor(session),
                         onFocus: {
                             stateHolder.sendCommand(.focusSession(sessionId: session.id))
-                            guard session.agentType == "openclaw" else { return }
-                            guard let snapshot = stateHolder.attentionSessionSnapshot else {
-                                openDashboard()
-                                return
-                            }
+                            guard session.agentType == "openclaw",
+                                  let snapshot = stateHolder.attentionSessionSnapshot else { return }
                             let reference = AttentionSessionReference(endpoint: snapshot.endpoint, sessionID: session.id)
                             Task {
                                 await NotchSessionDestination.navigate(reference, stateHolder: stateHolder,
-                                                                       daemonService: daemonService, dashboardOnly: true)
+                                                                       daemonService: daemonService)
                             }
                         }
                     )
@@ -746,10 +743,7 @@ struct ControlTowerPanel: View {
                 }
             }
             Button("View in Dashboard") {
-                Task {
-                    await NotchSessionDestination.navigate(reference, stateHolder: stateHolder,
-                                                           daemonService: daemonService, dashboardOnly: true)
-                }
+                Task { await NotchSessionDestination.showInDashboard(reference) }
             }
         }
     }

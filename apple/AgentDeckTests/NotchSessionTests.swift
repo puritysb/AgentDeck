@@ -6,6 +6,17 @@ import XCTest
 
 final class NotchSessionTests: XCTestCase {
     @MainActor
+    func testIslandProbeRequiresDirectSuccessAtTheRequestedURL() throws {
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:18789/chat"))
+        func response(_ target: URL, _ status: Int) throws -> HTTPURLResponse {
+            try XCTUnwrap(HTTPURLResponse(url: target, statusCode: status, httpVersion: nil, headerFields: nil))
+        }
+        XCTAssertTrue(WebReachability.accepts(try response(url, 200), for: url))
+        XCTAssertFalse(WebReachability.accepts(try response(url, 302), for: url))
+        XCTAssertFalse(WebReachability.accepts(try response(url.appendingPathComponent("other"), 200), for: url))
+    }
+
+    @MainActor
     func testIslandSettingsMigrateAndRememberDisplay() throws {
         let suite = "island-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -682,17 +693,18 @@ final class NotchSessionTests: XCTestCase {
             let response = await http.route(request)
             XCTAssertEqual(response.status, 200)
             for _ in 0..<100 {
-                if (daemon.localOriginForSession(id) != nil) == (event == "SessionStart") { break }
+                if (await daemon.localOriginForSession(id) != nil) == (event == "SessionStart") { break }
                 try await Task.sleep(for: .milliseconds(20))
             }
             if event == "SessionStart" {
-                guard case .host(let host, _) = daemon.localOriginForSession(id) else {
+                guard case .host(let host, _) = await daemon.localOriginForSession(id) else {
                     return XCTFail("Missing local Swift origin")
                 }
                 XCTAssertEqual(host.identity.pid, getpid())
                 XCTAssertEqual(host.iTermSessionID, terminal)
             } else {
-                XCTAssertNil(daemon.localOriginForSession(id))
+                let origin = await daemon.localOriginForSession(id)
+                XCTAssertNil(origin)
             }
         }
     }
@@ -724,6 +736,39 @@ final class NotchSessionTests: XCTestCase {
         XCTAssertNil(current.checked(for: id + "x"))
         XCTAssertNil(response(1).checked(for: id))
         XCTAssertNil(response(Int64.max).checked(for: id))
+    }
+
+    /// The app builds web links from daemon facts, only for the rows that have one.
+    func testWebOriginIsBuiltByTheAppForGatewayAndHermesRows() throws {
+        func response(_ id: String, gateway: String? = nil, key: String? = nil, hermes: Bool? = nil) -> IslandOrigin? {
+            var value = IslandOriginResponse(id: id, codexThread: nil, pid: nil, observedAt: nil,
+                                             iTermSessionID: nil, claudeChat: nil)
+            value.openClawGateway = gateway
+            value.openClawSessionKey = key
+            value.hermesDashboard = hermes
+            return value.checked(for: id)
+        }
+        guard case .web(let gateway, let probe)? = response("openclaw-gateway", gateway: "ws://127.0.0.1:18789", key: "agent:main:main") else {
+            return XCTFail("Gateway row should open its Control UI")
+        }
+        XCTAssertEqual(gateway.absoluteString, "http://127.0.0.1:18789/chat/main")
+        // A session page needs the browser's login; the Control UI root is what must answer.
+        XCTAssertEqual(probe.absoluteString, "http://127.0.0.1:18789/chat")
+        let hermesRow = "observed:hermes:hermes-" + String(repeating: "a", count: 32)
+        guard case .web(let dashboard, let dashboardProbe)? = response(hermesRow, hermes: true) else {
+            return XCTFail("Hermes messaging row should open the dashboard")
+        }
+        XCTAssertEqual(dashboard.absoluteString, SessionWebLinkRules.hermesDashboardSessionsURL)
+        XCTAssertEqual(dashboardProbe, dashboard)
+        XCTAssertNil(response("observed:claude:" + UUID().uuidString, gateway: "ws://127.0.0.1:18789"))
+        XCTAssertNil(response("observed:claude:" + UUID().uuidString, hermes: true))
+        XCTAssertNil(response("openclaw-gateway", gateway: "http://127.0.0.1:18789"))
+        XCTAssertNil(response("openclaw-gateway", gateway: "ws://user:pw@127.0.0.1:18789"))
+        // A decoded wire answer reaches the same rule.
+        let wire = try JSONDecoder().decode(IslandOriginResponse.self, from: Data(
+            #"{"id":"openclaw-gateway","openClawGateway":"ws://127.0.0.1:18789","openClawSessionKey":"agent:main:telegram:1"}"#.utf8))
+        guard case .web(let decoded, _)? = wire.checked(for: "openclaw-gateway") else { return XCTFail("wire answer") }
+        XCTAssertEqual(decoded.absoluteString, "http://127.0.0.1:18789/chat/main/telegram/1")
     }
 
     @MainActor
