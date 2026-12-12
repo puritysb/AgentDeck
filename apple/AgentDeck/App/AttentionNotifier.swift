@@ -74,7 +74,7 @@ final class AttentionNotifier {
                 post(reference.id, Self.content(
                     reference: reference,
                     projectName: session.projectName ?? session.agentType ?? "Agent",
-                    question: question,
+                    question: question, summary: session.questionSummary,
                     notificationSound: !useDedicatedSound))
             }
         }
@@ -86,10 +86,11 @@ final class AttentionNotifier {
     }
 
     static func content(reference: AttentionSessionReference, projectName: String, question: String,
-                        notificationSound: Bool = true) -> UNMutableNotificationContent {
+                        summary: String? = nil, notificationSound: Bool = true) -> UNMutableNotificationContent {
         let content = UNMutableNotificationContent()
         content.title = "\(projectName) needs your response"
-        content.body = question
+        // What it does first; the command after it, since banners truncate.
+        content.body = [summary, question].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: "\n")
         content.sound = notificationSound ? .default : nil
         content.threadIdentifier = reference.id
         content.userInfo = [referenceKey: reference.id]

@@ -582,6 +582,9 @@ struct SessionInfo: Codable, Sendable, Identifiable {
     /// the user to approve a command with no statement of what is being asked
     /// or why, which is how 7 of 8 real OpenClaw approvals went unanswered.
     var questionDetail: String?
+    /// Plain-language headline for a command approval. Display only: `question`
+    /// stays the echo a press carries, since two commands can share a summary.
+    var questionSummary: String?
     /// Per-session prompt choices. For an observed session these are pressable
     /// only when `liveAnswerable` is true — otherwise the daemon has no way to
     /// deliver the answer and the UI must point the user at their terminal.
@@ -636,6 +639,8 @@ struct SessionInfo: Codable, Sendable, Identifiable {
     /// emission rule as `subagents`: zeros once observed, absent only when the
     /// session has never had a relation.
     var coordination: CoordinationSummary?
+    /// The process that hosts the session, when the daemon knows it.
+    var pid: Int?
 }
 
 /// Live child-agent census for one session. See `SessionInfo.subagents`.

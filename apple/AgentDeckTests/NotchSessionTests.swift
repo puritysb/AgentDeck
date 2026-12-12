@@ -167,6 +167,50 @@ final class NotchSessionTests: XCTestCase {
                        "MCP speaks only when it is z.ai's only reading")
     }
 
+    /// The OpenClaw row as a daemon sends it: managed, never the focused PTY.
+    private func openClawApproval(_ command: String = "python3 -c 'x'", live: Bool? = true) -> SessionInfo {
+        var row = SessionInfo(id: "openclaw-gateway", port: 18789, projectName: "OpenClaw", state: "awaiting_permission")
+        row.controlMode = "managed"
+        row.question = command
+        row.questionSummary = "Run inline Python code in App?"
+        row.options = [PromptOption(index: 0, label: "Allow once"), PromptOption(index: 1, label: "Deny")]
+        row.liveAnswerable = live
+        return row
+    }
+
+    func testManagedGatewayApprovalOffersItsOwnButtons() {
+        XCTAssertEqual(AttentionAnswer.rowOptions(openClawApproval())?.map(\.label), ["Allow once", "Deny"])
+        XCTAssertEqual(AttentionAnswer.quickOptions(openClawApproval()).count, 2)
+        XCTAssertNil(AttentionAnswer.rowOptions(openClawApproval(live: nil)), "unknown delivery is not a button")
+        XCTAssertTrue(AttentionAnswer.quickOptions(openClawApproval(live: false)).isEmpty)
+        XCTAssertTrue(AttentionAnswer.isDeny(PromptOption(index: 2, label: "Deny")))
+        XCTAssertFalse(AttentionAnswer.isDeny(PromptOption(index: 1, label: "Always allow")))
+    }
+
+    func testIslandMakesRoomForAnAnswerAndDropsItWhenThePromptChanges() throws {
+        let now = Date()
+        func roster(_ row: SessionInfo) throws -> NotchSessionRoster {
+            try XCTUnwrap(NotchSessionRoster(
+                snapshot: AttentionSessionSnapshot(endpoint: "e", sessions: [row], receivedAt: now), at: now))
+        }
+        var working = openClawApproval()
+        working.state = "processing"
+        var tracker = NotchAlertTracker()
+        XCTAssertNil(tracker.observe(try roster(working)))
+        let alert = try XCTUnwrap(tracker.observe(try roster(openClawApproval())))
+        XCTAssertEqual(alert.detail, "Run inline Python code in App?")
+        XCTAssertEqual(alert.answers, "python3 -c 'x'", "the press echoes the command, not the headline")
+        XCTAssertTrue(alert.stillHolds(in: try roster(openClawApproval())))
+        XCTAssertFalse(alert.stillHolds(in: try roster(openClawApproval("rm -rf x"))))
+
+        let geometry = NotchIslandGeometry(virtualOn: CGRect(x: 0, y: 0, width: 1512, height: 982), menuBarHeight: 24)
+        let size = geometry.size(for: .alert(alert))
+        XCTAssertEqual(size.height, 24 + 64 + NotchContentMetrics.answerHeight)
+        XCTAssertTrue(geometry.windowFrame.contains(geometry.islandFrame(for: .alert(alert))))
+        let metrics = NotchContentMetrics(roster: try roster(openClawApproval()), quota: NotchQuotaSummary(state: DashboardState()))
+        XCTAssertEqual(metrics.answerRows, 1)
+    }
+
     func testAlertsAreEdgesAfterABaseline() throws {
         let start = Date()
         func roster(_ states: [String: String], at offset: TimeInterval = 0) -> NotchSessionRoster? {
@@ -189,16 +233,184 @@ final class NotchSessionTests: XCTestCase {
         XCTAssertTrue(ask.stillHolds(in: roster(["a": "awaiting_option"], at: 33)))
         XCTAssertFalse(ask.stillHolds(in: roster(["a": "processing"], at: 33)), "answered elsewhere")
 
-        XCTAssertNil(tracker.observe(roster(["a": "idle", "b": "idle"], at: 40), at: start + 40),
+        func turn(_ from: TimeInterval, _ to: TimeInterval, _ raw: String = "Completed · 1s") -> [String: NotchTurnEvidence] {
+            notchTurns([("b", .chatStart, "go", from, nil), ("b", .chatEnd, raw, to, from)], start)
+        }
+        let idle = ["a": "idle", "b": "idle"]
+        XCTAssertNil(tracker.observe(roster(idle, at: 40), turns: turn(33, 40), at: start + 40),
                      "a short turn finishes quietly")
         XCTAssertNil(tracker.observe(roster(["a": "idle", "b": "processing"], at: 41), at: start + 41))
-        let done = try XCTUnwrap(tracker.observe(roster(["a": "idle", "b": "idle"], at: 70), at: start + 70))
+        XCTAssertNil(tracker.observe(roster(idle, at: 70), at: start + 70), "a row that only went quiet did not finish")
+        XCTAssertNil(tracker.observe(roster(idle, at: 71), turns: turn(41, 71, "Interrupted · 30s"), at: start + 71))
+        XCTAssertNil(tracker.observe(roster(idle, at: 72), turns: turn(42, 72, "Failed · 30s"), at: start + 72))
+        let done = try XCTUnwrap(tracker.observe(roster(idle, at: 110), turns: turn(80, 110), at: start + 110))
         XCTAssertEqual(done.kind, .finished)
         XCTAssertEqual(done.title, "B")
+        XCTAssertNil(tracker.observe(roster(idle, at: 111), turns: turn(80, 111), at: start + 111), "one turn is news once")
+        XCTAssertEqual(tracker.unseen, ["b"])
 
         XCTAssertNil(tracker.observe(nil))
-        XCTAssertNil(tracker.observe(roster(["a": "awaiting_permission"], at: 71), at: start + 71),
+        XCTAssertNil(tracker.observe(roster(["a": "awaiting_permission"], at: 112), at: start + 112),
                      "a reconnect starts a new baseline")
+    }
+
+    private func notchTurns(_ rows: [(String, TimelineEntryType, String, TimeInterval, TimeInterval?)],
+                            _ start: Date) -> [String: NotchTurnEvidence] {
+        func ms(_ offset: TimeInterval) -> Double { start.addingTimeInterval(offset).timeIntervalSince1970 * 1000 }
+        return NotchTurnEvidence.bySession(rows.map { id, type, raw, at, from in
+            TimelineEntry(ts: ms(at), type: type, raw: raw, sessionId: id,
+                          startedAt: from.map(ms), endedAt: from == nil ? nil : ms(at))
+        })
+    }
+
+    private func notchRoster(_ sessions: [SessionInfo], _ attention: NotchAttention = .init(),
+                             endpoint: String = "127.0.0.1:9120", at date: Date) -> NotchSessionRoster? {
+        NotchSessionRoster(snapshot: AttentionSessionSnapshot(endpoint: endpoint, sessions: sessions, receivedAt: date),
+                           attention: attention, at: date)
+    }
+
+    func testAnUnopenedResultSurvivesTheOtherDaemonTakingOver() throws {
+        let start = Date()
+        func rows(_ id: String, _ state: String) -> [SessionInfo] {
+            [SessionInfo(id: id, port: 0, projectName: "P", agentType: "codex-cli", state: state)]
+        }
+        let turns = notchTurns([("codex:t", .chatStart, "go", 1, nil), ("codex:t", .chatResponse, "ok", 60, 1)], start)
+        var tracker = NotchAlertTracker()
+        _ = tracker.observe(notchRoster(rows("observed:codex:t", "processing"), at: start), at: start)
+        XCTAssertNotNil(tracker.observe(notchRoster(rows("observed:codex:t", "idle"), at: start + 61), turns: turns, at: start + 61))
+
+        // The app's own daemon comes up on another port with its own id form.
+        XCTAssertNil(tracker.observe(nil, at: start + 62))
+        let swift = notchRoster(rows("codex:t", "idle"), NotchAttention(unseen: tracker.unseen, turns: turns),
+                                endpoint: "localhost:9121", at: start + 70)
+        XCTAssertNil(tracker.observe(swift, turns: turns, at: start + 70), "taking over is not news")
+        XCTAssertEqual(try XCTUnwrap(swift).finished, 1)
+        XCTAssertEqual(tracker.unseen, ["t"])
+        tracker.markSeen("codex:t")
+        XCTAssertEqual(tracker.unseen, [])
+
+        _ = tracker.observe(notchRoster(rows("codex:t", "idle"), endpoint: "192.0.2.4:9120", at: start + 80), at: start + 80)
+        XCTAssertEqual(tracker.lastActive, [:], "another machine's sessions are not these")
+    }
+
+    func testAShorterHistoryErasesNoEvidence() {
+        let start = Date()
+        let before = notchTurns([("a", .chatStart, "fix it", 1, nil), ("a", .chatResponse, "ok", 60, 1)], start)
+        XCTAssertEqual(NotchTurnEvidence.merge(before, with: [:]), before)
+        let tail = notchTurns([("observed:claude:a", .chatEnd, "Completed", 90, 70)], start)
+        let merged = NotchTurnEvidence.merge(before, with: tail)["a"]
+        XCTAssertEqual(merged?.lastRequest, "fix it")
+        XCTAssertEqual(merged?.finished, true)
+    }
+
+    func testWorkingProgressUsesLatestTimelineEvidenceAndDoesNotLabelWaits() throws {
+        let start = Date()
+        let session = SessionInfo(id: "observed:codex:t", port: 0, projectName: "ViewDisk",
+                                  agentType: "codex-cli", state: "processing")
+        let before = notchTurns([("codex:t", .chatStart, "go", 1, nil), ("codex:t", .toolExec, "build", 70, nil)], start)
+        let partial = notchTurns([("codex:t", .chatStart, "go", 1, nil), ("codex:t", .modelCall, "model", 10, nil)], start)
+        let turns = NotchTurnEvidence.merge(before, with: partial)
+        let roster = try XCTUnwrap(notchRoster([session], .init(turns: turns), at: start + 140))
+        XCTAssertEqual(roster.lastProgress(session)?.source, "Tool activity")
+        XCTAssertEqual(roster.lastProgress(session)?.age, "1m")
+        var waiting = session
+        waiting.state = "awaiting_permission"
+        let waitingRoster = try XCTUnwrap(notchRoster([waiting], .init(turns: turns), at: start + 140))
+        XCTAssertNil(waitingRoster.lastProgress(waiting))
+        var ci = session
+        ci.waitingOn = CiWaitStatus(kind: "ci", provider: "github", phase: "running", agentWaiting: true,
+                                    evidence: "fixture", openedAt: Int(start.timeIntervalSince1970 * 1000))
+        let ciRoster = try XCTUnwrap(notchRoster([ci], .init(turns: turns), at: start + 140))
+        XCTAssertNil(ciRoster.lastProgress(ci))
+        let disconnected = NotchSessionRoster(snapshot: nil, attention: .init(turns: turns), at: start + 140)
+        XCTAssertNil(disconnected)
+    }
+
+    func testQuietNoticeRequiresContinuousObservationAndClearsWhenWorkResumes() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let row = SessionInfo(id: "observed:codex:t", port: 0, projectName: "ViewDisk",
+                              agentType: "codex-cli", state: "processing")
+        let turns = notchTurns([("codex:t", .chatStart, "go", 0, nil)], start)
+        var notices = NotchProgressNotices()
+        func observe(_ row: SessionInfo, at elapsed: TimeInterval,
+                     turns: [String: NotchTurnEvidence]) -> Set<String> {
+            let now = start + elapsed
+            return notices.observe(snapshot: .init(endpoint: "localhost:9120", sessions: [row], receivedAt: now),
+                                   turns: turns, at: now)
+        }
+        let threshold = Int(NotchProgressNotices.quietInterval)
+        for seconds in stride(from: 0, to: threshold, by: 10) {
+            XCTAssertEqual(observe(row, at: Double(seconds), turns: turns), [])
+        }
+        XCTAssertEqual(observe(row, at: Double(threshold), turns: turns), ["t"])
+        XCTAssertEqual(observe(row, at: Double(threshold + 1), turns: turns), ["t"],
+                       "repeated snapshots show one notice for the open turn")
+
+        let progress = notchTurns([("codex:t", .chatStart, "go", 0, nil),
+                                   ("codex:t", .toolExec, "read", Double(threshold + 2), nil)], start)
+        XCTAssertEqual(observe(row, at: Double(threshold + 2), turns: progress), [])
+        XCTAssertEqual(notices.observe(snapshot: nil, turns: progress, at: start + Double(threshold + 3)), [])
+        XCTAssertEqual(observe(row, at: Double(2 * threshold), turns: progress), [],
+                       "an observation gap cannot count toward a notice")
+    }
+
+    func testQuietNoticeExcludesKnownWaitsAndLongWork() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let turns = notchTurns([("codex:t", .chatStart, "go", 0, nil)], start)
+        let row = SessionInfo(id: "observed:codex:t", port: 0, projectName: "ViewDisk",
+                              agentType: "codex-cli", state: "processing")
+        var human = row
+        human.state = "awaiting_permission"
+        var ci = row
+        ci.waitingOn = CiWaitStatus(kind: "ci", provider: "github", phase: "running", agentWaiting: true,
+                                    evidence: "fixture", openedAt: 1_800_000_000_000)
+        var build = row
+        build.currentTool = "Build"
+        var background = row
+        background.backgroundTaskCount = 1
+        let threshold = Int(NotchProgressNotices.quietInterval)
+        for suppressed in [human, ci, build, background] {
+            var notices = NotchProgressNotices()
+            for seconds in stride(from: 0, through: threshold, by: 10) {
+                let now = start + Double(seconds)
+                let snapshot = AttentionSessionSnapshot(endpoint: "localhost:9120", sessions: [suppressed], receivedAt: now)
+                XCTAssertEqual(notices.observe(snapshot: snapshot, turns: turns, at: now), [])
+            }
+        }
+    }
+
+    func testRosterPutsWhatNeedsHandlingFirstAndFoldsOldIdleRows() throws {
+        let now = Date()
+        func row(_ id: String, _ state: String, hoursAgo: Double? = nil) -> SessionInfo {
+            SessionInfo(id: id, port: 0, projectName: "P", state: state,
+                        startedAt: hoursAgo.map { now.addingTimeInterval(-$0 * 3600).ISO8601Format() })
+        }
+        let sessions = [row("i5", "idle", hoursAgo: 50), row("i2", "idle", hoursAgo: 2), row("work", "processing"),
+                        row("i1", "idle", hoursAgo: 0.5), row("i3", "idle", hoursAgo: 3), row("i4", "idle", hoursAgo: 4),
+                        row("done", "idle", hoursAgo: 1), row("wait", "awaiting_permission")]
+        let roster = try XCTUnwrap(notchRoster(sessions, NotchAttention(unseen: ["done"]), at: now))
+        XCTAssertEqual(roster.rows.map(\.id), ["wait", "done", "work", "i1", "i2", "i3", "i4", "i5"])
+        XCTAssertEqual(roster.visibleRows(showingOlder: false).map(\.id), ["wait", "done", "work", "i1", "i2", "i3"])
+        XCTAssertEqual(roster.visibleRows(showingOlder: true).count, 8)
+        XCTAssertEqual(roster.age(sessions[3]), "30m")
+        XCTAssertEqual(roster.age(sessions[0]), "2d")
+        XCTAssertNil(roster.age(sessions[2]))
+        XCTAssertEqual(notchRoster(Array(sessions.prefix(4)), at: now)?.olderCount, 0, "one fold saves nothing")
+    }
+
+    func testTitlesAreTheProjectUntilTwoRowsShareIt() throws {
+        let now = Date()
+        var named = SessionInfo(id: "observed:claude:aaaa1111", port: 0, projectName: "P")
+        named.displayName = "feat/x"
+        func title(_ rows: [SessionInfo], _ attention: NotchAttention = .init()) throws -> [String] {
+            let roster = try XCTUnwrap(notchRoster(rows, attention, at: now))
+            return rows.map(roster.distinctTitle)
+        }
+        XCTAssertEqual(try title([named]), ["P"], "one daemon's extra name does not change the title")
+        let other = SessionInfo(id: "bbbb2222", port: 0, projectName: "P")
+        XCTAssertEqual(try title([named, other]), ["P · feat/x", "P #2222"])
+        let turns = notchTurns([("bbbb2222", .chatStart, "fix it", 1, nil)], now)
+        XCTAssertEqual(try title([named, other], NotchAttention(turns: turns)), ["P · feat/x", "P"])
     }
 
     func testLocalProcessEvidenceIncludesPIDStartAndParent() throws {

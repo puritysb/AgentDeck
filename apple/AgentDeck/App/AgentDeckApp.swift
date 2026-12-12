@@ -293,6 +293,10 @@ struct AgentDeckApp: App {
                   let data = try? JSONEncoder().encode(entries) else { return }
             DaemonTimelineStore.stageHandoverSnapshot(data)
         }
+        stateHolder.onLocalSessions = { [daemonService] sessions in
+            guard daemonService.isUsingExternalDaemon else { return }
+            ObservedSessionCarryover.save(sessions.compactMap(ObservedSessionCarryover.Row.init(listed:)))
+        }
         stateHolder.onLocalDeviceSecurityTransfer = { [weak daemonService] payload, token in
             await daemonService?.acceptDeviceSecurityTransfer(payload, token: token)
         }

@@ -1122,13 +1122,8 @@ private fun MonitorHUD(
             val featured = buildAttentionFeatured(
                 session = featuredSession,
                 question = featuredSession.question ?: (if (isFocused) dashState.question else null),
-                options = if (featuredSession.controlMode == "observed") {
-                    featuredSession.options.orEmpty()
-                } else if (isFocused) {
-                    dashState.options
-                } else {
-                    emptyList()
-                },
+                options = rowAttentionOptions(featuredSession)
+                    ?: if (isFocused) dashState.options else emptyList(),
                 promptType = featuredSession.promptType
                     ?: (if (isFocused) dashState.promptType else null),
                 cursorIndex = if (isFocused) dashState.cursorIndex ?: 0 else 0,

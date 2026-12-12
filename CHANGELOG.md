@@ -45,6 +45,20 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## Unreleased
 
+- OpenClaw approvals can now be answered on the Mac island, the Mac and iOS Dashboard, Control Tower and Android. Each shows what the command runs in plain words, the full command and why approval is needed.
+- An OpenClaw approval stays on screen until OpenClaw itself drops it. Another turn ending no longer hides it.
+
+- On Mac, right-click the session island header to open Control Tower, the
+  Dashboard or Settings, or to hide the island. Quota icons stay visible on
+  narrow displays, and the Antigravity icon now uses its full-color artwork.
+
+- Add a read-only `agentdeck task verify-ci` command for a named GitHub Actions
+  job and step on a specified commit and run attempt. It never closes the task.
+
+- OpenCode 2.x observed turns now keep success, failure, and interruption
+  distinct in the Node and Mac timelines. Older observer stops are recorded
+  without claiming success. These are execution outcomes, not task verification.
+
 ## 2026-12-11 — Apple 2.3.1 (macOS)
 
 - The built-in daemon verifies the macOS account behind local control requests and keeps Codex lifecycle hooks and supported deck plugins connected.

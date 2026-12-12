@@ -666,6 +666,17 @@ describe('deduplicateEntry — interrupted close + cross-session guards', () => 
     const result = deduplicateEntry(b, [a]);
     expect(result.action).toBe('add');
   });
+
+  it.each([
+    'Execution failed',
+    'Failed',
+    'Turn ended (OpenCode reported success)',
+    'Turn ended',
+  ])('keeps distinct %s chat_end rows in the same session so earlier turns stay closed', (label) => {
+    const a = mk({ ts: 1_000, startedAt: 500, raw: `${label} · 2s`, sessionId: 'A' });
+    const b = mk({ ts: 45_000, startedAt: 41_000, raw: `${label} · 4s`, sessionId: 'A' });
+    expect(deduplicateEntry(b, [a]).action).toBe('add');
+  });
 });
 
 

@@ -646,6 +646,12 @@ export function isRepetitiveEntry(
     // when both sides carry a sessionId (legacy unattributed rows keep the
     // old behavior).
     if (entry.sessionId && e.sessionId && entry.sessionId !== e.sessionId) continue;
+    // Distinct anchored turn-closes belong to distinct turns; merging them steals
+    // the earlier turn's completion and reopens its spinner.
+    if (entry.type === 'chat_end' && !entry.automated
+      && entry.startedAt != null && e.startedAt != null && entry.startedAt !== e.startedAt) {
+      continue;
+    }
 
     // Automated entries: content-agnostic dedup (any two automated chats collapse).
     // NOT for `error` rows. That rule exists to stop cron chatter from flooding
@@ -736,12 +742,12 @@ export function deduplicateEntry(
     return { action: 'skip' };
   }
 
-  // 3. Repetitive entry dedup (1h window). Interrupted turn-closes are exempt:
-  // they are structural pair-closers for a specific turn (their semantic core
-  // collapses to just "Interrupted", so two interrupted turns in the window
-  // would merge — silently reopening the earlier turn's spinner). The exact
-  // 8s dedup above still absorbs duplicate emits of the same close.
-  if (entry.type === 'chat_end' && /^Interrupted\b/.test(entry.raw)) {
+  // 3. Repetitive entry dedup (1h window). Structural turn-closes are exempt:
+  // they are pair-closers for a specific turn (their semantic core collapses to
+  // a generic status label, so two response-less/failed/interrupted turns in
+  // the window would merge — silently reopening the earlier turn's spinner).
+  // The exact 8s dedup above still absorbs duplicate emits of the same close.
+  if (entry.type === 'chat_end' && /^(?:Interrupted|Execution failed|Failed|Turn ended)\b/.test(entry.raw)) {
     return { action: 'add', entry };
   }
   const repIdx = isRepetitiveEntry(entry, entries);

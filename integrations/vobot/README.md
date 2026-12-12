@@ -2,7 +2,7 @@
 
 A stock-firmware app for Vobot Mini Dock. It connects to a paired AgentDeck daemon
 using the [read-only Surface profile](../../docs/surface-protocol.md). This
-limits app behavior, not the authority of its shared pairing credential. The LCD
+limits app behavior. The daemon also scopes credentials issued through device TLS. The LCD
 shows up to six live sessions with AgentDeck creature icons. When a live session
 needs approval, an answer, or a review, a full-screen alert shows its animated
 creature and session name. The dock keeps the first wait it saw on screen and
@@ -23,49 +23,27 @@ Fable when the daemon reports that model limit. Codex shows the reported plan
 windows or the applicable credit balance and Luna reserve. The Luna number
 shows the percent left. An older Codex reading includes its age.
 
-## Security limitations
-
-**Use only on trusted, isolated local networks. Never expose the daemon port
-(default 9120) to the public internet or use public or untrusted networks.**
-Pairing uses HTTP and data uses unencrypted WebSocket connections. The token
-travels in the WebSocket URL. Network observers or an active attacker may read
-credentials, session names, status and usage. A one-time pairing code does not
-encrypt later traffic or authenticate the server.
-
-The current daemon issues a shared token, not a device-specific read-only
-credential. The app's Surface declaration does not prevent someone with that
-token from using other daemon operations. The app stores the token in plaintext
-at `/apps/AgentDeck/pairing.txt`. Device filesystem isolation and secure erase
-have not been verified; do not assume other apps or USB access cannot read it.
-Removing a local file does not invalidate a stolen token.
-
-## Pair over Wi-Fi
+## Install and pair
 
 Install AgentDeck using the App ID from its listing when available in the
 [Vobot App Gallery](https://app.myvobot.com/). Follow the
 [Mini Dock installation guide](https://dock.myvobot.com/guide/download-app/).
+For a new connection, use the [local operator workflow](#local-operator-workflow)
+to provision a daemon identity and copy the dock's device configuration over USB.
 
-1. Connect the Mini Dock and your AgentDeck daemon to the same trusted LAN.
-2. On the Mini Dock, open **Settings → Application Settings**. Open the address
-   shown on the dock in a browser and select **AgentDeck**.
-3. Enter the daemon computer's LAN address and port (default 9120). On that
-   computer, run `agentdeck pair` to open a short pairing window.
-4. Enter the six-digit code in the Vobot settings and save. Leave Settings and
-   open AgentDeck on the dock before the code expires. If pairing fails, open a
-   fresh pairing window and repeat this step.
-
-The dock redeems the one-time code and keeps its pairing token in the app's
-local files. The app uses the daemon's LAN WebSocket transport. Pairing and
-session traffic use a trusted LAN because the transport does not use TLS.
+An updated dock can reconnect with its saved legacy pairing until you migrate it.
+Keep these older connections on trusted, isolated LANs. They send the shared
+daemon credential and session data over an unencrypted WebSocket. Treat the
+saved `/apps/AgentDeck/pairing.txt` file as a secret. Its shared token can grant
+more authority than the Vobot app uses.
 
 ## Forget a connection
 
 In Application Settings → AgentDeck, type `UNPAIR` into **Forget saved
 connection**, save, leave Settings and reopen AgentDeck. Opening Settings
 pauses the app and closes its connection; reopening processes the removal
-before any connection attempt. The app deletes `pairing.txt` and any interrupted
-`pairing.txt.new`, clears the saved one-time code and returns to the pairing
-screen. A deletion failure stops connection and keeps the request pending.
+before any connection attempt. The app deletes saved device TLS and legacy settings,
+clears any old one-time code and shows **Pair via USB**. A deletion failure stops connection and keeps the request pending.
 This is local deletion, not cryptographic erasure or server-side revocation.
 
 If a token may have leaked, run `agentdeck token rotate` on the daemon computer.
@@ -76,9 +54,9 @@ the [rotation scope and limitations](../../docs/daemon.md#lan-security-model-iss
 Check other hosts and inactive profiles separately; an unreachable or older
 daemon may still accept the previous credential.
 Do not rotate automatically just to forget one dock. Device-specific revocation
-is available only after opting into the separate device TLS transport below.
+is available for device TLS connections.
 
-## Opt-in device TLS transport
+## Device TLS transport
 
 The source includes a separate HTTPS polling endpoint for Vobot. It requires a
 random per-device credential and serves bounded session, usage and display fields according to the device credential.
@@ -88,9 +66,10 @@ IP-approval shortcuts. A Surface profile never grants authority.
 
 Existing installations continue to use their saved pairing unless an operator
 provisions `/apps/AgentDeck/device-tls.json` over the trusted USB connection.
-Once that file exists, invalid configuration or TLS failure stops the secure
-connection; the app does not fall back to its legacy token. Keep `pairing.txt`
-and the Wi-Fi settings intact during migration. Existing devices remain on
+An invalid configuration or TLS failure stops the connection. Once the dock
+loads a valid TLS configuration, it records that TLS is required. If the
+configuration later goes missing, restore it or explicitly forget the
+connection before provisioning a replacement. Existing devices remain on
 legacy transport until individually upgraded; this does not encrypt the fleet
 or retire its shared credential.
 
@@ -175,7 +154,7 @@ Surface protocol version.
 
 The full-screen input alerts described above are available in development
 builds. Use the development install below to try the current source on Mini
-Dock firmware 1.2.6 or later. Follow the [security limitations](#security-limitations)
+Dock firmware 1.2.6 or later. Follow the [security limitations](#install-and-pair)
 when pairing either build.
 
 ## Install a development build

@@ -60,3 +60,21 @@ export function parseDaemonPortWindow(raw?: string): readonly [number, number] {
   if (lo < DAEMON_PORT_WINDOW_LIMITS.min || hi > DAEMON_PORT_WINDOW_LIMITS.max || hi < lo) return DEFAULT_DAEMON_PORT_WINDOW;
   return [lo, hi];
 }
+
+/**
+ * How long an observed session stays listed, whichever daemon lists it.
+ * A process known to host only that session decides: the row lives as long as
+ * the process does. These windows apply when no such process is known.
+ */
+export const SESSION_PRESENCE_POLICY = {
+  /** No hook at all. */
+  silentMs: 30 * 60_000,
+  /** Waiting for the user, who may be away. */
+  awaitingMs: 6 * 60 * 60_000,
+  /** A Codex thread whose turn ended, with no process to show it is still open. */
+  codexFinishedMs: 60_000,
+  /** An idle Codex thread in an app server, which keeps old threads open. */
+  codexSharedHostIdleMs: 90_000,
+  /** A silent working turn with no tool running is presumed over. */
+  staleTurnMs: 10 * 60_000,
+} as const;

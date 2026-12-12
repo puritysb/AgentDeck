@@ -509,6 +509,20 @@ final class CodexOtelParserTests: XCTestCase {
         )
     }
 
+    func testCodexRolloutReaderNeverGivesAFailedTurnThePreviousReply() throws {
+        let root = try makeTempSessionsRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let sid = "019f364e-d68c-7c33-9215-069c76458d64"
+        try writeRollout(root: root, sessionId: sid, lines: [
+            ["type": "event_msg", "payload": ["type": "task_complete", "last_agent_message": "previous reply"]],
+            ["type": "event_msg", "payload": ["type": "task_started"]],
+            ["type": "event_msg", "payload": ["type": "task_complete", "error": ["message": "usage limit"]]],
+        ])
+        let turn = CodexRolloutResponseReader.latestTurn(sessionId: sid, sessionsRoot: root)
+        XCTAssertNil(turn.text)
+        XCTAssertTrue(turn.failed)
+    }
+
     // MARK: - Hook/OTel ownership (issue #411)
 
     private func ownershipBatch(_ thread: String, turn: String = "turn-1") -> [CodexSpanEvent] {

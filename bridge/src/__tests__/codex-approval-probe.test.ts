@@ -32,6 +32,19 @@ describe('pending Codex approval reads', () => {
     notification.dispose(); hold.dispose(); next.dispose();
   });
 
+  it('rejects a closed turn while leaving a newer turn and other sessions eligible', () => {
+    const probes = new CodexApprovalProbes();
+    const pending = probes.begin('s1');
+    probes.close('s1', 'previous');
+    expect(pending.current()).toBe(false);
+    expect(probes.isClosed('s1', 'previous')).toBe(true);
+    expect(probes.isClosed('s1', 'new')).toBe(false);
+    expect(probes.isClosed('s2', 'previous')).toBe(false);
+    expect(probes.isClosed('s1', undefined)).toBe(false);
+    probes.close('s1', 'new');
+    expect(probes.isClosed('s1', 'previous')).toBe(true);
+  });
+
   it('keeps twins and other sessions independent, including a new read after invalidation', () => {
     const probes = new CodexApprovalProbes();
     const notification = probes.begin('s1'), hold = probes.begin('s1'), other = probes.begin('s2');

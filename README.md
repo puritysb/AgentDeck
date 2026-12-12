@@ -241,7 +241,7 @@ and pending review, with the date each was checked.
 | CLI + daemon | [`npx @agentdeck/setup`](https://www.npmjs.com/package/@agentdeck/setup) | `npm-v*` |
 | Stream Deck / Mini / XL / Plus / + XL | [Elgato Marketplace](https://marketplace.elgato.com/product/agentdeck-dce3806b-176e-40f2-be7d-e029bec0f464) | `streamdeck-v*` |
 | Ulanzi D200H / D200X LCD keys | [Ulanzi Marketplace](https://ugc.ulanzistudio.com/contentView/1239890184745660416); D200X encoders are not supported | `ulanzi-v*` |
-| Vobot Mini Dock | [Wi-Fi pairing](integrations/vobot/README.md#pair-over-wi-fi) on stock firmware 1.2.6 or later | [Gallery 0.3.0 approved](integrations/vobot/README.md#gallery-release) |
+| Vobot Mini Dock | [Wi-Fi pairing](integrations/vobot/README.md#install-and-pair) on stock firmware 1.2.6 or later | [Gallery 0.3.0 approved](integrations/vobot/README.md#gallery-release) |
 | ESP32 panels and TRMNL 7.5" | [Browser flasher](https://puritysb.github.io/AgentDeck/flash/) · [firmware releases](https://github.com/puritysb/AgentDeck/releases?q=esp32-v&expanded=true) | `esp32-v*` |
 
 Update Android through your existing signing channel: Play and GitHub APK

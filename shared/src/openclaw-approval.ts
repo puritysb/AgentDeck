@@ -141,6 +141,13 @@ export interface OpenClawApprovalPrompt {
   id: string;
   /** Headline: the command itself, so the user knows what they are approving. */
   question: string;
+  /**
+   * Plain-language headline ("Run inline Python code in BabelForge?"). Display
+   * only. It is NOT the echo a press carries: two different commands can share
+   * one summary, so matching on it could approve the wrong one. `question`
+   * (the command itself) stays the identity.
+   */
+  summary: string;
   /** Supporting lines (cwd, warning, analysis) for surfaces with room. */
   detail?: string;
   /** Raw command text, unprefixed — for the timeline row. */
@@ -185,6 +192,120 @@ function resolveDecisions(body: ExecApprovalRequestBody): ExecApprovalDecision[]
   return kept.length > 0 ? kept : ['deny'];
 }
 
+/** Programs whose `-c` / `-e` argument is code rather than a file. */
+export const INLINE_LANGUAGES: Readonly<Record<string, string>> = {
+  python: 'Python', node: 'JavaScript', bun: 'JavaScript', deno: 'JavaScript',
+  ruby: 'Ruby', perl: 'Perl', php: 'PHP',
+};
+export const SUMMARY_MAX_PROGRAMS = 3;
+/** Words that open shell control flow, where the first word is not the program. */
+export const SHELL_KEYWORDS: readonly string[] = [
+  'if', 'then', 'else', 'elif', 'fi', 'for', 'while', 'until', 'do', 'done', 'case', 'esac', 'function', '!', 'time',
+];
+
+/**
+ * Name what a command runs, in words a person can read.
+ *
+ * States only what the text proves: which programs start, whether one of them
+ * is handed inline code, and whether output is redirected to a file. It never
+ * says a command is safe or read-only. Anything this small scanner does not
+ * fully understand (substitution, heredoc, several lines, unbalanced quotes, a
+ * computed program name) is called "a shell script", because a confident but
+ * incomplete list would hide the part that matters.
+ */
+export function summarizeApprovalCommand(command: string, cwd?: string): string {
+  const folder = (cwd ?? '').split(/[\\/]/).filter(Boolean).pop();
+  const where = folder ? ` in ${folder}` : '';
+  const text = command.trim();
+  if (!text) return `Run a command${where}?`;
+  const what = describeCommand(text);
+  return `Run ${what}${where}?`;
+}
+
+function describeCommand(text: string): string {
+  const opaque = 'a shell script';
+  const segments: string[][] = [[]];
+  let word = '';
+  let inWord = false;
+  let writes = false;
+  let quote = '';
+  const endWord = () => {
+    if (inWord) segments[segments.length - 1].push(word);
+    word = '';
+    inWord = false;
+  };
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    const next = text[i + 1] ?? '';
+    if (quote === "'") {
+      if (ch === "'") quote = ''; else word += ch;
+      continue;
+    }
+    // Substitution runs inside double quotes too.
+    if (ch === '`' || (ch === '$' && next === '(')) return opaque;
+    if (quote === '"') {
+      if (ch === '"') quote = '';
+      else if (ch === '\\') { word += next; i += 1; }
+      else word += ch;
+      continue;
+    }
+    if (ch === '\n' || ch === '\r') return opaque;
+    if ((ch === '<' || ch === '>') && next === '(') return opaque;
+    if (ch === '<' && next === '<') return opaque;
+    if (ch === '(' || ch === ')' || ch === '{' || ch === '}') return opaque;
+    if (ch === '\\') { word += next; inWord = true; i += 1; continue; }
+    if (ch === "'" || ch === '"') { quote = ch; inWord = true; continue; }
+    if (ch === '>' || ch === '<' || (ch === '&' && next === '>')) {
+      // `2>` and `2>&1`: a bare number glued to the operator is a descriptor.
+      if (/^\d+$/.test(word)) { word = ''; inWord = false; }
+      endWord();
+      const target = /^(?:&>>?|>>|>\||>|<)(&\d+|&-)?[ \t]*/.exec(text.slice(i))!;
+      let j = i + target[0].length;
+      if (!target[1]) {
+        const rest = /^[^\s;|&<>'"`$()\\]+/.exec(text.slice(j));
+        if (!rest) return opaque;
+        if (ch !== '<' && rest[0] !== '/dev/null') writes = true;
+        j += rest[0].length;
+      }
+      i = j - 1;
+      continue;
+    }
+    if (ch === ';' || ch === '|' || ch === '&') { endWord(); segments.push([]); continue; }
+    if (ch === ' ' || ch === '\t') { endWord(); continue; }
+    if (ch === '#' && !inWord) return opaque;
+    word += ch;
+    inWord = true;
+  }
+  if (quote) return opaque;
+  endWord();
+
+  const names: string[] = [];
+  for (const segment of segments) {
+    const start = segment.findIndex((w) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w));
+    if (start < 0) {
+      if (segment.length > 0) return opaque;
+      continue;
+    }
+    const program = segment[start].split('/').pop() ?? '';
+    if (!/^[A-Za-z0-9_.+-]+$/.test(program) || SHELL_KEYWORDS.includes(program)) return opaque;
+    const language = INLINE_LANGUAGES[program.toLowerCase().replace(/[\d.]+$/, '')];
+    const inline = language && segment.slice(start + 1).some((w) => ['-c', '-e', '--eval'].includes(w));
+    const name = inline ? `inline ${language} code` : program;
+    if (!names.includes(name)) names.push(name);
+  }
+  if (names.length === 0) return opaque;
+  // Past the cap, a count: a partial list would hide the one that matters.
+  const shown = names.length > SUMMARY_MAX_PROGRAMS ? `${names.length} different programs` : names.join(', ');
+  return `${shown}${writes ? ', writing to a file' : ''}`;
+}
+
+/** The Gateway's own reason, reworded only where we know what it means. */
+export function approvalReasonText(warning: string): string {
+  return /strict inline-eval mode requires/i.test(warning)
+    ? 'OpenClaw asks every time for code typed into the command (strict inline-eval).'
+    : warning;
+}
+
 /**
  * Normalize a raw `exec.approval.requested` payload. Returns `null` when explicitly
  * expired or the payload carries no usable id — a request with no command text still
@@ -222,7 +343,7 @@ export function parseExecApprovalRequest(
   // that carried no information.
   const detailParts: string[] = [];
   const warning = firstNonEmpty(body.warningText ?? undefined);
-  if (warning) detailParts.push(warning);
+  if (warning) detailParts.push(approvalReasonText(warning));
   const analysis = firstNonEmpty(body.commandAnalysis ?? undefined);
   if (analysis && analysis !== warning) detailParts.push(analysis);
   if (cwd) detailParts.push(`cwd: ${cwd}`);
@@ -239,6 +360,7 @@ export function parseExecApprovalRequest(
     // No command text is a degraded prompt, not a broken one — say so plainly
     // rather than falling back to a string that reads like a normal ask.
     question: command || 'Approve tool execution (command not reported)',
+    summary: summarizeApprovalCommand(command, cwd),
     ...(detailParts.length > 0 ? { detail: detailParts.join('\n') } : {}),
     command,
     ...(cwd ? { cwd } : {}),

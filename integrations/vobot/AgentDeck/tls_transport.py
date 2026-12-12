@@ -1,8 +1,9 @@
-"""Opt-in, pinned TLS polling; a configured secure device never downgrades."""
+"""Pinned TLS polling with an on-device record of TLS enrollment."""
 import asyncio
 import binascii
 import errno
 import json
+import os
 import socket
 import ssl
 
@@ -17,9 +18,15 @@ def configuration():
         with open(CONFIG_PATH, "r") as stream:
             text = stream.read(8193)
     except OSError as error:
-        if error.args and error.args[0] == errno.ENOENT:
-            return None
-        raise
+        if not error.args or error.args[0] != errno.ENOENT:
+            raise
+        try:
+            os.stat(CONFIG_PATH + ".required")
+        except OSError as marker_error:
+            if marker_error.args and marker_error.args[0] == errno.ENOENT:
+                return None
+            raise
+        raise ValueError("Device TLS configuration is missing")
     if len(text) > 8192:
         raise ValueError("TLS configuration too large")
     value = json.loads(text)
@@ -43,6 +50,16 @@ def configuration():
     value["ca_bytes"] = binascii.a2b_base64(ca)
     if not isinstance(value.get("trust"), dict):
         raise ValueError("Missing TLS peer policy")
+    # Persist the upgrade before connecting so a missing configuration on a
+    # later launch cannot restore an older saved plaintext connection.
+    marker = CONFIG_PATH + ".required"
+    try:
+        os.stat(marker)
+    except OSError as error:
+        if not error.args or error.args[0] != errno.ENOENT:
+            raise
+        with open(marker, "a"):
+            pass
     return value
 
 

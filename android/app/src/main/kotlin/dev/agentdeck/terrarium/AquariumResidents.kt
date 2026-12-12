@@ -128,7 +128,8 @@ internal class AquariumResidents(private val context: Context, private val viewe
     private val matrix = FloatArray(16)
     private val pose = FloatArray(16)
     private val viewProjection = FloatArray(16)
-    private val cameraView = FloatArray(16)
+    private val cameraView = DoubleArray(16)
+    private val floatView = FloatArray(16)
     private val cameraProjection = DoubleArray(16)
     private val floatProjection = FloatArray(16)
     private val point = FloatArray(4)
@@ -456,8 +457,11 @@ internal class AquariumResidents(private val context: Context, private val viewe
     fun drawLabels(canvas: Canvas, labelsVisible: Boolean = true) {
         viewer.camera.getViewMatrix(cameraView)
         viewer.camera.getProjectionMatrix(cameraProjection)
-        for (i in 0..15) floatProjection[i] = cameraProjection[i].toFloat()
-        Matrix.multiplyMM(viewProjection, 0, floatProjection, 0, cameraView, 0)
+        for (i in 0..15) {
+            floatView[i] = cameraView[i].toFloat()
+            floatProjection[i] = cameraProjection[i].toFloat()
+        }
+        Matrix.multiplyMM(viewProjection, 0, floatProjection, 0, floatView, 0)
         val onScreen = bodies.values.mapNotNull { body ->
             if (hasShell(body.item.kind) && !body.hermesVisible) return@mapNotNull null
             if (!project(canvas, body.x, body.y, body.z)) return@mapNotNull null

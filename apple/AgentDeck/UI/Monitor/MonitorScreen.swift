@@ -753,9 +753,7 @@ struct MonitorScreen: View {
     /// sessions carry a per-session display-only copy; managed PTY sessions
     /// continue to use the focused aggregate state.
     private func attentionOptions(for session: SessionInfo, isFocused: Bool) -> [PromptOption] {
-        if session.controlMode == "observed" {
-            return session.options ?? []
-        }
+        if let own = AttentionAnswer.rowOptions(session) { return own }
         // Borrow the aggregate live options only when the latest awaiting
         // state_update is attributed to THIS session (a managed PTY session).
         // Showing leftover options from another session would render dead,
@@ -775,15 +773,7 @@ struct MonitorScreen: View {
     /// that relay landing first. The question echo lets the daemon drop a press
     /// that answers a question the prompt has already moved past.
     private func respondToAwaiting(_ index: Int, session: SessionInfo) {
-        if let requestId = session.requestId, requestId.hasPrefix("ocperm:") {
-            if let choice = ObservedAgentRules.openCodePermissionChoices.first(where: { $0.index == index }) {
-                stateHolder.sendCommand(.permissionDecision(requestId: requestId, decision: choice.decision))
-            }
-            return
-        }
-        stateHolder.sendCommand(.focusSession(sessionId: session.id))
-        stateHolder.sendCommand(.selectOption(
-            index: index, sessionId: session.id, question: questionFor(session)))
+        AttentionAnswer.send(index, for: session, question: questionFor(session), via: stateHolder)
     }
 
     #if os(iOS)

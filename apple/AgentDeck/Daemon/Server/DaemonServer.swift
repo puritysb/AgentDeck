@@ -436,32 +436,39 @@ enum CodexRolloutResponseReader {
     }
 
     static func lastAgentMessage(sessionId: String, sessionsRoot: URL? = nil) -> String? {
-        guard let file = locateRollout(sessionId: sessionId, sessionsRoot: sessionsRoot) else { return nil }
-        let text = readTail(file, maxBytes: tailBytes)
-        guard !text.isEmpty else { return nil }
-        var lastAgentMessage: String?
-        for rawLine in text.split(separator: "\n", omittingEmptySubsequences: true).reversed() {
+        latestTurn(sessionId: sessionId, sessionsRoot: sessionsRoot).text
+    }
+
+    /// How the latest turn ended (Node `codexTurnOutcomeFromRolloutPath`). The
+    /// scan stops where the turn began: a failed turn has no reply of its own,
+    /// and reading on would return the previous turn's.
+    static func latestTurn(sessionId: String, sessionsRoot: URL? = nil) -> (text: String?, failed: Bool) {
+        guard let file = locateRollout(sessionId: sessionId, sessionsRoot: sessionsRoot) else { return (nil, false) }
+        func trimmed(_ value: Any?) -> String? {
+            let text = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return text.isEmpty ? nil : text
+        }
+        var failed = false
+        for rawLine in readTail(file, maxBytes: tailBytes).split(separator: "\n", omittingEmptySubsequences: true).reversed() {
             guard let data = rawLine.data(using: .utf8),
                   let record = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   record["type"] as? String == "event_msg",
-                  let payload = record["payload"] as? [String: Any],
-                  let payloadType = payload["type"] as? String else {
-                continue
-            }
-            if payloadType == "task_complete",
-               let message = payload["last_agent_message"] as? String,
-               !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                return message.trimmingCharacters(in: .whitespacesAndNewlines)
-            }
-            if lastAgentMessage == nil,
-               payloadType == "agent_message",
-               let message = payload["message"] as? String,
-               !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                lastAgentMessage = message.trimmingCharacters(in: .whitespacesAndNewlines)
-                break
+                  let payload = record["payload"] as? [String: Any] else { continue }
+            switch payload["type"] as? String {
+            case "task_started", "user_message":
+                return (nil, failed)
+            case "error":
+                failed = failed || trimmed(payload["message"]) != nil
+            case "task_complete":
+                let failure = payload["error"] as? [String: Any]
+                failed = failed || trimmed(failure?["message"]) != nil
+                if let text = trimmed(payload["last_agent_message"]) { return (text, failed) }
+            case "agent_message":
+                if let text = trimmed(payload["message"]) { return (text, failed) }
+            default: break
             }
         }
-        return lastAgentMessage
+        return (nil, failed)
     }
 
     // The first line carries payload.base_instructions — the agent's full
@@ -1493,7 +1500,7 @@ final class DaemonServer {
     /// `codex_turn_complete`, OTel `turnEnd`) per session. Each Claude Code
     /// rescue/stop-gate run spawns a fresh codex thread (single-turn
     /// "Companion Task") that finishes in 30 s – 2 min; the global
-    /// `pushedSessionStaleTTL` of 180 s then keeps each finished thread
+    /// a long silence window then keeps each finished thread
     /// visible as its own creature for several minutes after it died, so a
     /// burst of 5 companion tasks shows up as 5 simultaneous codex creatures.
     /// We evict ended threads after `codexPostTerminalTTL` instead, while
@@ -1575,6 +1582,7 @@ final class DaemonServer {
     /// semantics, fed by the `opencode_*` observer-plugin hooks.
     private var openCodeTurnAnchors = ChatTurnAnchorTracker()
     private var openCodeLastPromptTopicBySession: [String: String] = [:]
+    private var openCodeLastResponseBySession: [String: String] = [:]
     /// `hermes_*` observer admission + process lifetime (HermesObserverGate).
     private var hermesGate = HermesObserverGate()
     private var deviceSecurity: DeviceSecurityManager?
@@ -1584,7 +1592,7 @@ final class DaemonServer {
     /// so re-engagement is the one signal that cleanly separates a long-lived
     /// interactive `codex` CLI session from an ephemeral rescue thread —
     /// interactive threads skip the post-terminal fast evict and get
-    /// `codexInteractiveIdleTTL`. Survives eviction (the whole point);
+    /// the ordinary silence window. Survives eviction (the whole point);
     /// cleared on `session_end`.
     private var codexInteractiveSessionIds: Set<String> = []
 
@@ -1608,96 +1616,22 @@ final class DaemonServer {
     /// `session_start` synthesis path will recreate the entry.
     private nonisolated static let pushedSessionStaleTTL: TimeInterval = 180
 
-    /// TTL for a pushed session that is currently `awaiting_permission`. A real
-    /// permission prompt fires exactly ONE Notification hook and then goes
-    /// silent while the user decides — which can legitimately take hours if they
-    /// stepped away. Under the ordinary 180 s `pushedSessionStaleTTL` such a
-    /// session was evicted mid-wait and its creature vanished from every surface
-    /// even though it was still genuinely pending (reported bug). Answering fires
-    /// a follow-up hook (PreToolUse/Stop) that clears awaiting instantly, so this
-    /// long window only ever covers a true away-wait (kept) or a rare
-    /// crash-at-prompt ghost (eventually reaped). Mirrors the Node
-    /// `awaiting-overlay` TTL.
-    private nonisolated static let awaitingHookStaleTTL: TimeInterval = 6 * 60 * 60  // 6 hours
-
-    /// A Codex session that is still marked processing but has no active tool
-    /// after this window is probably missing its Stop/turnEnd signal. Keep this
-    /// short so menubar/D200H status does not show stale WORKING rows.
-    private static let codexNoToolProcessingIdleTTL: TimeInterval = 30
-
-    /// A Codex session that is still marked processing with an active tool after
-    /// this window has almost certainly missed the tool-end/turn-end callback.
-    /// Clear the tool and settle it to idle rather than letting a permanent
-    /// "Bash"/"exec" label keep every display in WORKING state.
-    private static let codexToolProcessingIdleTTL: TimeInterval = 120
+    /// A working Codex row with no tool running and no progress has probably
+    /// missed its Stop. A long command is silent too, so a running tool gets
+    /// the longer bound.
+    private static let codexNoToolProcessingIdleTTL = DaemonParityRules.staleTurnSeconds
+    private static let codexToolProcessingIdleTTL = DaemonParityRules.sessionSilentSeconds
 
     /// Evict a Codex session this many seconds after its last terminal event
     /// (`codex_stop`, `codex_turn_complete`, OTel `turnEnd`). Companion-task
     /// bursts otherwise stack up under the 180 s no-hook TTL — 60 s is the
     /// shortest window that still leaves room for a follow-up prompt to
     /// re-engage the same thread without forcing a fresh `codex_session_start`.
-    private static let codexPostTerminalTTL: TimeInterval = 60
+    private static let codexPostTerminalTTL = DaemonParityRules.codexFinishedSeconds
 
-    /// Codex hook/OTel sources are turn-scoped and can die without a session-end
-    /// event. Once a non-terminal Codex row has been quiet this long, it is a
-    /// display observation rather than a live session.
-    private nonisolated static let codexIdleObservationStaleTTL: TimeInterval = 90
-
-    /// Tool-bearing rows get a longer stale window because long local commands
-    /// are normal, but they still need a hard cap for missing end events.
-    private nonisolated static let codexToolObservationStaleTTL: TimeInterval = 240
-
-    /// Idle TTL for a Codex thread promoted to *interactive* (it re-engaged
-    /// after a terminal event, so it is a long-lived `codex` CLI conversation,
-    /// not a single-turn companion task). We cannot tell a quiet thread from a
-    /// Ctrl-C'd ghost, so this long window is the compromise between the
-    /// 60/90 s companion TTLs (which made interactive creatures flap on every
-    /// turn boundary) and never reaping a ghost.
-    ///
-    /// The blocker is attribution, not visibility. This comment used to claim
-    /// the sandbox denies us the process table; it does not. Only *spawning*
-    /// `ps` is barred (subprocess, App Store 2.5.2) — `sysctl(KERN_PROC_ALL)`
-    /// is permitted and `ProcessEnumerator` already reads pid + start time +
-    /// argv here (measured: 642 processes, every agent CLI visible, from the
-    /// sandboxed host). What is missing is a session→pid mapping: hooks carry
-    /// `session_id` and never the CLI's pid, and concurrent `claude` processes
-    /// are indistinguishable by argv (all argv0 == "claude"). Grounding this
-    /// ladder in real liveness needs the hook snippet to report its `$PPID`
-    /// first; until it does, every TTL here is a guess.
-    private nonisolated static let codexInteractiveIdleTTL: TimeInterval = 30 * 60
-
-    /// Idle TTL for a standalone `opencode` session. The observer plugin only
-    /// attaches to standalone opencode runs (managed opencode uses the PTY
-    /// bridge, which self-disables the plugin via `AGENTDECK_PORT`), so every
-    /// hook-observed opencode session is an interactive multi-turn conversation
-    /// — never a single-turn companion burst. Reaping it at the 180 s ghost TTL
-    /// closed a live-but-quiet turn (e.g. a >3 min build with no tool events)
-    /// with a spurious chat_end and flapped the creature, then resurrected on
-    /// the next event. Same failure the codex interactive TTL fixes; give
-    /// opencode the same long backstop. `session.idle` still closes normal
-    /// turns promptly via `opencode_stop`.
-    private nonisolated static let openCodeIdleTTL: TimeInterval = 30 * 60
-
-    /// Idle TTL for a hook-observed `claude-code` session. Only standalone
-    /// `claude` runs reach the daemon's /hooks endpoint — `agentdeck claude`
-    /// exports `AGENTDECK_PORT`, so a managed session's hooks go to its own
-    /// session bridge and it never lands in `lastHookAtByPushedSession`. Every
-    /// session on this path is therefore a long-lived interactive conversation,
-    /// never a single-turn companion burst.
-    ///
-    /// Claude Code fires hooks only at SessionStart/UserPromptSubmit/PreToolUse/
-    /// PostToolUse/Stop/Notification/SessionEnd, so ONE tool call longer than
-    /// 180 s (a long build, a test run, a subagent fan-out, extended thinking)
-    /// emits nothing in between. Under `pushedSessionStaleTTL` that live turn
-    /// was evicted, force-closed with a spurious chat_end, and its creature
-    /// flapped — resurrecting on the next hook. Idling between turns tripped
-    /// the same window while the user simply typed. Same failure
-    /// `codexInteractiveIdleTTL` and `openCodeIdleTTL` already fix; claude was
-    /// the last agent still exposed.
-    ///
-    /// `SessionEnd` drops the row immediately on a clean exit, so this long
-    /// window only ever covers a crash/Ctrl-C ghost.
-    private nonisolated static let claudeInteractiveIdleTTL: TimeInterval = 30 * 60
+    /// Every hook-observed session is a conversation that can be quiet for a
+    /// long time: one tool call longer than a few minutes emits nothing.
+    private nonisolated static let claudeInteractiveIdleTTL = DaemonParityRules.sessionSilentSeconds
 
     /// How long an evicted Codex thread's terminal timestamp survives as a
     /// tombstone. Mid-turn events (`codex_tool_start`/`codex_tool_end`) may
@@ -2483,6 +2417,7 @@ final class DaemonServer {
 
         // 9. Start polling
         try checkStartupActive()
+        restoreObservedSessions()
         startAllPolling()
         DaemonLogger.shared.info("startServices: step9 startAllPolling done")
 
@@ -6592,6 +6527,10 @@ final class DaemonServer {
             DaemonLogger.shared.debug("Hook", "Codex \(event) already ingested from another hook command; twin dropped")
             return
         }
+        if event == "opencode_stop" {
+            if json["execution_outcome"] as? String == "interrupted" { json["interrupted"] = true }
+            if json["execution_outcome"] as? String == "failed" { json["aborted"] = true }
+        }
         // Generic `<agent>_background_*` hooks (and each agent's session-reset
         // and child-stop events) feed the shared background-work tracker. The
         // three background events mean nothing else, so they stop here.
@@ -7214,12 +7153,13 @@ final class DaemonServer {
                 cachedSessions.removeAll { $0.id == sessionId }
                 openCodeTurnAnchors.clear(sid: sessionId)
                 openCodeLastPromptTopicBySession.removeValue(forKey: sessionId)
+                openCodeLastResponseBySession.removeValue(forKey: sessionId)
                 broadcastSessionsList()
             }
         default: break
         }
         if let sessionId,
-           isOpenCodeEvent || pushedSessionsById[sessionId]?.agentType == "claude-code",
+           isOpenCodeEvent || isCodexEvent || pushedSessionsById[sessionId]?.agentType == "claude-code",
            pushedSessionsById[sessionId] != nil,
            let pid = json["agentdeck_pid"] as? Int, pid > 1 {
             observedHookProcessIDs[sessionId] = pid
@@ -7633,52 +7573,76 @@ final class DaemonServer {
         }
     }
 
-    /// Evict hook-driven sessions whose last hook is older than
-    /// `pushedSessionStaleTTL`. Claude Code's `session_end` hook is
-    /// unreliable, so without this a `claude` process that crashed or was
-    /// Ctrl-C'd leaves a ghost entry whose creature keeps swimming or
-    /// floating forever. A fresh start-like hook for the same sessionId
-    /// re-creates the entry through the synthesis path.
-    /// Idle TTL for one hook-observed session — how long it may stay quiet
-    /// before `evictStaleHookSessions` reaps its row.
-    ///
-    /// Pure and non-private so the ladder's ORDER is testable; the constants
-    /// carry the per-agent reasoning. The order is the part that breaks
-    /// silently: `awaiting` must outrank the per-agent interactive TTLs (a
-    /// permission prompt is quiet for hours by nature, and 30 min would evict
-    /// it mid-decision), and every agent-specific branch must outrank the
-    /// 180 s `pushedSessionStaleTTL` default — which now only catches an agent
-    /// we do not model yet.
-    nonisolated static func hookIdleTTL(
-        sessionId sid: String,
-        entry: DaemonSessionEntry,
-        isCodexInteractive: Bool
-    ) -> TimeInterval {
-        if isCodexSession(sessionId: sid, entry: entry) {
-            // Multi-turn interactive `codex` CLI conversation — the user is
-            // thinking between turns, not a dead companion thread. Companion
-            // TTLs made this creature flap on every turn boundary (evict
-            // 60-90 s after each stop, resurrect on the next prompt).
-            if isCodexInteractive { return codexInteractiveIdleTTL }
-            return (entry.currentTool?.isEmpty == false)
-                ? codexToolObservationStaleTTL
-                : codexIdleObservationStaleTTL
+    /// How long one hook-observed session may stay quiet when no process is
+    /// known to host it. Node applies the same windows
+    /// (`SESSION_PRESENCE_POLICY`), so a handover does not change the roster.
+    nonisolated static func hookIdleTTL(sessionId sid: String, entry: DaemonSessionEntry) -> TimeInterval {
+        // First, for every agent: an approval prompt sends one hook and then
+        // waits silently for someone who may be away.
+        if (entry.state ?? "").hasPrefix("awaiting") { return DaemonParityRules.sessionAwaitingSeconds }
+        // The desktop app keeps old threads open, so its process proves nothing.
+        if entry.agentType == codexAppAgentType, entry.state != "processing" {
+            return DaemonParityRules.codexSharedHostIdleSeconds
         }
-        // Standalone opencode sessions are always interactive multi-turn
-        // conversations — the 180 s ghost TTL flapped a live-but-quiet turn.
-        if sid.hasPrefix(openCodeSessionPrefix) { return openCodeIdleTTL }
-        // A Hermes conversation survives turns; 30 min of silence retires it
-        // (Node HERMES_SILENCE_TTL_MS). Process exit closes it sooner.
-        if sid.hasPrefix(HermesObserverGate.sessionPrefix) { return HermesObserverGate.silenceTTL }
-        // A genuinely-awaiting session is quiet by nature (one Notification
-        // then it waits on the user) — don't reap it in the 180 s ghost
-        // window or its creature vanishes mid-decision. Answering fires a
-        // hook that clears awaiting well before this long backstop. Must stay
-        // ABOVE the claude-code branch: awaiting is the longer, more specific
-        // window and applies to every agent.
-        if (entry.state ?? "").hasPrefix("awaiting") { return awaitingHookStaleTTL }
-        if entry.agentType == "claude-code" { return claudeInteractiveIdleTTL }
+        if isCodexSession(sessionId: sid, entry: entry)
+            || sid.hasPrefix(openCodeSessionPrefix)
+            || sid.hasPrefix(HermesObserverGate.sessionPrefix)
+            || entry.agentType == "claude-code" { return DaemonParityRules.sessionSilentSeconds }
         return pushedSessionStaleTTL
+    }
+
+    /// A process that hosts many sessions says nothing about any one of them.
+    nonisolated static func hostsOneSession(arguments: [String]) -> Bool {
+        !arguments.isEmpty && !arguments.contains("app-server") && !arguments.contains("serve")
+    }
+
+    /// Sessions whose own process is still running. A terminal shows one
+    /// session at a time, so of several on one process only the latest counts.
+    nonisolated static func sessionsHeldByProcess(
+        pids: [String: Int], lastHookAt: [String: Date], hostsSession: (Int, Date) -> Bool
+    ) -> Set<String> {
+        var latest: [Int: (id: String, at: Date)] = [:]
+        for (sid, pid) in pids {
+            guard let at = lastHookAt[sid] else { continue }
+            if let other = latest[pid], (other.at, other.id) > (at, sid) { continue }
+            latest[pid] = (sid, at)
+        }
+        return Set(latest.filter { hostsSession($0.key, $0.value.at) }.values.map(\.id))
+    }
+
+    private func sessionsHeldByProcess() -> Set<String> {
+        Self.sessionsHeldByProcess(pids: observedHookProcessIDs, lastHookAt: lastHookAtByPushedSession) { pid, hookAt in
+            // Started after the session's last hook: the number was reused.
+            guard let process = ProcessEnumerator.localProcess(pid: pid),
+                  process.identity.startedAt <= hookAt else { return false }
+            return Self.hostsOneSession(arguments: ProcessEnumerator.processArguments(pid: process.identity.pid))
+        }
+    }
+
+    /// Sessions outlive this daemon: without the list, a restart hides every
+    /// quiet one until it speaks again.
+    private func saveObservedSessions() {
+        let rows = observedHookProcessIDs.compactMap { sid, pid in
+            pushedSessionsById[sid].flatMap {
+                ObservedSessionCarryover.Row(id: sid, agentType: $0.agentType, projectName: $0.projectName,
+                                             startedAt: $0.startedAt, pid: pid)
+            }
+        }
+        ObservedSessionCarryover.save(rows)
+    }
+
+    private func restoreObservedSessions() {
+        for row in ObservedSessionCarryover.load() where pushedSessionsById[row.id] == nil {
+            var entry = DaemonSessionEntry(id: row.id, port: 0, pid: 0, projectName: row.projectName,
+                                           agentType: row.agentType, startedAt: row.startedAt)
+            // What it was doing is not known; its next hook says.
+            entry.state = "idle"
+            entry.controlMode = "observed"
+            pushedSessionsById[row.id] = entry
+            lastHookAtByPushedSession[row.id] = Date()
+            observedHookProcessIDs[row.id] = row.pid
+            upsertIntoCachedSessions(entry)
+        }
     }
 
     /// Epoch-ms of a transcript file's last write, or nil if it can't be
@@ -7693,7 +7657,7 @@ final class DaemonServer {
     ///
     /// ESC fires NO lifecycle hook, so `updateSessionHookState` never clears the
     /// `awaiting_permission` entry — it would otherwise sit until the 6 h
-    /// `awaitingHookStaleTTL`, leaving the creature stuck in attention (reported
+    /// awaiting window, leaving the creature stuck in attention (reported
     /// bug). The transcript is the only observable trace: it stays frozen for
     /// the entire genuine wait (nothing is written between an assistant
     /// `tool_use` and its resolution), so a transcript write dated after the
@@ -7748,11 +7712,7 @@ final class DaemonServer {
         })
         var expired = Set(lastHookAtByPushedSession.compactMap { (sid, ts) -> String? in
             guard let entry = pushedSessionsById[sid] else { return sid }
-            let ttl = Self.hookIdleTTL(
-                sessionId: sid,
-                entry: entry,
-                isCodexInteractive: codexInteractiveSessionIds.contains(sid)
-            )
+            let ttl = Self.hookIdleTTL(sessionId: sid, entry: entry)
             return ts < now.addingTimeInterval(-ttl) ? sid : nil
         })
         expired.formUnion(exitedObservedHooks)
@@ -7769,6 +7729,7 @@ final class DaemonServer {
             if codexInteractiveSessionIds.contains(sid) { continue }
             expired.insert(sid)
         }
+        expired.subtract(sessionsHeldByProcess().subtracting(exitedObservedHooks))
         guard !expired.isEmpty else { return }
 
         for sid in expired {
@@ -7836,6 +7797,7 @@ final class DaemonServer {
             claudeTranscriptPathBySession.removeValue(forKey: sid)
             openCodeTurnAnchors.clear(sid: sid)
             openCodeLastPromptTopicBySession.removeValue(forKey: sid)
+            openCodeLastResponseBySession.removeValue(forKey: sid)
             if currentHookSessionId == sid { currentHookSessionId = nil; if hubDriver == .hook { hubDriver = .none } }
             if userFocusedSessionId == sid { userFocusedSessionId = nil }
             if exitedObservedHooks.contains(sid) {
@@ -7848,11 +7810,7 @@ final class DaemonServer {
                 // is added: this line claimed "no hook in 180s" for opencode
                 // and interactive codex rows that in fact got 30 min, and sent
                 // an investigation chasing a window that no longer applied.
-                let ttl = Self.hookIdleTTL(
-                    sessionId: sid,
-                    entry: entry,
-                    isCodexInteractive: codexInteractiveSessionIds.contains(sid)
-                )
+                let ttl = Self.hookIdleTTL(sessionId: sid, entry: entry)
                 DaemonLogger.shared.debug(
                     "Hook",
                     "Evicted stale session \(sid) (\(entry.agentType ?? "unknown"), no hook in \(Int(ttl))s)"
@@ -10167,7 +10125,7 @@ final class DaemonServer {
         gatewayConnecting = true
         DaemonLogger.shared.info("OpenClaw Gateway detected, connecting...")
 
-        let adapter = OpenClawAdapter()
+        let adapter = OpenClawAdapter(trust: OpenClawGatewayTrust.saved())
         Task {
             await adapter.setOnEvent { [weak self] event in
                 let box = SendableDict(event)
@@ -10292,15 +10250,14 @@ final class DaemonServer {
         case "gateway_chat":
             let chatPayload = event["payload"] as? [String: Any] ?? [:]
             let chatState = chatPayload["state"] as? String
-            let hadApproval = gatewayPendingApproval != nil
             switch chatState {
             case "final", "aborted":
                 gatewaySessionState = "idle"
                 gatewayCurrentTool = nil
-                // A run cancelled while an approval was outstanding is what
-                // stranded the deck on PERMIT?: the Gateway drops the approval
-                // without emitting `resolved`, so this is its only close.
-                gatewayPendingApproval = nil
+                // The approval is NOT cleared here: this link multiplexes many
+                // runs, and one ending says nothing about another that is still
+                // blocked. The adapter asks the Gateway and reports
+                // `gateway_approval_abandoned` when the record is really gone.
                 // APME: record response text → triggers inline classification + eval
                 let response = chatPayload["response"] as? String ?? ""
                 if !response.isEmpty {
@@ -10310,18 +10267,14 @@ final class DaemonServer {
             case "error":
                 gatewaySessionState = "idle"
                 gatewayCurrentTool = nil
-                gatewayPendingApproval = nil
             default:
                 gatewaySessionState = "processing"
             }
             if let busy = event["busy"] as? Bool {
-                gatewaySessionState = gatewayPendingApproval != nil ? "awaiting_permission" : (busy ? "processing" : "idle")
+                gatewaySessionState = busy ? "processing" : "idle"
             }
+            if gatewayPendingApproval != nil { gatewaySessionState = "awaiting_permission" }
             broadcastStateUpdate()
-            // Only when the row's prompt actually went away — `default` fires on
-            // every streaming delta, and a sessions_list per delta is a broadcast
-            // storm on a fleet of boards.
-            if hadApproval && gatewayPendingApproval == nil { broadcastSessionsList() }
         case "gateway_session_message":
             guard (event["role"] as? String) == "assistant" else { break }
             let model = event["model"] as? String
@@ -10589,6 +10542,7 @@ final class DaemonServer {
                 guard let self else { break }
                 self.recoverAbandonedAwaitingSessions()
                 await self.evictStaleHookSessions()
+                self.saveObservedSessions()
                 self.settleStaleCodexProcessingSessions()
                 // A lost background finish must not hold a creature working forever.
                 if !self.backgroundWork.reap(now: Self.backgroundNowMs()).isEmpty { self.broadcastSessionsList() }
@@ -11254,6 +11208,7 @@ final class DaemonServer {
                 // session has no terminal to answer in.
                 if let prompt = gatewayPendingApproval {
                     gatewaySession["question"] = prompt["question"]
+                    gatewaySession["questionSummary"] = prompt["summary"]
                     // The question is the command; `questionDetail` is what makes
                     // it a decision — the policy reason approval was demanded,
                     // the cwd, and WHICH OpenClaw session asked. Parsed all along
@@ -13723,7 +13678,7 @@ final class DaemonServer {
     /// when it re-engages after a terminal event — companion tasks are
     /// single-turn by construction, so a second turn on the same thread id
     /// is the interactive signature. Interactive threads skip the
-    /// post-terminal fast evict and get `codexInteractiveIdleTTL`.
+    /// post-terminal fast evict and get the ordinary silence window.
     private func codexRegisterNewTurnSignal(sessionId: String) {
         if lastTerminalCodexEventBySession[sessionId] != nil
             || codexTerminalTombstoneBySession[sessionId] != nil,
@@ -13831,12 +13786,14 @@ final class DaemonServer {
         // and chat_end stamp the same anchor and a delayed peer Stop
         // hook can't reach in mid-handler.
         let claimedTs = claimCodexOpenTurnAnchor(sid: sessionId)
+        let rollout = CodexRolloutResponseReader.latestTurn(sessionId: sessionId)
         let assistantText = (json["last_assistant_message"] as? String)
             ?? (json["response"] as? String)
             ?? (json["output"] as? String)
             ?? (json["result"] as? String)
-            ?? CodexRolloutResponseReader.lastAgentMessage(sessionId: sessionId)
+            ?? rollout.text
             ?? ""
+        let failed = assistantText.isEmpty && rollout.failed
         guard claimedTs != nil || !assistantText.isEmpty else {
             // No open turn AND no response body — nothing to anchor;
             // wipe only the session-scoped topic / tool to clear stale
@@ -13894,7 +13851,7 @@ final class DaemonServer {
             // "Interrupted" when this close was synthesized (session_end /
             // eviction with an open turn) — the turn's own Stop never fired,
             // so claiming "Completed" would be dishonest.
-            var parts = [interrupted && assistantText.isEmpty ? "Interrupted" : "Completed"]
+            var parts = [failed ? "Failed" : interrupted && assistantText.isEmpty ? "Interrupted" : "Completed"]
             if let durationSec { parts.append(DaemonTimelineStore.formatDurationSec(durationSec)) }
             if let topic { parts.append(topic) }
             var endEntry = DaemonTimelineEntry(
@@ -14019,6 +13976,7 @@ final class DaemonServer {
         lastHookAtByPushedSession.removeValue(forKey: sessionId)
         openCodeTurnAnchors.clear(sid: sessionId)
         openCodeLastPromptTopicBySession.removeValue(forKey: sessionId)
+        openCodeLastResponseBySession.removeValue(forKey: sessionId)
         broadcastSessionsList()
     }
 
@@ -14059,6 +14017,7 @@ final class DaemonServer {
     private func appendOpenCodeChatStart(json: [String: Any], sessionId: String?, agentType: String = "opencode") {
         guard let sessionId else { return }
         openCodeLastPromptTopicBySession.removeValue(forKey: sessionId)
+        openCodeLastResponseBySession.removeValue(forKey: sessionId)
         let prompt = claudeCodePromptText(from: json)
         guard !prompt.isEmpty else { return }
         let ts = Date().timeIntervalSince1970 * 1000
@@ -14120,30 +14079,69 @@ final class DaemonServer {
     /// APME prompt boundary ran before this source-specific timeline path, so
     /// every row can use the session-scoped task id without borrowing another
     /// agent's task.
-    private func appendOpenCodeChatEnd(json: [String: Any], sessionId: String?, interrupted: Bool = false, agentType: String = "opencode") {
-        guard let sessionId else { return }
-        let now = Date().timeIntervalSince1970 * 1000
-        // Claim once at the top so chat_response and chat_end stamp the same
-        // anchor and a delayed duplicate Stop claims nothing.
-        let claimedTs = openCodeTurnAnchors.claimOpenTurn(sid: sessionId)
-        let assistantText = (json["last_assistant_message"] as? String) ?? ""
-        let projectName = openCodeTimelineProjectName(sessionId: sessionId, json: json)
-        let topicFromPrompt = openCodeLastPromptTopicBySession[sessionId]
-        openCodeLastPromptTopicBySession.removeValue(forKey: sessionId)
-        guard claimedTs != nil || !assistantText.isEmpty else { return }
-        // Anchor fallback (see ChatTurnAnchorTracker.lastChatStart): claimed-nil
-        // response still anchors to the session's last chat_start, not null.
-        let startTs = claimedTs ?? openCodeTurnAnchors.lastChatStart(sid: sessionId)
-        let turnTaskId = apmeCollector?.activeTaskId(sessionId: sessionId)
-        if !assistantText.isEmpty {
-            apmeCollector?.setTurnResponse(assistantText, sessionId: sessionId, chatEndTs: startTs)
-        }
-        if !assistantText.isEmpty {
+    /// Build timeline close rows for an OpenCode/Hermes turn end.
+    ///
+    /// Keeps `chat_response.raw` as the pure assistant reply snippet so
+    /// Dashboard detail-redundancy, generic-lead promotion, and progress-reply
+    /// folding behave identically to Claude/Codex, while abnormal OpenCode
+    /// terminations (`failed` / `interrupted`) always append a `chat_end` close
+    /// row so failures never disappear behind partial/progress text.
+    nonisolated static func openCodeTurnCloseEntries(
+        sessionId: String,
+        projectName: String?,
+        taskId: String?,
+        agentType: String = "opencode",
+        assistantText: String,
+        outcome: String?,
+        interrupted: Bool = false,
+        claimedTs: Double?,
+        fallbackStartTs: Double?,
+        lastResponseRaw: String?,
+        topicFromPrompt: String?,
+        nowMs: Double
+    ) -> [DaemonTimelineEntry] {
+        let wasInterrupted = interrupted || (agentType == "opencode" && outcome == "interrupted")
+        let failed = agentType == "opencode" && outcome == "failed"
+        let abnormal = wasInterrupted || failed
+        let endLabel = wasInterrupted ? "Interrupted" : failed ? "Execution failed"
+            : agentType != "opencode" ? "Completed"
+            : outcome == "succeeded" ? "Turn ended (OpenCode reported success)" : "Turn ended"
+        let snippet = String(assistantText.prefix(200))
+        let detail: String? = assistantText.count > 100 ? String(assistantText.prefix(1000)) : nil
+
+        guard let claimedTs else {
+            // Response-only close (missed prompt hook): emit only for a new
+            // normal reply, matching Node's `!openCodeAbnormalEnd && lastResponse?.raw !== respRaw`.
+            guard !abnormal, !snippet.isEmpty, lastResponseRaw != snippet else { return [] }
+            let ts = max(nowMs, fallbackStartTs ?? nowMs)
             var respEntry = DaemonTimelineEntry(
-                ts: now - 1,
+                ts: ts,
                 type: "chat_response",
-                raw: String(assistantText.prefix(200)),
-                detail: assistantText.count > 100 ? String(assistantText.prefix(1000)) : nil,
+                raw: snippet,
+                detail: detail,
+                approvalId: nil,
+                status: nil,
+                agentType: agentType,
+                repeatCount: nil,
+                automated: nil
+            )
+            respEntry.sessionId = sessionId
+            respEntry.projectName = projectName
+            respEntry.startedAt = fallbackStartTs
+            respEntry.endedAt = ts
+            respEntry.taskId = taskId
+            return [respEntry]
+        }
+
+        let startTs = claimedTs
+        let respTs = abnormal ? max(nowMs - 1, startTs) : max(nowMs, startTs)
+        var out: [DaemonTimelineEntry] = []
+        if !snippet.isEmpty {
+            var respEntry = DaemonTimelineEntry(
+                ts: respTs,
+                type: "chat_response",
+                raw: snippet,
+                detail: detail,
                 approvalId: nil,
                 status: nil,
                 agentType: agentType,
@@ -14153,39 +14151,78 @@ final class DaemonServer {
             respEntry.sessionId = sessionId
             respEntry.projectName = projectName
             respEntry.startedAt = startTs
-            respEntry.endedAt = now
-            respEntry.taskId = turnTaskId
-            Task { await timelineStore.add(respEntry) }
-            broadcastRaw(["type": "timeline_event", "entry": claudeCodeEntryDict(respEntry)] as [String: Any])
-            return
+            respEntry.endedAt = max(nowMs, respTs)
+            respEntry.taskId = taskId
+            out.append(respEntry)
         }
-        // Response-less turn: single "Completed · Ns · topic" close row —
-        // high-entropy label so the store's exact-raw dedup keeps two quick
-        // turns distinct (Claude/Codex parity). "Interrupted" on a
-        // synthesized close (session_end / eviction with an open turn).
-        let durationSec: Int? = startTs.map { Int(((now - $0) / 1000).rounded()) }
-        var endRawParts: [String] = [interrupted ? "Interrupted" : "Completed"]
-        if let d = durationSec { endRawParts.append(DaemonTimelineStore.formatDurationSec(d)) }
-        if let t = topicFromPrompt { endRawParts.append(t) }
-        var endEntry = DaemonTimelineEntry(
-            ts: now,
-            type: "chat_end",
-            raw: endRawParts.joined(separator: " · "),
-            detail: topicFromPrompt.map { "Prompt: \($0)" },
-            approvalId: nil,
-            status: nil,
+        if snippet.isEmpty || abnormal {
+            // One close row whenever there is no response or the execution
+            // ended abnormally. A reported execution outcome does not verify
+            // the requested work.
+            let endTs = !snippet.isEmpty ? max(nowMs, respTs + 1) : max(nowMs, startTs)
+            let durationSec = max(0, Int(((endTs - startTs) / 1000).rounded()))
+            var endRawParts: [String] = [endLabel, DaemonTimelineStore.formatDurationSec(durationSec)]
+            if let t = topicFromPrompt { endRawParts.append(t) }
+            var endEntry = DaemonTimelineEntry(
+                ts: endTs,
+                type: "chat_end",
+                raw: endRawParts.joined(separator: " · "),
+                detail: topicFromPrompt.map { "Prompt: \($0)" },
+                approvalId: nil,
+                status: nil,
+                agentType: agentType,
+                repeatCount: nil,
+                automated: nil
+            )
+            endEntry.sessionId = sessionId
+            endEntry.projectName = projectName
+            endEntry.startedAt = startTs
+            endEntry.endedAt = endTs
+            endEntry.taskId = taskId
+            endEntry.summaryKind = topicFromPrompt == nil ? nil : "heuristic"
+            out.append(endEntry)
+        }
+        return out
+    }
+
+    private func appendOpenCodeChatEnd(json: [String: Any], sessionId: String?, interrupted: Bool = false, agentType: String = "opencode") {
+        guard let sessionId else { return }
+        let now = Date().timeIntervalSince1970 * 1000
+        // Claim once at the top so chat_response and chat_end stamp the same
+        // anchor and a delayed duplicate Stop claims nothing.
+        let claimedTs = openCodeTurnAnchors.claimOpenTurn(sid: sessionId)
+        let fallbackStartTs = openCodeTurnAnchors.lastChatStart(sid: sessionId)
+        let assistantText = (json["last_assistant_message"] as? String) ?? ""
+        let outcome = json["execution_outcome"] as? String
+        let projectName = openCodeTimelineProjectName(sessionId: sessionId, json: json)
+        let topicFromPrompt = openCodeLastPromptTopicBySession[sessionId]
+        openCodeLastPromptTopicBySession.removeValue(forKey: sessionId)
+        let turnTaskId = apmeCollector?.activeTaskId(sessionId: sessionId)
+        let entries = Self.openCodeTurnCloseEntries(
+            sessionId: sessionId,
+            projectName: projectName,
+            taskId: turnTaskId,
             agentType: agentType,
-            repeatCount: nil,
-            automated: nil
+            assistantText: assistantText,
+            outcome: outcome,
+            interrupted: interrupted,
+            claimedTs: claimedTs,
+            fallbackStartTs: fallbackStartTs,
+            lastResponseRaw: openCodeLastResponseBySession[sessionId],
+            topicFromPrompt: topicFromPrompt,
+            nowMs: now
         )
-        endEntry.sessionId = sessionId
-        endEntry.projectName = projectName
-        endEntry.startedAt = startTs
-        endEntry.endedAt = now
-        endEntry.taskId = turnTaskId
-        endEntry.summaryKind = topicFromPrompt == nil ? nil : "heuristic"
-        Task { await timelineStore.add(endEntry) }
-        broadcastRaw(["type": "timeline_event", "entry": claudeCodeEntryDict(endEntry)] as [String: Any])
+        guard !entries.isEmpty else { return }
+        if let resp = entries.first(where: { $0.type == "chat_response" }) {
+            openCodeLastResponseBySession[sessionId] = resp.raw
+        }
+        if !assistantText.isEmpty {
+            apmeCollector?.setTurnResponse(assistantText, sessionId: sessionId, chatEndTs: claimedTs ?? fallbackStartTs)
+        }
+        for entry in entries {
+            Task { await timelineStore.add(entry) }
+            broadcastRaw(["type": "timeline_event", "entry": claudeCodeEntryDict(entry)] as [String: Any])
+        }
     }
 
     /// Append a `chat_start` timeline entry for a Claude Code UserPromptSubmit

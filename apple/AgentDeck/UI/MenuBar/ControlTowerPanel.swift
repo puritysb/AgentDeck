@@ -11,7 +11,18 @@ struct ControlTowerPanel: View {
     @EnvironmentObject private var stateHolder: AgentStateHolder
     @EnvironmentObject private var daemonService: DaemonService
     @EnvironmentObject private var preferences: AppPreferences
-    @Environment(\.openWindow) private var openWindow
+    @Environment(\.openWindow) private var environmentOpenWindow
+
+    // The notch hosts this view in an AppKit popover outside the SwiftUI scenes.
+    private let sceneOpener: OpenWindowAction?
+
+    init(sceneOpener: OpenWindowAction? = nil) {
+        self.sceneOpener = sceneOpener
+    }
+
+    private func openWindow(id: String) {
+        (sceneOpener ?? environmentOpenWindow)(id: id)
+    }
 
     /// Cached Stream Deck detection result. Refreshed on view appear and via
     /// a lightweight 5s timer while the panel is visible. We never want to
@@ -221,9 +232,7 @@ struct ControlTowerPanel: View {
     /// are pressable is a separate question the HUD answers from
     /// `liveAnswerable` — showing them is never the same as claiming they work.
     private func attentionOptions(for session: SessionInfo, isFocused: Bool) -> [PromptOption] {
-        if session.controlMode == "observed" {
-            return session.options ?? []
-        }
+        if let own = AttentionAnswer.rowOptions(session) { return own }
         // Borrow the aggregate live options only when the latest awaiting
         // state_update is attributed to THIS session (a managed PTY session).
         // Showing leftover options from another session would render dead,
@@ -238,19 +247,7 @@ struct ControlTowerPanel: View {
     }
 
     private func respondToAwaiting(_ optionIndex: Int, session: SessionInfo) {
-        if let requestId = session.requestId, requestId.hasPrefix("ocperm:") {
-            if let choice = ObservedAgentRules.openCodePermissionChoices.first(where: { $0.index == optionIndex }) {
-                stateHolder.sendCommand(.permissionDecision(requestId: requestId, decision: choice.decision))
-            }
-            return
-        }
-        // `selectOption` is the canonical path (same as D200H + Cmd+Y/N/A).
-        // Focus keeps the UI in step, but the answer addresses the session by
-        // id rather than depending on the relay landing first; the question
-        // echo lets the daemon drop a press aimed at a superseded question.
-        stateHolder.sendCommand(.focusSession(sessionId: session.id))
-        stateHolder.sendCommand(.selectOption(
-            index: optionIndex, sessionId: session.id, question: questionFor(session)))
+        AttentionAnswer.send(optionIndex, for: session, question: questionFor(session), via: stateHolder)
     }
 
     /// Recompute Stream Deck app/hardware detection if the cached verdict is
@@ -720,6 +717,16 @@ struct ControlTowerPanel: View {
                         tool: currentToolFor(session),
                         onFocus: {
                             stateHolder.sendCommand(.focusSession(sessionId: session.id))
+                            guard session.agentType == "openclaw" else { return }
+                            guard let snapshot = stateHolder.attentionSessionSnapshot else {
+                                openDashboard()
+                                return
+                            }
+                            let reference = AttentionSessionReference(endpoint: snapshot.endpoint, sessionID: session.id)
+                            Task {
+                                await NotchSessionDestination.navigate(reference, stateHolder: stateHolder,
+                                                                       daemonService: daemonService, dashboardOnly: true)
+                            }
                         }
                     )
                     .contextMenu { sessionNavigationCommands(session) }
