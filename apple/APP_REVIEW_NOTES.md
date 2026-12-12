@@ -374,6 +374,8 @@ Claude Code hooks run `python3` / `curl` at the user's shell prompt, in their ow
 ### Bundled helpers
 
 The island appears by default on a MacBook with a notch and optionally on any display.
+To try the island without an agent, choose Try Session Island in Settings → Dashboard. Click the sample island and choose an answer. The exercise sends no commands. On a live island, right-click and choose Browse Sessions with Keyboard. Use the arrow keys to select a row and Esc to leave. Global shortcuts are optional and off by default.
+Right-click the island and choose Presentation Mode to hide it. Use the eye icon in the menu bar to resume. Other windows and notifications remain visible. In Settings, hide project and question details until expansion to keep previews brief.
 On click, AppKit can reveal a known iTerm2 pane, Codex thread or Claude chat in
 a running app, or activate the local agent's host. The active local connection
 supplies identifiers only. Unknown destinations open in AgentDeck's Dashboard.

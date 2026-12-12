@@ -33,6 +33,11 @@ struct NotchTurnEvidence: Equatable {
     private(set) var closedAt: Double?
     private(set) var closedTurnStart: Double?
     private var closeCompleted = false
+    private var closeFailed = false
+    var failed: Bool {
+        guard closeFailed, let closedAt else { return false }
+        return closedAt >= (openedAt ?? 0)
+    }
     private(set) var lastRequest: String?
     struct Progress: Equatable {
         enum Source: String {
@@ -100,7 +105,12 @@ struct NotchTurnEvidence: Equatable {
             // A synthesized close is stamped when it was noticed, not when work stopped.
             if completed { noteProgress(at, source: .response) }
             guard at >= closedAt ?? 0 else { return }
-            closeCompleted = completed || (at == closedAt && closeCompleted)
+            // OpenCode may send partial output alongside its terminal failure.
+            // Only the dedicated close row can override that response.
+            let failure = entry.type == .chatEnd &&
+                (entry.raw == "Execution failed" || entry.raw.hasPrefix("Execution failed · "))
+            closeFailed = failure || (at == closedAt && closeFailed)
+            closeCompleted = !closeFailed && (completed || (at == closedAt && closeCompleted))
             closedAt = at
             closedTurnStart = entry.startedAt
         case .toolRequest, .toolResolved, .toolExec:
@@ -174,11 +184,13 @@ struct NotchProgressNotices {
 /// What to handle now, then what to pick up again: waiting sessions, finished
 /// ones not opened yet, working ones, and idle ones with the latest first.
 struct NotchSessionRoster {
+    let generation: UInt64
     let endpoint: String
     let rows: [SessionInfo]
     let working: Int
     let waiting: Int
     let finished: Int
+    let failed: Int
     /// How many trailing idle rows the open list folds away.
     let olderCount: Int
     private let date: Date
@@ -194,6 +206,7 @@ struct NotchSessionRoster {
 
     init?(snapshot: AttentionSessionSnapshot?, attention: NotchAttention = .init(), at date: Date) {
         guard let snapshot, snapshot.isFresh(at: date) else { return nil }
+        generation = snapshot.generation
         endpoint = snapshot.endpoint
         self.date = date
         self.attention = attention
@@ -218,6 +231,7 @@ struct NotchSessionRoster {
         }
         let ranks = rows.map { Self.rank($0, attention) }
         waiting = ranks.count { $0 == .waiting }
+        failed = ranks.count { $0 == .failed }
         finished = ranks.count { $0 == .finished }
         working = ranks.count { $0 == .working }
         let idleRows = rows.filter { Self.rank($0, attention) == .idle }
@@ -240,6 +254,7 @@ struct NotchSessionRoster {
         showingOlder ? rows : Array(rows.dropLast(olderCount))
     }
 
+    func isFailed(_ row: SessionInfo) -> Bool { Self.rank(row, attention) == .failed }
     func isFinished(_ row: SessionInfo) -> Bool { Self.rank(row, attention) == .finished }
 
     func reportsNoProgress(_ row: SessionInfo) -> Bool { attention.noProgress.contains(NotchIdentity.session(row.id)) }
@@ -294,7 +309,9 @@ struct NotchSessionRoster {
 
     /// Waiting on a prompt the island itself can answer.
     static func canAnswer(_ session: SessionInfo) -> Bool {
-        state(session)?.isAwaiting == true && !AttentionAnswer.quickOptions(session).isEmpty
+        let choices = AttentionAnswer.quickOptions(session)
+        return session.alive && session.controllerInput != false && state(session)?.isAwaiting == true
+            && !choices.isEmpty && Set(choices.map(\.index)).count == choices.count
     }
 
     static func title(_ row: SessionInfo) -> String {
@@ -304,7 +321,7 @@ struct NotchSessionRoster {
     }
 
     private enum Rank: Int, Comparable {
-        case waiting, finished, working, idle
+        case waiting, failed, finished, working, idle
         static func < (left: Self, right: Self) -> Bool { left.rawValue < right.rawValue }
     }
 
@@ -312,7 +329,9 @@ struct NotchSessionRoster {
         let state = state(row)
         if state?.isAwaiting == true { return .waiting }
         if state?.isActive == true { return .working }
-        return state == .idle && attention.unseen.contains(NotchIdentity.session(row.id)) ? .finished : .idle
+        let id = NotchIdentity.session(row.id)
+        guard state == .idle, attention.unseen.contains(id) else { return .idle }
+        return attention.turns[id]?.failed == true ? .failed : .finished
     }
 
     /// Starting or resuming a session counts; an unknown time stays unknown.
@@ -469,8 +488,110 @@ struct NotchQuotaSummary: Equatable {
 
 // MARK: - Transient alerts
 
+/// Immutable identity of the decision the user actually read.
+struct IslandPrompt: Hashable {
+    struct Choice: Hashable {
+        let index: Int
+        let label: String
+        let kind: String?
+    }
+
+    let reference: AttentionSessionReference
+    let generation: UInt64
+    let requestID: String?
+    let instanceID: String?
+    let startedAt: String?
+    let question: String
+    let detail: String?
+    let type: String?
+    let choices: [Choice]
+
+    init?(_ row: SessionInfo, in roster: NotchSessionRoster) {
+        guard NotchSessionRoster.canAnswer(row), let question = row.question else { return nil }
+        reference = AttentionSessionReference(endpoint: roster.endpoint, sessionID: row.id)
+        generation = roster.generation
+        requestID = row.requestId
+        instanceID = row.promptInstanceId
+        startedAt = row.startedAt
+        self.question = question
+        detail = row.questionDetail
+        type = row.promptType?.rawValue
+        choices = AttentionAnswer.quickOptions(row).map { Choice(index: $0.index, label: $0.label, kind: $0.kind) }
+    }
+
+    func resolve(in roster: NotchSessionRoster?) -> SessionInfo? {
+        guard let roster, let row = roster.rows.first(where: { $0.id == reference.sessionID }),
+              IslandPrompt(row, in: roster) == self else { return nil }
+        return row
+    }
+}
+
+/// A timeout changes the explanation, never permission to send again.
+struct IslandDecisions: Equatable {
+    private struct Attempt: Equatable {
+        let question: String
+        let requestID: String?
+        let instanceID: String?
+        let generation: UInt64
+        let decisionID: String
+        var result: PromptDecisionResult.Status?
+        let time: Date
+    }
+
+    private var attempts: [AttentionSessionReference: Attempt] = [:]
+
+    func sentAt(_ prompt: IslandPrompt) -> Date? {
+        guard let previous = attempts[prompt.reference] else { return nil }
+        // Reconnecting alone cannot prove the old decision failed.
+        return previous.question == prompt.question && previous.requestID == prompt.requestID
+            && previous.instanceID == prompt.instanceID
+            ? previous.time : nil
+    }
+
+    mutating func receive(_ result: PromptDecisionResult, in roster: NotchSessionRoster?) {
+        guard let roster else { return }
+        let ref = AttentionSessionReference(endpoint: roster.endpoint, sessionID: result.sessionId)
+        guard let attempt = attempts[ref], attempt.generation == roster.generation,
+              attempt.instanceID == result.promptInstanceId, attempt.decisionID == result.decisionId,
+              attempt.result == nil else { return }
+        attempts[ref]?.result = result.status
+    }
+
+    func message(_ prompt: IslandPrompt, at now: Date) -> String {
+        guard let attempt = attempts[prompt.reference], sentAt(prompt) != nil else { return "" }
+        switch attempt.result {
+        case .recorded: return "Choice recorded by AgentDeck."
+        case .expired: return "Question expired. Check the session."
+        case .rejected: return "Choice declined. Open the session to answer."
+        case nil: return now.timeIntervalSince(attempt.time) < 5
+            ? "Waiting for an update…" : "Response unconfirmed. Open the session to check."
+        }
+    }
+
+    mutating func reconcile(_ roster: NotchSessionRoster?) {
+        guard let roster else { return }
+        attempts = attempts.filter { ref, attempt in
+            guard ref.endpoint == roster.endpoint else { return false }
+            guard let row = roster.rows.first(where: { $0.id == ref.sessionID }) else { return false }
+            guard let state = NotchSessionRoster.state(row) else { return true }
+            return state.isAwaiting && (row.question == nil || row.question == attempt.question)
+                && (row.requestId == nil || row.requestId == attempt.requestID)
+                && row.promptInstanceId == attempt.instanceID
+        }
+    }
+
+    mutating func begin(_ prompt: IslandPrompt, index: Int, snapshot: AttentionSessionSnapshot?,
+                        decisionID: String = UUID().uuidString, now: Date = Date()) -> SessionInfo? {
+        guard sentAt(prompt) == nil, prompt.choices.contains(where: { $0.index == index }),
+              let row = prompt.resolve(in: NotchSessionRoster(snapshot: snapshot, at: now)) else { return nil }
+        attempts[prompt.reference] = Attempt(question: prompt.question, requestID: prompt.requestID,
+            instanceID: prompt.instanceID, generation: prompt.generation, decisionID: decisionID, time: now)
+        return row
+    }
+}
+
 struct NotchAlert: Equatable, Identifiable {
-    enum Kind: Equatable { case needsYou, finished }
+    enum Kind: Equatable { case needsYou, finished, failed }
     let id: UUID
     let kind: Kind
     let sessionID: String
@@ -480,7 +601,8 @@ struct NotchAlert: Equatable, Identifiable {
     let state: AgentConnectionState?
     let detail: String?
     /// The prompt this alert can answer in place; nil when it only points at the session.
-    var answers: String?
+    let prompt: IslandPrompt?
+    var answers: String? { prompt?.question }
 
     var reference: AttentionSessionReference { AttentionSessionReference(endpoint: endpoint, sessionID: sessionID) }
 
@@ -490,9 +612,10 @@ struct NotchAlert: Equatable, Identifiable {
         guard let roster, roster.endpoint == endpoint,
               let row = roster.rows.first(where: { $0.id == sessionID }) else { return false }
         if kind == .finished { return true }
+        if kind == .failed { return roster.isFailed(row) }
         guard NotchSessionRoster.state(row)?.isAwaiting == true else { return false }
         // The card drew buttons for one prompt; another prompt needs its own.
-        return answers == nil || answers == row.question
+        return prompt == nil || prompt?.resolve(in: roster) != nil
     }
 
     /// How long the island stays open by itself. A request for you stays
@@ -516,6 +639,8 @@ struct NotchAlertTracker {
     private(set) var unseen: Set<String> = []
     private(set) var lastActive: [String: Date] = [:]
     private var previous: [String: AgentConnectionState]?
+    private var previousPrompts: [String: IslandPrompt] = [:]
+    private var generation: UInt64?
     private var endpoint: String?
     private var baseline = Date.distantPast
     /// When each session was first seen working in its current turn.
@@ -532,6 +657,11 @@ struct NotchAlertTracker {
             previous = nil
             workingSince = [:]
             return nil
+        }
+        if generation != roster.generation {
+            previous = nil
+            workingSince = [:]
+            generation = roster.generation
         }
         let machine = NotchIdentity.machine(roster.endpoint)
         if endpoint != machine {
@@ -551,7 +681,14 @@ struct NotchAlertTracker {
         workingSince = workingSince.filter { current[$0.key] != nil }
         for (id, state) in current where state.isActive { lastActive[id] = time }
 
-        defer { previous = current }
+        var prompts: [String: IslandPrompt] = [:]
+        for row in roster.rows where NotchSessionRoster.state(row)?.isAwaiting == true {
+            prompts[NotchIdentity.session(row.id)] = IslandPrompt(row, in: roster)
+        }
+        defer {
+            previous = current
+            previousPrompts = prompts
+        }
         guard let previous else {
             baseline = time
             return nil
@@ -563,9 +700,18 @@ struct NotchAlertTracker {
         }
 
         // Record every finished turn before choosing the one to announce.
+        var failed: [SessionInfo] = []
         var done: [SessionInfo] = []
         for row in roster.rows {
             let key = NotchIdentity.session(row.id)
+            if current[key] == .idle, let turn = turns[key], turn.failed,
+               let closedAt = turn.closedAt, let turnKey = turn.turnKey,
+               handledTurns[key] != turnKey, Date(timeIntervalSince1970: closedAt / 1000) > baseline {
+                handledTurns[key] = turnKey
+                unseen.insert(key)
+                failed.append(row)
+                continue
+            }
             guard current[key] == .idle,
                   let seconds = finishedTurn(row, key: key, before: previous[key], turns: turns, at: time),
                   seconds >= Self.minimumAnnouncedTurn else { continue }
@@ -577,10 +723,12 @@ struct NotchAlertTracker {
         for row in roster.rows {
             let key = NotchIdentity.session(row.id)
             guard let now = current[key], let before = previous[key] else { continue }
-            if now.isAwaiting, !before.isAwaiting {
+            let replaced = prompts[key] != nil && previousPrompts[key] != prompts[key]
+            if now.isAwaiting, !before.isAwaiting || replaced {
                 return alert(.needsYou, row, roster, now, detail: row.questionSummary ?? row.question)
             }
         }
+        if let row = failed.first { return alert(.failed, row, roster, .idle, detail: "Execution failed") }
         return done.first.map { alert(.finished, $0, roster, .idle, detail: nil) }
     }
 
@@ -606,7 +754,7 @@ struct NotchAlertTracker {
         NotchAlert(id: UUID(), kind: kind, sessionID: row.id, endpoint: roster.endpoint,
                    title: roster.distinctTitle(row), agentType: row.agentType, state: state,
                    detail: detail.flatMap { $0.isEmpty ? nil : $0 },
-                   answers: kind == .needsYou && NotchSessionRoster.canAnswer(row) ? row.question : nil)
+                   prompt: kind == .needsYou ? IslandPrompt(row, in: roster) : nil)
     }
 }
 
@@ -623,6 +771,84 @@ enum NotchMode: Equatable {
     case expanded
 
     var isExpanded: Bool { self == .expanded }
+}
+
+enum IslandShortcut: String, CaseIterable {
+    case off, controlOptionSpace, commandOptionI, controlOptionI
+
+    var title: String {
+        switch self {
+        case .off: String(localized: "Off")
+        case .controlOptionSpace: "⌃⌥Space"
+        case .commandOptionI: "⌘⌥I"
+        case .controlOptionI: "⌃⌥I"
+        }
+    }
+}
+
+/// Selection follows an address, never a row number. Only Tab arms a specific
+/// choice. A changed question must be read again before Space can send.
+struct IslandKeyboard: Equatable {
+    enum Key: Equatable {
+        case move(Int), number(Int), tab(backward: Bool), space, enter, escape
+    }
+    enum Action: Equatable {
+        case none, dismiss, open(AttentionSessionReference), answer(IslandPrompt, Int)
+    }
+    private(set) var reference: AttentionSessionReference?
+    private(set) var generation: UInt64?
+    private(set) var prompt: IslandPrompt?
+    private(set) var choice: Int?
+
+    mutating func select(_ row: SessionInfo, in roster: NotchSessionRoster) {
+        reference = AttentionSessionReference(endpoint: roster.endpoint, sessionID: row.id)
+        generation = roster.generation
+        prompt = IslandPrompt(row, in: roster)
+        choice = nil
+    }
+
+    mutating func reconcile(_ roster: NotchSessionRoster?) {
+        guard let roster, generation == roster.generation, reference?.endpoint == roster.endpoint,
+              roster.rows.contains(where: { $0.id == reference?.sessionID }) else {
+            self = Self()
+            return
+        }
+        if prompt?.resolve(in: roster) == nil { choice = nil }
+    }
+
+    mutating func handle(_ key: Key, roster: NotchSessionRoster?, decisions: IslandDecisions) -> Action {
+        if key == .escape { return .dismiss }
+        reconcile(roster)
+        guard let roster, !roster.rows.isEmpty else { return .none }
+        let rows = roster.rows
+        let current = rows.firstIndex { $0.id == reference?.sessionID }
+        switch key {
+        case .move(let step):
+            let next = current.map { min(rows.count - 1, max(0, $0 + step)) } ?? 0
+            select(rows[next], in: roster)
+        case .number(let number):
+            if (1...5).contains(number), number <= rows.count { select(rows[number - 1], in: roster) }
+        case .enter:
+            if let reference { return .open(reference) }
+        case .tab(let backward):
+            guard let current else { return .none }
+            guard let prompt, prompt.resolve(in: roster) != nil else {
+                select(rows[current], in: roster)
+                return .none
+            }
+            guard decisions.sentAt(prompt) == nil else { return .none }
+            let indices = prompt.choices.map(\.index)
+            let next = (indices.firstIndex(of: choice ?? -1) ?? (backward ? indices.count : -1)) + (backward ? -1 : 1)
+            choice = indices.indices.contains(next) ? indices[next] : nil
+        case .space:
+            if let prompt, let choice, prompt.resolve(in: roster) != nil, decisions.sentAt(prompt) == nil {
+                self.choice = nil
+                return .answer(prompt, choice)
+            }
+        case .escape: break
+        }
+        return .none
+    }
 }
 
 enum SessionIslandMode: String {
@@ -747,7 +973,8 @@ struct NotchContentMetrics: Equatable {
     var quotaWindows = 0
     /// The line that folds or unfolds older idle sessions.
     var hasOlderLine = false
-    /// Rows that also hold a prompt and its buttons.
+    /// At most one card is pinned above the scrolling roster.
+    var keyboardMode = false
     var answerRows = 0
 
     static let largest = NotchContentMetrics(sessionRows: 99, quotaWindows: 2)
@@ -756,6 +983,8 @@ struct NotchContentMetrics: Equatable {
     static let rowSpacing: CGFloat = 4
     static let olderLineHeight: CGFloat = 26
     static let answerHeight: CGFloat = 128
+    // Title and Open action, with spacing above and below the pinned card.
+    static let pinnedHeaderHeight: CGFloat = 44
 
     init(sessionRows: Int = 0, quotaWindows: Int = 0, answerRows: Int = 0) {
         self.answerRows = answerRows
@@ -766,7 +995,7 @@ struct NotchContentMetrics: Equatable {
     init(roster: NotchSessionRoster?, quota: NotchQuotaSummary, showingOlder: Bool = false) {
         let visible = roster?.visibleRows(showingOlder: showingOlder) ?? []
         sessionRows = visible.count
-        answerRows = visible.filter { NotchSessionRoster.canAnswer($0) }.count
+        answerRows = visible.contains(where: NotchSessionRoster.canAnswer) ? 1 : 0
         hasOlderLine = (roster?.olderCount ?? 0) > 0
         quotaWindows = quota.providers.map(\.windows.count).max() ?? 0
     }
@@ -775,10 +1004,10 @@ struct NotchContentMetrics: Equatable {
         let quota: CGFloat = quotaWindows > 0 ? 34 + 43 * CGFloat(quotaWindows) + 10 : 0
         let header: CGFloat = 24 + 10
         let list: CGFloat = sessionRows > 0
-            ? CGFloat(sessionRows) * Self.rowHeight + CGFloat(answerRows) * Self.answerHeight + CGFloat(sessionRows - 1) * Self.rowSpacing
+            ? CGFloat(sessionRows) * Self.rowHeight + CGFloat(answerRows) * (Self.answerHeight + Self.pinnedHeaderHeight) + CGFloat(sessionRows - 1) * Self.rowSpacing
             : 72
         let older: CGFloat = hasOlderLine ? Self.olderLineHeight + Self.rowSpacing : 0
-        return 6 + quota + header + list + older + 14
+        return 6 + quota + header + list + older + 14 + (keyboardMode ? 24 : 0)
     }
 }
 #endif

@@ -15,15 +15,20 @@ private let kIOMessageSystemHasPoweredOn_AgentStateHolder: UInt32 = 0xe0000300
 final class AgentStateHolder: ObservableObject, @unchecked Sendable {
     // MARK: - State
 
+    let promptDecisionResults = PassthroughSubject<PromptDecisionResult, Never>()
     @Published private(set) var state = DashboardState()
     @Published private(set) var lastDataReceivedAt: Date?
     #if os(macOS)
     /// Freshness for native session actions must come from a roster frame,
     /// never a usage/timeline update or the wake watchdog's timestamp.
     var onRemoteObservationInvalidated: (@Sendable () -> Void)?
+    private var attentionGeneration: UInt64 = 0
     private var latestAttentionSessionSnapshot: AttentionSessionSnapshot? {
         didSet {
-            if oldValue != nil, latestAttentionSessionSnapshot == nil { onRemoteObservationInvalidated?() }
+            if oldValue != nil, latestAttentionSessionSnapshot == nil {
+                attentionGeneration &+= 1
+                onRemoteObservationInvalidated?()
+            }
         }
     }
     var attentionSessionSnapshot: AttentionSessionSnapshot? {
@@ -937,6 +942,8 @@ final class AgentStateHolder: ObservableObject, @unchecked Sendable {
         case .displayState(let e):
             state.hostDisplayOn = e.displayOn
             displaySync.handleDisplayState(displayOn: e.displayOn, dim: e.dim)
+        case .promptDecisionResult(let result):
+            promptDecisionResults.send(result)
         case .sessionsList(let e):
             let previousNames = Dictionary(state.siblingSessions.map { ($0.id, $0.displayName) }, uniquingKeysWith: { _, new in new })
             state.siblingSessions = e.sessions.map { row in
@@ -958,7 +965,8 @@ final class AgentStateHolder: ObservableObject, @unchecked Sendable {
             if state.bridgeConnected, connection.status == .connected, !userStoppedConnecting,
                let endpoint = PairingCredential.endpoint(of: connection.url),
                endpoint == PairingCredential.endpoint(of: selectedBridgeURL) {
-                let snapshot = AttentionSessionSnapshot(endpoint: endpoint, sessions: e.sessions, receivedAt: Date())
+                let snapshot = AttentionSessionSnapshot(endpoint: endpoint, sessions: e.sessions, receivedAt: Date(),
+                                                        generation: attentionGeneration)
                 latestAttentionSessionSnapshot = snapshot
                 Task { @MainActor [weak self] in
                     // Do not post a queued frame after a disconnect/host switch.

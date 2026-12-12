@@ -28,8 +28,30 @@ private struct SessionIslandSettings: View {
                 }
                 .accessibilityIdentifier("session-island-display")
             }
+            IslandPracticeButton(preferences: preferences)
             if preferences.islandMode != .off {
+                Picker("Global island shortcut", selection: $preferences.islandShortcut) {
+                    ForEach(IslandShortcut.allCases, id: \.self) { shortcut in
+                        Text(shortcut.title).tag(shortcut)
+                    }
+                }
+                .accessibilityIdentifier("session-island-shortcut")
+                if preferences.islandShortcutUnavailable {
+                    Text("Shortcut unavailable. Choose a different combination.")
+                        .foregroundStyle(DesignTokens.Session.awaiting)
+                        .font(.caption)
+                } else {
+                    Text("The shortcut works while the island is visible. Use ↑↓ to select a session and Esc to return.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Toggle("Hide project and question details until expanded", isOn: $preferences.islandSummaryOnly)
                 Toggle("Show when no progress is reported", isOn: $preferences.showIslandProgressNotices)
+            }
+            if preferences.islandMode != .off || preferences.islandPresentationMode {
+                Toggle("Presentation mode", isOn: $preferences.islandPresentationMode)
+                Text("Hides the island and its menu details. Other windows and notifications remain visible.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             Text(detail)
                 .font(.caption)

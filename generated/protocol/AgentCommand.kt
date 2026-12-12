@@ -288,6 +288,21 @@ sealed class AgentCommand {
         }
     }
 
+    data class PromptDecision(val sessionId: String, val promptInstanceId: String, val decisionId: String, val question: String, val index: Int) : AgentCommand() {
+        override val typeTag: String = "prompt_decision"
+        override fun toJson(): String {
+            val buf = StringBuilder()
+            buf.append("{\"type\":\"prompt_decision\"")
+            buf.append(",\"sessionId\":").append(encode(sessionId))
+            buf.append(",\"promptInstanceId\":").append(encode(promptInstanceId))
+            buf.append(",\"decisionId\":").append(encode(decisionId))
+            buf.append(",\"question\":").append(encode(question))
+            buf.append(",\"index\":").append(encode(index))
+            buf.append("}")
+            return buf.toString()
+        }
+    }
+
     data class QuerySessionSettings(val sessionId: String, val requestId: String) : AgentCommand() {
         override val typeTag: String = "query_session_settings"
         override fun toJson(): String {

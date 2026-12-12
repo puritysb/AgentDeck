@@ -36,6 +36,7 @@ import { transcribeDeviceAudio, type VoiceTranscriptionSettings } from './device
  */
 
 import { createServer, type Server, type IncomingMessage, type ServerResponse } from 'http';
+import { PromptDecisions } from './prompt-decisions.js';
 import { createHash, randomUUID } from 'crypto';
 import WebSocket from 'ws';
 import { trackDaemonSockets } from './daemon-socket-drain.js';
@@ -1971,7 +1972,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
    *  a device answer, keyed by the bare Claude session UUID. Its presence is
    *  what makes the session's options pressable (`liveAnswerable`) and what
    *  routes a `select_option` press to the gate instead of terminal injection. */
-  const pendingAskGateBySession = new Map<string, { requestId: string; toolUseId?: string }>();
+  const decisionHistory = new WeakMap<WebSocket, PromptDecisions>();
+  const pendingAskGateBySession = new Map<string, { promptInstanceId: string; requestId: string; toolUseId?: string }>();
   /** Per session UUID: the timestamp until which `select_option` presses are
    *  swallowed because a terminal injection is typing (or has just finished).
    *  A second press landing mid-injection would aim its arrow keys at a picker
@@ -4674,7 +4676,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
                 const requestId = gate.requestId;
                 const askToolUseId = typeof json.tool_use_id === 'string' ? json.tool_use_id : undefined;
                 debug('daemon', `AskUserQuestion gate held: req=${requestId} sid=${claudeSid.slice(0, 8)}`);
-                pendingAskGateBySession.set(claudeSid, { requestId, toolUseId: askToolUseId });
+                pendingAskGateBySession.set(claudeSid, { promptInstanceId: randomUUID(), requestId, toolUseId: askToolUseId });
                 core.broadcastSessionsList().catch(() => {}); // liveAnswerable → true
                 registerPending(requestId, res, {
                   sessionId: claudeSid,
@@ -6290,6 +6292,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
           voiceInputRoute: voiceSettings?.claudeDelivery !== 'terminal' && claudeInbox.hasTarget(uuid, s.pid)
             ? 'peer-first' as const : 'terminal' as const,
           liveAnswerable,
+          promptInstanceId: pendingAskGateBySession.get(uuid)?.promptInstanceId,
           ...(snap.stopRequested ? { stopRequested: true } : {}),
           ...(snap.queuedDirectives > 0 ? { queuedDirectives: snap.queuedDirectives } : {}),
         };
@@ -6984,7 +6987,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
   //   interrupt/escape → soft STOP (deny at the next tool call)
   //   send_prompt      → queued, delivered when the current turn ends
   //   respond/select_option → resolve an open device-approval gate
-  function handleObservedClaudeCommand(uuid: string, command: Record<string, unknown>): void {
+  function handleObservedClaudeCommand(uuid: string, command: Record<string, unknown>): 'recorded' | 'expired' | void {
     const type = typeof command?.type === 'string' ? command.type : '';
     if (type === 'interrupt' || type === 'escape') {
       requestStop(uuid);
@@ -7034,15 +7037,16 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
         const { label } = verdict;
         const step = advanceAskUserQuestionOverlay(uuid, label);
         if (step === 'complete') {
-          resolvePendingWithReason(
+          const resolved = resolvePendingWithReason(
             askGate.requestId, 'deny', buildAskAnswerReason(getAskUserQuestionAnswers(uuid)),
           );
           debug('daemon', `ask-gate answered (${uuid.slice(0, 8)}): "${label.slice(0, 40)}"`);
-        } else {
-          // Next question group — devices swap to it on this broadcast.
-          core.broadcastSessionsList().catch(() => {});
+          return resolved === uuid ? 'recorded' : 'expired';
         }
-        return;
+        if (step !== 'advanced') return;
+        askGate.promptInstanceId = randomUUID();
+        core.broadcastSessionsList().catch(() => {});
+        return 'recorded';
       }
 
       if (ov?.requestId) {
@@ -7145,6 +7149,23 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     }
     if (ownerStopping) return;
     debug('daemon', `cmd: ${cmd.type}`);
+    if (cmd.type === 'prompt_decision') {
+      if (!sender || surfaceNegotiations.has(sender)) return;
+      const history = decisionHistory.get(sender) ?? new PromptDecisions();
+      decisionHistory.set(sender, history);
+      const { sessionId, promptInstanceId, decisionId, question, index } = cmd;
+      const status = history.decide(cmd, uuid => {
+        const gate = pendingAskGateBySession.get(uuid);
+        if (!gate || gate.promptInstanceId !== promptInstanceId || !isPendingRequest(gate.requestId)) return 'expired';
+        const overlay = getAwaitingOverlay(uuid);
+        if (overlay?.kind !== 'option' || overlay.question !== question) return 'expired';
+        return handleObservedClaudeCommand(uuid, { type: 'select_option', question, index }) || 'rejected';
+      });
+      if ([sessionId, promptInstanceId, decisionId].every(id => typeof id === 'string')) {
+        core.wsServer.sendTo(sender, { type: 'prompt_decision_result', sessionId, promptInstanceId, decisionId, status });
+      }
+      return;
+    }
     // Host push-to-talk is the daemon's own capability (host mic + speakers),
     // so claim it ahead of the gateway-first-dibs routing below — it must not
     // depend on what any adapter chooses to do with the legacy `voice` shape.

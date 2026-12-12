@@ -280,6 +280,12 @@ sides are known and they differ. Two unknowns must never combine into a claim.
 
 ---
 
+### Held question decisions
+
+A local observed Claude row with `liveAnswerable: true` and `promptInstanceId` supports `prompt_decision`. The daemon assigns a fresh opaque identifier to each held AskUserQuestion group, including repeats. Send the exact row's `sessionId`, `promptInstanceId`, full `question`, original option `index` and a fresh `decisionId`. Do not route this command by focus or through a relay. For rows without the field, use the existing selection or permission path.
+
+The requester alone receives `prompt_decision_result` with the same three IDs. The status is `recorded` when the daemon records the group choice, `expired` when the group is no longer current or `rejected` when validation fails. Recording a choice does not confirm hook delivery or task success. Replaying an identical decision on the same socket returns the cached status. Rebinding a cached ID is rejected. Each socket retains the latest 64 receipts in memory. Never retry automatically on timeout or downgrade a stamped decision to a legacy command.
+
 ## Project Structure
 
 ```

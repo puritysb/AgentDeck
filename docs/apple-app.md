@@ -85,6 +85,27 @@ When the notch island is unavailable or disabled, the app lives in the menu bar 
 
 In Settings, **Session island** defaults to **Automatic**. It uses the camera notch when available and otherwise keeps the menu bar icon. Choose **Always Show** to put the island at the top center of any display. Select **Main Display** to follow the system setting or choose a specific monitor. If that monitor disconnects, the island moves to the main display until it reconnects. The left wing shows sessions and the lead agent. The right wing shows available Codex usage and adds a Claude row when the Node daemon supplies it. Hover for detail, click for the session list and all available usage windows, or right-click for Control Tower. Brief notices identify a session needing attention or completing a long turn.
 
+For a Claude question held by the connected daemon, the island and Stream Deck address each question group separately, even if the wording repeats. A recorded choice confirms that AgentDeck stored that answer. The agent may still be waiting for other groups. If the question expired, the daemon declined the choice or the status remains unclear, open the session to check. Older daemons keep the existing controls.
+
+An explicit OpenCode execution failure appears separately from completed turns. Tool errors during a turn, interrupted turns and silence do not produce this alert.
+
+Choose **Try Session Island…** on the last setup screen or in Settings → Dashboard to practice with two fictional sessions. Click the sample island and answer the documentation question. Nothing reaches a live agent. Select a display and choose **Always show on this display** to use the island there, or close the preview to keep your current settings.
+
+Clicking the island to browse leaves keyboard input with your current app. To use the keyboard, right-click the island and choose **Browse Sessions with Keyboard**, or choose a **Global island shortcut** in Settings → Dashboard. The shortcut is off by default. If the combination is unavailable, select a different one. Hiding the island also releases the shortcut.
+
+| Key | Action in keyboard mode |
+| --- | --- |
+| ↑ or ↓ | Move between sessions, including older idle sessions. |
+| 1–5 | Select one of the first five rows. This never answers a question. |
+| Return | Open the selected session or its Dashboard fallback. |
+| Tab or Shift-Tab | Move through the selected question’s choices. |
+| Space | Send the highlighted choice. A changed request clears the highlight. |
+| Esc or the global shortcut | Close the list and return keyboard input. |
+
+When a session offers a short, single-choice question, the island can display the original options. Click the wings to keep one question above the list. **Review** switches to another question. If the selected request changes, review the new request before answering. The island checks the live session again before sending. If no update arrives within five seconds, open the session to check the result. The island does not automatically resend your answer.
+
+In Settings, **Hide project and question details until expanded** limits hover and automatic previews to summary information. Right-click the island and choose **Presentation Mode** to hide it completely. Click the eye icon in the menu bar and choose **End Presentation Mode** to restore your previous display setting. This hides only the island and its menu details. Dashboard windows, system notifications and other apps can still appear in a screen share.
+
 For working sessions, the expanded list shows how long ago the timeline last
 recorded activity. Hover over the time to see its source. Turn on **Show when
 no progress is reported** to see a notice after 15 minutes of continuous

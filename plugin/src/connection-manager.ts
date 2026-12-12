@@ -46,6 +46,7 @@ const FORWARDED_EVENTS = [
   'sessions_list',
   'review_status',
   'session_settings',
+  'prompt_decision_result',
   'voice_state',
 ] as const;
 

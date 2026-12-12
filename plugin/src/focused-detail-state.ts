@@ -16,6 +16,7 @@ export interface FocusedDetailSnapshot {
   toolInput?: string;
   question?: string;
   requestId?: string;
+  promptInstanceId?: string;
   modelName?: string;
   mode?: string;
   effortLevel?: string;
@@ -74,6 +75,7 @@ export class FocusedDetailState {
       tool: session.currentTool ?? session.currentTask,
       question: session.question,
       requestId: session.requestId,
+      promptInstanceId: session.promptInstanceId,
       modelName: session.modelName,
       mode: session.permissionMode,
       effortLevel: session.effortLevel,
@@ -120,6 +122,7 @@ export class FocusedDetailState {
     // prompt_options is backward compatibility only. It is actionable in a
     // detail view solely when the daemon correlated it to the selected session.
     if (eventSessionId(ev) !== focused.id) return null;
+    if (focused.promptInstanceId) return this.prime(focused);
     const base = this.current?.sessionId === focused.id
       ? this.current
       : this.prime(focused);

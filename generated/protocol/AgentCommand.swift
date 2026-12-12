@@ -32,6 +32,7 @@ public enum AgentCommand: Equatable {
     case apmeRecommend(taskKind: String?, budgetUsd: Int?, latencyBudgetMs: Int?, preferLocal: Bool?)
     case permissionDecision(requestId: String, decision: String)
     case reviewRun(sessionId: String)
+    case promptDecision(sessionId: String, promptInstanceId: String, decisionId: String, question: String, index: Int)
     case querySessionSettings(sessionId: String, requestId: String)
     case setSessionSetting(sessionId: String, requestId: String, targetSessionKey: String, key: String, value: String)
     case esp32OtaAck(otaId: String, stage: String, seq: Int?, offset: Int?, written: Int?)
@@ -143,6 +144,14 @@ public enum AgentCommand: Equatable {
             var dict: [String: Any] = ["type": "review_run"]
             dict["sessionId"] = sessionId
             return dict
+        case .promptDecision(let sessionId, let promptInstanceId, let decisionId, let question, let index):
+            var dict: [String: Any] = ["type": "prompt_decision"]
+            dict["sessionId"] = sessionId
+            dict["promptInstanceId"] = promptInstanceId
+            dict["decisionId"] = decisionId
+            dict["question"] = question
+            dict["index"] = index
+            return dict
         case .querySessionSettings(let sessionId, let requestId):
             var dict: [String: Any] = ["type": "query_session_settings"]
             dict["sessionId"] = sessionId
@@ -200,6 +209,7 @@ public enum AgentCommand: Equatable {
         case .apmeRecommend: return "apme_recommend"
         case .permissionDecision: return "permission_decision"
         case .reviewRun: return "review_run"
+        case .promptDecision: return "prompt_decision"
         case .querySessionSettings: return "query_session_settings"
         case .setSessionSetting: return "set_session_setting"
         case .esp32OtaAck: return "esp32_ota_ack"

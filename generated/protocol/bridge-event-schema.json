@@ -431,6 +431,9 @@
           "$ref": "#/definitions/ReviewResultEvent"
         },
         {
+          "$ref": "#/definitions/PromptDecisionResultEvent"
+        },
+        {
           "$ref": "#/definitions/SessionSettingsEvent"
         },
         {
@@ -1301,6 +1304,41 @@
       ],
       "type": "string"
     },
+    "PromptDecisionResultEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "decisionId": {
+          "type": "string"
+        },
+        "promptInstanceId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "status": {
+          "description": "Recorded by the daemon, not proof of agent success.",
+          "enum": [
+            "recorded",
+            "expired",
+            "rejected"
+          ],
+          "type": "string"
+        },
+        "type": {
+          "const": "prompt_decision_result",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "sessionId",
+        "promptInstanceId",
+        "decisionId",
+        "status"
+      ],
+      "type": "object"
+    },
     "PromptOption": {
       "additionalProperties": false,
       "properties": {
@@ -1584,6 +1622,10 @@
           "type": "number"
         },
         "projectName": {
+          "type": "string"
+        },
+        "promptInstanceId": {
+          "description": "Opaque, per held question group. Presence opts this row into prompt_decision.",
           "type": "string"
         },
         "promptType": {

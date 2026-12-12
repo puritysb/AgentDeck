@@ -269,6 +269,29 @@ export class SessionSlotManager {
   private _picker: SessionSetting['key'] | null = null;
   private _pickerPage = 0;
   revealStatus?: string;
+  private readonly decisions = new Map<string, {
+    instance: string; id: string; status?: import('@agentdeck/shared').PromptDecisionResultEvent['status'];
+  }>();
+
+  beginDecision(session: SessionInfo, id: string): boolean {
+    const instance = session.promptInstanceId;
+    if (!instance || this.decisions.get(session.id)?.instance === instance) return false;
+    this.decisions.set(session.id, { instance, id });
+    return true;
+  }
+
+  receiveDecision(event: import('@agentdeck/shared').PromptDecisionResultEvent): boolean {
+    const pending = this.decisions.get(event.sessionId);
+    if (!pending || pending.id !== event.decisionId || pending.instance !== event.promptInstanceId || pending.status) return false;
+    pending.status = event.status;
+    return true;
+  }
+
+  reconcileDecisions(rows: SessionInfo[]): void {
+    for (const [id, entry] of this.decisions) {
+      if (!rows.some(row => row.id === id && row.promptInstanceId === entry.instance)) this.decisions.delete(id);
+    }
+  }
 
   get view(): SlotView { return this._view; }
   get currentPage(): number { return this._currentPage; }
@@ -1204,6 +1227,15 @@ export class SessionSlotManager {
       // OpenCode uses its observer’s native SDK channel.
       // `liveAnswerable` covers these paths. Pressable only then: without it the deck
       // must mirror the terminal rather than pretend taps will work.
+      const receipt = session && this.decisions.get(session.id);
+      if (receipt && session?.promptInstanceId === receipt.instance) {
+        if (idx !== 0) return { type: 'empty' };
+        return {
+          type: 'status', icon: 'option', tone: 'warning',
+          label: receipt.status?.toUpperCase() ?? 'SENT',
+          subtitle: receipt.status === 'recorded' ? 'by AgentDeck' : 'check session',
+        };
+      }
       const displayOption = session?.options?.[idx];
       if (displayOption) {
         if (session?.liveAnswerable) {

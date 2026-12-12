@@ -124,6 +124,16 @@ final class AppPreferences: ObservableObject, @unchecked Sendable {
     @Published var islandDisplayID: String {
         didSet { defaults.set(islandDisplayID, forKey: Keys.islandDisplayID) }
     }
+    @Published var islandShortcut: IslandShortcut {
+        didSet { defaults.set(islandShortcut.rawValue, forKey: Keys.islandShortcut) }
+    }
+    @Published var islandShortcutUnavailable = false
+    @Published var islandSummaryOnly: Bool {
+        didSet { defaults.set(islandSummaryOnly, forKey: Keys.islandSummaryOnly) }
+    }
+    @Published var islandPresentationMode: Bool {
+        didSet { defaults.set(islandPresentationMode, forKey: Keys.islandPresentationMode) }
+    }
     @Published var showIslandProgressNotices: Bool {
         didSet { defaults.set(showIslandProgressNotices, forKey: Keys.showIslandProgressNotices) }
     }
@@ -408,6 +418,9 @@ final class AppPreferences: ObservableObject, @unchecked Sendable {
         self.islandMode = SessionIslandMode(rawValue: defaults.string(forKey: Keys.islandMode) ?? "")
             ?? (legacyEnabled ? .automatic : .off)
         self.islandDisplayID = defaults.string(forKey: Keys.islandDisplayID) ?? ""
+        self.islandShortcut = IslandShortcut(rawValue: defaults.string(forKey: Keys.islandShortcut) ?? "") ?? .off
+        self.islandSummaryOnly = defaults.bool(forKey: Keys.islandSummaryOnly)
+        self.islandPresentationMode = defaults.bool(forKey: Keys.islandPresentationMode)
         self.showIslandProgressNotices = defaults.bool(forKey: Keys.showIslandProgressNotices)
         self.playPermissionWaitSound = defaults.bool(forKey: Keys.playPermissionWaitSound)
         #endif
@@ -1033,6 +1046,9 @@ final class AppPreferences: ObservableObject, @unchecked Sendable {
         static let islandMode = "prefs.islandMode"
         static let islandDisplayID = "prefs.islandDisplayID"
         static let showNotchSummary = "prefs.showNotchSummary"
+        static let islandShortcut = "prefs.islandShortcut"
+        static let islandSummaryOnly = "prefs.islandSummaryOnly"
+        static let islandPresentationMode = "prefs.islandPresentationMode"
         static let showIslandProgressNotices = "prefs.showIslandProgressNotices"
         static let playPermissionWaitSound = "prefs.playPermissionWaitSound"
         #endif

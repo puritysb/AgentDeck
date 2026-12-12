@@ -142,6 +142,7 @@ struct ADBridgeEvent: Codable {
     var toolCalls: Double?
     var usageStale: Bool?
     var zaiRateLimits: ADZaiRateLimits?
+    /// Recorded by the daemon, not proof of agent success.
     var status: ADBridgeEventStatus?
     /// Transcribed user speech
     var text: String?
@@ -184,6 +185,8 @@ struct ADBridgeEvent: Codable {
     var reportPath: String?
     var risk: ADRisk?
     var summary: String?
+    var decisionId: String?
+    var promptInstanceId: String?
     var settings: [ADSessionSetting]?
     /// Concrete Gateway conversation read or patched, never the virtual row id.
     var targetSessionKey: String?
@@ -307,6 +310,8 @@ struct ADBridgeEvent: Codable {
         case reportPath = "reportPath"
         case risk = "risk"
         case summary = "summary"
+        case decisionId = "decisionId"
+        case promptInstanceId = "promptInstanceId"
         case settings = "settings"
         case targetSessionKey = "targetSessionKey"
         case capabilities = "capabilities"
@@ -447,6 +452,8 @@ extension ADBridgeEvent {
         reportPath: String?? = nil,
         risk: ADRisk?? = nil,
         summary: String?? = nil,
+        decisionId: String?? = nil,
+        promptInstanceId: String?? = nil,
         settings: [ADSessionSetting]?? = nil,
         targetSessionKey: String?? = nil,
         capabilities: [String]?? = nil,
@@ -567,6 +574,8 @@ extension ADBridgeEvent {
             reportPath: reportPath ?? self.reportPath,
             risk: risk ?? self.risk,
             summary: summary ?? self.summary,
+            decisionId: decisionId ?? self.decisionId,
+            promptInstanceId: promptInstanceId ?? self.promptInstanceId,
             settings: settings ?? self.settings,
             targetSessionKey: targetSessionKey ?? self.targetSessionKey,
             capabilities: capabilities ?? self.capabilities,
@@ -2642,6 +2651,8 @@ struct ADSessionInfo: Codable {
     var pid: Double?
     var port: Double
     var projectName: String
+    /// Opaque, per held question group. Presence opts this row into prompt_decision.
+    var promptInstanceId: String?
     var promptType: ADPromptType?
     var question: String?
     /// Supporting lines under `question` — the cwd it runs in, the policy warning that says WHY
@@ -2718,6 +2729,7 @@ struct ADSessionInfo: Codable {
         case pid = "pid"
         case port = "port"
         case projectName = "projectName"
+        case promptInstanceId = "promptInstanceId"
         case promptType = "promptType"
         case question = "question"
         case questionDetail = "questionDetail"
@@ -2786,6 +2798,7 @@ extension ADSessionInfo {
         pid: Double?? = nil,
         port: Double? = nil,
         projectName: String? = nil,
+        promptInstanceId: String?? = nil,
         promptType: ADPromptType?? = nil,
         question: String?? = nil,
         questionDetail: String?? = nil,
@@ -2834,6 +2847,7 @@ extension ADSessionInfo {
             pid: pid ?? self.pid,
             port: port ?? self.port,
             projectName: projectName ?? self.projectName,
+            promptInstanceId: promptInstanceId ?? self.promptInstanceId,
             promptType: promptType ?? self.promptType,
             question: question ?? self.question,
             questionDetail: questionDetail ?? self.questionDetail,
@@ -3354,11 +3368,15 @@ enum ADState: String, Codable {
     case transcribing = "transcribing"
 }
 
+/// Recorded by the daemon, not proof of agent success.
 enum ADBridgeEventStatus: String, Codable {
     case connected = "connected"
     case disconnected = "disconnected"
     case error = "error"
+    case expired = "expired"
     case reconnecting = "reconnecting"
+    case recorded = "recorded"
+    case rejected = "rejected"
     case running = "running"
 }
 
@@ -3430,6 +3448,7 @@ enum ADType: String, Codable {
     case esp32OtaBegin = "esp32_ota_begin"
     case esp32OtaChunk = "esp32_ota_chunk"
     case esp32OtaEnd = "esp32_ota_end"
+    case promptDecisionResult = "prompt_decision_result"
     case promptOptions = "prompt_options"
     case reviewResult = "review_result"
     case reviewStatus = "review_status"

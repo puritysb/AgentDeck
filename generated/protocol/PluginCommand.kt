@@ -56,6 +56,8 @@ private val klaxon = Klaxon()
  * every session type qualifies. Results flow back as review_status / review_result events
  * plus SessionInfo badge fields.
  *
+ * Scoped to the issuing daemon. Never route by focus or relay.
+ *
  * Ask the daemon which settings this session can switch (→ `session_settings`).
  *
  * Switch a session setting to one of the agent-offered option ids. `null` clears the
@@ -143,6 +145,12 @@ data class PluginCommand (
 
     @Json(name = "requestId")
     val requestID: String? = null,
+
+    @Json(name = "decisionId")
+    val decisionID: String? = null,
+
+    @Json(name = "promptInstanceId")
+    val promptInstanceID: String? = null,
 
     val key: Key? = null,
 
@@ -321,6 +329,7 @@ enum class Type(val value: String) {
     Interrupt("interrupt"),
     NavigateOption("navigate_option"),
     PermissionDecision("permission_decision"),
+    PromptDecision("prompt_decision"),
     QuerySessionSettings("query_session_settings"),
     QuerySessionTimeline("query_session_timeline"),
     QueryUsage("query_usage"),
@@ -352,6 +361,7 @@ enum class Type(val value: String) {
             "interrupt"               -> Interrupt
             "navigate_option"         -> NavigateOption
             "permission_decision"     -> PermissionDecision
+            "prompt_decision"         -> PromptDecision
             "query_session_settings"  -> QuerySessionSettings
             "query_session_timeline"  -> QuerySessionTimeline
             "query_usage"             -> QueryUsage

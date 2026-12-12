@@ -276,6 +276,10 @@ data class BridgeEvent (
     val toolCalls: Double? = null,
     val usageStale: Boolean? = null,
     val zaiRateLimits: ZaiRateLimits? = null,
+
+    /**
+     * Recorded by the daemon, not proof of agent success.
+     */
     val status: BridgeEventStatus? = null,
 
     /**
@@ -350,6 +354,13 @@ data class BridgeEvent (
 
     val risk: Risk? = null,
     val summary: String? = null,
+
+    @Json(name = "decisionId")
+    val decisionID: String? = null,
+
+    @Json(name = "promptInstanceId")
+    val promptInstanceID: String? = null,
+
     val settings: List<SessionSetting>? = null,
 
     /**
@@ -1493,6 +1504,13 @@ data class SessionInfo (
     val pid: Double? = null,
     val port: Double,
     val projectName: String,
+
+    /**
+     * Opaque, per held question group. Presence opts this row into prompt_decision.
+     */
+    @Json(name = "promptInstanceId")
+    val promptInstanceID: String? = null,
+
     val promptType: PromptType? = null,
     val question: String? = null,
 
@@ -1886,11 +1904,17 @@ enum class State(val value: String) {
     }
 }
 
+/**
+ * Recorded by the daemon, not proof of agent success.
+ */
 enum class BridgeEventStatus(val value: String) {
     Connected("connected"),
     Disconnected("disconnected"),
     Error("error"),
+    Expired("expired"),
     Reconnecting("reconnecting"),
+    Recorded("recorded"),
+    Rejected("rejected"),
     Running("running");
 
     companion object {
@@ -1898,7 +1922,10 @@ enum class BridgeEventStatus(val value: String) {
             "connected"    -> Connected
             "disconnected" -> Disconnected
             "error"        -> Error
+            "expired"      -> Expired
             "reconnecting" -> Reconnecting
+            "recorded"     -> Recorded
+            "rejected"     -> Rejected
             "running"      -> Running
             else           -> throw IllegalArgumentException()
         }
@@ -1940,6 +1967,7 @@ enum class Type(val value: String) {
     Esp32OtaBegin("esp32_ota_begin"),
     Esp32OtaChunk("esp32_ota_chunk"),
     Esp32OtaEnd("esp32_ota_end"),
+    PromptDecisionResult("prompt_decision_result"),
     PromptOptions("prompt_options"),
     ReviewResult("review_result"),
     ReviewStatus("review_status"),
@@ -1958,34 +1986,35 @@ enum class Type(val value: String) {
 
     companion object {
         public fun fromValue(value: String): Type = when (value) {
-            "apme_eval"             -> ApmeEval
-            "apme_recommendation"   -> ApmeRecommendation
-            "apme_scorecard"        -> ApmeScorecard
-            "button_state"          -> ButtonState
-            "connection"            -> Connection
-            "deck_slot_map"         -> DeckSlotMap
-            "display_state"         -> DisplayState
-            "encoder_state"         -> EncoderState
-            "esp32_ota_abort"       -> Esp32OtaAbort
-            "esp32_ota_begin"       -> Esp32OtaBegin
-            "esp32_ota_chunk"       -> Esp32OtaChunk
-            "esp32_ota_end"         -> Esp32OtaEnd
-            "prompt_options"        -> PromptOptions
-            "review_result"         -> ReviewResult
-            "review_status"         -> ReviewStatus
-            "session_settings"      -> SessionSettings
-            "sessions_list"         -> SessionsList
-            "set_orientation"       -> SetOrientation
-            "state_update"          -> StateUpdate
-            "surface_welcome"       -> SurfaceWelcome
-            "timeline_event"        -> TimelineEvent
-            "timeline_history"      -> TimelineHistory
-            "usage_update"          -> UsageUpdate
-            "user_prompt"           -> UserPrompt
-            "voice_assistant_state" -> VoiceAssistantState
-            "voice_state"           -> VoiceState
-            "wake_word_detected"    -> WakeWordDetected
-            else                    -> throw IllegalArgumentException()
+            "apme_eval"              -> ApmeEval
+            "apme_recommendation"    -> ApmeRecommendation
+            "apme_scorecard"         -> ApmeScorecard
+            "button_state"           -> ButtonState
+            "connection"             -> Connection
+            "deck_slot_map"          -> DeckSlotMap
+            "display_state"          -> DisplayState
+            "encoder_state"          -> EncoderState
+            "esp32_ota_abort"        -> Esp32OtaAbort
+            "esp32_ota_begin"        -> Esp32OtaBegin
+            "esp32_ota_chunk"        -> Esp32OtaChunk
+            "esp32_ota_end"          -> Esp32OtaEnd
+            "prompt_decision_result" -> PromptDecisionResult
+            "prompt_options"         -> PromptOptions
+            "review_result"          -> ReviewResult
+            "review_status"          -> ReviewStatus
+            "session_settings"       -> SessionSettings
+            "sessions_list"          -> SessionsList
+            "set_orientation"        -> SetOrientation
+            "state_update"           -> StateUpdate
+            "surface_welcome"        -> SurfaceWelcome
+            "timeline_event"         -> TimelineEvent
+            "timeline_history"       -> TimelineHistory
+            "usage_update"           -> UsageUpdate
+            "user_prompt"            -> UserPrompt
+            "voice_assistant_state"  -> VoiceAssistantState
+            "voice_state"            -> VoiceState
+            "wake_word_detected"     -> WakeWordDetected
+            else                     -> throw IllegalArgumentException()
         }
     }
 }

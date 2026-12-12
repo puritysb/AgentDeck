@@ -1380,6 +1380,7 @@ final class DaemonServer {
         /// device answer (the ask-gate). Nil means display-only: the picker is
         /// on the user's own screen and only they can answer it.
         var gateRequestId: String?
+        var promptInstanceId = UUID().uuidString
 
         var activeGroup: Group? { groups.indices.contains(activeIndex) ? groups[activeIndex] : nil }
     }
@@ -4943,6 +4944,48 @@ final class DaemonServer {
     /// registration when that exact connection closes); everything else
     /// falls through to the connection-agnostic `handleCommand`. Module
     /// callers (ADB, D200H) keep using `handleCommand` directly.
+    struct DecisionHistory {
+        private var receipts: [(id: String, digest: SHA256.Digest, status: PromptDecisionResult.Status)] = []
+
+        mutating func decide(id: String, binding: Data, consume: () -> PromptDecisionResult.Status) -> PromptDecisionResult.Status {
+            let digest = SHA256.hash(data: binding)
+            if let prior = receipts.first(where: { $0.id == id }) {
+                return prior.digest == digest ? prior.status : .rejected
+            }
+            let status = consume()
+            if receipts.count >= 64 { receipts.removeFirst() }
+            receipts.append((id, digest, status))
+            return status
+        }
+    }
+    private var decisionHistory: [UUID: DecisionHistory] = [:]
+
+    private func handlePromptDecision(_ cmd: [String: Any], from conn: WebSocketConnection) {
+        guard activeWSConnectionIds.contains(conn.id), !startupStopped,
+              let sid = cmd["sessionId"] as? String, !sid.isEmpty,
+              let instance = cmd["promptInstanceId"] as? String, !instance.isEmpty,
+              let id = cmd["decisionId"] as? String, !id.isEmpty else { return }
+        var history = decisionHistory[conn.id] ?? DecisionHistory()
+        var status = PromptDecisionResult.Status.rejected
+        if let question = cmd["question"] as? String, !question.isEmpty,
+           let number = cmd["index"] as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+           let index = number as? Int,
+           let binding = try? JSONEncoder().encode([sid, instance, question, String(index)]) {
+            status = history.decide(id: id, binding: binding) {
+                guard let ask = pendingAskBySession[sid], let rid = ask.gateRequestId,
+                      ask.promptInstanceId == instance, let group = ask.activeGroup,
+                      group.question.utf8.elementsEqual(question.utf8) else { return .expired }
+                return recordAsk(sessionId: sid, ask: ask, rid: rid, command: [
+                    "type": "select_option", "question": question, "index": index,
+                ])
+            }
+        }
+        decisionHistory[conn.id] = history
+        let event: [String: Any] = ["type": "prompt_decision_result", "sessionId": sid,
+            "promptInstanceId": instance, "decisionId": id, "status": status.rawValue]
+        if let data = event.jsonData { conn.send(data) }
+    }
+
     private func handleWSCommand(_ cmd: [String: Any], from conn: WebSocketConnection) {
         guard !startupStopped, !handoverPreparing, !conn.isDisconnected else { return }
         if cmd["type"] as? String == "client_register" {
@@ -4974,6 +5017,10 @@ final class DaemonServer {
                 if let data = failure.jsonData { conn.send(data) }
                 return
             }
+        }
+        if cmd["type"] as? String == "prompt_decision" {
+            handlePromptDecision(cmd, from: conn)
+            return
         }
         // The catalog is request-scoped and can be large. Reply only on this
         // authenticated requesting socket, never into every ESP32/serial feed.
@@ -5152,6 +5199,7 @@ final class DaemonServer {
     /// close frame never arrives.
     private func handleClientDisconnect(_ conn: WebSocketConnection) {
         relayHub.drop(conn.id)
+        decisionHistory.removeValue(forKey: conn.id)
         activeWSConnectionIds.remove(conn.id)
         surfaceNegotiations.removeValue(forKey: conn.id)
         if let sd = cachedStreamDeck, sd.connectionId == conn.id {
@@ -8755,6 +8803,7 @@ final class DaemonServer {
         guard var ask = pendingAskBySession[sessionId], let group = ask.activeGroup else { return false }
         ask.answers.append((question: group.question, label: label))
         ask.activeIndex += 1
+        ask.promptInstanceId = UUID().uuidString
         pendingAskBySession[sessionId] = ask
         guard ask.activeGroup != nil else { return false }
         projectPendingAsk(sessionId: sessionId)
@@ -9131,6 +9180,7 @@ final class DaemonServer {
             _ = await ObservedSteering.shared.endGate(requestId: requestId)
             return .text("")
         }
+        pendingAskBySession[sid]?.promptInstanceId = UUID().uuidString
         pendingAskBySession[sid]?.gateRequestId = requestId
         Self.releaseHoldOnPeerClose(requestId: requestId)
         // The gate owns this session's prompt until it resolves — parallel tool
@@ -9914,6 +9964,63 @@ final class DaemonServer {
         return text
     }
 
+    private func recordAsk(sessionId: String, ask: PendingAsk, rid: String,
+                           command: [String: Any]) -> PromptDecisionResult.Status {
+        let type = command["type"] as? String ?? ""
+        guard type == "select_option", let index = command["index"] as? Int else {
+            DaemonLogger.shared.debug(
+                "Daemon", "observed \(type) ignored: ask-gate expects select_option (\(sessionId.prefix(8)))")
+            return .rejected
+        }
+        // The press must NAME the question it answers. Not decoration:
+        // several surfaces map a hardware "approve" key to
+        // select_option(0) as a stand-in for a yes/no gate (ESP32
+        // hudSendApprove, NFC approve tags). Against a permission gate
+        // that is meaningful; against a four-way question it is a guess,
+        // and this rung would submit it as the user's stated answer,
+        // irreversibly. A surface rendering the real options can name
+        // the one it answers; a binary approve key cannot.
+        guard let echo = command["question"] as? String, !echo.isEmpty else {
+            DaemonLogger.shared.debug(
+                "Daemon", "ask-gate press dropped: answer did not name its question (\(sessionId.prefix(8)))")
+            return .rejected
+        }
+        guard let live = ask.activeGroup?.question,
+              ObservedSteering.askEchoMatches(echo, live) else {
+            DaemonLogger.shared.debug(
+                "Daemon", "ask-gate press dropped: answers a superseded question (\(sessionId.prefix(8)))")
+            broadcastSessionsList()
+            return .rejected
+        }
+        // An answer is irreversible and a grouped prompt advances on
+        // each one, so two frames from a bouncing key would answer two
+        // different questions with the same index.
+        let now = Date()
+        if let until = askPressGuardUntil[sessionId], now < until {
+            DaemonLogger.shared.debug(
+                "Daemon", "ask-gate press dropped: too soon after the last one (\(sessionId.prefix(8)))")
+            return .rejected
+        }
+        guard let label = ask.activeGroup?.options
+            .first(where: { ($0["index"]?.value as? Int) == index })?["label"]?.value as? String else {
+            DaemonLogger.shared.debug(
+                "Daemon", "observed select_option \(index) out of range (\(sessionId.prefix(8)))")
+            broadcastSessionsList()
+            return .rejected
+        }
+        askPressGuardUntil[sessionId] = now.addingTimeInterval(0.4)
+        if advancePendingAsk(sessionId: sessionId, label: label) {
+            // Next question group — devices swap to it on this broadcast.
+            broadcastSessionsList()
+        } else {
+            // Every group answered: release the held hook with them.
+            Task {
+                _ = await ObservedSteering.shared.resolveGate(requestId: rid, decision: "answered")
+            }
+        }
+        return .recorded
+    }
+
     private func handleObservedClaudeCommand(sessionId: String, command: [String: Any]) {
         let type = command["type"] as? String ?? ""
         switch type {
@@ -9946,57 +10053,7 @@ final class DaemonServer {
             // decision. Routing it through the allow/deny path below would
             // answer "deny" for every option past the first.
             if let ask = pendingAskBySession[sessionId], let rid = ask.gateRequestId {
-                guard type == "select_option", let index = command["index"] as? Int else {
-                    DaemonLogger.shared.debug(
-                        "Daemon", "observed \(type) ignored: ask-gate expects select_option (\(sessionId.prefix(8)))")
-                    return
-                }
-                // The press must NAME the question it answers. Not decoration:
-                // several surfaces map a hardware "approve" key to
-                // select_option(0) as a stand-in for a yes/no gate (ESP32
-                // hudSendApprove, NFC approve tags). Against a permission gate
-                // that is meaningful; against a four-way question it is a guess,
-                // and this rung would submit it as the user's stated answer,
-                // irreversibly. A surface rendering the real options can name
-                // the one it answers; a binary approve key cannot.
-                guard let echo = command["question"] as? String, !echo.isEmpty else {
-                    DaemonLogger.shared.debug(
-                        "Daemon", "ask-gate press dropped: answer did not name its question (\(sessionId.prefix(8)))")
-                    return
-                }
-                guard let live = ask.activeGroup?.question,
-                      ObservedSteering.askEchoMatches(echo, live) else {
-                    DaemonLogger.shared.debug(
-                        "Daemon", "ask-gate press dropped: answers a superseded question (\(sessionId.prefix(8)))")
-                    broadcastSessionsList()
-                    return
-                }
-                // An answer is irreversible and a grouped prompt advances on
-                // each one, so two frames from a bouncing key would answer two
-                // different questions with the same index.
-                let now = Date()
-                if let until = askPressGuardUntil[sessionId], now < until {
-                    DaemonLogger.shared.debug(
-                        "Daemon", "ask-gate press dropped: too soon after the last one (\(sessionId.prefix(8)))")
-                    return
-                }
-                guard let label = ask.activeGroup?.options
-                    .first(where: { ($0["index"]?.value as? Int) == index })?["label"]?.value as? String else {
-                    DaemonLogger.shared.debug(
-                        "Daemon", "observed select_option \(index) out of range (\(sessionId.prefix(8)))")
-                    broadcastSessionsList()
-                    return
-                }
-                askPressGuardUntil[sessionId] = now.addingTimeInterval(0.4)
-                if advancePendingAsk(sessionId: sessionId, label: label) {
-                    // Next question group — devices swap to it on this broadcast.
-                    broadcastSessionsList()
-                } else {
-                    // Every group answered: release the held hook with them.
-                    Task {
-                        _ = await ObservedSteering.shared.resolveGate(requestId: rid, decision: "answered")
-                    }
-                }
+                _ = recordAsk(sessionId: sessionId, ask: ask, rid: rid, command: command)
                 return
             }
             guard let rid = pushedSessionsById[sessionId]?.requestId else {
@@ -13218,7 +13275,10 @@ final class DaemonServer {
             // that only ever arrives as `true` latches one-way once a
             // CLI-daemon roster has been seen on the same device.
             if cm == "observed" {
-                d["liveAnswerable"] = pendingAskBySession[s.id]?.gateRequestId != nil
+                if let ask = pendingAskBySession[s.id], ask.gateRequestId != nil, ask.activeGroup != nil {
+                    d["promptInstanceId"] = ask.promptInstanceId
+                }
+                d["liveAnswerable"] = d["promptInstanceId"] != nil
                     || canAnswerOpenCodeQuestion(sessionId: s.id)
             }
         }

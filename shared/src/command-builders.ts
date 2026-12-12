@@ -30,6 +30,7 @@ import type {
   ApmeRecommendCommand,
   PermissionDecisionCommand,
   ReviewRunCommand,
+  PromptDecisionCommand,
   QuerySessionSettingsCommand,
   SetSessionSettingCommand,
   Esp32OtaAckCommand,
@@ -108,6 +109,9 @@ export const agentCommand = {
   },
   reviewRun(sessionId: string): ReviewRunCommand {
     return { type: "review_run", sessionId };
+  },
+  promptDecision(sessionId: string, promptInstanceId: string, decisionId: string, question: string, index: number): PromptDecisionCommand {
+    return { type: "prompt_decision", sessionId, promptInstanceId, decisionId, question, index };
   },
   querySessionSettings(sessionId: string, requestId: string): QuerySessionSettingsCommand {
     return { type: "query_session_settings", sessionId, requestId };

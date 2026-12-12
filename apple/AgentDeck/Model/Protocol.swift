@@ -597,6 +597,7 @@ struct SessionInfo: Codable, Sendable, Identifiable {
     /// for an AskUserQuestion — a binary control would collapse a
     /// multiple-choice question (those ride `liveAnswerable` + `select_option`).
     var requestId: String?
+    var promptInstanceId: String?
     /// Will a press on `options` reach the agent? True when the daemon can type
     /// into the session's terminal (CLI daemon only) OR is holding the
     /// session's AskUserQuestion open to answer it with the choice. Sent in
@@ -929,7 +930,16 @@ struct TimelineHistoryMsg: Codable, Sendable {
 
 // MARK: - Bridge Event Union
 
+struct PromptDecisionResult: Codable, Sendable {
+    enum Status: String, Codable, Sendable { case recorded, expired, rejected }
+    let sessionId: String
+    let promptInstanceId: String
+    let decisionId: String
+    let status: Status
+}
+
 enum BridgeEvent: Sendable {
+    case promptDecisionResult(PromptDecisionResult)
     case stateUpdate(StateUpdateEvent)
     case usageUpdate(UsageEvent)
     case connection(ConnectionEvent)
@@ -948,6 +958,7 @@ enum BridgeEvent: Sendable {
 // MARK: - Plugin Commands (Client → Bridge)
 
 enum PluginCommand: Encodable, Sendable {
+    case promptDecision(sessionId: String, promptInstanceId: String, decisionId: String, question: String, index: Int)
     case respond(value: String)
     /// Answer an awaiting prompt. `sessionId` addresses the session directly
     /// instead of relying on a preceding `focus_session` relay; `question`
@@ -976,6 +987,13 @@ enum PluginCommand: Encodable, Sendable {
         case .respond(let value):
             try container.encode("respond", forKey: .init("type"))
             try container.encode(value, forKey: .init("value"))
+        case let .promptDecision(session, instance, decision, question, index):
+            try container.encode("prompt_decision", forKey: .init("type"))
+            try container.encode(session, forKey: .init("sessionId"))
+            try container.encode(instance, forKey: .init("promptInstanceId"))
+            try container.encode(decision, forKey: .init("decisionId"))
+            try container.encode(question, forKey: .init("question"))
+            try container.encode(index, forKey: .init("index"))
         case .selectOption(let index, let sessionId, let question):
             try container.encode("select_option", forKey: .init("type"))
             try container.encode(index, forKey: .init("index"))
