@@ -2,6 +2,13 @@
 import XCTest
 @testable import AgentDeck
 
+private extension OpenClawAdapter {
+    func displayedApprovalForTest() -> (instance: String?, question: String?) {
+        let row = currentPendingApproval()
+        return (row?["promptInstanceId"] as? String, row?["question"] as? String)
+    }
+}
+
 /// Behavior gate for the generated "is this approval gone?" predicate
 /// (`OpenClawApprovalRules.generated.swift`).
 ///
@@ -11,6 +18,23 @@ import XCTest
 /// that only one of them clears is a deck the user cannot answer on whichever
 /// daemon won.
 final class OpenClawApprovalErrorTests: XCTestCase {
+
+    func testRepeatedApprovalTitleCannotRetargetAnOldPress() async throws {
+        let adapter = OpenClawAdapter(gatewayUrl: "ws://127.0.0.1:9")
+        for kind in ["exec", "plugin"] {
+            let event = kind + ".approval.requested"
+            await adapter.receiveGatewayEventForTesting(event, payload: ["id": "first"])
+            let first = await adapter.displayedApprovalForTest()
+            let instance = try XCTUnwrap(first.instance)
+            await adapter.receiveGatewayEventForTesting(event, payload: ["id": "second"])
+            let second = await adapter.displayedApprovalForTest()
+            XCTAssertNotEqual(instance, second.instance)
+            let question = try XCTUnwrap(second.question)
+            let accepted = await adapter.submitApproval(instance: instance, question: question, index: 0)
+            XCTAssertFalse(accepted)
+            await adapter.receiveGatewayEventForTesting(kind + ".approval.resolved", payload: ["id": "second"])
+        }
+    }
 
     func testExpiredApprovalsCannotReplaceLiveAttention() async {
         let adapter = OpenClawAdapter(gatewayUrl: "ws://127.0.0.1:9")

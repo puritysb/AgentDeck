@@ -181,15 +181,20 @@ it('renders one-time permission choices and routes each transport to the current
   expect(row).toMatchObject({ liveAnswerable: true, options: [{ index: 0, label: 'Allow once' }, { index: 1, label: 'Deny' }] });
   const replies: unknown[] = [];
   const enqueue = (permissionId: string, decision: 'allow' | 'deny') => { replies.push({ permissionId, decision }); return true; };
+  const first = hooks.currentPrompt(SID);
+  expect(first?.instance).toBeTruthy();
+  expect(hooks.answerOption(SID, 0, 'bash: harmless probe', () => false, () => false)).toBe(false);
+  expect(hooks.currentPrompt(SID)).toEqual(first);
   expect(hooks.answerOption(SID, 0, 'bash: harmless probe', () => { throw Error('permission is not a question'); }, enqueue)).toBe(true);
-  expect(hooks.answerOption(SID, 1, 'bash: harmless probe', () => false, enqueue)).toBe(true);
+  expect(hooks.answerOption(SID, 1, 'bash: harmless probe', () => false, enqueue)).toBe(false);
+  expect(hooks.currentPrompt(SID)).toBeUndefined();
   expect(hooks.answerOption(SID, 2, 'bash: harmless probe', () => false, enqueue)).toBe(false);
   expect(hooks.answerOption(SID, 0, 'previous command', () => false, enqueue)).toBe(false);
   expect(hooks.answerPermission(SID, `ocperm:${SID}:old`, 'allow', enqueue)).toBe(false);
   expect(hooks.answerPermission(SID, `ocperm:${SID}:p1`, 'allow', () => false)).toBe(false);
   hooks.note('opencode_permission_replied', { sessionId: SID, permissionId: 'p1' }, 1002);
   expect(hooks.answerPermission(SID, `ocperm:${SID}:p1`, 'allow', enqueue)).toBe(false);
-  expect(replies).toEqual([{ permissionId: 'p1', decision: 'allow' }, { permissionId: 'p1', decision: 'deny' }]);
+  expect(replies).toEqual([{ permissionId: 'p1', decision: 'allow' }]);
 });
 
 

@@ -18,7 +18,7 @@ describe('held question receipts', () => {
       { sessionId: 'observed:claude:other' }]) {
       expect(history.decide({ ...cmd, ...change }, consume)).toBe('rejected');
     }
-    expect(consume).toHaveBeenCalledExactlyOnceWith('test');
+    expect(consume).toHaveBeenCalledExactlyOnceWith(cmd.sessionId);
     expect(new PromptDecisions().decide(cmd, () => 'expired')).toBe('expired');
   });
   it('does not dispatch malformed or untargeted decisions', () => {
@@ -40,4 +40,14 @@ describe('held question receipts', () => {
     }
     expect(history.decide(cmd, () => 'expired')).toBe('expired');
   });
+});
+
+it.each(['openclaw-gateway', 'observed:opencode:session'])('preserves the exact async target %s', sessionId => {
+  const history = new PromptDecisions();
+  const send = vi.fn(() => 'submitted' as const);
+  const selection = { ...cmd, sessionId };
+  expect(history.decide(selection, send)).toBe('submitted');
+  expect(history.decide(selection, send)).toBe('submitted');
+  expect(send).toHaveBeenCalledExactlyOnceWith(sessionId);
+  expect(history.decide({ ...selection, sessionId: cmd.sessionId }, send)).toBe('rejected');
 });

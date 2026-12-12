@@ -931,7 +931,7 @@ struct TimelineHistoryMsg: Codable, Sendable {
 // MARK: - Bridge Event Union
 
 struct PromptDecisionResult: Codable, Sendable {
-    enum Status: String, Codable, Sendable { case recorded, expired, rejected }
+    enum Status: String, Codable, Sendable { case recorded, submitted, expired, rejected }
     let sessionId: String
     let promptInstanceId: String
     let decisionId: String

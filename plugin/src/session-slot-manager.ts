@@ -377,10 +377,10 @@ export class SessionSlotManager {
     this.reconcileFoldedIds();
 
     const focused = this.getFocusedSession();
-    if (focused?.controlMode === 'observed' && JSON.stringify([
+    if (focused && (focused.controlMode === 'observed' || focused.promptInstanceId || previousFocused?.promptInstanceId) && JSON.stringify([
       previousFocused?.id, previousFocused?.state, previousFocused?.question,
-      previousFocused?.requestId, previousFocused?.options,
-    ]) !== JSON.stringify([focused.id, focused.state, focused.question, focused.requestId, focused.options])) {
+      previousFocused?.requestId, previousFocused?.promptInstanceId, previousFocused?.options,
+    ]) !== JSON.stringify([focused.id, focused.state, focused.question, focused.requestId, focused.promptInstanceId, focused.options])) {
       this._detailPage = 0;
     }
 
@@ -860,7 +860,7 @@ export class SessionSlotManager {
   private detailOptionPages(layout: DeckLayout = DEFAULT_LAYOUT): number {
     const session = this.getFocusedSession();
     const rowAwaiting = (session?.state ?? '').toLowerCase().startsWith('awaiting');
-    const rowDriven = session?.controlMode === 'observed'
+    const rowDriven = !!session?.promptInstanceId || session?.controlMode === 'observed'
       || (rowAwaiting && (session?.options?.length ?? 0) > 0 && !this.isAwaitingDetailState());
     if (!rowDriven && !this.isAwaitingDetailState()) return 1;
     if (rowDriven && !rowAwaiting) return 1;
@@ -1203,6 +1203,15 @@ export class SessionSlotManager {
     // option presses to the hold's decision.
     const isOpenCodeObserved = session?.agentType === 'opencode';
     if (isAwaiting) {
+      const receipt = session && this.decisions.get(session.id);
+      if (receipt && session?.promptInstanceId === receipt.instance) {
+        if (idx !== 0) return { type: 'empty' };
+        return {
+          type: 'status', icon: 'option', tone: 'warning',
+          label: receipt.status?.toUpperCase() ?? 'SENT',
+          subtitle: receipt.status === 'recorded' ? 'by AgentDeck' : 'check session',
+        };
+      }
       if (session?.requestId) {
         if (isOpenCodeObserved) {
           if (session.liveAnswerable !== true) return this.awaitingStatusCard(session, idx, false);
@@ -1227,15 +1236,6 @@ export class SessionSlotManager {
       // OpenCode uses its observer’s native SDK channel.
       // `liveAnswerable` covers these paths. Pressable only then: without it the deck
       // must mirror the terminal rather than pretend taps will work.
-      const receipt = session && this.decisions.get(session.id);
-      if (receipt && session?.promptInstanceId === receipt.instance) {
-        if (idx !== 0) return { type: 'empty' };
-        return {
-          type: 'status', icon: 'option', tone: 'warning',
-          label: receipt.status?.toUpperCase() ?? 'SENT',
-          subtitle: receipt.status === 'recorded' ? 'by AgentDeck' : 'check session',
-        };
-      }
       const displayOption = session?.options?.[idx];
       if (displayOption) {
         if (session?.liveAnswerable) {
@@ -1321,7 +1321,7 @@ export class SessionSlotManager {
     // relay does not, the row is the live source, exactly as for observed.
     const rowPresentsPrompt = observedState.startsWith('awaiting')
       && (session?.options?.length ?? 0) > 0;
-    const rowDriven = isObserved || (rowPresentsPrompt && !this.isAwaitingDetailState());
+    const rowDriven = isObserved || !!session?.promptInstanceId || (rowPresentsPrompt && !this.isAwaitingDetailState());
     const isAwaiting = rowDriven
       ? observedState.startsWith('awaiting')
       : this.isAwaitingDetailState();

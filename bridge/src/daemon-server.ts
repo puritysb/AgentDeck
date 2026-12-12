@@ -6274,9 +6274,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
       .map((s) => {
         // Steering feedback for observed Claude sessions: devices render
         // "stopping at next tool" / queued-directive badges from these.
-        if (s.id.startsWith('observed:opencode:')) return { ...s,
-          controllerInput: s.controllerInput !== false && isOpenCodeSteerable(s.id.slice('observed:opencode:'.length)),
-          liveAnswerable: s.liveAnswerable === true && isOpenCodeSteerable(s.id.slice('observed:opencode:'.length)) };
+        if (s.id.startsWith('observed:opencode:')) {
+          const sid = s.id.slice('observed:opencode:'.length);
+          const controllerInput = s.controllerInput !== false && isOpenCodeSteerable(sid);
+          const wait = hookOpenCodeSessions.currentPrompt(sid);
+          const liveAnswerable = controllerInput && s.liveAnswerable === true && !!wait && wait.question === s.question;
+          return { ...s, controllerInput, liveAnswerable, promptInstanceId: liveAnswerable ? wait?.instance : undefined };
+        }
         if (!s.id.startsWith('observed:claude:')) return { ...s, liveAnswerable: false };
         // Will a device press on this session's options reach the agent? Two
         // rungs qualify: this daemon can type into the session's live prompt
@@ -6369,6 +6373,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
       // "awaiting_permission" while carrying no options is exactly the
       // dead end this fixes.
       approval: gatewayAdapter?.getPendingApproval() ?? null,
+      promptInstanceId: gatewayAdapter?.getApprovalInstance(),
     });
     const localRows = roster.filter((r) => !relayedIds.has(r.id));
     localRosterIds = new Set(localRows.map((r) => r.id));
@@ -7154,7 +7159,21 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
       const history = decisionHistory.get(sender) ?? new PromptDecisions();
       decisionHistory.set(sender, history);
       const { sessionId, promptInstanceId, decisionId, question, index } = cmd;
-      const status = history.decide(cmd, uuid => {
+      const status = history.decide(cmd, target => {
+        if (target === OPENCLAW_SESSION_ID) {
+          return gatewayAdapter?.submitApproval(promptInstanceId, question, index) ?? 'expired';
+        }
+        if (target.startsWith('observed:opencode:')) {
+          const sid = target.slice('observed:opencode:'.length);
+          const wait = hookOpenCodeSessions.currentPrompt(sid);
+          if (!wait || wait.instance !== promptInstanceId || wait.question !== question || !isOpenCodeSteerable(sid)) return 'expired';
+          return hookOpenCodeSessions.answerOption(sid, index, question,
+            (questionId, answers) => enqueueOpenCodeCommand(sid, { type: 'question_reply', questionId, answers }),
+            (permissionId, response) => enqueueOpenCodeCommand(sid, { type: 'permission_respond', permissionId, response }))
+            ? 'submitted' : 'rejected';
+        }
+        if (!target.startsWith('observed:claude:')) return 'rejected';
+        const uuid = target.slice('observed:claude:'.length);
         const gate = pendingAskGateBySession.get(uuid);
         if (!gate || gate.promptInstanceId !== promptInstanceId || !isPendingRequest(gate.requestId)) return 'expired';
         const overlay = getAwaitingOverlay(uuid);

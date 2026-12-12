@@ -652,7 +652,7 @@ export interface SessionInfo {
    *  makes devices render a binary Allow/Deny, which would collapse a 4-option
    *  question into a permission decision. Answers ride `select_option`. */
   liveAnswerable?: boolean;
-  /** Opaque, per held question group. Presence opts this row into prompt_decision. */
+  /** Opaque, per actionable question or approval. Presence opts this row into prompt_decision. */
   promptInstanceId?: string;
   /** Producer-verified compact-display delivery; false also covers truncated context. */
   controllerAnswerable?: boolean;
@@ -1750,8 +1750,8 @@ export interface PromptDecisionResultEvent {
   sessionId: string;
   promptInstanceId: string;
   decisionId: string;
-  /** Recorded by the daemon, not proof of agent success. */
-  status: 'recorded' | 'expired' | 'rejected';
+  /** Recorded locally or submitted for asynchronous delivery. Neither confirms agent success. */
+  status: 'recorded' | 'submitted' | 'expired' | 'rejected';
 }
 
 export interface SelectOptionCommand {

@@ -494,7 +494,7 @@ connMgr.on('sessions_list', (ev: import('@agentdeck/shared').SessionsListEvent) 
     const snapshot = focusedDetailState.snapshot;
     // Legacy folded rows can replace a selected thread id. Observed sessions have
     // no focused bridge relay, so their sessions_list row is always canonical.
-    if (focused && (snapshot?.sessionId !== focused.id || focused.controlMode === 'observed')) {
+    if (focused && (snapshot?.sessionId !== focused.id || focused.controlMode === 'observed' || focused.promptInstanceId || snapshot?.promptInstanceId)) {
       primeDetailViewFromSession(focused);
     }
   } else {

@@ -187,6 +187,37 @@ final class NotchSessionTests: XCTestCase {
         return row
     }
 
+    func testEveryAgentSupportsInspectionWithoutRequiringControls() throws {
+        let now = Date()
+        let types = ["claude-code", "codex-cli", "codex-app", "openclaw", "opencode", "hermes",
+                     "antigravity", "kiro-cli", "kiro-ide", "monitor"]
+        let rows = types.map { type in
+            SessionInfo(id: "session-" + type, port: 0, projectName: "Shared", agentType: type,
+                        state: "awaiting_option", question: "Which file?", options: [PromptOption(index: 0, label: "First")],
+                        controlMode: "observed", liveAnswerable: false, controllerInput: false)
+        }
+        let snapshot = AttentionSessionSnapshot(endpoint: "local", sessions: rows, receivedAt: now)
+        let roster = try XCTUnwrap(NotchSessionRoster(snapshot: snapshot, at: now))
+        XCTAssertEqual(roster.waiting, types.count)
+        XCTAssertEqual(Set(rows.map(roster.distinctTitle)).count, types.count)
+        for item in try snapshot.items(waitingOnly: true, at: now) {
+            XCTAssertEqual(try snapshot.resolve(item.reference, at: now), "session-" + item.agentType)
+        }
+        for var row in rows {
+            XCTAssertNil(IslandPrompt(row, in: roster))
+            var tracker = NotchAlertTracker()
+            XCTAssertNil(tracker.observe(notchRoster([row], at: now), at: now))
+            row.question = "Which folder?"
+            let next = notchRoster([row], at: now + 1)
+            let alert = try XCTUnwrap(tracker.observe(next, at: now + 1))
+            XCTAssertEqual(alert.detail, row.question)
+            XCTAssertNil(alert.prompt)
+            XCTAssertTrue(alert.stillHolds(in: next))
+            XCTAssertFalse(alert.stillHolds(in: roster))
+            XCTAssertNil(tracker.observe(next, at: now + 2))
+        }
+    }
+
     func testIdenticalQuestionsAndLateReceipts() throws {
         let now = Date()
         var row = openClawApproval()

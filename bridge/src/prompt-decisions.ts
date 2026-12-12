@@ -12,11 +12,12 @@ export class PromptDecisions {
   decide(cmd: PromptDecisionCommand, consume: (session: string) => Status): Status {
     const { sessionId, promptInstanceId, decisionId, question, index } = cmd;
     if (![sessionId, promptInstanceId, decisionId, question].every(s => typeof s === 'string' && s.length)
-      || !Number.isSafeInteger(index) || !sessionId.startsWith('observed:claude:')) return 'rejected';
+      || !Number.isSafeInteger(index) || !(sessionId === 'openclaw-gateway'
+        || /^observed:(claude|opencode):.+$/.test(sessionId))) return 'rejected';
     const digest = createHash('sha256').update(JSON.stringify([sessionId, promptInstanceId, question, index])).digest('hex');
     const previous = this.receipts.get(decisionId);
     if (previous) return previous.digest === digest ? previous.status : 'rejected';
-    const status = consume(sessionId.slice('observed:claude:'.length));
+    const status = consume(sessionId);
     if (this.receipts.size >= PROMPT_DECISION_HISTORY_LIMIT) this.receipts.delete(this.receipts.keys().next().value!);
     this.receipts.set(decisionId, { digest, status });
     return status;

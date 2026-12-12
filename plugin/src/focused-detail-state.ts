@@ -97,7 +97,7 @@ export class FocusedDetailState {
     // above and, applied as a replacement, blanks the live question and its
     // options off the deck. Re-seed from the row instead, which is per-session
     // by construction.
-    if (focused.controlMode === 'observed') {
+    if (focused.controlMode === 'observed' || focused.promptInstanceId) {
       return this.prime(focused);
     }
 

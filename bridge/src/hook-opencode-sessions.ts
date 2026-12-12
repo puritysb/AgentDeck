@@ -20,6 +20,7 @@
  * never two creatures.
  */
 
+import { randomUUID } from 'node:crypto';
 import { OPENCODE_PERMISSION_CHOICES, OPENCODE_PENDING_REQUEST_LIMIT, OPENCODE_QUESTION_RULES, SESSION_PRESENCE_POLICY, openCodeQuestionPrompt, type OpenCodeQuestionPrompt, type PromptOption } from '@agentdeck/shared';
 import { askEchoMatches } from './ask-gate.js';
 import type { ObservedSession } from './passive-observer.js';
@@ -76,7 +77,7 @@ export class HookOpenCodeSessions {
     try { process.kill(pid, 0); return true; }
     catch (error) { return (error as NodeJS.ErrnoException).code === 'ESRCH' ? false : undefined; }
   }) {}
-  private readonly waits = new Map<string, Map<string, { kind: string; id: string; title: string; prompt?: OpenCodeQuestionPrompt; answerable?: boolean; sending?: boolean; replyError?: boolean }>>();
+  private readonly waits = new Map<string, Map<string, { kind: string; id: string; instance: string; title: string; prompt?: OpenCodeQuestionPrompt; answerable?: boolean; sending?: boolean; replyError?: boolean }>>();
   private readonly sessions = new Map<string, HookOpenCodeSession>();
   /** Scanned OpenCode processes that host a session; a 2.x server is not one. */
   private sessionPids = new Set<number>();
@@ -146,9 +147,17 @@ export class HookOpenCodeSessions {
         const key = `${kind}:${id}`;
         if (waits.size < OPENCODE_PENDING_REQUEST_LIMIT || waits.has(key)) {
           const old = waits.get(key);
-          waits.set(key, { kind, id, prompt: kind === 'question' ? openCodeQuestionPrompt(payload.questions) : undefined,
-            answerable: payload.observerOnly !== true && (kind === 'permission' || payload.questionAnswerable === true), sending: payload.replyFailed ? false : old?.sending,
-            replyError: payload.replyFailed || old?.replyError, title: (payload.title ?? '').replace(/\s+/g, ' ').trim().slice(0, OPENCODE_QUESTION_RULES.maxText) || (kind === 'permission' ? 'Permission requested' : 'Answer in OpenCode') });
+          const prompt = kind === 'question' ? openCodeQuestionPrompt(payload.questions) : undefined;
+          const title = (payload.title ?? '').replace(/\s+/g, ' ').trim().slice(0, OPENCODE_QUESTION_RULES.maxText)
+            || (kind === 'permission' ? 'Permission requested' : 'Answer in OpenCode');
+          const same = old && !payload.replyFailed && old.title === title
+            && JSON.stringify(old.prompt) === JSON.stringify(prompt);
+          waits.set(key, {
+            kind, id, title, prompt, instance: same ? old.instance : randomUUID(),
+            answerable: payload.observerOnly !== true && (kind === 'permission' || payload.questionAnswerable === true),
+            sending: payload.replyFailed ? false : old?.sending,
+            replyError: payload.replyFailed || old?.replyError,
+          });
         }
         this.waits.set(sessionId, waits);
         break;
@@ -176,8 +185,8 @@ export class HookOpenCodeSessions {
       session.options = pending.kind === 'permission' ? OPENCODE_PERMISSION_CHOICES.map(({ index, label }) => ({ index, label })) : pending.prompt?.options;
       session.questionDetail = pending.sending ? OPENCODE_QUESTION_RULES.sendingText
         : pending.replyError ? OPENCODE_QUESTION_RULES.unconfirmedText : undefined;
-      session.liveAnswerable = pending.answerable === true && (pending.kind === 'permission'
-        || (pending.prompt?.replyable === true && pending.sending !== true));
+      session.liveAnswerable = pending.answerable === true && !pending.sending && (pending.kind === 'permission'
+        || pending.prompt?.replyable === true);
       session.requestId = pending.kind === 'permission' && pending.answerable === true ? openCodePermissionRequestId(sessionId, pending.id) : undefined;
     }
     this.sessions.set(sessionId, session);
@@ -187,12 +196,26 @@ export class HookOpenCodeSessions {
     return changed;
   }
 
+  currentPrompt(sessionId: string): { instance: string; question: string } | undefined {
+    const wait = this.waits.get(sessionId)?.values().next().value;
+    if (this.sessions.get(sessionId)?.controllerInput === false || !wait || !wait.answerable || wait.sending || (wait.kind === 'question' && !wait.prompt?.replyable)) return;
+    return { instance: wait.instance, question: wait.prompt?.question ?? wait.title };
+  }
+
   answerPermission(sessionId: string, requestId: string, decision: unknown,
     enqueue: (permissionId: string, decision: 'allow' | 'deny') => boolean): boolean {
     const wait = this.waits.get(sessionId)?.values().next().value;
-    if (!wait || wait.kind !== 'permission' || requestId !== openCodePermissionRequestId(sessionId, wait.id)
+    if (!wait || !wait.answerable || wait.sending || wait.kind !== 'permission' || requestId !== openCodePermissionRequestId(sessionId, wait.id)
       || (decision !== 'allow' && decision !== 'deny')) return false;
-    return enqueue(wait.id, decision);
+    if (!enqueue(wait.id, decision)) return false;
+    wait.sending = true;
+    const row = this.sessions.get(sessionId);
+    if (row) {
+      row.liveAnswerable = false;
+      row.questionDetail = OPENCODE_QUESTION_RULES.sendingText;
+    }
+    this.onChanged?.();
+    return true;
   }
 
   answerOption(sessionId: string, index: unknown, echo: unknown,

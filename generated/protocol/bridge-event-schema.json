@@ -1317,9 +1317,10 @@
           "type": "string"
         },
         "status": {
-          "description": "Recorded by the daemon, not proof of agent success.",
+          "description": "Recorded locally or submitted for asynchronous delivery. Neither confirms agent success.",
           "enum": [
             "recorded",
+            "submitted",
             "expired",
             "rejected"
           ],
@@ -1625,7 +1626,7 @@
           "type": "string"
         },
         "promptInstanceId": {
-          "description": "Opaque, per held question group. Presence opts this row into prompt_decision.",
+          "description": "Opaque, per actionable question or approval. Presence opts this row into prompt_decision.",
           "type": "string"
         },
         "promptType": {

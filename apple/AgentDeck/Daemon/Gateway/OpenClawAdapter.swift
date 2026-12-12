@@ -262,6 +262,9 @@ actor OpenClawAdapter {
     /// for answering. Replaced a bare id: the id alone let the daemon forward a
     /// device press with no `decision` on it (rejected by the Gateway), and left
     /// every surface with nothing to show but "PERMIT?".
+    private var execInstance = UUID().uuidString
+    private var pluginInstance = UUID().uuidString
+    private var resolvingApprovals = Set<String>()
     private var pendingApproval: OpenClawApprovalPrompt?
     private var pendingApprovalId: String? { pendingApproval?.id }
     /// Polls `exec.approval.list` (and the record's own expiry) while a prompt
@@ -303,8 +306,8 @@ actor OpenClawAdapter {
     /// `settleApprovalActivity`.
     private func survivingApprovalPrompt() -> [String: Any]? {
         switch activeApproval() {
-        case .exec(let prompt): return Self.promptDict(prompt)
-        case .plugin(let prompt): return Self.pluginPromptDict(prompt)
+        case .exec(let prompt): return promptDict(prompt)
+        case .plugin(let prompt): return pluginPromptDict(prompt)
         case nil: return nil
         }
     }
@@ -700,7 +703,7 @@ actor OpenClawAdapter {
             setPendingApproval(parsed)
             var approvalEvent: [String: Any] = ["type": "gateway_approval", "payload": payload]
             if let prompt = pendingApproval {
-                approvalEvent["prompt"] = Self.promptDict(prompt)
+                approvalEvent["prompt"] = promptDict(prompt)
             }
             self._onEvent?(approvalEvent)
         case ADGatewayEventName.execApprovalResolved.rawValue:
@@ -729,7 +732,7 @@ actor OpenClawAdapter {
             if case .plugin(let active) = activeApproval(), active.id == prompt.id {
                 self._onEvent?([
                     "type": "gateway_approval", "payload": payload,
-                    "prompt": Self.pluginPromptDict(prompt),
+                    "prompt": pluginPromptDict(prompt),
                 ])
             }
         case ADGatewayEventName.pluginApprovalResolved.rawValue:
@@ -1278,8 +1281,8 @@ actor OpenClawAdapter {
     /// (`activeApproval()` — the older of exec/plugin when both are pending).
     func currentPendingApproval() -> [String: Any]? {
         switch activeApproval() {
-        case .exec(let prompt): return Self.promptDict(prompt)
-        case .plugin(let prompt): return Self.pluginPromptDict(prompt)
+        case .exec(let prompt): return promptDict(prompt)
+        case .plugin(let prompt): return pluginPromptDict(prompt)
         case nil: return nil
         }
     }
@@ -1306,7 +1309,7 @@ actor OpenClawAdapter {
                 self._onEvent?([
                     "type": "gateway_approval",
                     "payload": oldest,
-                    "prompt": Self.promptDict(prompt),
+                    "prompt": promptDict(prompt),
                 ])
             }
         }
@@ -1327,7 +1330,7 @@ actor OpenClawAdapter {
                 self._onEvent?([
                     "type": "gateway_approval",
                     "payload": oldest,
-                    "prompt": Self.pluginPromptDict(prompt),
+                    "prompt": pluginPromptDict(prompt),
                 ])
             }
         }
@@ -1336,6 +1339,7 @@ actor OpenClawAdapter {
     /// Install (or clear) the prompt every surface renders, and arm the watch
     /// that is the only thing able to close it when the Gateway says nothing.
     private func setPendingApproval(_ prompt: OpenClawApprovalPrompt?) {
+        if pendingApproval?.id != prompt?.id { execInstance = UUID().uuidString }
         pendingApproval = prompt
         pendingApprovalWatch?.cancel()
         pendingApprovalWatch = nil
@@ -1413,6 +1417,7 @@ actor OpenClawAdapter {
     /// watch that is the only thing able to close it when the Gateway says
     /// nothing.
     private func setPendingPluginApproval(_ prompt: OpenClawPluginApprovalPrompt?) {
+        if pendingPluginApproval?.id != prompt?.id { pluginInstance = UUID().uuidString }
         pendingPluginApproval = prompt
         pendingPluginApprovalWatch?.cancel()
         pendingPluginApprovalWatch = nil
@@ -1472,6 +1477,14 @@ actor OpenClawAdapter {
     /// Returns false when there is nothing pending or the press names no
     /// decision this request allows — an ambiguous press is dropped, never
     /// guessed into an approval.
+    @discardableResult
+    func submitApproval(instance: String, question: String, index: Int) -> Bool {
+        guard let active = currentPendingApproval(),
+              active["promptInstanceId"] as? String == instance,
+              let live = active["question"] as? String, live.utf8.elementsEqual(question.utf8) else { return false }
+        return resolvePendingApproval(command: ["type": "select_option", "index": index, "question": question])
+    }
+
     @discardableResult
     func resolvePendingApproval(command: [String: Any]) -> Bool {
         // Route to whichever kind is ACTIVE — an exec approval and a plugin
@@ -1545,12 +1558,16 @@ actor OpenClawAdapter {
         // already resolved IS the answer — the prompt is not answerable by
         // anyone and must come off the deck — while a transport failure tells us
         // nothing and leaves it up to press again.
-        Task { [weak self] in
-            guard let self else { return }
+        let instance = execInstance
+        guard resolvingApprovals.insert(instance).inserted else { return false }
+        Task {
+            defer { resolvingApprovals.remove(instance) }
+            guard execInstance == instance, pendingApproval?.id == prompt.id else { return }
             let response = await self.rpcRequest(
                 method: "exec.approval.resolve",
                 params: ["id": prompt.id, "decision": decision.rawValue])
-            await self.handleApprovalResolveResponse(response, promptId: prompt.id, decision: decision.rawValue)
+            guard execInstance == instance else { return }
+            self.handleApprovalResolveResponse(response, promptId: prompt.id, decision: decision.rawValue)
         }
         return true
     }
@@ -1581,12 +1598,16 @@ actor OpenClawAdapter {
                 "OpenClaw", "plugin approval \(type) named no allowed decision — ignored")
             return false
         }
-        Task { [weak self] in
-            guard let self else { return }
+        let instance = pluginInstance
+        guard resolvingApprovals.insert(instance).inserted else { return false }
+        Task {
+            defer { resolvingApprovals.remove(instance) }
+            guard pluginInstance == instance, pendingPluginApproval?.id == prompt.id else { return }
             let response = await self.rpcRequest(
                 method: "plugin.approval.resolve",
                 params: ["id": prompt.id, "decision": decision.rawValue])
-            await self.handlePluginApprovalResolveResponse(response, promptId: prompt.id, decision: decision.rawValue)
+            guard pluginInstance == instance else { return }
+            self.handlePluginApprovalResolveResponse(response, promptId: prompt.id, decision: decision.rawValue)
         }
         return true
     }
@@ -1648,8 +1669,9 @@ actor OpenClawAdapter {
 
     /// Wire form of a prompt — the same field names the Node daemon puts on the
     /// session row, so devices see one shape regardless of which daemon runs.
-    private static func promptDict(_ prompt: OpenClawApprovalPrompt) -> [String: Any] {
+    private func promptDict(_ prompt: OpenClawApprovalPrompt) -> [String: Any] {
         var dict: [String: Any] = [
+            "promptInstanceId": execInstance,
             "id": prompt.id,
             "question": prompt.question,
             "summary": prompt.summary,
@@ -1674,8 +1696,9 @@ actor OpenClawAdapter {
     /// approvals do not have one). The `[Plugin] ` prefix on `question` is
     /// what lets a user pressing Allow know WHICH kind of thing they are
     /// allowing — mirror of `bridge/src/openclaw-session.ts`'s label rule.
-    private static func pluginPromptDict(_ prompt: OpenClawPluginApprovalPrompt) -> [String: Any] {
+    private func pluginPromptDict(_ prompt: OpenClawPluginApprovalPrompt) -> [String: Any] {
         var dict: [String: Any] = [
+            "promptInstanceId": pluginInstance,
             "id": prompt.id,
             "question": "[Plugin] \(prompt.question)",
             "options": prompt.options.map {

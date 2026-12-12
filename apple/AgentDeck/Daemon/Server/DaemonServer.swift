@@ -1290,6 +1290,7 @@ final class DaemonServer {
     /// it on the virtual row. Cleared on resolve, on any turn end, and on
     /// disconnect — the Gateway emits no `resolved` event for the last two, so
     /// nothing else would ever take the prompt off the deck.
+    private var submittedGatewayInstance: String?
     private var gatewayPendingApproval: [String: Any]? = nil
 
     // State caches
@@ -4961,7 +4962,7 @@ final class DaemonServer {
     private var decisionHistory: [UUID: DecisionHistory] = [:]
 
     private func handlePromptDecision(_ cmd: [String: Any], from conn: WebSocketConnection) {
-        guard activeWSConnectionIds.contains(conn.id), !startupStopped,
+        guard activeWSConnectionIds.contains(conn.id), !startupStopped, !handoverPreparing,
               let sid = cmd["sessionId"] as? String, !sid.isEmpty,
               let instance = cmd["promptInstanceId"] as? String, !instance.isEmpty,
               let id = cmd["decisionId"] as? String, !id.isEmpty else { return }
@@ -4972,6 +4973,36 @@ final class DaemonServer {
            let index = number as? Int,
            let binding = try? JSONEncoder().encode([sid, instance, question, String(index)]) {
             status = history.decide(id: id, binding: binding) {
+                if sid == "openclaw-gateway" {
+                    guard let gw = gatewayAdapter, let approval = gatewayPendingApproval,
+                          approval["promptInstanceId"] as? String == instance,
+                          let live = approval["question"] as? String, live.utf8.elementsEqual(question.utf8)
+                    else { return .expired }
+                    guard let options = approval["options"] as? [[String: Any]],
+                          options.contains(where: { $0["index"] as? Int == index }) else { return .rejected }
+                    guard submittedGatewayInstance != instance else { return .expired }
+                    submittedGatewayInstance = instance
+                    Task {
+                        let started = await gw.submitApproval(instance: instance, question: question, index: index)
+                        if !started && submittedGatewayInstance == instance { submittedGatewayInstance = nil }
+                    }
+                    return .submitted
+                }
+                if sid.hasPrefix(Self.openCodeSessionPrefix) {
+                    guard let wait = openCodeWaits[sid]?.first, wait.instance == instance,
+                          canAnswerOpenCodeQuestion(sessionId: sid), let row = pushedSessionsById[sid],
+                          let live = row.question, live.utf8.elementsEqual(question.utf8) else { return .expired }
+                    let selection: [String: Any] = ["type": "select_option", "index": index, "question": question]
+                    if wait.kind == "permission" {
+                        guard let rid = row.requestId,
+                              let decision = OpenCodeDevicePermission.decision(command: selection, question: live)
+                        else { return .rejected }
+                        handleCommand(["type": "permission_decision", "requestId": rid, "decision": decision])
+                    } else {
+                        answerOpenCodeQuestion(sessionId: sid, command: selection)
+                    }
+                    return openCodeWaits[sid]?.first?.sending == true ? .submitted : .rejected
+                }
                 guard let ask = pendingAskBySession[sid], let rid = ask.gateRequestId,
                       ask.promptInstanceId == instance, let group = ask.activeGroup,
                       group.question.utf8.elementsEqual(question.utf8) else { return .expired }
@@ -5675,14 +5706,19 @@ final class DaemonServer {
                     let rowId = Self.openCodeSessionPrefix + rawSid
                     guard !rawSid.isEmpty, !permId.isEmpty,
                           pushedSessionsById[rowId]?.requestId == requestId,
-                          canAnswerOpenCodeQuestion(sessionId: rowId) else { return }
+                          canAnswerOpenCodeQuestion(sessionId: rowId),
+                          let wait = openCodeWaits[rowId]?.first, wait.kind == "permission", wait.id == permId else { return }
+                    openCodeWaits[rowId]?.markSending(id: permId)
+                    broadcastSessionsList()
                     Task {
                         let queued = await OpenCodeCommandQueue.shared.enqueue(
                             sessionId: rawSid,
                             command: .init(type: "permission_respond", text: nil,
                                            permissionId: permId, response: decision))
-                        let rowId = Self.openCodeSessionPrefix + rawSid
+                        guard openCodeWaits[rowId]?.first?.instance == wait.instance else { return }
                         guard queued else {
+                            openCodeWaits[rowId]?.consume(event: "opencode_permission_asked", id: permId,
+                                title: wait.title, answerable: wait.answerable, replyFailed: true)
                             DaemonLogger.shared.info(
                                 "[OpenCode] permission \(requestId) not queued: command queue full")
                             broadcastSessionsList()
@@ -7966,12 +8002,18 @@ final class DaemonServer {
         }
     }
 
+    nonisolated static func openCodePollKey(_ id: String) -> String {
+        if id.hasPrefix(openCodeSessionPrefix) { return String(id.dropFirst(openCodeSessionPrefix.count)) }
+        return ObservedAgentRules.rawSessionId(id)
+    }
+
     private func canAnswerOpenCodeQuestion(sessionId: String) -> Bool {
-        guard let pending = openCodeWaits[sessionId]?.first,
+        guard pushedSessionsById[sessionId]?.controllerInput != false,
+              let pending = openCodeWaits[sessionId]?.first, pending.answerable, !pending.sending,
               (pending.kind == "permission" && pushedSessionsById[sessionId]?.requestId != nil)
-                || (pending.kind == "question" && pending.prompt?.replyable == true && pending.answerable && !pending.sending)
+                || (pending.kind == "question" && pending.prompt?.replyable == true)
         else { return false }
-        let raw = String(sessionId.dropFirst(Self.openCodeSessionPrefix.count))
+        let raw = Self.openCodePollKey(sessionId)
         guard let polledAt = openCodeQuestionPollAt[raw] else { return false }
         let age = Date().timeIntervalSince(polledAt)
         return age >= 0 && age < ObservedAgentRules.openCodeQuestionPollFreshSeconds
@@ -7993,7 +8035,7 @@ final class DaemonServer {
         Task {
             let queued = await OpenCodeCommandQueue.shared.enqueue(sessionId: raw,
                 command: .init(type: "question_reply", text: nil, questionId: wait.id, answers: [[option.label]]))
-            if !queued, openCodeWaits[sessionId]?.first?.id == wait.id,
+            if !queued, openCodeWaits[sessionId]?.first?.instance == wait.instance,
                openCodeWaits[sessionId]?.first?.sending == true {
                 // Queue refusal is not an upstream answer. Restore the same prompt.
                 var state = openCodeWaits[sessionId] ?? OpenCodeWaitState()
@@ -11321,6 +11363,7 @@ final class DaemonServer {
                 // absent — and this row never carried them, while the Gateway
                 // session has no terminal to answer in.
                 if let prompt = gatewayPendingApproval {
+                    gatewaySession["promptInstanceId"] = prompt["promptInstanceId"]
                     gatewaySession["question"] = prompt["question"]
                     gatewaySession["questionSummary"] = prompt["summary"]
                     // The question is the command; `questionDetail` is what makes
@@ -13278,13 +13321,15 @@ final class DaemonServer {
                 if let ask = pendingAskBySession[s.id], ask.gateRequestId != nil, ask.activeGroup != nil {
                     d["promptInstanceId"] = ask.promptInstanceId
                 }
+                if canAnswerOpenCodeQuestion(sessionId: s.id) {
+                    d["promptInstanceId"] = openCodeWaits[s.id]?.first?.instance
+                }
                 d["liveAnswerable"] = d["promptInstanceId"] != nil
-                    || canAnswerOpenCodeQuestion(sessionId: s.id)
             }
         }
         if s.agentType == "opencode" {
             if s.controlMode == "observed" {
-                let raw = ObservedAgentRules.rawSessionId(s.id)
+                let raw = Self.openCodePollKey(s.id)
                 let age = openCodeQuestionPollAt[raw].map { Date().timeIntervalSince($0) }
                 d["controllerInput"] = s.controllerInput != false && age.map { $0 >= 0 && $0 < ObservedAgentRules.openCodeQuestionPollFreshSeconds } == true
             }

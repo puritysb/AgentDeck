@@ -142,7 +142,7 @@ struct ADBridgeEvent: Codable {
     var toolCalls: Double?
     var usageStale: Bool?
     var zaiRateLimits: ADZaiRateLimits?
-    /// Recorded by the daemon, not proof of agent success.
+    /// Recorded locally or submitted for asynchronous delivery. Neither confirms agent success.
     var status: ADBridgeEventStatus?
     /// Transcribed user speech
     var text: String?
@@ -2651,7 +2651,7 @@ struct ADSessionInfo: Codable {
     var pid: Double?
     var port: Double
     var projectName: String
-    /// Opaque, per held question group. Presence opts this row into prompt_decision.
+    /// Opaque, per actionable question or approval. Presence opts this row into prompt_decision.
     var promptInstanceId: String?
     var promptType: ADPromptType?
     var question: String?
@@ -3368,7 +3368,7 @@ enum ADState: String, Codable {
     case transcribing = "transcribing"
 }
 
-/// Recorded by the daemon, not proof of agent success.
+/// Recorded locally or submitted for asynchronous delivery. Neither confirms agent success.
 enum ADBridgeEventStatus: String, Codable {
     case connected = "connected"
     case disconnected = "disconnected"
@@ -3378,6 +3378,7 @@ enum ADBridgeEventStatus: String, Codable {
     case recorded = "recorded"
     case rejected = "rejected"
     case running = "running"
+    case submitted = "submitted"
 }
 
 // MARK: - ADSubscriptionInfo

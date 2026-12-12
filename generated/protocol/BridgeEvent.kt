@@ -278,7 +278,7 @@ data class BridgeEvent (
     val zaiRateLimits: ZaiRateLimits? = null,
 
     /**
-     * Recorded by the daemon, not proof of agent success.
+     * Recorded locally or submitted for asynchronous delivery. Neither confirms agent success.
      */
     val status: BridgeEventStatus? = null,
 
@@ -1506,7 +1506,7 @@ data class SessionInfo (
     val projectName: String,
 
     /**
-     * Opaque, per held question group. Presence opts this row into prompt_decision.
+     * Opaque, per actionable question or approval. Presence opts this row into prompt_decision.
      */
     @Json(name = "promptInstanceId")
     val promptInstanceID: String? = null,
@@ -1905,7 +1905,7 @@ enum class State(val value: String) {
 }
 
 /**
- * Recorded by the daemon, not proof of agent success.
+ * Recorded locally or submitted for asynchronous delivery. Neither confirms agent success.
  */
 enum class BridgeEventStatus(val value: String) {
     Connected("connected"),
@@ -1915,7 +1915,8 @@ enum class BridgeEventStatus(val value: String) {
     Reconnecting("reconnecting"),
     Recorded("recorded"),
     Rejected("rejected"),
-    Running("running");
+    Running("running"),
+    Submitted("submitted");
 
     companion object {
         public fun fromValue(value: String): BridgeEventStatus = when (value) {
@@ -1927,6 +1928,7 @@ enum class BridgeEventStatus(val value: String) {
             "recorded"     -> Recorded
             "rejected"     -> Rejected
             "running"      -> Running
+            "submitted"    -> Submitted
             else           -> throw IllegalArgumentException()
         }
     }

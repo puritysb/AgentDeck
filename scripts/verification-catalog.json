@@ -1515,6 +1515,7 @@
         "bridge/src/__tests__/session-id-resolve.test.ts",
         "bridge/src/__tests__/permission-resolver.test.ts",
         "bridge/src/__tests__/ask-gate*.test.ts",
+        "bridge/src/__tests__/prompt-decisions.test.ts",
         "bridge/src/__tests__/deferred-reply-read.test.ts",
         "bridge/src/__tests__/project-name.test.ts",
         "bridge/src/__tests__/remote-sessions.test.ts",

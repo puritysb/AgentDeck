@@ -245,7 +245,7 @@ struct NotchSessionRoster {
         sharedNames = Set(Dictionary(grouping: rows, by: { $0.displayName ?? "" }).filter { $0.value.count > 1 }.keys)
     }
 
-    var idle: Int { rows.count - working - waiting - finished }
+    var idle: Int { rows.count - working - waiting - finished - failed }
 
     /// The session the compact island speaks for: the first one to handle.
     var lead: SessionInfo? { rows.first }
@@ -285,6 +285,10 @@ struct NotchSessionRoster {
         if let name = row.displayName, !name.isEmpty, name != title, !sharedNames.contains(name) {
             return "\(title) · \(name)"
         }
+        if let agent = row.agentType, !agent.isEmpty,
+           !rows.contains(where: { $0.id != row.id && Self.title($0) == title && $0.agentType == agent }) {
+            return "\(title) · \(displayAgentLabel(agent))"
+        }
         return request(row) == nil ? "\(title) #\(row.id.suffix(4))" : title
     }
 
@@ -317,6 +321,7 @@ struct NotchSessionRoster {
     static func title(_ row: SessionInfo) -> String {
         if let name = row.projectName, !name.isEmpty { return name }
         if let name = row.displayName, !name.isEmpty { return name }
+        if let agent = row.agentType, !agent.isEmpty { return displayAgentLabel(agent) }
         return "Session"
     }
 
@@ -561,6 +566,8 @@ struct IslandDecisions: Equatable {
         guard let attempt = attempts[prompt.reference], sentAt(prompt) != nil else { return "" }
         switch attempt.result {
         case .recorded: return "Choice recorded by AgentDeck."
+        case .submitted: return now.timeIntervalSince(attempt.time) < 5
+            ? "Submitted. Waiting for the agent…" : "Response unconfirmed. Open the session to check."
         case .expired: return "Question expired. Check the session."
         case .rejected: return "Choice declined. Open the session to answer."
         case nil: return now.timeIntervalSince(attempt.time) < 5
@@ -590,6 +597,21 @@ struct IslandDecisions: Equatable {
     }
 }
 
+/// A waiting row can change even when its agent offers no remote answer channel.
+struct IslandWait: Equatable {
+    let sessionID: String
+    let requestID: String?
+    let question: String?
+    let prompt: IslandPrompt?
+
+    init(_ row: SessionInfo, in roster: NotchSessionRoster) {
+        sessionID = row.id
+        requestID = row.requestId
+        question = row.question ?? row.questionSummary
+        prompt = IslandPrompt(row, in: roster)
+    }
+}
+
 struct NotchAlert: Equatable, Identifiable {
     enum Kind: Equatable { case needsYou, finished, failed }
     let id: UUID
@@ -601,7 +623,8 @@ struct NotchAlert: Equatable, Identifiable {
     let state: AgentConnectionState?
     let detail: String?
     /// The prompt this alert can answer in place; nil when it only points at the session.
-    let prompt: IslandPrompt?
+    let wait: IslandWait?
+    var prompt: IslandPrompt? { wait?.prompt }
     var answers: String? { prompt?.question }
 
     var reference: AttentionSessionReference { AttentionSessionReference(endpoint: endpoint, sessionID: sessionID) }
@@ -615,7 +638,7 @@ struct NotchAlert: Equatable, Identifiable {
         if kind == .failed { return roster.isFailed(row) }
         guard NotchSessionRoster.state(row)?.isAwaiting == true else { return false }
         // The card drew buttons for one prompt; another prompt needs its own.
-        return prompt == nil || prompt?.resolve(in: roster) != nil
+        return wait == IslandWait(row, in: roster)
     }
 
     /// How long the island stays open by itself. A request for you stays
@@ -639,7 +662,7 @@ struct NotchAlertTracker {
     private(set) var unseen: Set<String> = []
     private(set) var lastActive: [String: Date] = [:]
     private var previous: [String: AgentConnectionState]?
-    private var previousPrompts: [String: IslandPrompt] = [:]
+    private var previousPrompts: [String: IslandWait] = [:]
     private var generation: UInt64?
     private var endpoint: String?
     private var baseline = Date.distantPast
@@ -681,9 +704,9 @@ struct NotchAlertTracker {
         workingSince = workingSince.filter { current[$0.key] != nil }
         for (id, state) in current where state.isActive { lastActive[id] = time }
 
-        var prompts: [String: IslandPrompt] = [:]
+        var prompts: [String: IslandWait] = [:]
         for row in roster.rows where NotchSessionRoster.state(row)?.isAwaiting == true {
-            prompts[NotchIdentity.session(row.id)] = IslandPrompt(row, in: roster)
+            prompts[row.id] = IslandWait(row, in: roster)
         }
         defer {
             previous = current
@@ -723,7 +746,9 @@ struct NotchAlertTracker {
         for row in roster.rows {
             let key = NotchIdentity.session(row.id)
             guard let now = current[key], let before = previous[key] else { continue }
-            let replaced = prompts[key] != nil && previousPrompts[key] != prompts[key]
+            let replaced = prompts[row.id] != nil && previousPrompts[row.id] != prompts[row.id]
+                && (prompts[row.id]?.prompt != nil || previousPrompts[row.id]?.question != prompts[row.id]?.question
+                    || previousPrompts[row.id]?.requestID != prompts[row.id]?.requestID)
             if now.isAwaiting, !before.isAwaiting || replaced {
                 return alert(.needsYou, row, roster, now, detail: row.questionSummary ?? row.question)
             }
@@ -754,7 +779,7 @@ struct NotchAlertTracker {
         NotchAlert(id: UUID(), kind: kind, sessionID: row.id, endpoint: roster.endpoint,
                    title: roster.distinctTitle(row), agentType: row.agentType, state: state,
                    detail: detail.flatMap { $0.isEmpty ? nil : $0 },
-                   prompt: kind == .needsYou ? IslandPrompt(row, in: roster) : nil)
+                   wait: kind == .needsYou ? IslandWait(row, in: roster) : nil)
     }
 }
 
