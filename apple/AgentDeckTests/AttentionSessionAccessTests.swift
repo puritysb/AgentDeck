@@ -3,8 +3,10 @@ import XCTest
 @testable import AgentDeck
 
 final class AttentionSessionAccessTests: XCTestCase {
+    /// A session with nowhere to open has no link: a click leaves the island
+    /// as it is and never falls back to the Dashboard.
     @MainActor
-    func testNotchOpensGatewaySessionBeforeDismissingTheIsland() async throws {
+    func testNotchLeavesASessionWithNoDestinationAlone() async throws {
         var row = attentionRow("openclaw-gateway", state: "processing")
         row.agentType = "openclaw"
         let fixture = AttentionAccessFixture(snapshot: attentionSnapshot([row]))
@@ -13,13 +15,24 @@ final class AttentionSessionAccessTests: XCTestCase {
         let daemonService = DaemonService(automaticallyStart: false)
         var didDismiss = false
 
-        await Task { @MainActor in
-            await NotchSessionDestination.navigate(reference, stateHolder: stateHolder,
-                                                   daemonService: daemonService, attentionAccess: fixture.access) {
-                didDismiss = true
-                withUnsafeCurrentTask { $0?.cancel() }
-            }
-        }.value
+        let opened = await NotchSessionDestination.navigate(reference, stateHolder: stateHolder,
+                                                            daemonService: daemonService) { didDismiss = true }
+
+        XCTAssertFalse(opened)
+        XCTAssertFalse(didDismiss)
+        XCTAssertNil(fixture.access.presentation)
+    }
+
+    @MainActor
+    func testViewInDashboardPresentsTheSessionBeforeDismissingTheIsland() async throws {
+        var row = attentionRow("openclaw-gateway", state: "processing")
+        row.agentType = "openclaw"
+        let fixture = AttentionAccessFixture(snapshot: attentionSnapshot([row]))
+        var didDismiss = false
+
+        await NotchSessionDestination.showInDashboard(attentionReference(row.id), attentionAccess: fixture.access) {
+            didDismiss = true
+        }
 
         XCTAssertTrue(didDismiss)
         let presentation = try XCTUnwrap(fixture.access.presentation)

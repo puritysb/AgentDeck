@@ -62,9 +62,23 @@ struct IslandOriginResponse: Decodable {
     let observedAt: Int64?
     let iTermSessionID: String?
     let claudeChat: String?
+    /// Facts for a session with no local window. The app builds the link
+    /// itself (`SessionWebLinkRules`); it never opens a URL the daemon sent.
+    var openClawGateway: String? = nil
+    var openClawSessionKey: String? = nil
+    var hermesDashboard: Bool? = nil
 
     func checked(for requested: String) -> IslandOrigin? {
-        guard id == requested, id.hasPrefix("observed:") else { return nil }
+        guard id == requested else { return nil }
+        if let openClawGateway {
+            guard id == "openclaw-gateway" else { return nil }
+            return SessionWebLinkRules.openClawOrigin(gatewayURL: openClawGateway, sessionKey: openClawSessionKey)
+        }
+        if hermesDashboard == true {
+            guard id.hasPrefix(HermesObserverGate.sessionPrefix) else { return nil }
+            return SessionWebLinkRules.hermesDashboardOrigin
+        }
+        guard id.hasPrefix("observed:") else { return nil }
         if let codexThread {
             guard id == "observed:codex-app:" + codexThread, UUID(uuidString: codexThread) != nil else { return nil }
             return .codex(codexThread)
@@ -101,6 +115,10 @@ struct IslandOriginResponse: Decodable {
 enum IslandOrigin: Sendable {
     case codex(String)
     case host(LocalSessionOrigin, String?)
+    /// The agent's own web UI: the session has no window on this Mac. `probe`
+    /// is the page that must answer before the link is offered; it differs
+    /// from `url` when the session page itself needs the browser's login.
+    case web(URL, probe: URL)
 }
 
 /// Manages the daemon lifecycle within the main app process.

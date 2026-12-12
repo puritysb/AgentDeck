@@ -104,3 +104,5 @@ export * from './device-snapshot.js';
 export * from './device-security.js';
 
 export * from './deck-idle-return.js';
+
+export * from './session-web-link.js';

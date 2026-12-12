@@ -1,0 +1,22 @@
+{
+  "$comment": "Session web links (shared/src/session-web-link.ts). OpenClaw cases come from the Control UI path grammar documented in the OpenClaw package (docs/web/urls.md, 2026.11). Replayed by shared/src/__tests__/session-web-link.test.ts and apple/AgentDeckTests/SessionWebLinkRulesTests.swift.",
+  "hermesDashboardSessionsUrl": "http://127.0.0.1:9119/sessions",
+  "openClaw": [
+    { "name": "no key restores the last session", "gateway": "ws://127.0.0.1:18789", "key": null, "expected": "http://127.0.0.1:18789/chat" },
+    { "name": "main session is the agent path", "gateway": "ws://127.0.0.1:18789", "key": "agent:research:main", "expected": "http://127.0.0.1:18789/chat/research" },
+    { "name": "literal multi-segment key", "gateway": "ws://127.0.0.1:18789", "key": "agent:main:telegram:12345", "expected": "http://127.0.0.1:18789/chat/main/telegram/12345" },
+    { "name": "literal cron run", "gateway": "ws://127.0.0.1:18789", "key": "agent:main:cron:nightly:run:8821", "expected": "http://127.0.0.1:18789/chat/main/cron/nightly/run/8821" },
+    { "name": "uuid tail uses the full short id", "gateway": "ws://127.0.0.1:18789", "key": "agent:main:dashboard:6DB92D48-1234-4abc-8def-0123456789ab", "expected": "http://127.0.0.1:18789/chat/main/6db92d4812344abc8def0123456789ab" },
+    { "name": "incognito stays literal", "gateway": "ws://127.0.0.1:18789", "key": "agent:main:dashboard:incognito-12345678-90ab-cdef-1234-567890abcdef", "expected": "http://127.0.0.1:18789/chat/main/dashboard/incognito-12345678-90ab-cdef-1234-567890abcdef" },
+    { "name": "one literal segment gets the key marker", "gateway": "ws://127.0.0.1:18789", "key": "agent:main:release-deadbeef", "expected": "http://127.0.0.1:18789/chat/main/~key/release-deadbeef" },
+    { "name": "global is not the home session", "gateway": "ws://127.0.0.1:18789", "key": "agent:research:global", "expected": "http://127.0.0.1:18789/chat/research/~key/global" },
+    { "name": "dot segments and tilde escape", "gateway": "ws://127.0.0.1:18789", "key": "agent:main:x:.:..:~home", "expected": "http://127.0.0.1:18789/chat/main/x/~dot/~dotdot/~~home" },
+    { "name": "segments are percent-encoded", "gateway": "ws://127.0.0.1:18789", "key": "agent:main:line:group/A b", "expected": "http://127.0.0.1:18789/chat/main/line/group%2FA%20b" },
+    { "name": "tls gateway opens https", "gateway": "wss://localhost:18789", "key": "agent:main:voice", "expected": "https://localhost:18789/chat/main/~key/voice" },
+    { "name": "default port is omitted", "gateway": "wss://gw.example:443", "key": null, "expected": "https://gw.example/chat" },
+    { "name": "unknown key shape", "gateway": "ws://127.0.0.1:18789", "key": "cron:nightly", "expected": "http://127.0.0.1:18789/chat" },
+    { "name": "empty segment", "gateway": "ws://127.0.0.1:18789", "key": "agent:main:a::b", "expected": "http://127.0.0.1:18789/chat" },
+    { "name": "not a websocket url", "gateway": "http://127.0.0.1:18789", "key": null, "expected": null },
+    { "name": "credentials are refused", "gateway": "ws://user:pw@127.0.0.1:18789", "key": null, "expected": null }
+  ]
+}

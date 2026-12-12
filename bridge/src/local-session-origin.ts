@@ -1,6 +1,9 @@
 import type { IncomingMessage } from 'node:http';
 import { localTrustOf } from './auth.js';
 import { claudeDesktopSession } from '@agentdeck/shared/reveal-session';
+import { openClawControlUiUrl } from '@agentdeck/shared';
+import type { HermesOrigin } from './hermes-sessions.js';
+import { OPENCLAW_SESSION_ID } from './openclaw-session.js';
 import type { ObservedSession } from './passive-observer.js';
 
 type Row = Pick<ObservedSession, 'id' | 'pid' | 'alive' | 'tty' | 'agentType'>;
@@ -10,6 +13,31 @@ export function trustedOriginRequest(req: IncomingMessage): boolean {
   return ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '')
     && req.headers.origin === undefined && req.headers['sec-fetch-site'] === undefined
     && localTrustOf(req) === 'trusted';
+}
+
+export interface WebOriginContext {
+  gatewayConnected: boolean;
+  gatewayUrl?: string;
+  /** The pending approval's session, else the deck's conversation. */
+  gatewaySessionKey?: string | null;
+  hermes: (id: string) => HermesOrigin | undefined;
+}
+
+/** Sessions with no window of their own on this Mac open in their agent's web
+ *  UI; a Hermes CLI conversation opens its terminal. The daemon sends facts,
+ *  never a URL: the app builds the link with the shared rule
+ *  (`session-web-link.ts`) and opens loopback pages only. Mirror of
+ *  `DaemonServer.localOriginForSession` (Swift). */
+export function webSessionOrigin(id: string, ctx: WebOriginContext) {
+  if (id === OPENCLAW_SESSION_ID) {
+    const gateway = ctx.gatewayConnected ? ctx.gatewayUrl : undefined;
+    if (!gateway || !openClawControlUiUrl(gateway, ctx.gatewaySessionKey)) return;
+    return { id, openClawGateway: gateway, ...(ctx.gatewaySessionKey ? { openClawSessionKey: ctx.gatewaySessionKey } : {}) };
+  }
+  const hermes = ctx.hermes(id);
+  if (!hermes) return;
+  if (hermes.cli) return hermes.pid ? { id, pid: hermes.pid, observedAt: hermes.observedAt } : undefined;
+  return { id, hermesDashboard: true as const };
 }
 
 // Only the local observer and trusted hook headers supply evidence. Never copy
