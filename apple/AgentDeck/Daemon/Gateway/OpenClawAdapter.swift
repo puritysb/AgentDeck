@@ -184,7 +184,8 @@ actor OpenClawAdapter {
     private var wsTask: URLSessionWebSocketTask?
     private var reconnectTask: Task<Void, Never>?
     private var sessionsPollTask: Task<Void, Never>?
-    private let gatewayUrl: String
+    /// The Gateway WebSocket URL this adapter dials (Control UI links derive from it).
+    nonisolated let gatewayUrl: String
     private let gatewayTrust: OpenClawGatewayTrust?
     private var gatewaySession: URLSession?
     private var isConnected = false
@@ -231,6 +232,8 @@ actor OpenClawAdapter {
     /// Where the user's actions go — prompt, stop, settings. Only a
     /// conversation-shaped key takes it over (`OpenClawSessionKeyRules`).
     private var steeringSessionKey: String?
+    /// Where the deck's prompts go: the session Session Island opens.
+    func deckConversationKey() -> String? { steeringSessionKey }
     /// `hello-ok.snapshot.sessionDefaults.mainSessionKey` of this connection.
     private var gatewayMainSessionKey: String?
     /// Model configured on the canonical main session. Gateway `models.list`

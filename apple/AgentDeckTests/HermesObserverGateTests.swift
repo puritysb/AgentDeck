@@ -14,6 +14,20 @@ final class HermesObserverGateTests: XCTestCase {
         XCTAssertEqual(gate.admit(event: "hermes_stop", payload: payload, now: later), .reject)
     }
 
+    /// Mirror of `HermesSessions.origin`: a CLI conversation opens its
+    /// process, a messaging one has no local process.
+    func testOriginSeparatesCliFromMessagingConversations() {
+        var gate = HermesObserverGate()
+        let other = "hermes-" + String(repeating: "b", count: 32)
+        _ = gate.admit(event: "hermes_user_prompt_submit", payload: ["session_id": sid, "pid": 7, "platform": "cli"], now: t0)
+        _ = gate.admit(event: "hermes_user_prompt_submit", payload: ["session_id": other, "platform": "telegram"], now: t0)
+        let cli = gate.origin(rowId: HermesObserverGate.sessionPrefix + sid)
+        XCTAssertEqual(cli?.pid, 7)
+        XCTAssertEqual(cli?.cli, true)
+        XCTAssertEqual(gate.origin(rowId: HermesObserverGate.sessionPrefix + other)?.cli, false)
+        XCTAssertNil(gate.origin(rowId: sid))
+    }
+
     func testLateToolCallbacksCannotReopenAStoppedTurn() {
         var gate = HermesObserverGate()
         let payload: [String: Any] = ["session_id": "hermes-" + String(repeating: "a", count: 32)]

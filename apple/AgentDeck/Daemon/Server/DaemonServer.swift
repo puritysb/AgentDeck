@@ -7972,7 +7972,20 @@ final class DaemonServer {
     private var claudeAttentionLifecycle = ClaudeAttentionLifecycle()
     private var localSessionOrigins: [String: LocalSessionOrigin] = [:]
 
-    func localOriginForSession(_ id: String) -> IslandOrigin? {
+    func localOriginForSession(_ id: String) async -> IslandOrigin? {
+        if id == "openclaw-gateway" {
+            guard cachedGatewayConnected, let gw = gatewayAdapter else { return nil }
+            let deckKey = await gw.deckConversationKey()
+            guard gatewayAdapter === gw, cachedGatewayConnected else { return nil }
+            let key = gatewayPendingApproval?["sessionKey"] as? String ?? deckKey
+            return SessionWebLinkRules.openClawOrigin(gatewayURL: gw.gatewayUrl, sessionKey: key)
+        }
+        if let hermes = hermesGate.origin(rowId: id) {
+            guard hermes.cli else { return SessionWebLinkRules.hermesDashboardOrigin }
+            guard let pid = hermes.pid, let process = ProcessEnumerator.localProcess(pid: Int(pid)),
+                  process.identity.startedAt <= hermes.observedAt else { return nil }
+            return .host(LocalSessionOrigin(identity: process.identity, iTermSessionID: nil), nil)
+        }
         guard let row = pushedSessionsById[id], let origin = localSessionOrigins[id],
               ProcessEnumerator.localProcess(pid: Int(origin.identity.pid))?.identity == origin.identity else { return nil }
         if row.agentType == Self.codexAppAgentType, id.hasPrefix("codex:") {

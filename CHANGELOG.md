@@ -45,6 +45,13 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## Unreleased
 
+- Session Island opens an OpenClaw Gateway session in its Control UI and a
+  Hermes messaging conversation in the Hermes dashboard, in the browser; a
+  Hermes CLI conversation brings its terminal forward. A session the Mac
+  cannot open shows no link instead of falling back to the Dashboard, which
+  stays one right-click away under **View in Dashboard**. The app builds the
+  same links whether its own daemon or the CLI daemon serves the roster.
+
 ## 2026-12-12 — Apple 2.4.0
 
 - Try Session Island on Mac with two sample sessions, then choose a display.

@@ -930,9 +930,12 @@ private struct NotchExpandedBody: View {
         // Opening a window can close the island before the route reaches the Dashboard.
         Task { @MainActor in
             defer { pending = nil }
-            await NotchSessionDestination.navigate(
-                reference, stateHolder: stateHolder, daemonService: daemonService,
-                dashboardOnly: dashboardOnly, dismiss: controller.dismiss)
+            if dashboardOnly {
+                await NotchSessionDestination.showInDashboard(reference, dismiss: controller.dismiss)
+            } else {
+                await NotchSessionDestination.navigate(
+                    reference, stateHolder: stateHolder, daemonService: daemonService, dismiss: controller.dismiss)
+            }
         }
     }
 }
@@ -1011,7 +1014,8 @@ private struct NotchSessionRow: View {
     let open: () -> Void
     let viewDashboard: () -> Void
     let markSeen: () -> Void
-    @State private var actionTitle = "Open"
+    /// nil until resolved; `.some(nil)` when the session has nowhere to open.
+    @State private var destinationTitle: String??
     @State private var hovered = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -1020,7 +1024,8 @@ private struct NotchSessionRow: View {
         let finished = roster.isFinished(session)
         let failed = roster.isFailed(session)
         let chip = failed ? DesignTokens.UI.error : finished ? Island.done : Island.color(state)
-        Button(action: open) {
+        let linked = destinationTitle.flatMap { $0 } != nil
+        Button(action: { if linked { open() } }) {
             HStack(spacing: 10) {
                 NotchAgentBadge(agentType: session.agentType, state: state, size: 26, reduceMotion: reduceMotion)
                 VStack(alignment: .leading, spacing: 2) {
@@ -1061,9 +1066,9 @@ private struct NotchSessionRow: View {
                 Spacer(minLength: 4)
                 if busy {
                     ProgressView().controlSize(.mini)
-                } else {
+                } else if let title = destinationTitle.flatMap({ $0 }) {
                     HStack(spacing: 3) {
-                        Text(actionTitle)
+                        Text(title)
                         Image(systemName: "chevron.right")
                     }
                     .font(.system(size: 10, weight: .medium))
@@ -1074,7 +1079,7 @@ private struct NotchSessionRow: View {
             .frame(height: NotchContentMetrics.rowHeight)
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(hovered ? Island.cardHover : Island.card)
+                    .fill(hovered && linked ? Island.cardHover : Island.card)
                     .overlay {
                         if state?.isAwaiting == true {
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -1089,11 +1094,11 @@ private struct NotchSessionRow: View {
             Button("View in Dashboard", action: viewDashboard)
             if finished { Button("Mark as Read", action: markSeen) }
         }
-        .accessibilityHint(actionTitle)
+        .accessibilityHint(destinationTitle.flatMap { $0 } ?? "")
         .task(id: RowLookup(reference: reference, generation: daemonService.islandReceiverGeneration)) {
-            actionTitle = "Open"
+            destinationTitle = nil
             let destination = await NotchSessionDestination.resolve(reference, daemonService: daemonService)
-            if !Task.isCancelled { actionTitle = destination?.title ?? "Dashboard" }
+            if !Task.isCancelled { destinationTitle = .some(destination?.title) }
         }
     }
 

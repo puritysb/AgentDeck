@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http';
 import { describe, expect, it } from 'vitest';
-import { LocalSessionOrigins, trustedOriginRequest } from '../local-session-origin.js';
+import { LocalSessionOrigins, trustedOriginRequest, webSessionOrigin } from '../local-session-origin.js';
 
 const raw = '019fc7c8-23b0-7aa1-bd65-8758d55a56e8';
 const id = 'observed:claude:' + raw;
@@ -56,5 +56,32 @@ describe('local island origin', () => {
       store.update([], Date.now(), new Set());
       return 'local_obsolete';
     })).toBeUndefined();
+  });
+});
+
+describe('webSessionOrigin', () => {
+  const none = () => undefined;
+  const base = { gatewayConnected: true, gatewayUrl: 'ws://127.0.0.1:18789', hermes: none };
+
+  it('opens the OpenClaw row in the Control UI at the targeted session', () => {
+    expect(webSessionOrigin('openclaw-gateway', { ...base, gatewaySessionKey: 'agent:main:telegram:12345' }))
+      .toEqual({ id: 'openclaw-gateway', openClawGateway: 'ws://127.0.0.1:18789', openClawSessionKey: 'agent:main:telegram:12345' });
+    expect(webSessionOrigin('openclaw-gateway', { ...base, gatewaySessionKey: null }))
+      .toEqual({ id: 'openclaw-gateway', openClawGateway: 'ws://127.0.0.1:18789' });
+    expect(webSessionOrigin('openclaw-gateway', { ...base, gatewayUrl: 'http://127.0.0.1:18789' })).toBeUndefined();
+  });
+
+  it('offers nothing for a disconnected Gateway', () => {
+    expect(webSessionOrigin('openclaw-gateway', { ...base, gatewayConnected: false })).toBeUndefined();
+  });
+
+  it('opens a Hermes CLI conversation through its process and a messaging one in the dashboard', () => {
+    const hermes = (id: string) => id === 'observed:hermes:cli' ? { pid: 42, cli: true, observedAt: 7 }
+      : id === 'observed:hermes:tg' ? { cli: false, observedAt: 7 }
+      : id === 'observed:hermes:nopid' ? { cli: true, observedAt: 7 } : undefined;
+    expect(webSessionOrigin('observed:hermes:cli', { ...base, hermes })).toEqual({ id: 'observed:hermes:cli', pid: 42, observedAt: 7 });
+    expect(webSessionOrigin('observed:hermes:tg', { ...base, hermes })).toEqual({ id: 'observed:hermes:tg', hermesDashboard: true });
+    expect(webSessionOrigin('observed:hermes:nopid', { ...base, hermes })).toBeUndefined();
+    expect(webSessionOrigin('observed:claude:x', { ...base, hermes })).toBeUndefined();
   });
 });
