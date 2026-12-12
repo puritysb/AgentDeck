@@ -1,4 +1,5 @@
 import { NATIVE_AQUARIUM_LAYOUT } from '@agentdeck/shared';
+import { fetchLocalOperator } from '../local-peer.js';
 import { reefSky, type ReefSky, type Observation } from '../display-atmosphere.js';
 export { reefSky, type ReefSky } from '../display-atmosphere.js';
 
@@ -28,7 +29,7 @@ export class ReefWeather {
 
   private async refresh(port: number, request: AbortController): Promise<void> {
     try {
-      const response = await fetch(`http://127.0.0.1:${port}${rules.path}`, {
+      const response = await fetchLocalOperator(port, rules.path, {
         signal: AbortSignal.any([request.signal, AbortSignal.timeout(rules.timeoutMs)]),
         redirect: 'error',
       });

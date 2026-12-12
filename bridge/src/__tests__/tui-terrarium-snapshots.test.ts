@@ -7,6 +7,7 @@
  */
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach, afterAll } from 'vitest';
 
+import * as localPeer from '../local-peer.js';
 import { ReefWeather, reefSky } from '../tui/atmosphere.js';
 
 type TerrariumModule = typeof import('../tui/terrarium.js');
@@ -400,22 +401,24 @@ describe('terminal aquarium atmosphere', () => {
     const weather = new ReefWeather();
     let resolve!: (value: Response) => void;
     const pending = new Promise<Response>(done => { resolve = done; });
-    const fetchWeather = vi.fn().mockReturnValueOnce(pending).mockResolvedValue(Response.json({ ...rain, code: 75 }));
-    vi.stubGlobal('fetch', fetchWeather);
+    const fetchWeather = vi.spyOn(localPeer, 'fetchLocalOperator')
+      .mockReturnValueOnce(pending).mockResolvedValue(Response.json({ ...rain, code: 75 }));
     try {
       weather.current(9120, noon);
       weather.current(9120, noon);
       expect(fetchWeather).toHaveBeenCalledTimes(1);
-      expect(fetchWeather.mock.calls[0][0]).toBe('http://127.0.0.1:9120/dashboard/atmosphere');
+      expect(fetchWeather).toHaveBeenCalledWith(9120, '/dashboard/atmosphere', {
+        signal: expect.any(AbortSignal), redirect: 'error',
+      });
       weather.reset();
-      expect(fetchWeather.mock.calls[0][1].signal.aborted).toBe(true);
+      expect(fetchWeather.mock.calls[0]?.[2]?.signal?.aborted).toBe(true);
       weather.current(9121, noon);
       await vi.waitFor(() => expect(weather.current(9121, noon).condition).toBe('snow'));
       resolve(Response.json(rain));
       await new Promise(done => setImmediate(done));
       expect(weather.current(9121, noon).condition).toBe('snow');
     } finally {
-      vi.unstubAllGlobals();
+      fetchWeather.mockRestore();
     }
   });
 });

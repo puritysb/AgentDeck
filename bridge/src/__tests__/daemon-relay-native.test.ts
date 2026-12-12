@@ -182,9 +182,14 @@ describe.skipIf(process.platform!=='darwin')('real mixed Node/Swift relay socket
     } finally {if(previousDir===undefined)delete globalThis.process.env.AGENTDECK_DATA_DIR;else globalThis.process.env.AGENTDECK_DATA_DIR=previousDir;resetPairingKnocksForTests();}
     const credentials = join(process.dataDir, 'auth-credentials.json');
     const token = existsSync(credentials) ? JSON.parse(readFileSync(credentials, 'utf8')).token : TOKEN;
-    const url = `ws://127.0.0.1:${port}?token=${encodeURIComponent(token)}`;
-    const ws=new WebSocket(url,{handshakeTimeout:2000});
-    const input=new WebSocket(url,{handshakeTimeout:2000});
+    // Require pairing even on loopback, and keep the rotating fixture token out of URLs.
+    const openPairedSocket = () => new WebSocket(`ws://127.0.0.1:${port}`, {
+      origin: 'https://untrusted.example',
+      headers: { Authorization: `Bearer ${token}` },
+      handshakeTimeout: 2000,
+    });
+    const ws = openPairedSocket();
+    const input = openPairedSocket();
     const frames:string[]=[];ws.on('message',data=>frames.push(data.toString()));
     try {
      await new Promise<void>((resolve,reject)=>{ws.once('open',resolve);ws.once('error',reject);});
