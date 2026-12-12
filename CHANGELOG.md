@@ -45,27 +45,53 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## Unreleased
 
-- Choose Pixel Aquarium or Living Aquarium on supported Apple and Android
-  displays. New installations match the view to the device. Updates keep your
-  saved choice, familiar creatures and session cues.
-- Both aquariums and the terminal reef follow local time and the seasons.
-  Fresh weather adds effects such as rain and snow. With an updated daemon,
-  ESP32 displays, LED matrices and e-ink readers show smaller cues that leave
-  room for agent activity and approvals.
+## 2026-12-12 — Apple 2.4.0
 
-- OpenClaw approvals can now be answered on the Mac island, the Mac and iOS Dashboard, Control Tower and Android. Each shows what the command runs in plain words, the full command and why approval is needed.
-- An OpenClaw approval stays on screen until OpenClaw itself drops it. Another turn ending no longer hides it.
+- Try Session Island on Mac with two sample sessions, then choose a display.
+  Inspect sessions from supported agents and answer individual requests when
+  the agent supports replies. The island blocks repeat clicks while sending.
+- Browse sessions by keyboard with an optional global shortcut. Hide project
+  and question details in previews or hide the island in Presentation Mode.
+- Right-click the island header to open Control Tower, the Dashboard or
+  Settings, or to hide the island. Quota icons fit narrow displays and
+  Antigravity uses its full-color icon.
+- Choose Pixel Aquarium or Living Aquarium on Mac, iPhone and iPad.
+  Updates preserve your saved view. The scene follows local time, seasons
+  and recent weather.
+- Review OpenClaw commands and their reasons on the Dashboard, in Control
+  Tower or on the Mac island. An unrelated turn ending leaves approvals visible.
+- The Mac timeline distinguishes success, failure and interruption for
+  observed OpenCode 2.x turns. You can opt in to alerts when work stalls.
 
-- On Mac, right-click the session island header to open Control Tower, the
-  Dashboard or Settings, or to hide the island. Quota icons stay visible on
-  narrow displays, and the Antigravity icon now uses its full-color artwork.
+## 2026-12-12 — Android 2.4.0
 
-- Add a read-only `agentdeck task verify-ci` command for a named GitHub Actions
-  job and step on a specified commit and run attempt. It never closes the task.
+- Choose Pixel Aquarium or Living Aquarium. New installations select a view
+  for the device. Updates keep your saved choice. Both scenes reflect local
+  time, seasons and recent weather.
+- Review the complete OpenClaw command and why it needs approval before
+  answering. An unrelated turn ending leaves the request visible.
 
-- OpenCode 2.x observed turns now keep success, failure, and interruption
-  distinct in the Node and Mac timelines. Older observer stops are recorded
-  without claiming success. These are execution outcomes, not task verification.
+## 2026-12-12 — npm 2.4.0
+
+- The terminal reef follows local time and seasons. The daemon supplies
+  weather and time cues to supported displays.
+- Keep concurrent Claude, OpenCode and OpenClaw requests separate. An
+  unrelated turn ending no longer clears an OpenClaw approval.
+- Use `agentdeck task verify-ci` to check a GitHub Actions job and step on a
+  specific commit and run attempt. This read-only check leaves the task open.
+- Observed OpenCode 2.x turns distinguish success, failure and interruption.
+  Older observer stops leave the outcome unknown.
+
+## 2026-12-12 — Stream Deck 2.4.0
+
+- Respond to individual Claude question groups, OpenCode requests and
+  OpenClaw approvals. The deck guards against repeated responses while
+  delivery is pending.
+
+## 2026-12-12 — ESP32 2.4.0
+
+- Supported displays show time and weather cues from an updated daemon.
+  Smaller screens and e-ink displays keep space for activity and approvals.
 
 ## 2026-12-11 — Apple 2.3.1 (macOS)
 
