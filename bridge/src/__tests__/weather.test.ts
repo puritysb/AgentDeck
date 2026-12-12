@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
+  aquariumConditions,
   parseWeatherSettings,
   wmoSummary,
   findTodayRainWindow,
@@ -13,6 +14,18 @@ import {
 } from '../weather.js';
 
 const CFG = { lat: 37.57, lon: 126.98, place: 'Seoul' };
+it('limits the paired aquarium to an attributed MET observation and hemisphere', () => {
+  const snapshot = { code: 63, issuedAt: 1, validUntil: 2, place: 'Private',
+    source: { id: 'met-no', displayName: 'MET Norway', modified: true, attributionText: 'MET Norway', attributionUrl: 'https://api.met.no/' } };
+  expect(aquariumConditions(null, snapshot)).toEqual({});
+  expect(aquariumConditions(CFG, snapshot)).toEqual({
+    code: 63, issuedAt: 1, validUntil: 2, source: 'met-no', southern: false,
+  });
+  expect(aquariumConditions({ ...CFG, lat: -33 }, { ...snapshot, source: undefined })).toEqual({ southern: true });
+  expect(aquariumConditions(CFG, { ...snapshot, source: { ...snapshot.source, id: 'apple-weather' } }))
+    .toEqual({ southern: false });
+});
+
 const OPEN_CFG = { ...CFG, provider: 'open-meteo' as const };
 // A fixed local instant: 2026-07-31 09:30.
 const NOW = new Date(2026, 6, 31, 9, 30);

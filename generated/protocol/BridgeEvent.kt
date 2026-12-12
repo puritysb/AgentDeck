@@ -303,6 +303,12 @@ data class BridgeEvent (
     val timestamp: Double? = null,
 
     /**
+     * Three ASCII indices into the shared phase, season and portable weather tables. Optional
+     * on older hosts. Never carries a location or Apple Weather.
+     */
+    val aquariumSky: String? = null,
+
+    /**
      * How to dim on sleep. Absent ⇒ legacy full-off.
      */
     val dim: DisplayDimInstruction? = null,

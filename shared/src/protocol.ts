@@ -490,6 +490,9 @@ export interface DisplayStateEvent {
    *  knows UTC. E-ink panels print it as their "as of HH:MM" freshness band.
    *  Absent ⇒ no information; a client keeps its last estimate. */
   hostHm?: string;
+  /** Three ASCII indices into the shared phase, season and portable weather tables.
+   * Optional on older hosts. Never carries a location or Apple Weather. */
+  aquariumSky?: string;
 }
 
 // ===== Multi-session Discovery =====

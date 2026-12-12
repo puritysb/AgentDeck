@@ -32,6 +32,30 @@ function f(value) {
   return s.includes('.') ? s : `${s}.0`;
 }
 
+// Emit the same discrete mappings for both color dashboards. Neither table
+// belongs to the baked matrix bundle or the firmware's weather cue policy.
+function atmosphere(rules, swift) {
+  const a = rules.atmosphere;
+  const rows = Object.entries(a.conditions).flatMap(([name, codes]) =>
+    codes.map(code => swift ? `${code}: "${name}"` : `${code} to "${name}"`));
+  return Object.entries(a).map(([key, value]) => {
+    const name = 'sky' + key[0].toUpperCase() + key.slice(1);
+    const isArray = Array.isArray(value);
+    const map = key === 'conditions';
+    const strings = isArray && typeof value[0] === 'string';
+    if (swift) {
+      const type = map ? '[Int: String]' : isArray ? (strings ? '[String]' : '[Double]') : null;
+      return `    static let ${name}${type ? ': ' + type : ''} = ${map ? '[' + rows.join(', ') + ']' : JSON.stringify(value)}`;
+    }
+    const constant = name.replace(/[A-Z]/g, c => '_' + c).toUpperCase();
+    const expr = map ? `mapOf(${rows.join(', ')})` : isArray
+      ? strings ? `listOf(${value.map(v => JSON.stringify(v)).join(', ')})`
+        : `floatArrayOf(${value.map(v => f(v) + 'f').join(', ')})`
+      : JSON.stringify(value) + (key.endsWith('Ms') ? 'L' : typeof value === 'number' && !Number.isInteger(value) ? 'f' : '');
+    return `    ${map || isArray ? '' : 'const '}val ${constant} = ${expr}`;
+  }).join('\n');
+}
+
 export function emitSwift(rules) {
   const c = rules.crayfish;
   return `${comment('//')}
@@ -39,10 +63,16 @@ export function emitSwift(rules) {
 /// Cross-platform terrarium rules. See shared/src/terrarium-rules.ts for
 /// what each value means and the clearance invariant they encode.
 enum TerrariumRules {
+${atmosphere(rules, true)}
     static let pixooUsageRowHeight: Int = ${rules.pixooUsageRowHeight}
     static let pixooUsageCreatureMargin: Int = ${rules.pixooUsageCreatureMargin}
     static let hermesShellClosed: [String] = ${JSON.stringify(rules.hermesShellPixels.closed)}
     static let hermesShellOpen: [String] = ${JSON.stringify(rules.hermesShellPixels.open)}
+    static let pixelShortEdge = ${rules.pixelHabitat.shortEdgeCells}
+    static let pixelDepthBands = ${rules.pixelHabitat.depthBands}
+    static let pixelColumnCells = ${rules.pixelHabitat.columnCells}
+    static let pixelRimOpacity = ${rules.pixelHabitat.rimOpacity}
+    static let pixelReef = ${JSON.stringify(rules.pixelHabitat.reef)}
     static let nativeResidentLimit: Int = ${rules.nativeResidentLimit}
 ${Object.entries(rules.ciCompanion).map(([key, value]) => `    static let ciCompanion${key[0].toUpperCase() + key.slice(1)}: ${key.startsWith('seed') ? 'UInt32' : 'Float'} = ${key.startsWith('seed') ? value : f(value)}`).join('\n')}
 ${Object.entries(rules.hermesHome).map(([key, value]) => `    static let hermesHome${key[0].toUpperCase() + key.slice(1)}: Float = ${f(value)}`).join('\n')}
@@ -94,6 +124,12 @@ package dev.agentdeck.terrarium
  * what each value means and the clearance invariant they encode.
  */
 object TerrariumRules {
+${atmosphere(rules, false)}
+    const val PIXEL_SHORT_EDGE = ${rules.pixelHabitat.shortEdgeCells}
+    const val PIXEL_DEPTH_BANDS = ${rules.pixelHabitat.depthBands}
+    const val PIXEL_COLUMN_CELLS = ${rules.pixelHabitat.columnCells}
+    const val PIXEL_RIM_OPACITY = ${f(rules.pixelHabitat.rimOpacity)}f
+    val PIXEL_REEF = listOf(${rules.pixelHabitat.reef.join(', ')})
     const val NATIVE_RESIDENT_LIMIT = ${rules.nativeResidentLimit}
 ${Object.entries(rules.ciCompanion).map(([key, value]) => `    const val CI_COMPANION_${key.replace(/[A-Z]/g, m => '_' + m).toUpperCase()} = ${key.startsWith('seed') ? value + 'L' : f(value) + 'f'}`).join('\n')}
 ${Object.entries(rules.hermesHome).map(([key, value]) => `    const val HERMES_HOME_${key.replace(/[A-Z]/g, c => '_' + c).toUpperCase()} = ${f(value)}f`).join('\n')}
@@ -145,6 +181,12 @@ export function emitCpp(rules) {
 // what each value means and the clearance invariant they encode.
 // C++11-safe (util/-grade): plain constexpr values; standard integer types only.
 namespace TerrariumRules {
+constexpr uint32_t SkyLeaseMs = ${rules.atmosphere.leaseMs}u;
+${['phases','seasonNames','weatherNames','phaseInk','seasonInk','weatherInk'].map(key => {
+  const ink = key.endsWith('Ink');
+  const values = rules.atmosphere[key].map(v => ink ? '0x' + v : JSON.stringify(v));
+  return `constexpr ${ink ? 'uint32_t' : 'const char*'} Sky${key[0].toUpperCase() + key.slice(1)}[] = { ${values.join(', ')} };`;
+}).join('\n')}
 ${Object.entries(rules.ciCompanion).map(([key, value]) => `constexpr ${key.startsWith('seed') ? 'uint32_t' : 'float'} CiCompanion${key[0].toUpperCase() + key.slice(1)} = ${key.startsWith('seed') ? value + 'u' : f(value) + 'f'};`).join('\n')}
 ${Object.entries(rules.hermesHome).map(([key, value]) => `constexpr float HermesHome${key[0].toUpperCase() + key.slice(1)} = ${f(value)}f;`).join('\n')}
 constexpr float CrayfishHomeX = ${f(c.homeX)}f;

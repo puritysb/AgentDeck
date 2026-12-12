@@ -56,6 +56,8 @@ struct MonitorScreen: View {
 
     @StateObject private var inspection = DashboardInspection()
     @State private var terrariumState = TerrariumState()
+    @State private var pixelSky: AquariumSky?
+    @State private var skyReading = AquariumReading()
     #if os(macOS) && AGENTDECK_DOT_PREVIEW
     #endif
     #if os(iOS)
@@ -214,6 +216,14 @@ struct MonitorScreen: View {
                     .allowsHitTesting(false)
                 }
                 terrariumLayer(fold: fold)
+                    .environment(\.pixelSky, disconnected ? nil : pixelSky)
+                    .overlay(alignment: .top) {
+                        if !disconnected, dashboardIsVisible {
+                            aquariumSky(width: geo.size.width)
+                                .frame(height: fold?.terrarium.maxY)
+                        }
+                    }
+                    .onPreferenceChange(PixelSkyKey.self) { pixelSky = $0 }
                 if preferences.effectiveDashboardType != .aquarium3D && shellHomePresent {
                     Canvas { context,size in
                         ShellHome2D.draw(context:&context,cx:size.width*CGFloat(TerrariumRules.hermesHomeCanvasX),cy:size.height*CGFloat(TerrariumRules.hermesHomeCanvasY),
@@ -250,6 +260,18 @@ struct MonitorScreen: View {
         #if os(macOS)
         // Put the compact controls in the transparent title-bar space.
         .ignoresSafeArea(.container, edges: .top)
+        #endif
+    }
+
+    @ViewBuilder
+    private func aquariumSky(width: CGFloat) -> some View {
+        let pixel = preferences.effectiveDashboardType == .standard
+        #if os(macOS)
+        if aquariumRenderingEnabled {
+            AquariumSkyView(pixel: pixel, endpoint: nil, local: skyReading, needsCredit: hudHidden || width < 900)
+        }
+        #else
+        AquariumSkyView(pixel: pixel, endpoint: stateHolder.connection.url, local: skyReading, needsCredit: true)
         #endif
     }
 
@@ -505,6 +527,7 @@ struct MonitorScreen: View {
         geo: GeometryProxy, disconnected: Bool, compactTimelineControls: Bool, fold: DashboardFoldFrames?
     ) -> some View {
         MonitorHUD(fold: fold)
+            .onPreferenceChange(AquariumReadingKey.self) { skyReading = $0 }
             .opacity(hudHidden || disconnected ? 0 : 1)
             .allowsHitTesting(!hudHidden && !disconnected)
             .animation(.easeInOut(duration: 0.25), value: hudHidden)

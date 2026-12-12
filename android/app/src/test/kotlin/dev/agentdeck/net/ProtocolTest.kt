@@ -211,6 +211,15 @@ class ProtocolTest {
         assertTrue(event is BridgeEvent.Disconnected)
     }
 
+    @Test
+    fun `paper weather is optional and never replaces the capture time`() {
+        val event = parseBridgeMessage("""{"type":"display_state","displayOn":true,"aquariumSky":"014"}""") as BridgeEvent.DisplaySleep
+        assertEquals("00:15 · rain (MET) · summer · night",
+            dev.agentdeck.ui.screen.einkCaptureLabel("00:15", event.aquariumSky))
+        assertEquals("00:15", dev.agentdeck.ui.screen.einkCaptureLabel("00:15", "999"))
+        assertEquals("00:15 · winter · day", dev.agentdeck.ui.screen.einkCaptureLabel("00:15", "230"))
+    }
+
     // --- parseBridgeMessage: display_state ---
 
     @Test

@@ -64,6 +64,7 @@ data class DashboardState(
     val navigable: Boolean? = null,
     val cursorIndex: Int? = null,
     val hostDisplayOn: Boolean = true,
+    val aquariumSky: String? = null,
     /** Host's dim instruction (off/min/level). null ⇒ legacy full-off. */
     val hostDim: DimConfig? = null,
     /**
@@ -315,7 +316,8 @@ class AgentStateHolder private constructor() {
             }
 
             is BridgeEvent.DisplaySleep -> {
-                _state.update { it.copy(hostDisplayOn = event.displayOn, hostDim = event.dim) }
+                _state.update { it.copy(hostDisplayOn = event.displayOn, hostDim = event.dim,
+                    aquariumSky = event.aquariumSky ?: it.aquariumSky) }
             }
 
             is BridgeEvent.SessionsList -> {
@@ -366,6 +368,7 @@ class AgentStateHolder private constructor() {
                         dot = null,
                         agentState = AgentState.DISCONNECTED,
                         hostDisplayOn = true,
+                        aquariumSky = null,
                         gatewayConnected = false,
                         gatewayAuthStatus = null,
                         gatewayAvailable = null,

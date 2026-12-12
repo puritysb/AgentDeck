@@ -60,6 +60,14 @@ Swift도 Node와 같은 파서 벡터 및 생성된 규칙을 사용한다.
 
 **Timebox Mini Light 구동 주체**: CLI(Node) 데몬이 `timeboxDevices` 설정을 발견하면 `startTimeboxSync(port)`로 npm 패키지에 포함된 `bridge/src/timebox/sync_ble.py`(bleak)를 **자식 프로세스로 자동 spawn**한다(iDotMatrix 와 동일 라이프사이클·`~/.agentdeck/python-ble` 런타임). 사용자는 `agentdeck timebox scan` 으로 런타임 준비와 검색을 한 번에 수행하고 `TimeBox-mini-light` BLE 주소를 `agentdeck timebox add <address>`로 등록한다. sync_ble.py 는 `/pixoo/frame?size=11&layout=micro`를 폴링해 ISSC transparent-UART(`49535343-…`)로 GATT write. 패널이 꺼져 있거나 범위 밖이면 같은 프로세스 안에서 재시도하고(3 s 부터 두 배씩, 최대 30 s), 데몬이 30 s 동안 응답하지 않을 때만 스스로 종료한다(iDotMatrix `sync.py` 도 같다). 단독 Swift 앱일 때는 CoreBluetooth 로 네이티브 구동, CLI 데몬이 있으면 Swift client-mode stand down (BLE 단일연결). 구 Bluetooth Classic SPP 변종(`sync.py`)은 호환성·App Store 제약으로 제거됨.
 
+## 수족관의 날씨 정보
+
+두 데몬 모두 기존 대시보드 인증 규칙을 적용한 `GET /dashboard/atmosphere`를 제공한다.
+위치 설정이 없으면 빈 객체를 반환한다. 설정이 있으면 남반구 여부(`southern`)를 보내고,
+MET Norway 캐시에 관측값이 있으면 `source`(`met-no`), `code`, `issuedAt`, `validUntil`을 함께 보낸다.
+시각의 단위는 Unix 밀리초다. 앱은 유효 기한이 지났거나 발행 후 3시간이 지난 관측값을 무시한다.
+이 경로는 리더를 등록하지 않으며 좌표, API 키, Apple Weather 데이터를 전송하지 않는다.
+
 ## Gateway 플래그 의미
 
 `state_update` 이벤트의 3개 gateway 관련 플래그는 각자 역할이 다르다:

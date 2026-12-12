@@ -153,6 +153,9 @@ struct ADBridgeEvent: Codable {
     /// LLM response text
     var responseText: String?
     var timestamp: Double?
+    /// Three ASCII indices into the shared phase, season and portable weather tables. Optional
+    /// on older hosts. Never carries a location or Apple Weather.
+    var aquariumSky: String?
     /// How to dim on sleep. Absent ⇒ legacy full-off.
     var dim: ADDisplayDimInstruction?
     var displayOn: Bool?
@@ -283,6 +286,7 @@ struct ADBridgeEvent: Codable {
         case deviceId = "deviceId"
         case responseText = "responseText"
         case timestamp = "timestamp"
+        case aquariumSky = "aquariumSky"
         case dim = "dim"
         case displayOn = "displayOn"
         case hostHm = "hostHm"
@@ -422,6 +426,7 @@ extension ADBridgeEvent {
         deviceId: String?? = nil,
         responseText: String?? = nil,
         timestamp: Double?? = nil,
+        aquariumSky: String?? = nil,
         dim: ADDisplayDimInstruction?? = nil,
         displayOn: Bool?? = nil,
         hostHm: String?? = nil,
@@ -541,6 +546,7 @@ extension ADBridgeEvent {
             deviceId: deviceId ?? self.deviceId,
             responseText: responseText ?? self.responseText,
             timestamp: timestamp ?? self.timestamp,
+            aquariumSky: aquariumSky ?? self.aquariumSky,
             dim: dim ?? self.dim,
             displayOn: displayOn ?? self.displayOn,
             hostHm: hostHm ?? self.hostHm,

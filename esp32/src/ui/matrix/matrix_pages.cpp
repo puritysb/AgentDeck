@@ -585,7 +585,15 @@ void MatrixPages::renderAgents(CRGB* leds, float animTime) {
         auto& peer=agents[agentCount++];peer.kind=AGENT_DOT;peer.instanceIdx=0;peer.subagentCount=0;peer.ciPhase=0;peer.background=-1;
         strncpy(peer.state,code==2 ? "processing" : code==3 ? "awaiting_option" : code==5 ? "error" : "idle",sizeof(peer.state)-1);peer.state[sizeof(peer.state)-1]='\0';
     } else dotPeer.configured=false;
+    const auto sky = g_state.aquariumSky.current(millis());
     unlockState();
+
+    // Only an unused 8-column slot. Never share a cell with a resident or gauge.
+    if (connected && sky.known && !attention && agentCount == 0) {
+        setPixel(leds, 0, 0, CRGB(TerrariumRules::SkyPhaseInk[sky.phase]));
+        setPixel(leds, 2, 0, CRGB(TerrariumRules::SkySeasonInk[sky.season]));
+        if (sky.weather) setPixel(leds, 4, 0, CRGB(TerrariumRules::SkyWeatherInk[sky.weather]));
+    }
 
     // === Crayfish: fixed at right (x=27, y=1) ===
     // Authenticated Gateway → state-driven color. OpenClaw-session-alive-but-

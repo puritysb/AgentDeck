@@ -636,7 +636,7 @@ sealed class BridgeEvent {
     data class Voice(val data: VoiceState) : BridgeEvent()
     data class Connected(val sessionId: String?) : BridgeEvent()
     data object Disconnected : BridgeEvent()
-    data class DisplaySleep(val displayOn: Boolean, val dim: DimConfig? = null) : BridgeEvent()
+    data class DisplaySleep(val displayOn: Boolean, val dim: DimConfig? = null, val aquariumSky: String? = null) : BridgeEvent()
     data class SessionsList(val sessions: List<SessionInfo>, val dot: DotSurfaceSnapshot? = null) : BridgeEvent()
     data class EncoderState(val encoders: List<EncoderSlotState>, val takeoverActive: Boolean) : BridgeEvent()
     data class ButtonState(val buttons: List<ButtonSlotState>) : BridgeEvent()
@@ -778,7 +778,9 @@ fun parseBridgeMessage(text: String): BridgeEvent? {
                             .coerceIn(1, 100),
                     )
                 }
-                BridgeEvent.DisplaySleep(displayOn, dim)
+                val stamp = (obj["aquariumSky"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                    ?.takeIf { it.length == 3 && it.all { c -> c in '0'..'9' } }
+                BridgeEvent.DisplaySleep(displayOn, dim, stamp)
             }
             "sessions_list" -> {
                 val sessionsArray = obj["sessions"]

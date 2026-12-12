@@ -52,7 +52,7 @@
 // schematic's geometry and sample content are unchanged. No Swift code change.
 // 2026-11-03: confirmed auth-refusal copy is a firmware-only connection state;
 // this preview samples ordinary OFFLINE, with unchanged dashboard geometry.
-// SYNC-HASH esp32/src/ui/eink/eink_display.cpp 43cb00f1311d020be0bf89e0de4f9035162832cf
+// SYNC-HASH esp32/src/ui/eink/eink_display.cpp 837f88d65befdfddacf244d9fe3acc35dcfbce26
 // SYNC-HASH esp32/src/ui/eink/eink_question_layout.h f0040d3d9508deba7786fcad65915037ff93321a
 // SYNC-HASH esp32/src/ui/eink/eink_dashboard_layout.h 97b1d2a6f5c84e9cf733b3e5b3145ad45f3136e7
 
@@ -107,6 +107,16 @@ struct Trmnl75Preview: View {
                 Text("AgentDeck")
                     .font(.system(size: 19, weight: .bold))
                     .foregroundStyle(ink)
+                // Preview has no weather source. A narrow header yields to the counts.
+                if selection.state != .disconnected {
+                    let sky = AquariumSky(date: Date(), reading: AquariumReading())
+                    ViewThatFits(in: .horizontal) {
+                        Text(verbatim: "\(sky.season) / \(sky.phaseName)")
+                            .font(.system(size: 8, design: .monospaced)).foregroundStyle(ink)
+                            .fixedSize()
+                        Color.clear.frame(width: 0, height: 0)
+                    }.layoutPriority(-1)
+                }
                 Spacer(minLength: 8)
                 if selection.sessionCount > 0 {
                     // The firmware drops the count to CLASSIC_FONT when the

@@ -253,7 +253,7 @@ actor IDotMatrixModule: DeviceModule {
             // the black frame is pushed once, then costs nothing until wake.
             rgb32 = [UInt8](repeating: 0, count: 32 * 32 * 3)
         } else {
-            rgb32 = [UInt8](expression.render(size: 32, now: Date().timeIntervalSince1970 * 1000))
+            rgb32 = [UInt8](MatrixExpression.ambient(expression.render(size: 32, now: Date().timeIntervalSince1970 * 1000), width: 32, stamp: atmosphere))
             // A restrained panel compensation keeps dark water visible without
             // clipping the mark's edge coverage and hollow features.
             rgb32 = Self.boostBrightnessContrast(rgb32, brightness: 1.22, contrast: 1.08)
@@ -335,6 +335,9 @@ actor IDotMatrixModule: DeviceModule {
     }
 
     // MARK: - Broadcast events (cache for next render) — mirrors PixooModule
+
+    private var atmosphere = ""
+    func setAtmosphere(_ stamp: String) { atmosphere = stamp }
 
     func handleEvent(_ event: [String: Any]) {
         expression.ingest(event, now: Date().timeIntervalSince1970 * 1000)

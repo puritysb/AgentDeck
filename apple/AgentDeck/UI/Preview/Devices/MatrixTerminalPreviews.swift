@@ -165,7 +165,7 @@ private struct PixooPixelGrid: View {
 //
 // 2026-11-03: firmware adds USB PAIR only for a confirmed authentication refusal.
 // This preview samples the normal OFFLINE branch; its pixels are unchanged.
-// SYNC-HASH esp32/src/ui/matrix/matrix_pages.cpp d7cfd51b290fb2efb404f56b7681cbfeafadaac9
+// SYNC-HASH esp32/src/ui/matrix/matrix_pages.cpp 0142f749d7ed046293d15612263cb13518a6e528
 // scripts/check-preview-mirror-sync.mjs fails CI when the origin above drifts
 // from this pin — re-verify AGENTS-page parity and bump the hash together.
 
@@ -250,6 +250,17 @@ struct UlanziMatrixPreview: View {
         }
         #endif
         let sessions = distinctAgentsFirst(peers)
+        // This preview can sample local time but has no portable weather feed.
+        if sessions.allSatisfy({ $0.agent == .openclaw }) && selection.state != .awaitingPrompt {
+            let sky = AquariumSky(date: Date(), reading: AquariumReading())
+            let stamp = Array(sky.displayStamp.utf8)
+            for (i, palette) in [TerrariumRules.skyPhaseInk, TerrariumRules.skySeasonInk].enumerated() {
+                let rgb = Int(palette[Int(stamp[i]) - 48], radix: 16) ?? 0
+                let tint = Color(red: Double(rgb >> 16) / 255, green: Double((rgb >> 8) & 255) / 255,
+                                 blue: Double(rgb & 255) / 255)
+                plot(ctx: &ctx, x: i * 2, y: 0, color: tint, cellW: cellW, cellH: cellH)
+            }
+        }
         let hasOpenClaw = sessions.contains { $0.agent == .openclaw }
         let crayfishX = 24
         let agentMaxX = hasOpenClaw ? crayfishX - 8 : matrixW - 8

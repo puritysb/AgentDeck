@@ -45,6 +45,14 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## Unreleased
 
+- Choose Pixel Aquarium or Living Aquarium on supported Apple and Android
+  displays. New installations match the view to the device. Updates keep your
+  saved choice, familiar creatures and session cues.
+- Both aquariums and the terminal reef follow local time and the seasons.
+  Fresh weather adds effects such as rain and snow. With an updated daemon,
+  ESP32 displays, LED matrices and e-ink readers show smaller cues that leave
+  room for agent activity and approvals.
+
 - OpenClaw approvals can now be answered on the Mac island, the Mac and iOS Dashboard, Control Tower and Android. Each shows what the command runs in plain words, the full command and why approval is needed.
 - An OpenClaw approval stays on screen until OpenClaw itself drops it. Another turn ending no longer hides it.
 

@@ -70,6 +70,7 @@ import dev.agentdeck.util.formatResetTime
 import dev.agentdeck.util.providerLimitRows
 import java.time.Instant
 import dev.agentdeck.ui.eink.EinkAttentionPanel
+import dev.agentdeck.terrarium.TerrariumRules
 import dev.agentdeck.ui.eink.EinkAquariumFrame
 import dev.agentdeck.ui.eink.EinkSettingsOverlay
 import dev.agentdeck.ui.eink.rememberEinkLayoutScale
@@ -124,6 +125,7 @@ fun EinkMonitorScreen(
 
     val configuration = LocalConfiguration.current
     val snapshotTime = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date())
+    val captureLabel = einkCaptureLabel(snapshotTime, state.aquariumSky.takeIf { connectionStatus == ConnectionStatus.CONNECTED })
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val einkScale = rememberEinkLayoutScale()
     val currentUrl by connection.url.collectAsState()
@@ -219,14 +221,14 @@ fun EinkMonitorScreen(
                 EinkRefreshZone(
                     mode = Zone.CHROME.mode,
                     debounceMs = Zone.CHROME.debounceMs,
-                    triggerKey = listOf(state.dot, snapshotTime, frameMode, configuration.orientation, configuration.fontScale),
+                    triggerKey = listOf(state.dot, captureLabel, frameMode, configuration.orientation, configuration.fontScale),
                     sleepSnapshotMode = sleepSnapshotMode,
                     wrapContentHeight = true,
                     modifier = Modifier.heightIn(min = einkScale.chromeHeight).fillMaxWidth(),
                 ) {
                     EinkDashboardChromeBar(
                         state = state,
-                        snapshotTime = snapshotTime,
+                        snapshotTime = captureLabel,
                         displayPrefs = displayPrefs,
                         showSettingsButton = showSettingsButton,
                         onSettingsClick = { showSettings = true },
@@ -521,6 +523,8 @@ internal fun EinkDashboardChromeBar(
                 )
                 Text(
                     text = snapshotTime,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     fontSize = 12.sp,
                     lineHeight = 15.sp,
                     fontFamily = FontFamily.Monospace,
@@ -904,4 +908,15 @@ private fun EinkReconnectingScreen(
             )
         }
     }
+}
+
+// Retain the timestamp first even with large accessibility fonts. Only the
+// existing chrome refresh zone owns this caption, including in frame mode.
+internal fun einkCaptureLabel(time: String, stamp: String?): String {
+    if (stamp == null || stamp.length != 3) return time
+    val phase = TerrariumRules.SKY_PHASES.getOrNull(stamp[0] - '0') ?: return time
+    val season = TerrariumRules.SKY_SEASON_NAMES.getOrNull(stamp[1] - '0') ?: return time
+    val weather = TerrariumRules.SKY_WEATHER_NAMES.getOrNull(stamp[2] - '0') ?: return time
+    val report = if (weather == "none") "" else " · $weather (MET)"
+    return "$time$report · $season · $phase"
 }

@@ -1,4 +1,5 @@
 import Foundation
+import Metal
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -36,16 +37,21 @@ final class AppPreferences: ObservableObject, @unchecked Sendable {
         var id: String { rawValue }
         var title: String {
             switch self {
-            case .standard: "Default"
-            case .aquarium3D: "3D aquarium · Preview"
+            case .standard: "Pixel Aquarium"
+            case .aquarium3D: "Living Aquarium"
             }
         }
         var detail: String {
             switch self {
-            case .standard: "Live agents, usage and activity in the familiar dashboard."
-            case .aquarium3D: "A dimensional habitat with live information panels. Fish are decorative."
+            case .standard: "Follow live sessions in a retro pixel aquarium."
+            case .aquarium3D: "Watch your sessions in 3D. Small fish are decorative."
             }
         }
+        static func initial(stored: String?, returning: Bool, supportsLiving: () -> Bool) -> Self {
+            if let stored { return Self(rawValue: stored) ?? .standard }
+            return !returning && supportsLiving() ? .aquarium3D : .standard
+        }
+
         static var available: [Self] {
             if #available(iOS 18.0, macOS 15.0, *) { return allCases }
             return [.standard]
@@ -380,7 +386,18 @@ final class AppPreferences: ObservableObject, @unchecked Sendable {
          apmeSettingsURL: URL? = ApmeCredentialProfile.currentURL) {
         self.defaults = defaults
         self.apmeCredentialProfile = ApmeCredentialProfile(defaults: defaults, storage: apmeKeyStorage, url: apmeSettingsURL)
-        self.dashboardType = DashboardType(rawValue: defaults.string(forKey: "prefs.dashboardType") ?? "") ?? .standard
+        let initialDashboard = DashboardType.initial(
+            stored: defaults.string(forKey: "prefs.dashboardType"),
+            returning: defaults.object(forKey: Keys.hasSeenOnboarding) != nil
+        ) {
+            DashboardType.available.contains(.aquarium3D)
+                && MTLCreateSystemDefaultDevice()?.supportsFamily(.apple7) == true
+        }
+        self.dashboardType = initialDashboard
+        // Keep the initial selection when onboarding completes without touching the picker.
+        if defaults.object(forKey: "prefs.dashboardType") == nil {
+            defaults.set(initialDashboard.rawValue, forKey: "prefs.dashboardType")
+        }
         let storedPort = defaults.object(forKey: Keys.daemonPort) as? Int
         self.daemonPort = Self.clampPort(storedPort ?? Self.defaultDaemonPort)
         self.daemonLoopbackOnly = defaults.object(forKey: Keys.daemonLoopbackOnly) as? Bool ?? false
