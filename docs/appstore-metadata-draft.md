@@ -12,6 +12,29 @@ Copy-ready text for the App Store Connect submission form. Each field respects A
 **Content Rating**: 4+ (no user-generated content, no ads, no external links to age-restricted sites)
 **Price**: Free
 
+## Prepared macOS 2.3.1 update text
+
+### English — macOS What's New
+
+```text
+• AgentDeck verifies the macOS account behind local control requests. Compatible Stream Deck and Ulanzi Studio plugins can still connect when AgentDeck runs on its own.
+• If Codex asks you to review updated AgentDeck hooks, open /hooks in the Codex CLI and review the AgentDeck entries to resume session updates.
+```
+
+### Korean — macOS 새로운 기능
+
+```text
+• AgentDeck은 로컬 제어 요청을 보낸 macOS 계정을 확인합니다. AgentDeck을 단독으로 실행할 때도 호환되는 Stream Deck과 Ulanzi Studio 플러그인을 연결할 수 있습니다.
+• Codex에서 업데이트된 AgentDeck 훅을 검토하라는 메시지가 나오면 Codex CLI에서 /hooks를 열고 AgentDeck 항목을 검토하세요. 훅을 신뢰하면 세션 업데이트가 다시 표시됩니다.
+```
+
+### Japanese — macOS このバージョンの新機能
+
+```text
+• AgentDeck は、ローカルの操作リクエストを送った macOS アカウントを確認します。AgentDeck の単独動作時も、対応する Stream Deck と Ulanzi Studio のプラグインを接続できます。
+• Codex で更新された AgentDeck フックの確認を求められたら、Codex CLI の /hooks を開いて AgentDeck の項目を確認してください。フックを信頼すると、セッションの更新が再び表示されます。
+```
+
 ## Prepared macOS 2.3.0 update text
 
 Candidate copy for the release after macOS 2.2.4. Match it to the signed build
