@@ -511,12 +511,12 @@ describe('SD+ keypad relocation (Phase 2)', () => {
     expect(manager.handleSlotPress(7, SD_PLUS_LAYOUT)).toMatchObject({ action: 'esc' });
   });
 
-  it('keeps canned and suggested prompts off every keypad family', () => {
+  it('keeps canned prompts off every keypad family', () => {
     for (const layout of [SD_PLUS_LAYOUT, SD_CLASSIC_LAYOUT]) {
       const manager = new SessionSlotManager();
       manager.updateSessions([makeSession({ state: State.IDLE })]);
       manager.enterDetailView('session-1');
-      manager.updateDetailState(State.IDLE, [], undefined, undefined, undefined, 'claude-opus-4-8', undefined, undefined, 'run the test suite');
+      manager.updateDetailState(State.IDLE, [], undefined, undefined, undefined, 'claude-opus-4-8');
       const configs = Array.from({ length: layout.keyCount }, (_, i) => manager.getSlotConfig(i, layout));
       expect(configs.filter(c => c.type === 'preset' && (c.preset?.prompt || c.preset?.localAction === 'review_run'))).toEqual([]);
       expect(configs.some(c => c.type === 'preset' && c.preset?.localAction === 'voice_ptt')).toBe(true);
@@ -1337,4 +1337,21 @@ it('keeps observed question pages across unrelated relay updates and resets on a
   expect(manager.getSlotConfig(2, SD_PLUS_LAYOUT).optionIndex).toBe(secondPage);
   manager.updateSessions([{...row, question: 'New question'}]);
   expect(manager.getSlotConfig(2, SD_PLUS_LAYOUT).optionIndex).toBe(0);
+});
+
+it('pages the identified gateway prompt even when the relay has fewer choices', () => {
+  const manager = new SessionSlotManager();
+  const row = makeSession({
+    id: 'openclaw-gateway', agentType: 'openclaw', controlMode: 'managed',
+    state: State.AWAITING_OPTION, liveAnswerable: true, promptInstanceId: 'first',
+    options: Array.from({ length: 8 }, (_, index) => ({ index, label: `Choice ${index}` })),
+  });
+  manager.updateSessions([row]);
+  manager.enterDetailView(row.id);
+  manager.updateDetailState(State.AWAITING_OPTION, [{ index: 0, label: 'Unrelated' }]);
+  expect(manager.getSlotConfig(6, SD_PLUS_LAYOUT)).toMatchObject({ type: 'next-page', label: '1/2' });
+  manager.nextPage(SD_PLUS_LAYOUT);
+  expect(manager.getSlotConfig(2, SD_PLUS_LAYOUT).option?.label).toBe('Choice 4');
+  manager.updateSessions([{ ...row, promptInstanceId: 'second' }]);
+  expect(manager.getSlotConfig(2, SD_PLUS_LAYOUT).option?.label).toBe('Choice 0');
 });

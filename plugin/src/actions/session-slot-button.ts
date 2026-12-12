@@ -14,8 +14,9 @@ import streamDeck, {
   WillAppearEvent,
   WillDisappearEvent,
 } from '@elgato/streamdeck';
-import { State, PASSIVE_OFFLINE_LABEL, OPEN_AGENTDECK_LABEL } from '@agentdeck/shared';
-import type { SessionInfo, PromptOption, CodexRateLimits, ScopedUsageLimit } from '@agentdeck/shared';
+import type { FocusedDetailSnapshot } from '../focused-detail-state.js';
+import { PASSIVE_OFFLINE_LABEL, OPEN_AGENTDECK_LABEL } from '@agentdeck/shared';
+import type { SessionInfo, CodexRateLimits, ScopedUsageLimit } from '@agentdeck/shared';
 import { SessionSlotManager, type DeckLayout, type SessionSlotConfig } from '../session-slot-manager.js';
 import {
   renderDisconnectedSlot,
@@ -106,18 +107,9 @@ export function updateSlotUsage(usage: {
   if (manager.view === 'list') refreshAll();
 }
 
-export function updateDetailViewState(
-  state: State,
-  options: PromptOption[],
-  tool?: string,
-  toolInput?: string,
-  question?: string,
-  modelName?: string,
-  mode?: string,
-  effortLevel?: string,
-  suggestedPrompt?: string,
-): void {
-  manager.updateDetailState(state, options, tool, toolInput, question, modelName, mode, effortLevel, suggestedPrompt);
+export function updateDetailViewState(detail: FocusedDetailSnapshot): void {
+  const { state, options, tool, toolInput, question, modelName, mode, effortLevel } = detail;
+  manager.updateDetailState(state, options, tool, toolInput, question, modelName, mode, effortLevel);
   if (manager.view === 'detail') refreshAll();
 }
 

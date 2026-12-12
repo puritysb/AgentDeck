@@ -20,7 +20,6 @@ export interface FocusedDetailSnapshot {
   modelName?: string;
   mode?: string;
   effortLevel?: string;
-  suggestedPrompt?: string;
 }
 
 /** Exported so the slot manager seeds its own detail cache identically. */
@@ -113,7 +112,6 @@ export class FocusedDetailState {
       modelName: ev.modelName ?? focused.modelName,
       mode: ev.permissionMode ?? focused.permissionMode,
       effortLevel: ev.effortLevel ?? focused.effortLevel,
-      suggestedPrompt: ev.state === State.IDLE ? ev.suggestedPrompt : undefined,
     };
     return this.current;
   }

@@ -253,7 +253,6 @@ export class SessionSlotManager {
   private _detailModelName: string | undefined;
   private _detailEffortLevel: string | undefined;
   private _detailMode: string | undefined;
-  private _detailSuggestedPrompt: string | undefined;
   /** Question the currently rendered options answer, echoed back on a press so
    *  the daemon can drop one aimed at a question the prompt has moved past. */
   get detailQuestion(): string | undefined { return this._detailQuestion; }
@@ -285,12 +284,6 @@ export class SessionSlotManager {
     if (!pending || pending.id !== event.decisionId || pending.instance !== event.promptInstanceId || pending.status) return false;
     pending.status = event.status;
     return true;
-  }
-
-  reconcileDecisions(rows: SessionInfo[]): void {
-    for (const [id, entry] of this.decisions) {
-      if (!rows.some(row => row.id === id && row.promptInstanceId === entry.instance)) this.decisions.delete(id);
-    }
   }
 
   get view(): SlotView { return this._view; }
@@ -358,6 +351,9 @@ export class SessionSlotManager {
   private dotReserve(layout: DeckLayout): number { return dotDeckReservedKeys(this._dot, layout.keyCount, this._sessions.length); }
 
   updateSessions(sessions: SessionInfo[]): void {
+    for (const [id, entry] of this.decisions) {
+      if (!sessions.some(row => row.id === id && row.promptInstanceId === entry.instance)) this.decisions.delete(id);
+    }
     const previousFocused = this.getFocusedSession();
     // Build ordered list: sorted by agentType (openclaw→claude→codex→opencode) then name→startedAt
     const alive = foldCodexSessionsForDisplay(
@@ -609,7 +605,7 @@ export class SessionSlotManager {
     return true;
   }
 
-  updateDetailState(state: State, options: PromptOption[], tool?: string, toolInput?: string, question?: string, modelName?: string, mode?: string, effortLevel?: string, suggestedPrompt?: string): void {
+  updateDetailState(state: State, options: PromptOption[], tool?: string, toolInput?: string, question?: string, modelName?: string, mode?: string, effortLevel?: string): void {
     // A different question means a different option list, so page 2 of the old
     // one is not page 2 of the new one. One AskUserQuestion call can hold
     // several questions and swaps between them without ever leaving the
@@ -624,9 +620,6 @@ export class SessionSlotManager {
     this._detailModelName = modelName;
     this._detailEffortLevel = effortLevel;
     this._detailMode = mode;
-    // Suggested prompt only applies in IDLE; clear it otherwise so a stale
-    // suggestion can't leak a quick-send button into a busy/awaiting view.
-    this._detailSuggestedPrompt = state === State.IDLE ? (suggestedPrompt || undefined) : undefined;
     if (this.getFocusedSession()?.controlMode === 'observed') return;
     if (!this.isAwaitingDetailState() || questionChanged) {
       this._detailPage = 0;
@@ -676,8 +669,6 @@ export class SessionSlotManager {
     this._detailEffortLevel = session?.effortLevel;
     // The row's own mode, never the previous session's (#463).
     this._detailMode = session?.permissionMode;
-    // A suggestion belongs to a turn, not to a session row — never seed one.
-    this._detailSuggestedPrompt = undefined;
     // A picker belongs to the session it was opened on.
     this.closePicker();
   }
@@ -857,13 +848,26 @@ export class SessionSlotManager {
       || this._detailState === State.AWAITING_DIFF;
   }
 
-  private detailOptionPages(layout: DeckLayout = DEFAULT_LAYOUT): number {
+  // Observed sessions and identified prompts belong to the roster. Older
+  // gateways also publish approvals there when the global relay goes idle.
+  private detailSource() {
     const session = this.getFocusedSession();
-    const rowAwaiting = (session?.state ?? '').toLowerCase().startsWith('awaiting');
-    const rowDriven = !!session?.promptInstanceId || session?.controlMode === 'observed'
-      || (rowAwaiting && (session?.options?.length ?? 0) > 0 && !this.isAwaitingDetailState());
-    if (!rowDriven && !this.isAwaitingDetailState()) return 1;
-    if (rowDriven && !rowAwaiting) return 1;
+    const state = session?.state?.toLowerCase() ?? '';
+    const isObserved = session?.controlMode === 'observed';
+    const awaiting = state.startsWith('awaiting');
+    const relayAwaiting = this.isAwaitingDetailState();
+    const rowDriven = isObserved || !!session?.promptInstanceId
+      || (awaiting && !!session?.options?.length && !relayAwaiting);
+    return {
+      session, isObserved, rowDriven,
+      isAwaiting: rowDriven ? awaiting : relayAwaiting,
+      isProcessing: rowDriven ? state === 'processing' : this._detailState === State.PROCESSING,
+    };
+  }
+
+  private detailOptionPages(layout: DeckLayout = DEFAULT_LAYOUT, source = this.detailSource()): number {
+    const { session, rowDriven, isAwaiting } = source;
+    if (!isAwaiting) return 1;
     const count = rowDriven
       ? session?.requestId ? (session.agentType === 'opencode' ? OPENCODE_PERMISSION_CHOICES.length : 2) : session?.options?.length ?? 0
       : this._detailOptions.length;
@@ -1307,30 +1311,11 @@ export class SessionSlotManager {
   }
 
   private getDetailSlotConfig(slot: number, layout: DeckLayout): SessionSlotConfig {
-    const session = this.getFocusedSession();
-    // Observed (hook-only) sessions have no state_update relay — the
-    // sessions_list row IS the live state source, so derive awaiting/
-    // processing from it instead of the (never-primed) detail relay state.
-    const isObserved = session?.controlMode === 'observed';
-    const observedState = (session?.state ?? '').toLowerCase();
-    // The OpenClaw Gateway row is `managed` but has no state_update channel of
-    // its own either: `focus_session` is answered with the daemon's GLOBAL
-    // state, which every observed hook session also feeds, so an unrelated
-    // Claude turn going idle wipes the relayed detail state — and with it the
-    // approval the row is still asserting. When the row presents a prompt the
-    // relay does not, the row is the live source, exactly as for observed.
-    const rowPresentsPrompt = observedState.startsWith('awaiting')
-      && (session?.options?.length ?? 0) > 0;
-    const rowDriven = isObserved || !!session?.promptInstanceId || (rowPresentsPrompt && !this.isAwaitingDetailState());
-    const isAwaiting = rowDriven
-      ? observedState.startsWith('awaiting')
-      : this.isAwaitingDetailState();
-    const isProcessing = rowDriven
-      ? observedState === 'processing'
-      : this._detailState === State.PROCESSING;
+    const source = this.detailSource();
+    const { session, isObserved, rowDriven, isAwaiting, isProcessing } = source;
     const isOpenClaw = session?.agentType === 'openclaw';
-    const detailOptionPages = this.detailOptionPages(layout);
-    const reserveMore = isAwaiting && detailOptionPages > 1;
+    const detailOptionPages = this.detailOptionPages(layout, source);
+    const reserveMore = detailOptionPages > 1;
     const contentSlots = this.detailContentSlots(layout, reserveMore);
     const detailOptionStart = this._detailPage * Math.max(1, contentSlots.length);
     const controls = this.detailControlSlots(layout);

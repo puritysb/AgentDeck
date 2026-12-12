@@ -5,7 +5,7 @@
  * mocked; tests rely on the backoff ladder starting at 1000ms but use short
  * waits and observe counters rather than precise timings.
  */
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { WebSocketServer } from 'ws';
 import { createServer, type Server } from 'http';
 
