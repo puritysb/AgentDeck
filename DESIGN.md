@@ -724,7 +724,7 @@ shared/src/session-state-presentation.ts ← session state → tone / colour / w
 esp32/src/ui/product_palette.generated.h ← generated C++ token mirror (ESP32 has no hand binding)
 esp32/src/ui/session_state.generated.h, apple/.../SessionStatePresentation.generated.swift,
 android/.../util/SessionStatePresentation.kt   ← generated session-state mirrors
-design/native-palette-baseline.json      ← ratchet: raw colours in native Dashboard code may only go down
+design/native-palette-baseline.json      ← ratchet: raw colours in native and renderer code may only go down
 ```
 
 `design/tokens.css` is the **single source of truth.** Every other token file

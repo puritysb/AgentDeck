@@ -41,7 +41,7 @@
 // Device Preview draws BACK itself and carries the label (D200HLayoutModel).
 // Ported 2026-10-28: the state and tool labels pass `backgroundStandbyCount`
 // to the background compact label (STBY n for standby-only work).
-// SYNC-HASH shared/src/svg-renderers/session-slot-renderer.ts 3b07cee0c279c2233603d1049e46a193f537e053
+// SYNC-HASH shared/src/svg-renderers/session-slot-renderer.ts 1b0e7110d8194f65f53f9467a1b3ee5e4dbf517d
 //
 // Pin reviewed 2026-11-02: option/detail typography and controller labels changed
 // outside this session-card-only mirror; its 144-unit canvas is unchanged.
@@ -167,23 +167,17 @@ struct SessionSlotView: View {
         case .idle:    return "IDLE"
         }
     }
-    /// RUNNING is a cool teal, PERM the semantic amber — mirrors the TS
-    /// renderer's WORKING_COLOR/stateColor split (f9869f9e) so the two states
-    /// never read as the same hue.
+    /// RUNNING and PERM use the shared session-state colours (cyan working,
+    /// amber needs-you), mirroring the TS renderer's `stateColor`, so a key
+    /// matches every other screen. The label text uses the same hue.
     private var signalColor: Color {
         switch mode {
-        case .working: return Color(hex: "#2DD4BF")
+        case .working: return DesignTokens.Session.working
         case .asking:  return DesignTokens.Session.awaiting
         case .idle:    return palette.primary
         }
     }
-    private var accentColorText: Color {
-        switch mode {
-        case .working: return Color(hex: "#CCFBF1")
-        case .asking:  return Color(hex: "#FCD34D")
-        case .idle:    return palette.primary
-        }
-    }
+    private var accentColorText: Color { signalColor }
     private var toolText: String {
         if mode != .asking, let wait = session.waitingOn {
             return "CI " + (wait.phase == "unknown" ? "wait" : wait.phase) + (wait.pr.map { " #\($0)" } ?? "") + (wait.checks.map { " · \($0.passed)/\($0.total)" } ?? "")

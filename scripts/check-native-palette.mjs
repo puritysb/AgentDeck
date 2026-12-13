@@ -1,26 +1,49 @@
 #!/usr/bin/env node
-// Native Dashboard palette ratchet.
+// Native and renderer palette ratchet.
 //
 // design/lint.sh only reads web files (html/css/js/jsx), so the Swift, Kotlin
-// and ESP32 C++ dashboards could add raw colours without any gate — which is
-// how the same "working" session came to be green, blue or teal depending on
-// the screen. This counts raw colour literals per file in the Dashboard
-// directories and fails when any file gains one. Counts may only go down;
-// `--write` records the new floor in design/native-palette-baseline.json.
+// and ESP32 C++ dashboards — and the TypeScript renderers that draw Stream Deck,
+// Ulanzi, Pixoo and TUI output — could add raw colours without any gate. That is
+// how the same "working" session came to be green, blue or teal depending on the
+// screen, and how the Stream Deck key kept a teal after every other surface had
+// moved to the shared session colours. This counts raw colour literals per file
+// and fails when any file gains one. Counts may only go down; `--write` records
+// the new floor in design/native-palette-baseline.json.
 //
 // A raw colour belongs in design/tokens.css (then a mirror / generated file),
 // not in a view. Token binding files and generated mirrors are exempt.
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+// Use the renderer workspace's existing compiler. A URL inside an SVG
+// string contains //, which cannot be stripped as a line comment.
+const ts = createRequire(new URL('../shared/package.json', import.meta.url))('typescript');
+
+export function countRendererColours(source) {
+  const tree = ts.createSourceFile('renderer.ts', source, ts.ScriptTarget.Latest);
+  let count = 0;
+  function visit(node) {
+    if (ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node)) {
+      count += node.text.match(/(?:^|['"])#(?:[a-f\d]{8}|[a-f\d]{6}|[a-f\d]{4}|[a-f\d]{3})\b/gi)?.length ?? 0;
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(tree);
+  return count;
+}
 
 const rootArg = process.argv.indexOf('--root');
 const root = rootArg > 0 ? path.resolve(process.argv[rootArg + 1]) : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const BASELINE = 'design/native-palette-baseline.json';
 
-/** Dashboard-rendering directories, by language. */
+/** Rendering code, by language. The whole Apple app is in scope: Settings,
+ *  onboarding, device previews, the terrarium and the key renderers draw the
+ *  same product as the Dashboard. */
 export const SCOPES = [
-  { lang: 'swift', dirs: ['apple/AgentDeck/UI/Monitor', 'apple/AgentDeck/UI/MenuBar', 'apple/AgentDeck/UI/Common', 'apple/AgentDeck/UI/Shared'] },
+  { lang: 'swift', dirs: ['apple/AgentDeck'] },
+  { lang: 'ts', dirs: ['shared/src/svg-renderers', 'plugin/src/renderers', 'plugin-ulanzi/src', 'bridge/src/pixoo', 'bridge/src/tui'], files: ['shared/src/d200h-layout.ts'] },
   { lang: 'kotlin', dirs: ['android/app/src/main/kotlin/dev/agentdeck/ui/monitor', 'android/app/src/main/kotlin/dev/agentdeck/ui/component', 'android/app/src/main/kotlin/dev/agentdeck/ui/common', 'android/app/src/main/kotlin/dev/agentdeck/ui/theme', 'android/app/src/main/kotlin/dev/agentdeck/ui/eink'] },
   { lang: 'cpp', dirs: ['esp32/src/ui/widgets', 'esp32/src/ui/ticker', 'esp32/src/ui/pocket', 'esp32/src/ui/knob', 'esp32/src/ui/screens', 'esp32/src/ui/eink', 'esp32/src/ui/companion'], files: ['esp32/src/ui/theme.h'] },
 ];
@@ -28,10 +51,11 @@ export const SCOPES = [
 /** Token bindings and generated mirrors are where literals are supposed to live. */
 const EXEMPT = new Set([
   'apple/AgentDeck/UI/Common/DesignTokens.swift',
+  'shared/src/design-tokens.ts',
   'android/app/src/main/kotlin/dev/agentdeck/ui/theme/DesignTokens.kt',
 ]);
 
-const EXT = { swift: ['.swift'], kotlin: ['.kt'], cpp: ['.cpp', '.h'] };
+const EXT = { swift: ['.swift'], kotlin: ['.kt'], cpp: ['.cpp', '.h'], ts: ['.ts'] };
 
 const SYSTEM_HUES = 'red|orange|yellow|green|mint|teal|cyan|blue|indigo|purple|pink|brown|gray|grey';
 const PATTERNS = {
@@ -56,7 +80,7 @@ function walk(dir, exts, acc) {
   if (!fs.existsSync(abs)) return acc;
   for (const entry of fs.readdirSync(abs, { withFileTypes: true })) {
     const rel = path.join(dir, entry.name);
-    if (entry.isDirectory()) walk(rel, exts, acc);
+    if (entry.isDirectory()) { if (entry.name !== '__tests__' && entry.name !== 'node_modules') walk(rel, exts, acc); }
     else if (exts.some((e) => entry.name.endsWith(e)) && !entry.name.includes('.generated.') && !entry.name.includes('_generated')) acc.push(rel);
   }
   return acc;
@@ -68,8 +92,10 @@ export function measure() {
     const files = scope.dirs.flatMap((d) => walk(d, EXT[scope.lang], [])).concat(scope.files ?? []);
     for (const file of files) {
       if (EXEMPT.has(file)) continue;
-      const text = stripComments(fs.readFileSync(path.join(root, file), 'utf8'));
-      const n = PATTERNS[scope.lang].reduce((sum, re) => sum + (text.match(re)?.length ?? 0), 0);
+      const source = fs.readFileSync(path.join(root, file), 'utf8');
+      const text = scope.lang === 'ts' ? source : stripComments(source);
+      const n = scope.lang === 'ts' ? countRendererColours(text)
+        : PATTERNS[scope.lang].reduce((sum, re) => sum + (text.match(re)?.length ?? 0), 0);
       if (n > 0) counts[file.split(path.sep).join('/')] = n;
     }
   }
@@ -92,7 +118,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const total = Object.values(current).reduce((a, b) => a + b, 0);
   if (process.argv.includes('--write')) {
     fs.writeFileSync(path.join(root, BASELINE), JSON.stringify({
-      note: 'Raw colour literals per native Dashboard file. May only go down. Regenerate with `node scripts/check-native-palette.mjs --write` after removing literals.',
+      note: 'Raw colour literals per native or renderer file. May only go down. Regenerate with `node scripts/check-native-palette.mjs --write` after removing literals.',
       total,
       files: current,
     }, null, 2) + '\n');
