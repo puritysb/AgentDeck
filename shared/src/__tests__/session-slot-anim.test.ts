@@ -18,6 +18,17 @@ const session = (state: string): SessionInfo =>
 const frame = (state: string, animFrame: number, isActive = false): string =>
   renderSessionSlot(session(state), isActive, animFrame, undefined, { animated: true });
 
+it.each([
+  ['awaiting_option', 'CHOOSE', 'OPT'],
+  ['awaiting_permission', 'PERMIT?', 'PERM'],
+  ['awaiting_diff', 'REVIEW', 'DIFF'],
+])('names the actual waiting action for %s', (state, label, badge) => {
+  const svg = frame(state, 0);
+  expect(svg).toContain(`>${label}</text>`);
+  expect(svg).toContain(`>${badge}</text>`);
+  if (state !== 'awaiting_permission') expect(svg).not.toContain('PERM');
+});
+
 /** Every dash phase in the tile, in source order. */
 const dashOffsets = (svg: string): number[] =>
   [...svg.matchAll(/stroke-dashoffset="(-?[\d.]+)"/g)].map((m) => Number(m[1]));

@@ -35,6 +35,12 @@ function processes(output: string): Map<number, Proc> {
   return rows;
 }
 
+/** Persistent iTerm logins can descend from launchd without a GUI ancestor. */
+export function isItermSessionServer(executable: string): boolean {
+  const prefix = join(homedir(), 'Library/Application Support/iTerm2/iTermServer-');
+  return executable.startsWith(prefix) && /^\d+(?:\.\d+){1,3}$/.test(executable.slice(prefix.length));
+}
+
 function enclosingApp(proc: Proc, rows: Map<number, Proc>): string | undefined {
   let at: Proc | undefined = proc;
   let host: string | undefined;
@@ -42,6 +48,7 @@ function enclosingApp(proc: Proc, rows: Map<number, Proc>): string | undefined {
     // A tmux server owns the inner pty. Resolve its attached client even if
     // the CLI binary itself lives inside a desktop application bundle.
     if (at.pid !== proc.pid && basename(at.executable) === 'tmux') return undefined;
+    if (isItermSessionServer(at.executable)) return 'iTerm2';
     const app = /(?:^|\/)([^/]+)\.app\/Contents\//.exec(at.executable)?.[1];
     // A standalone CLI may be distributed inside ChatGPT.app or another
     // application bundle. Its terminal launcher is further up the tree.

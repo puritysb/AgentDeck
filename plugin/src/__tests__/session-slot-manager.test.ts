@@ -308,6 +308,22 @@ describe('SessionSlotManager detail layout', () => {
     expect(configs.filter((config) => config.type === 'stop')).toHaveLength(1);
   });
 
+  it.each([SD_PLUS_LAYOUT, SD_CLASSIC_LAYOUT])('routes an observed question from the grid to its exact choice on $family', layout => {
+    const manager = new SessionSlotManager();
+    const row = makeSession({ id: 'observed:claude:film', agentType: 'claude-code', controlMode: 'observed',
+      port: 0, state: State.AWAITING_OPTION, liveAnswerable: true, question: 'When?',
+      options: [{ index: 0, label: 'Start now' }, { index: 1, label: 'Later' }] });
+    const slots = () => Array.from({ length: layout.keyCount }, (_, i) => manager.getSlotConfig(i, layout));
+    manager.updateSessions([row]);
+    const press = manager.handleSlotPress(slots().findIndex(c => c.session?.id === row.id), layout);
+    expect(press).toMatchObject({ action: 'enter-detail', sessionId: row.id });
+    manager.enterDetailView(press.sessionId!);
+    const choice = slots().findIndex(c => c.option?.label === 'Start now');
+    expect(manager.handleSlotPress(choice, layout)).toMatchObject({ action: 'select-option', optionIndex: 0 });
+    manager.updateSessions([{ ...row, liveAnswerable: false }]);
+    expect(manager.handleSlotPress(choice, layout).action).toBe(process.platform === 'darwin' ? 'reveal-session' : 'none');
+  });
+
   it('observed AskUserQuestion: options are inert without liveAnswerable, pressable with it', () => {
     const options = [
       { index: 0, label: '7 days' },

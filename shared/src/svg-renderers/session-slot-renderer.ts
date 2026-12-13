@@ -11,6 +11,7 @@ import type { AgentType } from '../adapter.js';
 import type { SessionInfo } from '../protocol.js';
 import type { PromptOption } from '../states.js';
 import { State } from '../states.js';
+import { sessionStateWords } from '../session-state-presentation.js';
 import { stateColor } from '../state-colors.js';
 import { PASSIVE_OFFLINE_LABEL, OPEN_AGENTDECK_LABEL } from '../connection-status.js';
 import { agentLogoIcon, openClawCreatureIcon } from './agent-logos.js';
@@ -522,7 +523,8 @@ export function renderSessionSlot(
   const signalColor = sColor;
   const fontFam = 'Inter, -apple-system, system-ui, Helvetica Neue, sans-serif';
   const lowResolutionKey = options?.lowResolutionKey === true;
-  const stateLbl = isAsking ? 'PERMIT?' : session.state === 'error' ? 'ERROR' : session.waitingOn ? `CI ${session.waitingOn.phase === 'unknown' ? 'WAIT' : session.waitingOn.phase.toUpperCase()}` : backgroundCompact(session.backgroundTaskCount, session.backgroundStandbyCount) ?? (isWorking ? 'RUNNING' : 'IDLE');
+  const waiting = sessionStateWords(session.state);
+  const stateLbl = isAsking ? (session.state === State.AWAITING_PERMISSION ? 'PERMIT?' : waiting.short) : session.state === 'error' ? 'ERROR' : session.waitingOn ? `CI ${session.waitingOn.phase === 'unknown' ? 'WAIT' : session.waitingOn.phase.toUpperCase()}` : backgroundCompact(session.backgroundTaskCount, session.backgroundStandbyCount) ?? (isWorking ? 'RUNNING' : 'IDLE');
   const colorText = isWorking || isAsking ? sColor : p1;
   // The 16 px name has room for about 11 Latin characters before the key's
   // border; a 13-character line ("Documentation") ran off the edge. Wrap at 13
@@ -575,7 +577,7 @@ export function renderSessionSlot(
   } else if (isAsking) {
     // PERM / AWAITING: a SOLID amber border that BREATHES (full perimeter, no
     // marching dashes) — a deliberately different motion + hue from RUNNING so
-    // "needs you" is unmistakable at a glance. Plus a bold amber PERM badge.
+    // "needs you" is unmistakable at a glance. The badge names the kind of wait.
     defs += blurDef;
     const amber = sColor; // Session.awaiting (DESIGN.md §2.7)
     const breathe = animated ? 0.45 + 0.55 * Math.abs(Math.sin(animFrame * PULSE_OMEGA)) : 1;
@@ -584,7 +586,7 @@ export function renderSessionSlot(
       `<rect x="8" y="8" width="128" height="128" rx="12" fill="none" stroke="${amber}" stroke-width="3" opacity="0.97"/>`,
     ].join('');
     // Bold filled amber pill — far more legible than the old 5px dot.
-    askDot = `<rect x="90" y="12" width="42" height="19" rx="9.5" fill="${amber}"/><text x="111" y="26" font-size="11" font-weight="800" text-anchor="middle" fill="#221500" font-family="${fontFam}">PERM</text>`;
+    askDot = `<rect x="90" y="12" width="42" height="19" rx="9.5" fill="${amber}"/><text x="111" y="26" font-size="11" font-weight="800" text-anchor="middle" fill="#221500" font-family="${fontFam}">${waiting.tiny}</text>`;
   }
 
   if (isActive) {

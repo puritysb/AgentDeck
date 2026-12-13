@@ -772,6 +772,12 @@ export class SessionSlotManager {
         }
         return { action: 'none' };
 
+      case 'status':
+        // Display-only questions can locate the terminal, never submit a choice.
+        if (config.icon !== 'option') return { action: 'none' };
+        return canRevealSession(config.session)
+          ? { action: 'reveal-session', sessionId: config.session?.id } : { action: 'none' };
+
       case 'info':
         if (canRevealSession(config.session)) return { action: 'reveal-session', sessionId: config.session?.id };
         return { action: 'none' };
@@ -1256,6 +1262,7 @@ export class SessionSlotManager {
         }
         return {
           type: 'status',
+          session,
           label: truncateStr(displayOption.label, 16),
           subtitle: idx === 0 ? (session?.questionDetail || 'answer in terminal') : undefined,
           icon: 'option',
@@ -1265,7 +1272,7 @@ export class SessionSlotManager {
       // Generic display-only permission Notification.
       if (idx === 0 && !session?.options?.length) {
         return {
-          type: 'status', label: session?.state === State.AWAITING_OPTION ? 'QUESTION' : 'PERMIT?',
+          type: 'status', session, label: session?.state === State.AWAITING_OPTION ? 'QUESTION' : 'PERMIT?',
           subtitle: session?.question ? summarizeQuestionForKey(session.question, 18) : 'answer in terminal',
           ...(approvalReasonHead(session?.questionDetail)
             ? { detail: approvalReasonHead(session?.questionDetail) }

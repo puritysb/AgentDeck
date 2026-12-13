@@ -58,6 +58,18 @@ class AttentionTests(unittest.TestCase):
             item.start()
             self.addCleanup(item.stop)
 
+    def test_ascii_font_keeps_project_when_display_name_is_localized(self):
+        row = session("a", "AgentDeck", "claude-code")
+        row["displayName"] = "AgentDeck 화면 녹화 질문 대기"
+        dock._show_sessions([row])
+        self.assertEqual(self.widgets[3].text, "AgentDeck")
+        row["projectName"] = "한글"
+        self.assertEqual(dock._session_name(row), "AgentDeck")
+        row["displayName"] = "작업 중"
+        self.assertEqual(dock._session_name(row), "claude-code")
+        row["displayName"] = "Deploy?"
+        self.assertEqual(dock._session_name(row), "Deploy?")
+
     def test_reordered_roster_keeps_first_wait_and_advances_after_answer(self):
         first = session("b", "First", "codex-app")
         second = session("a", "Second", "claude-code", "awaiting_permission")

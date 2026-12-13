@@ -53,6 +53,7 @@
 import { execFile } from 'child_process';
 import { existsSync } from 'fs';
 import { isAbsolute } from 'path';
+import { isItermSessionServer } from '@agentdeck/shared/reveal-session';
 import { promisify } from 'util';
 import { debug } from './logger.js';
 
@@ -253,7 +254,7 @@ async function readTerminalHost(pid: number | undefined): Promise<TerminalHost> 
       seen.add(pid);
       const row = rows.get(pid);
       if (!row) return unknown('incomplete process ancestry');
-      if (/\/[^/]+\.app\/Contents\/MacOS\/iTerm2$/.test(row.executable)) {
+      if (/\/[^/]+\.app\/Contents\/MacOS\/iTerm2$/.test(row.executable) || isItermSessionServer(row.executable)) {
         return { kind: 'iterm2' };
       }
       if (row.executable.endsWith('/Terminal.app/Contents/MacOS/Terminal')) {
@@ -625,7 +626,9 @@ export async function injectObservedSelection(
     if (host.kind === 'iterm2' && await runOsa(buildItermSelectScript(tty, index, { enter: false }), 5_000) === 'ok') {
       for (let i = 0; i < submits; i++) {
         await pause(SUBMIT_PACE_MS);
-        await runOsa(buildItermSelectScript(tty, 0), 5_000);
+        if (await runOsa(buildItermSelectScript(tty, 0), 5_000) !== 'ok') {
+          return { ok: false, reason: 'iTerm2 could not confirm submit for ' + tty };
+        }
       }
       return { ok: true, via: 'iterm2' };
     }
