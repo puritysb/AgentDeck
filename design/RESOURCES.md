@@ -35,7 +35,7 @@ variant used by older design studies.
 | Visual language spec | `DESIGN.md` | `design/lint.sh` (R1–R8, CI baseline in `docs/design-lint-baseline.md`) |
 | Quota severity and display palette | `shared/src/usage-severity.ts`, bound to `design/tokens.css` | `pnpm generate-usage-severity`; shared boundary/contrast/mirror tests |
 | Session state colour and words (every product surface) | `shared/src/session-state-presentation.ts`, bound to the `--session-*` tokens | `pnpm generate-session-state` (Swift, Kotlin, ESP32 C++ + the C++ token mirror); `session-state-presentation.test.ts` |
-| Raw colours in native Dashboard code | `design/native-palette-baseline.json` | `node scripts/check-native-palette.mjs` / `scripts/__tests__/native-palette.test.ts` — the count may only go down |
+| Raw colours in native and renderer code (whole Apple app, Android/ESP32 Dashboards, TS key/Pixoo/TUI renderers) | `design/native-palette-baseline.json` | `node scripts/check-native-palette.mjs` / `scripts/__tests__/native-palette.test.ts` — the count may only go down |
 | Color/type/spacing tokens | `design/tokens.css` | `design/verify-tokens-sync.py` (7 mirrors) |
 | Component & pattern CSS | `design/components.css`, `design/patterns.css` | consumed verbatim by generators |
 | Icons | `design/icons.jsx` | `scripts/design-sync-gen.mjs` transform |

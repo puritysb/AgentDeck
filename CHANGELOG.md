@@ -45,6 +45,10 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## Unreleased
 
+- Stream Deck and Ulanzi session keys now show a working session in the same
+  cyan as the Session Island, Dashboard, Android and ESP32 screens, instead of
+  a key-only teal. Key labels use the same cyan and amber. On the detail key,
+  amber marks only a question that needs you, not a running tool.
 - The gear in the expanded Session Island now opens the island's own settings
   inside the island instead of the Settings window. Placement, display,
   shortcut, detail hiding, no-progress notices and Presentation mode each take

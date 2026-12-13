@@ -63,10 +63,13 @@ Before this, one working session was green on the Mac Dashboard, blue on the And
 teal on a Stream Deck key, because every platform carried its own Tailwind-derived table. One meaning per hue:
 green health, cyan activity, amber needs-you (the only pulse), red failure, grey quiet.
 
-**`design/lint.sh` does not read Swift, Kotlin or C++**, so native Dashboard code is ratcheted separately:
-`scripts/__tests__/native-palette.test.ts` fails when any native Dashboard file gains a raw colour literal
+**`design/lint.sh` does not read Swift, Kotlin, C++ or TypeScript**, so native and renderer code is ratcheted
+separately: `scripts/__tests__/native-palette.test.ts` fails when any file in scope gains a raw colour literal
 (baseline `design/native-palette-baseline.json`; lower it with `node scripts/check-native-palette.mjs --write`
-after removing literals). Colour belongs in `design/tokens.css`, then a mirror.
+after removing literals). Colour belongs in `design/tokens.css`, then a mirror. The scope is the whole Apple app,
+the Android and ESP32 Dashboard directories, and the TypeScript renderers for Stream Deck, Ulanzi, D200H, Pixoo
+and the TUI. A narrower scope (four Swift Dashboard folders, no TypeScript) let the Stream Deck key keep a
+key-only teal for working after every other surface had moved to `--session-working`.
 
 ## Rules (DESIGN.md §10)
 
