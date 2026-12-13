@@ -1,5 +1,5 @@
 import { TaskCiChecks } from './task-ci.js';
-import { isCurrentUserTCPPeer, nodeOwnerSocketPaths } from './local-peer.js';
+import { isCurrentUserTCPPeer, nodeHookSocketPath, nodeOwnerSocketPaths } from './local-peer.js';
 import { DeviceSecurityReplica } from './device-security-replica.js';
 import { DeviceSecurityManager } from './device-security-manager.js';
 import { ClaudeAttentionLifecycle } from '@agentdeck/shared';
@@ -2218,9 +2218,21 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
       handleDaemonRequest(req, res, false);
       return;
     }
+    // Installed POSIX hooks allow curl 300 ms to discover a live port.
+    // Under load macOS lsof can take longer than that. A slow unauthenticated
+    // curl probe gets public health only. The subsequent POST must prove
+    // ownership independently. Never race a credential-bearing response.
+    const probe = process.platform === 'darwin' && req.method === 'GET' && req.url === '/health'
+      && req.headers['user-agent']?.startsWith('curl/') && !req.headers.authorization
+      && !isAuthorizedHttpRequest(req, false);
+    const deadline = probe ? setTimeout(() => {
+      if (!res.destroyed && !res.headersSent) handleDaemonRequest(req, res, false);
+    }, 150) : undefined;
     void isCurrentUserTCPPeer(req.socket).then(owned => {
-      if (!res.destroyed) handleDaemonRequest(req, res, owned);
+      clearTimeout(deadline);
+      if (!res.destroyed && !res.headersSent) handleDaemonRequest(req, res, owned);
     }).catch(error => {
+      clearTimeout(deadline);
       debug('daemon', `HTTP request failed: ${String(error)}`);
       res.destroy();
     });
@@ -3925,7 +3937,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
           return;
         }
         const { boundary, agentType: hookAgentType } = classifyObservedHookEvent(eventName, mapped);
-        if (localOwner && trustedOriginRequest(req)) {
+        if (localOwner && (ownerSocket || trustedOriginRequest(req))) {
           localOrigins.note(hookAgentType, json.session_id, boundary, headerPid, req.headers['x-agentdeck-iterm-session']);
         }
         if (hookAgentType === 'claude-code' && localOwner) {
@@ -5114,6 +5126,23 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     sessions: await core.buildSessionsSnapshot(), usage: core.buildUsage(),
     display: deviceDisplayState(),
   }), posture.loopbackOnly ? '127.0.0.1' : '0.0.0.0');
+  // lsof can exceed the entire hook budget under load. A private socket
+  // proves the local account before the short-lived producer disappears.
+  const hookPath = nodeHookSocketPath(port);
+  if (hookPath) {
+    const hooks = createServer((req, res) => {
+      if (req.method !== 'POST' || req.headers.host !== `127.0.0.1:${port}`
+          || req.headers.origin !== undefined || req.headers['sec-fetch-site'] !== undefined
+          || !(req.url === CLAUDE_STATUSLINE_ROUTE || /^\/hooks\/[A-Za-z0-9_]+$/.test(req.url ?? ''))) {
+        res.writeHead(403).end();
+        return;
+      }
+      handleDaemonRequest(req, res, true, true);
+    });
+    hooks.on('error', error => debug('daemon', `Local hook listener unavailable: ${error.message}`));
+    httpServer.once('close', () => hooks.close());
+    hooks.listen(hookPath);
+  }
   for (const socketPath of nodeOwnerSocketPaths(port)) {
     const ownerHealth = createServer((req, res) => {
       if (req.method !== 'GET' || req.url !== '/health') {

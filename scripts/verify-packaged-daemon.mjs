@@ -8,6 +8,7 @@ import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdtemp, mkdir, readFile, writeFile, readdir, rm, chmod } from 'node:fs/promises';
 import { createServer } from 'node:net';
+import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -36,7 +37,11 @@ assert(
   'This POSIX package acceptance uses the installed shell hooks; run Windows runtime CI separately',
 );
 const reportPath = resolve(option('--report', join(root, 'diagnostics/release-acceptance/packaged-daemon.json')));
-const work = await mkdtemp(join(tmpdir(), 'agentdeck-package-acceptance-'));
+// Darwin's per-user TMPDIR plus the package prefix can exceed sun_path.
+// Give the isolated account the same private hook transport as a normal HOME.
+const work = await mkdtemp(process.platform === 'darwin'
+  ? '/tmp/adk-package-'
+  : join(tmpdir(), 'agentdeck-package-acceptance-'));
 const packagesDir = join(work, 'packages');
 const npmPackagesDir = join(work, 'npm-packages');
 const prefix = join(work, 'installed');
@@ -397,6 +402,28 @@ try {
     } finally { fresh.ws.close(); peers.delete(fresh); }
   });
   await check('installed Claude hook snippet discovers only the temporary daemon', async () => {
+    if (process.platform === 'darwin') {
+      // A successful TCP fallback alone would hide a missing private listener.
+      const socketPath = join(data, 'adk', `s-${daemon.port}-hooks-${daemon.child.pid}.sock`);
+      const host = `127.0.0.1:${daemon.port}`;
+      for (const [method, path, headers] of [
+        ['GET', '/health', { host }],
+        ['POST', '/shutdown', { host }],
+        ['POST', '/hooks/SessionStart', { host: 'foreign.invalid' }],
+        ['POST', '/hooks/SessionStart', { host, origin: 'https://foreign.invalid' }],
+        ['POST', '/hooks/SessionStart', { host, 'sec-fetch-site': 'same-origin' }],
+      ]) {
+        const status = await new Promise((resolve, reject) => {
+          const req = request({ socketPath, method, path, headers, agent: false, signal: AbortSignal.timeout(3000) }, res => {
+            res.resume();
+            resolve(res.statusCode);
+          });
+          req.on('error', reject);
+          req.end();
+        });
+        assert.equal(status, 403, `Private hook socket unexpectedly accepted ${method} ${path}`);
+      }
+    }
     const installed = await import(pathToFileURL(join(prefix, 'node_modules/@agentdeck/hooks/dist/install.js')));
     const sid = 'package-hook-snippet';
     for (const event of ['SessionStart', 'UserPromptSubmit', 'Stop']) {

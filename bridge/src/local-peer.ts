@@ -222,6 +222,21 @@ function readSwiftHandoverKey(port: number, pid: number): string | undefined {
   finally { if (fd !== undefined) closeSync(fd); }
 }
 
+// POSIX installers look for s-<port>-*<pid>.sock. The hooks infix keeps
+// this write-only endpoint out of swiftOwnerSocketPath's numeric PID match.
+export function nodeHookSocketPath(port: number): string | undefined {
+  if (process.platform !== 'darwin') return;
+  const directory = macOwnerSocketDirectories()[0];
+  const socket = join(directory, `s-${port}-hooks-${process.pid}.sock`);
+  if (Buffer.byteLength(socket) > DARWIN_UNIX_SOCKET_PATH_MAX_BYTES) return;
+  try {
+    const parent = lstatSync(dirname(directory));
+    if (!parent.isDirectory() || parent.uid !== process.getuid?.() || (parent.mode & 0o022) !== 0) return;
+    ensurePrivateDirectory(directory);
+    return socket;
+  } catch { return; }
+}
+
 export function nodeOwnerSocketPaths(port: number): string[] {
   if (process.platform !== 'darwin') return [];
   return macOwnerSocketDirectories().flatMap(directory => {

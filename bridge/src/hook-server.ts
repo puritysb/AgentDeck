@@ -259,6 +259,7 @@ export class HookServer extends EventEmitter {
 
       const id = ++this.sseIdCounter;
       this.sseClients.push({ res, id });
+      res.flushHeaders(); // Signal readiness even before the first snapshot.
 
       // Send current state snapshot
       try {

@@ -15,6 +15,7 @@
  * `fetchedAt` and falls to `lastApiFetchTime = Date()`, stamping unknown-age
  * numbers as just-fetched. Closing it at the producer covers both consumers.
  */
+import { useLoopbackFixture } from './helpers/loopback-fixture.js';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { readFileSync, existsSync, statSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -41,6 +42,8 @@ afterEach(async () => {
   vi.restoreAllMocks();
   while (servers.length) await servers.pop()!.close();
 });
+
+useLoopbackFixture();
 
 describe('POST /voice/transcribe — binary payload boundary', () => {
   it('bounds concurrent transcription and releases capacity when work completes', async () => {

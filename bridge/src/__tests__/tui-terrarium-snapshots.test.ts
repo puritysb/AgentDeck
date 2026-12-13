@@ -227,12 +227,16 @@ describe('TUI terrarium snapshots', () => {
     const diff = new FrameDiff();
     const full = diff.render(renderTerrariumFrame(ctx, 120, 24, 0), 120).length;
     let streamed = 0;
-    const t0 = performance.now();
+    // Measure synchronous renderer work without charging other scheduled
+    // processes to this frame. Older Node builds only expose process CPU.
+    const cpu = process.threadCpuUsage ?? process.cpuUsage;
+    const t0 = cpu();
     for (let i = 0; i < 40; i++) {
       updateTerrarium(ctx, i, 0.05);
       streamed += diff.render(renderTerrariumFrame(ctx, 120, 24, 0), 120).length;
     }
-    const perFrameMs = (performance.now() - t0) / 40;
+    const elapsed = cpu(t0);
+    const perFrameMs = (elapsed.user + elapsed.system) / 1000 / 40;
     // 20 fps leaves 50 ms; a loaded CI host still has to fit comfortably.
     expect(perFrameMs).toBeLessThan(25);
     // The differ must send well under a full repaint per animated frame.

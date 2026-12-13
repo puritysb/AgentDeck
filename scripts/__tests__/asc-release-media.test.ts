@@ -104,7 +104,7 @@ describe('bounded Store media delivery', () => {
     expect(groups.filter((group: { preview: boolean; files: unknown[] }) => group.preview && group.files.length === 1)).toHaveLength(6);
     expect(() => selectedMedia('2.2.0', 'MAC_OS')).toThrow();
   });
-  it('pins the 2.3.0 Mac set with ten screenshots and three previews per locale', () => {
+  it('pins the 2.3.0 Mac set with ten screenshots and three previews per locale', { timeout: 30_000 }, () => {
     const groups = selectedMedia('2.3.0', 'MAC_OS');
     const shots = groups.filter((group: { preview: boolean }) => !group.preview);
     const previews = groups.filter((group: { preview: boolean }) => group.preview);

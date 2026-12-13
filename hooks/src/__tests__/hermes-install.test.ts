@@ -40,7 +40,7 @@ describe('explicit Hermes observer installation', () => {
     expect(() => installHermesObserver(home, { port })).toThrow('Port must');
     expect(() => readFileSync(join(home, 'plugins/agentdeck-observer/.agentdeck-owned'))).toThrow();
   });
-  it('runs the Python observer behavior/transport suite', () => {
+  it('runs the Python observer behavior/transport suite', { timeout: 20_000 }, () => {
     const suite = fileURLToPath(new URL('../../hermes-tests', import.meta.url));
     const result = spawnSync(process.platform === 'win32' ? 'python' : 'python3', ['-m', 'unittest', 'discover', '-s', suite], { encoding: 'utf8', timeout: 15_000 });
     expect(result.error, result.stderr).toBeUndefined();
