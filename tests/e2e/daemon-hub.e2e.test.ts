@@ -757,7 +757,10 @@ describe.skipIf(DARWIN_BLOCKED)('daemon hub (real CLI process)', () => {
       signal: AbortSignal.timeout(3000),
     });
     try {
-      expect((await request({ Origin: 'https://example.invalid' })).status).toBe(403);
+      const Origin = 'https://example.invalid';
+      expect((await request({ Origin })).status).toBe(401);
+      const Authorization = `Bearer ${(await health(daemon.port))?.pairingToken}`;
+      expect((await request({ Origin, Authorization })).status).toBe(403);
       expect((await request()).status).toBe(409);
       await postHook(daemon.port, 'opencode_session_start', base);
       await postHook(daemon.port, 'opencode_user_prompt_submit', { ...base, prompt: 'Run tests' });
