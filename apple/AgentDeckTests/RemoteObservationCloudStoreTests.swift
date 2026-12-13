@@ -80,6 +80,34 @@ final class RemoteObservationCloudStoreTests: XCTestCase {
         }
     }
 
+    func testRecoveryReplacesOnlyTheConfirmedStoppedSnapshot() async throws {
+        let database = Database()
+        let store = RemoteObservationCloudStore(account: { $0(.success("same-account")) }, submit: database.submit)
+        let account = try await store.account()
+        let original = RemotePublicationJournal(account: account.identity, revision: 1)
+        let fresh = RemotePublicationJournal(account: account.identity, revision: 1)
+        let stopped = fresh.snapshot(roster: nil, at: Date(), disabled: true)
+        try await store.publish(original.snapshot(roster: nil, at: Date(), disabled: true), events: [], account: account)
+        let fetched = try await store.snapshot(account: account)
+        let confirmed = try XCTUnwrap(fetched)
+        try await store.recover(previous: confirmed, stopped: stopped, account: account)
+        // Simulate the old Mac reconnecting with a separate operation queue.
+        // The fake database calls callbacks without starting CKOperations.
+        let returning = RemoteObservationCloudStore(account: { $0(.success("same-account")) }, submit: database.submit)
+        let returningAccount = try await returning.account()
+        do {
+            try await returning.delete(installation: original.installationID, account: returningAccount)
+            XCTFail("a late deletion cannot remove the new publisher")
+        } catch { XCTAssertEqual(error as? RemoteObservationError, .anotherPublisher) }
+        do {
+            try await returning.publish(confirmed, events: [], account: returningAccount)
+            XCTFail("a late publication cannot overwrite the new publisher")
+        } catch { XCTAssertEqual(error as? RemoteObservationError, .anotherPublisher) }
+        let latest = try await store.snapshot(account: account)
+        XCTAssertEqual(latest?.installationID, fresh.installationID)
+        XCTAssertEqual(latest?.sourceState, .disabled)
+    }
+
     func testPublisherEventMatchesExistingRemoteReceiverContract() async throws {
         let database = Database()
         let publisher = RemoteObservationCloudStore(account: { $0(.success("same-account")) }, submit: database.submit)

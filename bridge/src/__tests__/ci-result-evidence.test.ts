@@ -103,3 +103,41 @@ describe('exact CI evidence', () => {
     expect(get).not.toHaveBeenCalled();
   });
 });
+
+describe('task-bound evidence', () => {
+  it('checks the current attempt and PR after reading the step', async () => {
+    const current = { ...run, pull_requests: [{ number: 22 }] };
+    const get = read().mockResolvedValueOnce(current).mockResolvedValueOnce({ number: 22, head: { sha: target.sha } });
+    expect((await verifyCiResult({ ...target, pr: '22' }, get, true)).state).toBe('verified');
+    const changed = read().mockResolvedValueOnce(current).mockResolvedValueOnce({ number: 22, head: { sha: 'b'.repeat(40) } });
+    expect((await verifyCiResult({ ...target, pr: '22' }, changed, true)).state).toBe('unverified');
+    const rerun = read().mockResolvedValueOnce({ ...run, run_attempt: 3 });
+    expect((await verifyCiResult(target, rerun, true)).reason).toBe('run_changed');
+    expect((await verifyCiResult(target, read().mockRejectedValueOnce(new Error()), true)).state).toBe('unverified');
+  });
+
+  it('requires a declared active task and discards a late result after redeclaration', async () => {
+    const { TaskCiChecks } = await import('../task-ci.js');
+    const emit = vi.fn();
+    const verify = vi.fn().mockResolvedValue({ state: 'verified', reason: 'job_and_step_passed' });
+    const tasks = new TaskCiChecks(s => s === 'a' ? 't' : undefined, emit, verify);
+    const declaration = { ...target, action: 'expect', sessionId: 'a' };
+    const check = { action: 'check', sessionId: 'a', taskId: 't' };
+    expect(await tasks.handle(check)).toHaveProperty('error');
+    expect(await tasks.handle({ ...declaration, taskId: 'other' })).toHaveProperty('error');
+    expect(await tasks.handle({ ...declaration, run: 123 })).toHaveProperty('error');
+    await tasks.handle(declaration);
+    expect(verify).not.toHaveBeenCalled();
+    expect(await tasks.handle({ ...check, sessionId: 'b' })).toHaveProperty('error');
+    const pending = tasks.handle(check);
+    await tasks.handle({ ...declaration, attempt: '3' });
+    expect(await pending).toEqual({ error: 'declaration_changed' });
+    expect(emit).toHaveBeenCalledTimes(2);
+    await tasks.handle(check);
+    expect(verify).toHaveBeenLastCalledWith({ ...target, attempt: '3' });
+    expect(emit).toHaveBeenLastCalledWith(expect.objectContaining({
+      type: 'scheduled', sessionId: 'a', taskId: 't', raw: expect.stringContaining('Task CI · verified'),
+    }));
+    expect(JSON.stringify(emit.mock.calls)).not.toContain(target.repo);
+  });
+});

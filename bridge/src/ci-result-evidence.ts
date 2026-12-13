@@ -8,6 +8,7 @@ export interface CiResultTarget {
   attempt: string;
   job: string;
   step: string;
+  pr?: string;
 }
 
 export interface CiResultEvidence {
@@ -58,17 +59,21 @@ const NEGATIVE = new Set<unknown>(['failure', 'cancelled', 'timed_out', 'startup
 const completedTimestamp = (value: unknown): number =>
   typeof value === 'string' && value.length <= 40 ? Date.parse(value) : Number.NaN;
 
+export function validCiTarget(target: CiResultTarget): boolean {
+  const { repo, sha, run, attempt, job, step, pr } = target;
+  return [repo, sha, run, attempt, job, step].every(value => typeof value === 'string')
+    && validRepo(repo) && /^[a-f0-9]{40}$/i.test(sha)
+    && positiveId(run) && positiveId(attempt) && validName(job) && validName(step)
+    && (pr === undefined || (typeof pr === 'string' && positiveId(pr)));
+}
+
 /** Validate a specific job and step, not the workflow aggregate or the agent's
  * claim. The attempt endpoint is immutable with respect to a later rerun.
  * Missing, ambiguous or incomplete evidence must never count as a pass. */
 export async function verifyCiResult(
-  target: CiResultTarget, read: GitHubRead = readGitHub,
+  target: CiResultTarget, read: GitHubRead = readGitHub, requireCurrent = false,
 ): Promise<CiResultEvidence> {
-  if (!validRepo(target.repo) || !/^[a-f0-9]{40}$/i.test(target.sha)
-      || !positiveId(target.run) || !positiveId(target.attempt)
-      || !validName(target.job) || !validName(target.step)) {
-    return { state: 'unverified', reason: 'invalid_target' };
-  }
+  if (!validCiTarget(target)) return { state: 'unverified', reason: 'invalid_target' };
   const deadline = Date.now() + DEADLINE_MS;
   const readWithinDeadline = (endpoint: string) => {
     const remaining = deadline - Date.now();
@@ -150,6 +155,24 @@ export async function verifyCiResult(
     const end = completedTimestamp(step.completed_at);
     if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) {
       return result('unverified', 'missing_step_execution_times', evidence);
+    }
+    // Attempt URLs remain green even when a newer attempt has started.
+    if (requireCurrent) {
+      const current = await readWithinDeadline(`repos/${repo}/actions/runs/${run}`);
+      if (!isRecord(current) || current.id !== run || current.run_attempt !== attempt
+          || current.head_sha !== sha || current.status !== 'completed'
+          || !isRecord(current.repository) || typeof current.repository.full_name !== 'string'
+          || current.repository.full_name.toLowerCase() !== repo) {
+        return result('unverified', 'run_changed');
+      }
+      if (target.pr) {
+        const pull = await readWithinDeadline(`repos/${repo}/pulls/${target.pr}`);
+        if (!isRecord(pull) || pull.number !== Number(target.pr) || !isRecord(pull.head)
+            || pull.head.sha !== sha || !Array.isArray(current.pull_requests)
+            || !current.pull_requests.some(item => isRecord(item) && item.number === pull.number)) {
+          return result('unverified', 'pull_request_changed');
+        }
+      }
     }
     return result('verified', 'job_and_step_passed', evidence);
   } catch {

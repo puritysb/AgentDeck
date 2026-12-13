@@ -1014,7 +1014,7 @@ struct TimelineStripView: View {
                             size: nil,
                             isRotating: isRotating
                         )
-                        Text(formatType(group.entry.type))
+                        Text(group.entry.type == .scheduled && group.entry.raw.hasPrefix("Task CI · ") ? "TASK CI" : formatType(group.entry.type))
                             .font(.system(size: fontScale.label, weight: .bold, design: .monospaced))
                             .foregroundStyle(.white)
                     }

@@ -1,3 +1,4 @@
+import { TaskCiChecks } from './task-ci.js';
 import { isCurrentUserTCPPeer, nodeOwnerSocketPaths } from './local-peer.js';
 import { DeviceSecurityReplica } from './device-security-replica.js';
 import { DeviceSecurityManager } from './device-security-manager.js';
@@ -2206,6 +2207,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     bridgePort: port,
   });
 
+  const taskCi = new TaskCiChecks(
+    session => apme ? apme.collector.getActiveTaskId(session) : fallbackTasks?.getActiveTaskId(session),
+    entry => core.bridgeTimeline.addEntry(entry),
+  );
   const deviceSecurityReplica = new DeviceSecurityReplica();
   let deviceSecurity: DeviceSecurityManager | null = null;
   const httpServer = createServer((req, res) => {
@@ -4861,6 +4866,18 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
         log('[agentdeck] Shutdown route timeout — forcing exit.');
         exitProcessNow(0);
       }, 5000);
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/task/ci') {
+      if (!localOwner || !trustedOriginRequest(req)) {
+        res.writeHead(403).end();
+        return;
+      }
+      void readJsonBody(req, 8192).then(body => taskCi.handle(body)).then(result => {
+        res.writeHead('error' in result ? 409 : 200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify(result));
+      }).catch(() => res.writeHead(400).end());
       return;
     }
 

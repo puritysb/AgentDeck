@@ -254,6 +254,10 @@ look built from the Watch's last saved summary for the same account. Without a
 Mac that has Remote monitoring turned on, the Watch shows "Turn on Remote
 observation in AgentDeck on your Mac."
 
+After a reinstall, the same Apple Account can explicitly replace a stopped
+publisher or one inactive for at least 24 hours. Recovery leaves sharing off
+and requires a fresh opt-in for receiver notifications.
+
 Stop sharing records a disabled state, with durable retry when offline. Delete
 remote data stops sharing and removes this installation's product records and
 subscriptions; uncertain deletion stays pending. Stop receiving clears the

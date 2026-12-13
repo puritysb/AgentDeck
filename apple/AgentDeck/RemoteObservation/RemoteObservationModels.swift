@@ -102,6 +102,13 @@ struct RemoteObservationSnapshot: Codable, Equatable, Sendable {
         }
     }
 
+    // Inactivity alone never authorizes transfer. Require confirmation and an
+    // unchanged record, including a server-side age check in CloudKit.
+    static let recoveryDelay: TimeInterval = 24 * 60 * 60
+    func allowsRecovery(at now: Date) -> Bool {
+        sourceState == .disabled || now.timeIntervalSince(publishedAt) >= Self.recoveryDelay
+    }
+
     func freshness(at now: Date) -> RemoteObservationFreshness {
         guard now < expiresAt else { return .expired }
         guard let observedAt, observedAt <= now else { return .unknown }
@@ -388,6 +395,7 @@ protocol RemoteObservationTransport: Sendable {
     func quiesce() async throws
     func snapshot(account: RemoteObservationAccount) async throws -> RemoteObservationSnapshot?
     func event(id: UUID, account: RemoteObservationAccount) async throws -> RemoteAttentionEvent?
+    func recover(previous: RemoteObservationSnapshot, stopped: RemoteObservationSnapshot, account: RemoteObservationAccount) async throws
     func publish(_ snapshot: RemoteObservationSnapshot, events: [RemoteEventMutation], account: RemoteObservationAccount) async throws
     func subscribe(installation: UUID, receiver: UUID, enabled: Bool, account: RemoteObservationAccount) async throws
     func delete(installation: UUID, account: RemoteObservationAccount) async throws
