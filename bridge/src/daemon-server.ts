@@ -2224,8 +2224,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     // curl probe gets public health only. The subsequent POST must prove
     // ownership independently. Never race a credential-bearing response.
     const probe = process.platform === 'darwin' && req.method === 'GET' && req.url === '/health'
-      && req.headers['user-agent']?.startsWith('curl/') && !req.headers.authorization
-      && !isAuthorizedHttpRequest(req, false);
+      && req.headers['user-agent']?.startsWith('curl/') && req.headers.authorization === undefined;
     const deadline = probe ? setTimeout(() => {
       if (!res.destroyed && !res.headersSent) handleDaemonRequest(req, res, false);
     }, 150) : undefined;

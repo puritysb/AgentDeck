@@ -21,7 +21,7 @@ Runbook for the published site surfaces and the CI report generator. Moved out o
 
 The overview opens with `#intro`, a 77-second film that moves from a laptop screen to the
 notch to every surface: `docs/media/current/agentdeck-intro.mp4`. The player swaps in
-`agentdeck-intro.ko.mp4` or `.ja.mp4` through `data-locale-film` when the visitor picks
+`agentdeck-intro.ko.mp4` or `.ja.mp4` through `selectIntroFilm` when the visitor picks
 that language, but only before playback starts. Those films have captions burned in;
 the three VTT tracks carry the same text for assistive technology. The README links
 `#intro` through `agentdeck-intro-preview.gif`. `agentdeck-promo-*.jpg` are stills for

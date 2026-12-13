@@ -568,7 +568,7 @@ html body :target { scroll-margin-block-start: 0; }
     <section id="intro" class="product-tour" aria-labelledby="intro-title">
       <h2 id="intro-title" data-i18n="film.h">From the notch to every screen on your desk.</h2>
       <figure class="hero-shot">
-        <video id="intro-video" controls playsinline preload="none" poster="media/current/agentdeck-intro-poster.jpg" width="1920" height="1080" aria-describedby="intro-caption" data-locale-film="media/current/agentdeck-intro{locale}.mp4">
+        <video id="intro-video" controls playsinline preload="none" poster="media/current/agentdeck-intro-poster.jpg" width="1920" height="1080" aria-describedby="intro-caption">
           <source src="media/current/agentdeck-intro.mp4" type="video/mp4">
           <track kind="captions" src="media/current/agentdeck-intro.en.vtt" srclang="en" label="English">
           <track kind="captions" src="media/current/agentdeck-intro.ko.vtt" srclang="ko" label="한국어">
@@ -1236,16 +1236,19 @@ html body :target { scroll-margin-block-start: 0; }
       });
       sel.value = l;
       // Each locale has its own film with captions burned in; swap only before playback starts.
-      document.querySelectorAll('video[data-locale-film]').forEach(function (v) {
-        var src = v.getAttribute('data-locale-film').replace('{locale}', l === 'en' ? '' : '.' + l);
-        var source = v.querySelector('source');
-        if (source && source.getAttribute('src') !== src && v.paused && v.currentTime === 0) {
-          source.setAttribute('src', src);
-          var link = v.querySelector('a');
-          if (link) link.setAttribute('href', src);
-          if (v.readyState > 0) v.load();
-        }
-      });
+      selectIntroFilm(document.getElementById('intro-video'), l);
+    }
+    function selectIntroFilm(v, locale) {
+      if (!v || !v.paused || v.currentTime !== 0) return;
+      var src = locale === 'ko' ? 'media/current/agentdeck-intro.ko.mp4'
+        : locale === 'ja' ? 'media/current/agentdeck-intro.ja.mp4'
+        : 'media/current/agentdeck-intro.mp4';
+      var source = v.querySelector('source');
+      if (!source || source.getAttribute('src') === src) return;
+      source.setAttribute('src', src);
+      var link = v.querySelector('a');
+      if (link) link.setAttribute('href', src);
+      v.load();
     }
     var l = localStorage.getItem(KEY) || 'en';
     if (['en', 'ko', 'ja'].indexOf(l) < 0) l = 'en';

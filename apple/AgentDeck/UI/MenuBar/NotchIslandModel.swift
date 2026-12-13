@@ -1075,6 +1075,51 @@ struct NotchIslandGeometry: Equatable {
     }
 }
 
+/// A recorded reply is distinct from the evaluator's result.
+struct IslandWorkSummary: Equatable {
+    let request: String?
+    let reply: String?
+
+    init(request: String?, reply: String?) {
+        self.request = Self.clean(request)
+        self.reply = Self.clean(reply)
+    }
+
+    private static func clean(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let text = String(raw.prefix(2000))
+            .replacingOccurrences(of: #"\[([^\]]+)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
+            .replacingOccurrences(of: #"(?m)^\s*(?:#{1,6}|[-•>])\s+"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: "**", with: "")
+            .replacingOccurrences(of: "`", with: "")
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return text.isEmpty ? nil : text
+    }
+
+    func refined(using summarize: (String, Bool) async -> String?) async -> Self {
+        func line(_ source: String?, request: Bool) async -> String? {
+            guard let source, source.count > 32, !Task.isCancelled else { return source }
+            var sentences = [String]()
+            source.enumerateSubstrings(in: source.startIndex..<source.endIndex, options: .bySentences) {
+                if let sentence = Self.clean($0) { sentences.append(sentence) }
+                if sentences.count >= 20 { $3 = true }
+            }
+            guard sentences.count > 1 else { return source }
+            let fallback = sentences.first { sentence in
+                !request && sentence.range(of: #"실패|못했|미확인|보류|失敗|未確認|\b(fail(ed|ure)?|blocked|unverified|could not|not tested)\b"#,
+                                           options: [.regularExpression, .caseInsensitive]) != nil
+            }
+            let selected = Self.clean(await summarize(source, request))
+            // Never attribute generated wording or a fragment stripped of negation to the agent.
+            if let selected, sentences.contains(selected) { return selected }
+            return fallback ?? sentences.first
+        }
+        let first = await line(request, request: true)
+        let second = await line(reply, request: false)
+        return Self(request: first, reply: second)
+    }
+}
+
 extension ApmeActivityHistory.Row {
     var islandID: String { "\(originKey)-\(startedAt)" }
     var needsReview: Bool {
@@ -1163,11 +1208,11 @@ struct NotchContentMetrics: Equatable {
         }
         // Preserve the tapped row even if its detail needs extra space.
         if detail {
-            while sessionRows > 1 && space < 160 {
+            while sessionRows > 1 && space < 28 {
                 sessionRows -= 1
                 space += step
             }
-            workHeight += min(160, max(0, space))
+            workHeight += min(28, max(0, space))
         }
         sessionLimit = moreSessions ? Int.max : sessionRows
         workLimit = moreWork ? Int.max : shown

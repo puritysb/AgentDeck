@@ -795,6 +795,40 @@ private struct IslandMore: View {
     }
 }
 
+private struct IslandWorkLines: View {
+    let source: IslandWorkSummary
+    let capture: Bool
+    @State private var refined: (source: IslandWorkSummary, lines: IslandWorkSummary)?
+
+    var body: some View {
+        let lines = refined.flatMap { !capture && $0.source == source ? $0.lines : nil } ?? source
+        VStack(alignment: .leading, spacing: 4) {
+            line("Request", lines.request ?? String(localized: "Request unavailable"), IslandStyle.working)
+                .help(source.request ?? "")
+            line("Reply", lines.reply ?? String(localized: "No recorded reply"), IslandStyle.subtext)
+                .help(source.reply ?? "")
+        }
+        .task(id: source) {
+            refined = nil
+            guard !capture, ["auto", "appleIntelligence"].contains(AppPreferences.shared.timelineSummaryProvider) else { return }
+            let summary = await source.refined { text, request in
+                await TimelineSummarizer.islandLine(text, request: request)
+            }
+            guard !Task.isCancelled else { return }
+            refined = (source, summary)
+        }
+    }
+
+    private func line(_ title: LocalizedStringKey, _ value: String, _ tint: Color) -> some View {
+        HStack(spacing: 6) {
+            Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(tint)
+                .frame(width: 50, alignment: .leading)
+            Text(verbatim: value).font(.system(size: 12)).lineLimit(1).truncationMode(.middle).minimumScaleFactor(0.9)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 private struct NotchRecentWork: View {
     @ObservedObject var controller: NotchSessionPanel
     @ObservedObject var daemonService: DaemonService
@@ -811,10 +845,12 @@ private struct NotchRecentWork: View {
     private struct Owner: Equatable {
         let port: Int
         let generation: UInt64
+        let capture: Bool
     }
 
     private var owner: Owner {
-        Owner(port: captureFeedPort ?? Int(daemonService.port), generation: daemonService.islandReceiverGeneration)
+        Owner(port: captureFeedPort ?? Int(daemonService.port), generation: daemonService.islandReceiverGeneration,
+              capture: captureFeedPort != nil)
     }
 
     var body: some View {
@@ -873,17 +909,20 @@ private struct NotchRecentWork: View {
             reviewOnly = false
             while !Task.isCancelled {
                 let snapshot = source.port > 0 ? await ApmeActivityHistory.fetchSnapshot(
-                    port: source.port, token: AuthManager.shared.token, recent: true) : nil
+                    port: source.port, token: source.capture ? "" : AuthManager.shared.token, recent: true) : nil
                 guard !Task.isCancelled, source == owner else { return }
                 unavailable = snapshot == nil
-                rows = snapshot.map { daemonService.recentIslandWork($0) }
+                // Keep the capture feed independent of the real handover cache in both directions.
+                rows = snapshot.map {
+                    source.capture ? MenuBarActivityGlance.recentWork(from: $0) : daemonService.recentIslandWork($0)
+                }
                 if rows?.contains(where: \.needsReview) != true { reviewOnly = false }
                 do { try await Task.sleep(for: .seconds(30)) } catch { return }
             }
         }
         .task(id: expanded) {
             recoveredReply = nil
-            guard let id = expanded, let row = rows?.first(where: { $0.islandID == id }),
+            guard !owner.capture, let id = expanded, let row = rows?.first(where: { $0.islandID == id }),
                   row.reply == nil, row.agentType == "codex-cli",
                   let turn = row.turnUsage?.last, turn.count == 4,
                   let text = await CodexRolloutResponseReader.islandReply(session: row.sessionId, start: turn[0], end: turn[1]),
@@ -899,24 +938,26 @@ private struct NotchRecentWork: View {
             expanded = open ? nil : row.islandID
         } label: {
             VStack(alignment: .leading, spacing: 2) {
+                let request = row.request ?? (row.result == nil ? row.task : nil)
                 HStack(spacing: 6) {
-                    Text(row.request ?? (row.result == nil ? row.task : String(localized: "Request unavailable")))
+                    Text(open ? (row.projectName ?? row.agentType) : (request ?? String(localized: "Request unavailable")))
                         .font(.system(size: 12, weight: .semibold))
-                        .lineLimit(open ? 3 : 1)
+                        .lineLimit(1)
                     Spacer(minLength: 2)
                     Text(row.islandEvaluation)
                         .foregroundStyle(row.needsReview ? IslandStyle.awaiting : IslandStyle.subtext)
                         .fixedSize()
                     Image(systemName: open ? "chevron.up" : "chevron.down")
                 }
-                Text(row.result ?? reply ?? String(localized: "No recorded result"))
-                    .lineLimit(open ? 5 : 1)
-                    .foregroundStyle(IslandStyle.subtext)
-                if open, row.result != nil, let response = reply, response != row.result {
-                    Text(response).lineLimit(6).foregroundStyle(IslandStyle.subtext)
+                if open {
+                    IslandWorkLines(source: IslandWorkSummary(request: request, reply: reply), capture: owner.capture)
+                } else {
+                    Text(reply ?? row.result ?? String(localized: "No recorded result"))
+                        .lineLimit(1)
+                        .foregroundStyle(IslandStyle.subtext)
                 }
                 HStack(spacing: 6) {
-                    Text([row.projectName, row.agentType, open ? row.modelId : nil].compactMap { $0 }.joined(separator: " · "))
+                    Text([open ? nil : row.projectName, row.agentType, open ? row.modelId : nil].compactMap { $0 }.joined(separator: " · "))
                         .lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 2)
                     Text(row.islandTokens(detail: open)).fixedSize()
@@ -950,7 +991,8 @@ private struct NotchExpandedBody: View {
 
     private var recentWorkCapturePort: Int? {
         #if DEBUG
-        return stateHolder.captureFeedPort
+        // A malformed pin must not fall back to the local daemon.
+        return stateHolder.isCaptureFeedPinned ? (stateHolder.captureFeedPort ?? 0) : nil
         #else
         return nil
         #endif
