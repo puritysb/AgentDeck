@@ -1,0 +1,74 @@
+[
+  {
+    "file": "apple/appstore-submission/macos-240/screenshots/en/macOS/05-island-answer.png",
+    "recording": "island-take.mov",
+    "recordingSha256": "fd2a4bce3f0d956685ea74e51ed7f247f2a60ecf8691e3eba49789237840fc97",
+    "second": 9.0,
+    "sha256": "0ae5d8d4b33dfd902bf0d2a8d5dc2d38f5938077a3c8f153716e908ab04346b2",
+    "locale": "en"
+  },
+  {
+    "file": "apple/appstore-submission/macos-240/screenshots/ko/macOS/05-island-answer.png",
+    "recording": "island-take.mov",
+    "recordingSha256": "fd2a4bce3f0d956685ea74e51ed7f247f2a60ecf8691e3eba49789237840fc97",
+    "second": 9.0,
+    "sha256": "c42dacf2345e93b310171c87dbdaf164d58b9c7a53dc28051f63ea0d81920a6d",
+    "locale": "ko"
+  },
+  {
+    "file": "apple/appstore-submission/macos-240/screenshots/ja/macOS/05-island-answer.png",
+    "recording": "island-take.mov",
+    "recordingSha256": "fd2a4bce3f0d956685ea74e51ed7f247f2a60ecf8691e3eba49789237840fc97",
+    "second": 9.0,
+    "sha256": "1f6389d63e19dd0e233e751b7181d4636b726a958fe28235434dc990c588a965",
+    "locale": "ja"
+  },
+  {
+    "file": "apple/appstore-submission/macos-240/screenshots/en/macOS/06-recent-work.png",
+    "recording": "island-take.mov",
+    "recordingSha256": "fd2a4bce3f0d956685ea74e51ed7f247f2a60ecf8691e3eba49789237840fc97",
+    "second": 26.0,
+    "sha256": "66dc018c9703bc93de2ad1321f99483ec471668a1d7fbe56b664aec178bb78dc",
+    "locale": "en"
+  },
+  {
+    "file": "apple/appstore-submission/macos-240/screenshots/ko/macOS/06-recent-work.png",
+    "recording": "island-take.mov",
+    "recordingSha256": "fd2a4bce3f0d956685ea74e51ed7f247f2a60ecf8691e3eba49789237840fc97",
+    "second": 26.0,
+    "sha256": "c1d94011e6de7cea6a914c972308863998ba8b36e2d35b4bfd9b66b1ba8716bc",
+    "locale": "ko"
+  },
+  {
+    "file": "apple/appstore-submission/macos-240/screenshots/ja/macOS/06-recent-work.png",
+    "recording": "island-take.mov",
+    "recordingSha256": "fd2a4bce3f0d956685ea74e51ed7f247f2a60ecf8691e3eba49789237840fc97",
+    "second": 26.0,
+    "sha256": "0cc2fee478239c808f7173dcc8af6992a4ad967a6762299e7c75ff4f6477c4a3",
+    "locale": "ja"
+  },
+  {
+    "file": "apple/appstore-submission/macos-240/screenshots/en/macOS/07-island-settings.png",
+    "recording": "island-take.mov",
+    "recordingSha256": "fd2a4bce3f0d956685ea74e51ed7f247f2a60ecf8691e3eba49789237840fc97",
+    "second": 34.5,
+    "sha256": "a7b228a3fb654f72ce32e8a82e15c787bbf632f3dcc7f9510a78d8c363ea4bf7",
+    "locale": "en"
+  },
+  {
+    "file": "apple/appstore-submission/macos-240/screenshots/ko/macOS/07-island-settings.png",
+    "recording": "island-take.mov",
+    "recordingSha256": "fd2a4bce3f0d956685ea74e51ed7f247f2a60ecf8691e3eba49789237840fc97",
+    "second": 34.5,
+    "sha256": "8088859f4c426e52205c798dd27572c93ebef2e8c36af6886d5c0013847806b2",
+    "locale": "ko"
+  },
+  {
+    "file": "apple/appstore-submission/macos-240/screenshots/ja/macOS/07-island-settings.png",
+    "recording": "island-take.mov",
+    "recordingSha256": "fd2a4bce3f0d956685ea74e51ed7f247f2a60ecf8691e3eba49789237840fc97",
+    "second": 34.5,
+    "sha256": "e758d6175f66665cf0ca32ea3cc8fecaec17da0474fe20d9b657bdebcf2d8605",
+    "locale": "ja"
+  }
+]

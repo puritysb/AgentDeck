@@ -3,6 +3,36 @@
 This directory contains prepared media and dated prior submission assets. Select
 the appropriate release set before uploading.
 
+## macOS 2.4.0 candidates: answer in place, Recent Work and island settings (prepared 2026-12-13)
+
+Not selected and not uploaded. These candidates propose replacements; the release
+owner makes the selection in a `media-2.4.0-selection.json` file.
+
+- Screenshots (`macos-240/screenshots/<locale>/macOS/`, 2560x1600, en/ko/ja):
+  `05-island-answer`, `06-recent-work`, `07-island-settings`. Each is a frame of a
+  screen recording of the running app: a Debug build pinned to a fictional feed,
+  on a neutral wallpaper, with the real cursor. The settings frame lists the
+  recording Mac's display names. Hashes are in
+  [screenshot-sources.json](macos-240/screenshot-sources.json).
+- Preview (`macos-240/previews/<locale>/03-island-tour.mp4`, 1920x1080, 29.9 s,
+  30 fps, silent stereo): the island chapter of the intro film, as recorded. It
+  shows the compact island, a request answered with Allow once, the done notice,
+  Recent Work and island settings. Camera moves and captions are added, and two
+  quiet stretches are cut. A drawn laptop frame surrounds the recording in the
+  wide shots. Hashes are in [preview-sources.json](macos-240/preview-sources.json).
+- Proposed placement, which keeps the set's richness:
+  - Screenshots: put the three new captures after the four 2.3.0 captures (notch
+    notice, expanded island, Work request, aquarium). They replace `macos-next` CI
+    context, native attention and one 2.1.1 Work capture.
+  - Previews: the new cut replaces the retained `macos-next` shared aquarium preview.
+  - Both 2.3.0 previews stay, so the aquarium still leads.
+- Review caution: the preview is a real recording, but it was made on an external
+  display with a simulated notch (`AGENTDECK_NOTCH_SIMULATE=1`), like the 2.3.0
+  set. The camera moves, the drawn laptop frame in its opening seconds and the cut
+  stretches are edits. Recheck Apple's App Preview guidance before upload.
+
+Rebuild with `scripts/intro-film/build.sh` ([what it proves](../../scripts/intro-film/README.md)).
+
 ## macOS 2.3.0 selected set: notch island and refreshed aquarium (prepared 2026-12-06)
 
 [Selection and SHA-256 provenance](media-2.3.0-selection.json) pins, per locale,

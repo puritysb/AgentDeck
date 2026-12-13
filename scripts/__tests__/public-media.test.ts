@@ -184,6 +184,29 @@ describe('short Mac introduction', () => {
   });
 });
 
+describe('desk-to-notch introduction film', () => {
+  it('leads the overview, links from the README and serves every locale with captions on demand', () => {
+    const html = section('intro');
+    expect(readme).toContain('https://puritysb.github.io/AgentDeck/#intro');
+    expect(overview.indexOf('id="intro"')).toBeLessThan(overview.indexOf('id="mac-230"'));
+    const video = tags(html, 'video')[0]!;
+    expect(video).toHaveProperty('controls');
+    expect(video).not.toHaveProperty('autoplay');
+    expect(video.preload).toBe('none');
+    expect(tags(html, 'track').map(track => track.srclang)).toEqual(['en', 'ko', 'ja']);
+    for (const media of mediaReferences(html)) expect(statSync(join(ROOT, 'docs', media)).size).toBeGreaterThan(0);
+    for (const suffix of ['', '.ko', '.ja']) {
+      const file = video['data-locale-film']!.replace('{locale}', suffix);
+      expect(statSync(join(ROOT, 'docs', file)).size, file).toBeGreaterThan(0);
+    }
+    const manifest = JSON.parse(read('docs/media/current/manifest.json'));
+    const film = manifest.assets.find((asset: any) => asset.file === 'agentdeck-intro.mp4');
+    expect(film.fictionalWorkspace).toBe(true);
+    expect(film.evidence).toMatch(/screen recording/i);
+    expect(film.evidence).toMatch(/fictional feed/);
+  });
+});
+
 describe('macOS 2.3 introduction', () => {
   it('links the 2.3 Mac video from the README and serves it with three caption tracks on demand', () => {
     const html = section('mac-230');

@@ -798,6 +798,10 @@ private struct IslandMore: View {
 private struct NotchRecentWork: View {
     @ObservedObject var controller: NotchSessionPanel
     @ObservedObject var daemonService: DaemonService
+    /// A pinned capture feed's port. Recent Work fetches over HTTP rather than
+    /// from the feed, so without this a launch recording read this machine's
+    /// own daemon and put real task titles on camera.
+    var captureFeedPort: Int?
     @State private var rows: [ApmeActivityHistory.Row]?
     @State private var unavailable = false
     @State private var expanded: String?
@@ -810,7 +814,7 @@ private struct NotchRecentWork: View {
     }
 
     private var owner: Owner {
-        Owner(port: Int(daemonService.port), generation: daemonService.islandReceiverGeneration)
+        Owner(port: captureFeedPort ?? Int(daemonService.port), generation: daemonService.islandReceiverGeneration)
     }
 
     var body: some View {
@@ -944,6 +948,14 @@ private struct NotchExpandedBody: View {
     @ObservedObject var controller: NotchSessionPanel
     @State private var pending: AttentionSessionReference?
 
+    private var recentWorkCapturePort: Int? {
+        #if DEBUG
+        return stateHolder.captureFeedPort
+        #else
+        return nil
+        #endif
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let prompt = controller.selectedPrompt {
@@ -998,7 +1010,8 @@ private struct NotchExpandedBody: View {
                     }
             }
             if controller.content.showsRecentWork {
-                NotchRecentWork(controller: controller, daemonService: daemonService)
+                NotchRecentWork(controller: controller, daemonService: daemonService,
+                                captureFeedPort: recentWorkCapturePort)
                     .frame(height: controller.content.workHeight)
             }
             if controller.keyboard != nil {
