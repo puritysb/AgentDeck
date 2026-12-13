@@ -5,6 +5,51 @@ import XCTest
 @testable import AgentDeck
 
 final class NotchSessionTests: XCTestCase {
+    func testWorkSummarySeparatesRequestFromReplyAndPreservesMissingValues() async {
+        let source = IslandWorkSummary(request: "  **빌드**\n- [테스트](https://example.com) 실행  ", reply: " \n")
+        XCTAssertEqual(source.request, "빌드 테스트 실행")
+        XCTAssertNil(source.reply)
+        let unchanged = await source.refined { _, _ in XCTFail("Short or missing input"); return nil }
+        XCTAssertEqual(unchanged, source)
+    }
+
+    func testWorkSummaryUsesTheCorrectRoleAndFallsBackOnUnavailableModel() async {
+        let source = IslandWorkSummary(request: "Please help with the next steps. Check the release.",
+                                       reply: "Settings changed. Tests failed. Retry later.")
+        let summary = await source.refined { _, request in request ? "Check\nthe release." : "Settings failed." }
+        XCTAssertEqual(summary.request, "Check the release.")
+        XCTAssertEqual(summary.reply, "Tests failed.")
+        let empty = await source.refined { _, _ in " ** ** " }
+        XCTAssertEqual(empty.reply, "Tests failed.")
+        XCTAssertEqual(empty.request, "Please help with the next steps.")
+    }
+
+    func testGlanceFitsWholeRowsAndExpandsWithinDisplayBudget() {
+        for budget: CGFloat in [373, 510, 680] {
+            for more in [false, true] {
+                var metrics = NotchContentMetrics(sessionRows: 50, quotaWindows: 2)
+                metrics.showsRecentWork = true
+                metrics.hasOlderLine = true
+                metrics.fitLists(bodyLimit: budget, workCount: 90, moreSessions: false,
+                                 moreWork: more, detail: false)
+                XCTAssertLessThanOrEqual(metrics.expandedBodyHeight, budget)
+                XCTAssertGreaterThan(metrics.sessionLimit, 0)
+                XCTAssertGreaterThan(metrics.workLimit, 0)
+                XCTAssertEqual(metrics.workLimit == .max, more)
+                XCTAssertLessThan(metrics.sessionLimit, 50)
+            }
+        }
+    }
+
+    func testEmptyHistoryReleasesSpaceForSessions() {
+        var metrics = NotchContentMetrics(sessionRows: 9)
+        metrics.showsRecentWork = true
+        metrics.fitLists(bodyLimit: 500, workCount: 0, moreSessions: true, moreWork: false, detail: false)
+        XCTAssertEqual(metrics.sessionLimit, .max)
+        XCTAssertLessThan(metrics.workHeight, 62)
+        XCTAssertLessThanOrEqual(metrics.expandedBodyHeight, 500)
+    }
+
     @MainActor
     func testIslandProbeRequiresDirectSuccessAtTheRequestedURL() throws {
         let url = try XCTUnwrap(URL(string: "http://127.0.0.1:18789/chat"))

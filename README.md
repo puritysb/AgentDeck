@@ -29,6 +29,14 @@ Stream Deck, e-ink reader, or small desk display.
 
 *Photographed on September 28, 2026. [See the full desk](docs/media/desk-overview.jpg).*
 
+<p align="center">
+  <a href="https://puritysb.github.io/AgentDeck/#intro"><img src="docs/media/current/agentdeck-intro-preview.gif" width="720" alt="Screen recording: the Session Island opens at the notch when an agent asks, and Allow once answers it in place"></a>
+</p>
+
+[**▶ Watch the 77-second introduction**](https://puritysb.github.io/AgentDeck/#intro) — the notch,
+the states every agent shares, every surface on the desk and a Stream Deck answer. *A screen recording
+of the app with example sessions; the devices are real photographs.*
+
 **Start with what you already have. No extra hardware required.**
 Use your Mac or terminal on its own, then add the displays that fit your desk.
 

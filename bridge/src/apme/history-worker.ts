@@ -8,7 +8,7 @@ const port = parentPort;
 if (!port) throw new Error('APME history worker requires a parent');
 port.on('message', ({ id, kind, params }: { id: number; kind: HistoryKind; params: string }) => {
   try {
-    if (kind !== 'tasks' && kind !== 'communications') throw new Error('Unknown history projection');
+    if (kind !== 'activity' && kind !== 'tasks' && kind !== 'communications') throw new Error('Unknown history projection');
     const body = store.readSnapshot(() => historyProjection(store, kind, new URLSearchParams(params)));
     const bytes = new TextEncoder().encode(JSON.stringify(body));
     port.postMessage({ id, bytes: bytes.buffer }, [bytes.buffer]);

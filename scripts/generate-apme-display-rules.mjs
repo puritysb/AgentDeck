@@ -410,6 +410,7 @@ export function emitReviewSwift(rules) {
 import Foundation
 
 enum ApmeReviewRules {
+    static let usageTailBytes = ${rules.review.usageTailBytes}
     static let strategy = ${JSON.stringify(rules.review.strategy)}
     static let turnCap = ${rules.review.turnCap}
     static let eventCap = ${rules.review.eventCap}
@@ -419,7 +420,22 @@ enum ApmeReviewRules {
     static let clipMarker = ${JSON.stringify(rules.review.clipMarker)}
     static let noteBytes = ${rules.review.noteBytes}
     static let verdicts = ${JSON.stringify(rules.review.verdicts)}
+    static let legacyTaskRubrics = ${JSON.stringify(rules.review.legacy)}
+    static let taskRubric = ${JSON.stringify(rules.review.rubric)}
+    static let taskWeights = ${JSON.stringify(rules.review.weights)}
+    static let taskRubricNotes = ${JSON.stringify(rules.review.notes)}
+    static let testSummaryPattern = ${JSON.stringify(rules.review.testSummary)}
+    static func testSummary(_ output: String) -> String? {
+        let text = output.replacingOccurrences(of: "\\r", with: "")
+        guard let regex = try? NSRegularExpression(pattern: testSummaryPattern),
+              let last = regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).last,
+              let range = Range(last.range(at: 1), in: text) else { return nil }
+        return text[range].split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    }
     static let validationPattern = ${JSON.stringify(rules.review.pattern)}
+    static let activitySQL = #"""
+${rules.review.activitySQL}
+"""#
     static let ddl = #"""
 ${rules.review.sql}
 """#
@@ -485,7 +501,9 @@ export function rulesFrom(taskTitleMod, actionFoldMod, taskGradeabilityMod, comp
     scorecardSql: scorecardMod.APME_SCORECARD_SQL,
     review: { clipMarker: reviewMod.APME_EVIDENCE_CLIP_MARKER, strategy: reviewMod.APME_EVIDENCE_STRATEGY, promptCap: reviewMod.APME_PROMPT_TEXT_CAP, responseCap: reviewMod.APME_RESPONSE_TEXT_CAP, outputCap: reviewMod.APME_TOOL_OUTPUT_CAP, turnCap: reviewMod.APME_TURN_EVIDENCE_CAP, eventCap: reviewMod.APME_EVENT_EVIDENCE_CAP,
       noteBytes: reviewMod.APME_FEEDBACK_NOTE_BYTES, verdicts: reviewMod.APME_FEEDBACK_VERDICTS,
-      pattern: reviewMod.APME_VALIDATION_PATTERN, sql: reviewMod.APME_REVIEW_SQL },
+      legacy: [reviewMod.APME_LEGACY_TASK_RUBRIC, reviewMod.APME_IDLE_TASK_RUBRIC],
+      rubric: reviewMod.APME_TASK_RUBRIC, weights: reviewMod.APME_TASK_WEIGHTS, notes: reviewMod.APME_TASK_RUBRIC_NOTES,
+      testSummary: reviewMod.APME_TEST_SUMMARY, pattern: reviewMod.APME_VALIDATION_PATTERN, usageTailBytes: reviewMod.APME_USAGE_TAIL_BYTES, activitySQL: reviewMod.APME_ACTIVITY_SQL, sql: reviewMod.APME_REVIEW_SQL },
   };
 }
 

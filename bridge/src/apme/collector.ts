@@ -29,7 +29,7 @@ import { CiWaitTracker, ciWaitForegroundMs, AGENT_IDLE_GAP_MS, deriveTaskTitle, 
 import type { ApmeHwSampler } from './hw-sampler.js';
 import { classifyRunSmart, computeSignals, classify } from './classifier.js';
 import { readOpenTurnEvidence, claudeTurnCompletionSince, type OpenTurnEvidence, type ClaudeTurnCompletion } from './claude-transcript-reader.js';
-import { codexTurnCompletionSince, type CodexTurnCompletion } from '../codex-rollout-response.js';
+import { observedTurnUsage, codexTurnCompletionSince, type CodexTurnCompletion } from '../codex-rollout-response.js';
 import type { SubagentSampleEvent } from '../subagent-timeline.js';
 
 export interface OpenRunInput {
@@ -374,7 +374,11 @@ export class ApmeCollector {
         this.sessionToTask.set(run.sessionId, activeTask);
         out.tasks++;
       }
-      this.sessionToUsage.delete(run.sessionId);
+      if (run.agentType === 'codex-cli') {
+        this.sessionToUsage.set(run.sessionId, { in: run.inputTokens ?? 0, out: run.outputTokens ?? 0, cost: null });
+      } else {
+        this.sessionToUsage.delete(run.sessionId);
+      }
 
       const openTurn = lastTurn && lastTurn.ended_at == null ? lastTurn : null;
       if (openTurn) {
@@ -473,7 +477,7 @@ export class ApmeCollector {
    *  never opened a turn, so those sessions produced no tasks and the device
    *  timeline showed every prompt as a bare top-level chat. Making the matcher
    *  case-tolerant means no caller can quietly no-op the segmentation. */
-  ingestHook(sessionId: string, rawEvent: string, data: Record<string, unknown>): void {
+  ingestHook(sessionId: string, rawEvent: string, data: Record<string, unknown>, recoveredStart?: number): void {
     if (!this.store.enabled) return;
     const runId = this.sessionToRun.get(sessionId);
     if (!runId) return;
@@ -531,7 +535,7 @@ export class ApmeCollector {
       const turnId = randomUUID();
       const turn: ActiveTurn = {
         id: turnId, runId, index: turnIndex,
-        startedAt: Date.now(), toolCalls: 0,
+        startedAt: recoveredStart ?? Date.now(), toolCalls: 0,
         filesModified: 0, filesCreated: 0,
         gitBefore: readGitHead(projectPath),
         prompt, hasResponse: false,
@@ -830,6 +834,16 @@ export class ApmeCollector {
   private closeTurn(sessionId: string, source: TurnEndSource, endedAt: number = Date.now()): void {
     const turn = this.sessionToTurn.get(sessionId);
     if (!turn) return;
+    // The same timestamped completion can be discovered at startup, on
+    // displacement, or at eviction. A Stop already recorded before restart
+    // must not contribute its usage a second time.
+    if (source === 'synthetic_stop' && this.sessionToAgentType.get(sessionId) === 'codex-cli') {
+      const active = this.sessionToTask.get(sessionId);
+      if (active && !this.store.listSampleEventRows(active.id).some(e => e.kind === 'model' && e.turnIndex === turn.index)) {
+        const usage = observedTurnUsage('codex-cli', sessionId, '', turn.startedAt, endedAt);
+        if (usage) this.addUsageIncrement(sessionId, usage);
+      }
+    }
     this.sessionToLastTurnId.set(sessionId, turn.id);
     this.sessionToTurn.delete(sessionId);
     const run = this.store.getRun(turn.runId);
@@ -863,6 +877,10 @@ export class ApmeCollector {
   }
 
   /** Get the current active turn ID for a session (if any). */
+  activeTurnStartedAt(sessionId: string): number | undefined {
+    return this.sessionToTurn.get(sessionId)?.startedAt;
+  }
+
   getActiveTurnId(sessionId: string): string | null {
     return this.sessionToTurn.get(sessionId)?.id ?? null;
   }
@@ -1991,6 +2009,20 @@ export class ApmeCollector {
     if (!this.store.enabled) return null;
     const runId = this.sessionToRun.get(sessionId);
     if (!runId) return null;
+    // A vanished Codex session may have completed while the listener was
+    // handing over. Recover only a timestamped completion of this open turn.
+    const open = this.sessionToTurn.get(sessionId);
+    if (open && !open.hasResponse && turnEndSource === 'session_end'
+        && this.sessionToAgentType.get(sessionId) === 'codex-cli') {
+      const bare = sessionId.replace(/^codex:/, '');
+      try {
+        const completion = this.codexCompletionProbe(bare, open.startedAt);
+        if (completion && completion.completedAt >= open.startedAt) {
+          if (completion.text) this.setTurnResponse(sessionId, completion.text);
+          this.closeTurn(sessionId, completion.error ? 'aborted' : 'synthetic_stop', completion.completedAt);
+        }
+      } catch { /* Unreadable evidence leaves the normal session_end close intact. */ }
+    }
     // Close the last open turn + task before finalizing the run.
     this.closeTurn(sessionId, turnEndSource);
     // splitRun already called closeTask('clear') before us, so this is usually

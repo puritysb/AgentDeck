@@ -704,6 +704,7 @@ NO ACCOUNT REQUIRED. Review on a clean Mac with only AgentDeck installed.
 
 NEW IN 2.4.0 — MACOS ONLY
 Settings > Dashboard > Try Session Island shows two sample sessions. Click the island and answer the sample question. No live agent receives it. Close the preview to keep current settings. Setup also offers Pixel Aquarium and Living Aquarium.
+Outside the preview, open Session Island to see Recent Work. It lists tasks completed in the past 24 hours. Without recorded tasks, it shows an empty state.
 
 REMOTE MONITORING (INTRODUCED IN 2.2.0)
 Settings > Remote monitoring: optional sharing of encrypted work counts and attention updates to the user's private CloudKit database for the iPhone, iPad and Watch apps (same Apple Account; no AgentDeck server). Session/allowance details are a separate switch. No prompts, project names, paths or credentials are uploaded. Stop sharing and Delete remote data are durable offline. Off by default.

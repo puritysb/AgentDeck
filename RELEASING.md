@@ -45,6 +45,19 @@ store's consumed versions and builds before upload. The historical 36a542a
 receipt covers the desktop patch only. Run `pnpm verify:full --record` on
 the combined source and verify the signed Apple archives before submission.
 
+### Recent Work acceptance (2026-12-13)
+
+Include Recent Work on macOS and the matching npm daemon changes in the
+2.4.0 Session Island milestone. Keep the other channel versions unchanged.
+
+- Run multi-turn edits with passing and failing tests on each daemon and
+  with both installed. Switch owners during a turn. Compare token totals
+  with the transcript and check for one row per task with its final reply.
+- Check partial and missed goals against the test evidence. Verify that
+  existing evaluations and user-defined rubrics survive the update.
+- On a small display, expand both lists and confirm the controls stay
+  on screen. Check that tasks age out after 24 hours.
+
 ### Recovery and task evidence acceptance
 
 - [#862](https://github.com/puritysb/AgentDeck/issues/862) On two Macs, check

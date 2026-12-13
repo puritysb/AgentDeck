@@ -61,6 +61,19 @@ describe('turns.end_source', () => {
     return runId as string;
   }
 
+  it('recovers a completed Codex reply on departure only inside the open turn', () => {
+    const recovery = new ApmeCollector(store, undefined, undefined, undefined,
+      (sid, start) => ({ completedAt: sid === 'current' ? start + 1 : start - 1, text: 'Recovered result' }));
+    for (const sid of ['current', 'stale']) {
+      const run = recovery.openRun({ sessionId: sid, agentType: 'codex-cli' })!;
+      prompt(recovery, sid, 'Verify the build');
+      recovery.closeRun(sid);
+      const [turn] = turnsOf(store, run);
+      expect(turn.response).toBe(sid === 'current' ? 'Recovered result' : null);
+      expect(turn.end_source).toBe(sid === 'current' ? 'synthetic_stop' : 'session_end');
+    }
+  });
+
   it('a real Stop closes the turn and tags it `stop`', () => {
     const runId = openRun();
     prompt(collector, SID, 'first');

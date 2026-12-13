@@ -31,6 +31,13 @@ enum ApmeActivityHistory {
         var costUsd: Double?
         var overallScore: Double?
         var provenance: [String]
+        var request: String?
+        var result: String?
+        var reply: String?
+        var evaluation: String?
+        var evaluatedAt: Int?
+        var measuredTurns: Int?
+        var turnUsage: [[Int]]?
     }
 
     struct AgentSummary: Codable, Equatable, Sendable {
@@ -55,8 +62,8 @@ enum ApmeActivityHistory {
         }
     }
 
-    static func snapshot(store: ApmeStore) -> Snapshot {
-        makeSnapshot(rows: localRows(store: store) + loadPeerRows())
+    static func snapshot(store: ApmeStore, includeReply: Bool = false) -> Snapshot {
+        makeSnapshot(rows: localRows(store: store, includeReply: includeReply) + loadPeerRows())
     }
 
     static func makeSnapshot(rows: [Row]) -> Snapshot {
@@ -69,58 +76,45 @@ enum ApmeActivityHistory {
         )
     }
 
-    static func localRows(store: ApmeStore) -> [Row] {
-        let now = nowMs()
-        var rows: [Row] = []
-        for run in store.listRuns(limit: maxRows) {
-            for task in store.listTasksForRun(run.id) {
-                let turns = store.listTurnsForTask(task.id)
-                // Count only agent-working intervals. Task wall time includes
-                // the user's reading/typing gaps and can span overnight; only
-                // a currently-open turn accrues to `now`.
-                let activeDurationMs = turns.reduce(0) { total, turn in
-                    guard let started = turn["started_at"] as? Int else { return total }
-                    let ended = turn["ended_at"] as? Int ?? now
-                    return total + max(0, ended - started)
-                }
-                let firstPrompt = normalizeTask(turns.first?["prompt"] as? String ?? run.taskPrompt ?? "")
-                let label = normalizeTask(task.summary ?? firstPrompt)
-                let endedAt = task.endedAt
-                let agent = canonicalAgent(run.agentType)
-                let session = canonicalSession(agentType: agent, value: run.sessionId)
-                rows.append(Row(
-                    originKey: originKey(
-                        agentType: agent,
-                        sessionId: session,
-                        taskIndex: task.taskIndex,
-                        firstPrompt: firstPrompt
-                    ),
-                    agentType: agent,
-                    sessionId: session,
-                    taskIndex: task.taskIndex,
-                    projectName: run.projectName,
-                    modelId: task.modelId ?? run.modelId,
-                    task: String((label.isEmpty ? "(task details unavailable)" : label).prefix(500)),
-                    startedAt: task.startedAt,
-                    endedAt: endedAt,
-                    durationMs: activeDurationMs,
-                    turnCount: turns.count,
-                    inputTokens: task.inputTokens,
-                    outputTokens: task.outputTokens,
-                    costUsd: task.costUsd,
-                    overallScore: task.compositeScore,
-                    provenance: ["swift"]
-                ))
-                if rows.count >= maxRows { break }
-            }
-            if rows.count >= maxRows { break }
+    static func localRows(store: ApmeStore, includeReply: Bool = false) -> [Row] {
+        store.activityRows(limit: maxRows, includeReply: includeReply).compactMap { item in
+            guard let type = item["agentType"] as? String, let sid = item["sessionId"] as? String,
+                  let index = item["taskIndex"] as? Int, let start = item["startedAt"] as? Int else { return nil }
+            let agent = canonicalAgent(type)
+            let session = canonicalSession(agentType: agent, value: sid)
+            let prompt = normalizeTask(item["firstPrompt"] as? String ?? "")
+            let summary = normalizeTask(item["summary"] as? String ?? "")
+            let label = summary.isEmpty ? prompt : summary
+            return Row(
+                originKey: originKey(agentType: agent, sessionId: session, taskIndex: index, firstPrompt: prompt),
+                agentType: agent, sessionId: session, taskIndex: index,
+                projectName: item["projectName"] as? String, modelId: item["modelId"] as? String,
+                task: String((label.isEmpty ? "(task details unavailable)" : label).prefix(500)),
+                startedAt: start, endedAt: item["endedAt"] as? Int,
+                durationMs: item["durationMs"] as? Int ?? 0, turnCount: item["turnCount"] as? Int ?? 0,
+                inputTokens: item["inputTokens"] as? Int, outputTokens: item["outputTokens"] as? Int,
+                costUsd: item["costUsd"] as? Double, overallScore: item["overallScore"] as? Double,
+                provenance: ["swift"], request: TaskTitleRules.deriveTaskTitle(prompt),
+                result: summary.isEmpty ? nil : String(summary.prefix(500)),
+                reply: (item["reply"] as? String).map(normalizeTask),
+                evaluation: item["evaluation"] as? String, evaluatedAt: item["evaluatedAt"] as? Int,
+                measuredTurns: item["measuredTurns"] as? Int,
+                turnUsage: (item["turnUsageJson"] as? String).flatMap {
+                    try? JSONDecoder().decode([[Int]].self, from: Data($0.utf8))
+                })
         }
-        return rows
     }
 
     static func merge(rows: [Row], limit: Int = maxRows) -> [Row] {
         var merged: [Row] = []
-        for row in rows.sorted(by: {
+        // Sort a recovered Stop by the actual turn opening, not receipt time.
+        let chronological = rows.map { row -> Row in
+            guard let start = ledger(row)?.first?.first, start < row.startedAt else { return row }
+            var normalized = row
+            normalized.startedAt = start
+            return normalized
+        }
+        for row in chronological.sorted(by: {
             $0.startedAt == $1.startedAt ? $0.originKey < $1.originKey : $0.startedAt < $1.startedAt
         }) {
             if let index = merged.firstIndex(where: { sameActivity($0, row) }) {
@@ -130,7 +124,9 @@ enum ApmeActivityHistory {
             }
         }
         return Array(merged.sorted {
-            $0.startedAt == $1.startedAt ? $0.originKey < $1.originKey : $0.startedAt > $1.startedAt
+            let lhs = $0.endedAt ?? $0.startedAt
+            let rhs = $1.endedAt ?? $1.startedAt
+            return lhs == rhs ? $0.originKey < $1.originKey : lhs > rhs
         }.prefix(limit))
     }
 
@@ -151,13 +147,14 @@ enum ApmeActivityHistory {
     /// Read the owner daemon's already-merged projection. Both the menu-bar
     /// summary and peer handover use this one bounded loopback request so they
     /// cannot drift on auth, schema validation, timeouts, or payload limits.
-    static func fetchSnapshot(port: Int, token: String) async -> Snapshot? {
+    static func fetchSnapshot(port: Int, token: String, recent: Bool = false) async -> Snapshot? {
         var components = URLComponents()
         components.scheme = "http"
         components.host = "127.0.0.1"
         components.port = port
         components.path = "/apme/activity"
         components.queryItems = [URLQueryItem(name: "token", value: token)]
+        if recent { components.queryItems?.append(URLQueryItem(name: "recent", value: "1")) }
         guard let url = components.url else { return nil }
 
         let config = URLSessionConfiguration.ephemeral
@@ -215,6 +212,56 @@ enum ApmeActivityHistory {
         return a.startedAt <= bEnd + handoverGapMs && b.startedAt <= aEnd + handoverGapMs
     }
 
+    // Mirror activity-history.ts. Never add task aggregates on cache replay.
+    private static func ledger(_ row: Row) -> [[Int]]? {
+        guard let turns = row.turnUsage, !turns.isEmpty, turns.count == row.turnCount,
+              turns.allSatisfy({ t in
+                  t.count == 4 && t[0] >= 0 && t[1] >= t[0] && t[2] >= -1 && t[3] >= -1
+                      && t.allSatisfy { $0 <= Int.max / 2 / turns.count }
+              }),
+              turns.reduce(0, { $0 + max(0, $1[2]) }) == (row.inputTokens ?? 0),
+              turns.reduce(0, { $0 + max(0, $1[3]) }) == (row.outputTokens ?? 0)
+        else { return nil }
+        return turns
+    }
+
+    private static func joinUsage(_ a: Row, _ b: Row, into out: inout Row) {
+        guard let left = ledger(a), let right = ledger(b) else { return }
+        var turns: [[Int]] = []
+        for t in (left + right).sorted(by: { $0[0] < $1[0] }) {
+            if let prev = turns.last, t[0] == prev[0] {
+                if t[2] + t[3] > prev[2] + prev[3] { turns[turns.count - 1] = t }
+            } else if let prev = turns.last, t[0] < prev[1] {
+                return // Ambiguous overlap. Keep the conservative rollup.
+            } else { turns.append(t) }
+        }
+        func total(_ axis: Int) -> Int? {
+            turns.contains { $0[axis] >= 0 } ? turns.reduce(0) { $0 + max(0, $1[axis]) } : nil
+        }
+        out.turnUsage = turns
+        out.turnCount = turns.count
+        out.inputTokens = total(2)
+        out.outputTokens = total(3)
+        out.durationMs = turns.reduce(0) { $0 + ($1[1] - $1[0]) }
+        out.measuredTurns = turns.filter { $0[2] >= 0 && $0[3] >= 0 }.count
+        let first = left[0][0] == right[0][0] ? (left.count <= right.count ? a : b)
+            : left[0][0] < right[0][0] ? a : b
+        out.request = first.request ?? a.request ?? b.request
+        // A late judge on the first fragment cannot supersede the final turn.
+        let delta = left[left.count - 1][0] - right[right.count - 1][0]
+        if delta != 0 {
+            let latest = delta > 0 ? a : b
+            out.reply = latest.reply
+            out.overallScore = latest.overallScore
+            out.result = latest.result
+            out.task = latest.task
+            out.evaluation = latest.evaluation
+            out.evaluatedAt = latest.evaluatedAt
+            out.endedAt = latest.endedAt
+        }
+        out.costUsd = turns.count == left.count ? a.costUsd : turns.count == right.count ? b.costUsd : nil
+    }
+
     private static func mergePair(_ a: Row, _ b: Row) -> Row {
         let rich = quality(b) > quality(a) ? b : a
         let other = rich == a ? b : a
@@ -231,10 +278,26 @@ enum ApmeActivityHistory {
         // from merged wall-clock bounds (which include user think time).
         out.durationMs = max(a.durationMs, b.durationMs)
         out.turnCount = max(a.turnCount, b.turnCount)
-        out.inputTokens = maxOptional(a.inputTokens, b.inputTokens)
-        out.outputTokens = maxOptional(a.outputTokens, b.outputTokens)
-        out.costUsd = maxOptional(a.costUsd, b.costUsd)
-        out.overallScore = maxOptional(a.overallScore, b.overallScore)
+        let usage = (other.measuredTurns ?? 0) > (rich.measuredTurns ?? 0)
+            || (rich.inputTokens == nil && rich.outputTokens == nil)
+            || (rich.inputTokens == 0 && rich.outputTokens == 0
+                && ((other.inputTokens ?? 0) > 0 || (other.outputTokens ?? 0) > 0)) ? other : rich
+        out.inputTokens = usage.inputTokens
+        out.outputTokens = usage.outputTokens
+        out.costUsd = usage.costUsd
+        let newer = (b.evaluatedAt ?? 0) > (a.evaluatedAt ?? 0)
+        let verdict = b.overallScore != nil && (a.overallScore == nil || newer)
+            ? b : a.overallScore != nil ? a : newer ? b : rich
+        out.request = rich.request ?? other.request
+        out.result = verdict.result
+        out.reply = rich.reply ?? other.reply
+        out.evaluation = verdict.evaluation
+        out.evaluatedAt = verdict.evaluatedAt
+        out.overallScore = verdict.overallScore
+        out.measuredTurns = usage.measuredTurns
+        out.turnUsage = ledger(usage) ?? (other.turnCount == usage.turnCount ? ledger(other) : nil)
+        if let result = verdict.result { out.task = result }
+        joinUsage(a, b, into: &out)
         out.provenance = Array(Set(a.provenance + b.provenance)).sorted()
         return out
     }
@@ -245,15 +308,6 @@ enum ApmeActivityHistory {
             + (row.modelId == nil ? 0 : 1)
             + (row.overallScore == nil ? 0 : 1)
             + (row.inputTokens == nil && row.outputTokens == nil && row.costUsd == nil ? 0 : 1)
-    }
-
-    private static func maxOptional<T: Comparable>(_ a: T?, _ b: T?) -> T? {
-        switch (a, b) {
-        case let (a?, b?): return max(a, b)
-        case let (a?, nil): return a
-        case let (nil, b?): return b
-        case (nil, nil): return nil
-        }
     }
 
     private static func canonicalAgent(_ value: String) -> String {
@@ -293,7 +347,11 @@ enum ApmeActivityHistory {
 
     private static func savePeerRows(_ rows: [Row]) {
         cacheLock.withLock {
-            let merged = merge(rows: loadPeerRowsUnlocked() + rows)
+            let merged = merge(rows: loadPeerRowsUnlocked() + rows).map { row in
+                var cached = row
+                cached.reply = nil
+                return cached
+            }
             let snapshot = Snapshot(schema: schema, capturedAt: nowMs(), rows: merged, agents: summarize(rows: merged))
             guard let data = try? JSONEncoder().encode(snapshot) else { return }
             let directory = AuthManager.agentDeckDir

@@ -47,6 +47,17 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## 2026-12-12 — Apple 2.4.0
 
+- Recent Work in Session Island on Mac shows tasks completed in the last
+  24 hours alongside live sessions. See each task's request, reply, token
+  usage and evaluation when available. Filter for partial and missed goals,
+  or expand either list in place to see more rows.
+- The Mac and Node daemons combine recorded turns across handovers. They
+  can recover Codex tasks that finish after a switch when the local
+  transcript contains the necessary evidence.
+- The built-in task evaluator checks whether tests passed and compares the
+  final checks with the user's requirements. A successful tool call alone
+  does not establish that the tests passed. Existing scores and custom
+  rubrics stay intact.
 - After reinstalling on Mac, recover remote monitoring from a stopped
   publisher or one that has not updated for 24 hours. Review the last
   publication before confirming. Sharing stays off until you enable it.
@@ -90,6 +101,15 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## 2026-12-12 — npm 2.4.0
 
+- The Node daemon supplies task history, final replies, token usage and
+  evaluation results for Recent Work in Session Island on Mac.
+- The Mac and Node daemons combine recorded turns across handovers. They
+  can recover Codex tasks that finish after a switch when the local
+  transcript contains the necessary evidence.
+- The built-in task evaluator checks whether tests passed and compares the
+  final checks with the user's requirements. A successful tool call alone
+  does not establish that the tests passed. Existing scores and custom
+  rubrics stay intact.
 - Declare a GitHub Actions step for an active task with `agentdeck task expect-ci`.
   Run `agentdeck task check-ci` to record the result on that task's timeline.
 - The CLI daemon now supplies local OpenClaw and Hermes session details

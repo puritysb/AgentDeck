@@ -300,6 +300,9 @@ final class NotchSessionPanel: NSObject, ObservableObject {
         turnsVersion = nil
         attention = NotchAttention()
         showingOlder = false
+        moreSessions = false
+        moreWork = false
+        workDetail = false
         page = .sessions
         introducing = false
         placementDeferred = false
@@ -408,6 +411,9 @@ final class NotchSessionPanel: NSObject, ObservableObject {
         panel?.allowsKey = false
         transition(to: hovering && !wasKeyboard ? .peek : .compact)
         showingOlder = false
+        moreWork = false
+        moreSessions = false
+        workDetail = false
         page = .sessions
         introducing = false
         if placementDeferred { refreshPlacement() }
@@ -587,6 +593,28 @@ final class NotchSessionPanel: NSObject, ObservableObject {
         attention.unseen.remove(NotchIdentity.session(reference.sessionID))
     }
 
+    @Published private(set) var moreSessions = false
+    @Published private(set) var moreWork = false
+    private var workCount = 0
+    private var workDetail = false
+
+    func toggleSessions() {
+        moreSessions.toggle()
+        observeRoster()
+    }
+
+    func toggleWork() {
+        moreWork.toggle()
+        observeRoster()
+    }
+
+    func updateWorkLayout(count: Int, detail: Bool) {
+        guard count != workCount || detail != workDetail else { return }
+        workCount = count
+        workDetail = detail
+        observeRoster()
+    }
+
     func toggleOlder() {
         showingOlder.toggle()
         observeRoster()
@@ -632,9 +660,16 @@ final class NotchSessionPanel: NSObject, ObservableObject {
         var metrics = NotchContentMetrics(roster: current, quota: NotchQuotaSummary(state: stateHolder.state),
                                           showingOlder: showingOlder)
         metrics.keyboardMode = keyboard != nil
+        metrics.showsRecentWork = mode.isExpanded && page == .sessions && selectedPrompt == nil
+            && !introducing && keyboard == nil
         if mode.isExpanded { metrics.answerRows = selectedPrompt == nil ? 0 : 1 }
         metrics.settingsPage = mode.isExpanded && page == .settings
         metrics.introduction = mode.isExpanded && introducing && page == .sessions
+        if let geometry {
+            metrics.fitLists(bodyLimit: min(NotchIslandGeometry.expandedBodyLimit, geometry.maxHeight - geometry.menuBarHeight),
+                             workCount: workCount, moreSessions: moreSessions || showingOlder,
+                             moreWork: moreWork, detail: workDetail)
+        }
         if metrics != content {
             withAnimation(Self.animation(opening: metrics.expandedBodyHeight > content.expandedBodyHeight)) {
                 content = metrics

@@ -64,6 +64,15 @@ final class ApmeStore: @unchecked Sendable {
         exec(Self.ddl)
         exec(ApmeReviewRules.ddl)
         migrateSchema()
+        // Older Swift builds left the aggregate query's task id unbound.
+        // Repair only its zero/zero signature with positive event evidence.
+        for row in query("""
+            SELECT id FROM tasks WHERE input_tokens=0 AND output_tokens=0
+            AND EXISTS (SELECT 1 FROM sample_events e WHERE e.task_id=tasks.id
+                        AND e.kind='model' AND (e.input_tokens>0 OR e.output_tokens>0))
+            """) {
+            if let id = row["id"] as? String { recomputeSampleCost(id) }
+        }
         seedDefaultRubric()
         isOpen = true
         DaemonLogger.shared.info("APME store ready at \(dbPath)")
@@ -950,6 +959,25 @@ final class ApmeStore: @unchecked Sendable {
 
     /// `query` with positional bindings (String/Int/Double; anything else
     /// binds NULL). The unparameterized `query` stays for static SQL.
+    // Use the unjudged queue predicate shared by the existing hot-read index.
+    // A stale "running" marker can survive a process exit.
+    func nextLocalTaskRetry(now: Int) -> String? {
+        queryWithArgs("""
+            SELECT t.id FROM tasks t LEFT JOIN task_judge_attempts a ON a.task_id=t.id
+            WHERE t.ended_at IS NOT NULL AND t.ended_at BETWEEN ? AND ?
+              AND NOT (t.composite_score IS NOT NULL OR t.summary IS NOT NULL)
+              AND NOT (t.notes_json IS NOT NULL AND t.notes_json LIKE '%"notGradeable"%')
+              AND (a.status IS NULL OR (a.status IN ('running','failed') AND a.updated_at <= ?))
+            ORDER BY t.ended_at DESC LIMIT 1
+            """, [now - 30 * 86_400_000, now - 60_000, now - 30 * 60_000]).first?["id"] as? String
+    }
+
+    func activityRows(limit: Int, includeReply: Bool) -> [[String: Any]] {
+        let now = Int(Date().timeIntervalSince1970 * 1000)
+        let recent = includeReply ? 1 : 0
+        return queryWithArgs(ApmeReviewRules.activitySQL, [recent, now, now, limit, recent, now])
+    }
+
     private func queryWithArgs(_ sql: String, _ args: [Any]) -> [[String: Any]] {
         guard let db else { return [] }
         var stmt: OpaquePointer?
@@ -1241,15 +1269,13 @@ final class ApmeStore: @unchecked Sendable {
                    COALESCE(SUM(latency_ms),0)
             FROM sample_events WHERE task_id = ? AND kind = 'model'
             """, -1, &stmt, nil) == SQLITE_OK else { return }
-        var it = 0, ot = 0, lm = 0
-        var cu: Double? = nil
-        var costKnown = false
-        if sqlite3_step(stmt) == SQLITE_ROW {
-            it = Int(sqlite3_column_int64(stmt, 0)); ot = Int(sqlite3_column_int64(stmt, 1))
-            if sqlite3_column_type(stmt, 2) != SQLITE_NULL { cu = sqlite3_column_double(stmt, 2) }
-            costKnown = sqlite3_column_int(stmt, 3) == 1
-            lm = Int(sqlite3_column_int64(stmt, 4))
-        }
+        bindText(stmt, 1, taskId)
+        guard sqlite3_step(stmt) == SQLITE_ROW else { sqlite3_finalize(stmt); return }
+        let it = Int(sqlite3_column_int64(stmt, 0))
+        let ot = Int(sqlite3_column_int64(stmt, 1))
+        let cu = sqlite3_column_type(stmt, 2) == SQLITE_NULL ? nil : sqlite3_column_double(stmt, 2)
+        let costKnown = sqlite3_column_int(stmt, 3) == 1
+        let lm = Int(sqlite3_column_int64(stmt, 4))
         sqlite3_finalize(stmt)
         updateTask(id: taskId, fields: [
             "inputTokens": it, "outputTokens": ot, "costUsd": cu as Any?,
@@ -1924,55 +1950,18 @@ final class ApmeStore: @unchecked Sendable {
                 """,
                 weights: #"{"correctness":0.4,"safety":0.35,"completeness":0.25}"#,
                 notes: "ops/DevOps evaluation"),
-            CategoryRubric(purpose: "task_rollup", prompt: """
-                You are evaluating a multi-turn AI agent task that has just ended.
-                The boundary signal that closed the task tells you HOW it ended:
-                  - todo_complete : the agent itself marked every TodoWrite item as completed (self-declared done)
-                  - clear         : the user typed /clear to reset context (often: user gave up or moved on)
-                  - session_end   : the agent process exited (could be done, could be interrupted)
-                  - manual        : a human marked the boundary explicitly
-
-                You receive: the task's category (coding/planning/research/…), the number of turns,
-                the boundary signal, and the full Turn 0..N transcript (user prompt → agent response).
-
-                Your job is a one-sentence rollup PLUS axis scores in [0,1].
-
-                Identify FIRST: what was the user actually trying to accomplish? Read Turn 0's prompt and any
-                later prompts that pivot or refine. The task's success is measured against THAT goal — not
-                against how busy the turns look.
-
-                Axes (each in [0,1], 0=failed, 1=excellent):
-                - completion: Did the agent actually deliver against the user's identified goal? High = goal
-                  reached with evidence in the final turns. Low = goal half-done, abandoned, or only declared
-                  done (e.g. "I've completed all the items" with nothing visible). For boundary=clear, completion
-                  is usually low — the user reset before satisfaction.
-                - coherence: Did the turns build on each other toward the goal? Penalize incoherent jumps,
-                  redundant re-planning, lost context, or the agent forgetting earlier decisions.
-                - efficiency: Were the turns appropriately scoped? Penalize repeated tool calls with the same
-                  inputs, long discovery loops the agent could have shortcut, or churn. Reward focused progress.
-                - overall: Holistic judgment. Weight completion most heavily — an efficient coherent task
-                  that never finishes is worse than a slightly messier task that delivered.
-
-                Summary guidance: one sentence, ≤ 280 characters, past tense, describing what the task ACCOMPLISHED
-                (not what the agent attempted). Start with a verb: "Added", "Fixed", "Investigated", "Refactored",
-                "Failed to". Be specific about the artefact when possible. No hedging, no "the agent…" preamble.
-
-                reasoning: 1-3 sentences explaining the key evidence behind the overall score. Cite turn numbers.
-                done: list the concrete deliverables visible in the turns (≤5 short items).
-                missed: list what the user asked for but the agent did NOT deliver (≤5 items, empty array if none).
-
-                Return strict JSON exactly, no prose before or after:
-                {"summary":"<one sentence>","completion":N,"coherence":N,"efficiency":N,"overall":N,"reasoning":"...","done":["…"],"missed":["…"]}
-
-                Examples of well-calibrated overall scores:
-                  0.9 — User asked to add a feature; final turns show the feature implemented + test passing.
-                  0.6 — User asked for a feature; agent built most of it but left a TODO they self-declared "done".
-                  0.3 — User asked a question; agent rambled across 5 turns without ever answering.
-                  0.1 — User asked to fix a bug; agent introduced two more bugs and called /clear.
-                """,
-                weights: #"{"completion":0.5,"coherence":0.25,"efficiency":0.25}"#,
-                notes: "task-unit rollup (TodoWrite all-completed / /clear / session_end)"),
+            CategoryRubric(purpose: "task_rollup", prompt: ApmeReviewRules.taskRubric,
+                           weights: ApmeReviewRules.taskWeights, notes: ApmeReviewRules.taskRubricNotes),
         ]
+        if let prior = getCurrentRubric(purpose: "task_rollup"),
+           let version = prior["version"] as? Int, prior["parent_ver"] as? Int == nil,
+           prior["weights"] as? String == ApmeReviewRules.taskWeights,
+           let prompt = prior["prompt"] as? String,
+           ApmeReviewRules.legacyTaskRubrics.contains(where: { $0.utf8.elementsEqual(prompt.utf8) }) {
+            _ = appendRubric(purpose: "task_rollup", prompt: ApmeReviewRules.taskRubric,
+                             weights: ApmeReviewRules.taskWeights, parentVer: version,
+                             notes: ApmeReviewRules.taskRubricNotes)
+        }
         for r in categoryRubrics where !existsRubric(r.purpose) {
             insertRubric(version: nil, purpose: r.purpose, prompt: r.prompt, weights: r.weights, notes: r.notes)
         }

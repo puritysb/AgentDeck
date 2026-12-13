@@ -1,3 +1,4 @@
+import { APME_LEGACY_TASK_RUBRIC, APME_IDLE_TASK_RUBRIC, APME_TASK_RUBRIC, APME_TASK_WEIGHTS } from '@agentdeck/shared';
 import { describe, it, expect } from 'vitest';
 import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
@@ -83,6 +84,33 @@ describe('general rubric missed-axis migration', () => {
       const general = store.getCurrentRubric('general');
       expect(general?.version).toBe(customVer);
       expect(general?.prompt).toBe('My own judge prompt — score everything as art.');
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('validation-aware task rubric', () => {
+  it.each([APME_LEGACY_TASK_RUBRIC, APME_IDLE_TASK_RUBRIC])('upgrades an original seed once and preserves edits (%#)', async prompt => {
+    const dir = mkdtempSync(join(tmpdir(), 'apme-task-migration-'));
+    const path = join(dir, 'apme.sqlite');
+    let store = await openStore(path);
+    try {
+      expect(store.getCurrentRubric('task_rollup')?.prompt).toBe(APME_TASK_RUBRIC);
+      const seed = { purpose: 'task_rollup', prompt, weights: APME_TASK_WEIGHTS, createdAt: Date.now(), parentVer: null };
+      const version = store.appendRubric(seed);
+      store.close();
+      store = await openStore(path);
+      const updated = store.getCurrentRubric('task_rollup');
+      expect(updated).toMatchObject({ prompt: APME_TASK_RUBRIC, parentVer: version });
+      store.close();
+      store = await openStore(path);
+      expect(store.getCurrentRubric('task_rollup')?.version).toBe(updated?.version);
+      const edited = store.appendRubric({ ...seed, prompt: prompt + ' Extra criteria' });
+      store.close();
+      store = await openStore(path);
+      expect(store.getCurrentRubric('task_rollup')?.version).toBe(edited);
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });

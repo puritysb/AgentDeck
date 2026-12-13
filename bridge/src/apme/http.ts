@@ -22,7 +22,6 @@ import { debug } from '../logger.js';
 import { apmeDashboardHtml } from './dashboard-html.js';
 import { APME_COMPARISON_MIN_SAMPLES, EVAL_SCHEMA_VERSION } from '@agentdeck/shared';
 import { historyProjection, type HistoryKind } from './history-projection.js';
-import { activitySnapshotForStore } from './activity-history.js';
 
 export async function handleApmeRequest(
   req: IncomingMessage,
@@ -83,7 +82,7 @@ export async function handleApmeRequest(
     // dashboard and Swift↔CLI handover cache. This is a derived projection;
     // importing it never mutates APME source rows.
     if (method === 'GET' && path === '/apme/activity') {
-      sendJson(res, 200, activitySnapshotForStore(apme.store));
+      await sendHistory(res, apme, 'activity', new URLSearchParams({ recent: url.searchParams.get('recent') === '1' ? '1' : '0' }));
       return true;
     }
 

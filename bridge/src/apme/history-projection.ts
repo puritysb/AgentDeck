@@ -4,11 +4,14 @@ import type { ApmeTaskView } from '@agentdeck/shared';
 import type { ApmeStore } from './store.js';
 import { readNotGradeable } from './task-gradeability.js';
 
-export type HistoryKind = 'tasks' | 'communications';
+import { activitySnapshotForStore } from './activity-history.js';
+
+export type HistoryKind = 'activity' | 'tasks' | 'communications';
 const TASK_VIEWS: readonly ApmeTaskView[] = ['attention', 'inprogress', 'judged', 'reported', 'orphaned'];
 
 export function historyProjection(store: ApmeStore, kind: HistoryKind, params: URLSearchParams): unknown {
   if (!store.enabled) throw new Error('APME history store unavailable');
+  if (kind === 'activity') return activitySnapshotForStore(store, undefined, params.get('recent') === '1');
   if (kind === 'communications') {
     const policy = COLLABORATION_PRESENTATION.network;
     const capturedAt = Date.now();

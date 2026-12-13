@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { fetchLocalOperator } from './local-peer.js';
+import { fetchLocalOperator, publishNodeHealthSocket } from './local-peer.js';
 import { registerDeviceSecurityCommands } from './device-security-cli.js';
 import { registerDotCommands } from './dot-cli.js';
 import { APME_RETENTION } from './apme/retention-policy.generated.js';
@@ -1609,6 +1609,7 @@ daemon
             onStillWaiting: () => log(`Still starting — waiting for a daemon to bind.`),
           });
           if (verdict.ok) {
+            publishNodeHealthSocket(verdict.daemon.port, verdict.daemon.pid);
             log(`Daemon started (PID ${verdict.daemon.pid}, build ${verdict.daemon.build ?? 'unknown'}) `
               + `under the ${describeSupervisor(supervisor)}`
               + `${verdict.daemon.port === preferredPort.port ? '' : ` on port ${verdict.daemon.port}`}.`);
@@ -1895,6 +1896,7 @@ daemon
     }
 
     const started = verdict.daemon;
+    if (startedBySupervisor) publishNodeHealthSocket(started.port, started.pid);
     if (started.port !== preferredPort.port) {
       log(`Daemon restarted (PID ${started.pid}) on port ${started.port} — it could not take ${preferredPort.port}.`);
     } else {

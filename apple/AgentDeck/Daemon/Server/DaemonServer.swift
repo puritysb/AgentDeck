@@ -417,6 +417,110 @@ struct CodexAmbientThreads {
 }
 
 enum CodexRolloutResponseReader {
+    // Mirror handoverPrompt in codex-rollout-response.ts. A late Stop for
+    // a turn completed before takeover must never create another run.
+    static func handoverPrompt(_ lines: [String], boot: Int) -> (prompt: String, start: Int)? {
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        var prompt: String?
+        var afterBoot = false
+        for line in lines.reversed() {
+            guard let row = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+                  let stamp = row["timestamp"] as? String, let date = iso.date(from: stamp),
+                  let p = row["payload"] as? [String: Any] else { return nil }
+            let ts = Int((date.timeIntervalSince1970 * 1000).rounded())
+            if row["type"] as? String == "event_msg" {
+                let event = p["type"] as? String
+                if event == "task_started" {
+                    guard ts < boot, afterBoot, let prompt, !prompt.isEmpty else { return nil }
+                    return (prompt, ts)
+                }
+                if event == "turn_aborted" || (event == "task_complete" && ts < boot) { return nil }
+                if event == "token_count", p["info"] is [String: Any], ts >= boot { afterBoot = true }
+            }
+            if row["type"] as? String == "response_item", p["role"] as? String == "user", prompt == nil {
+                guard let items = p["content"] as? [[String: Any]],
+                      let text = items.first(where: { $0["type"] as? String == "input_text" })?["text"] as? String,
+                      ts < boot, !text.hasPrefix("# AGENTS.md") else { return nil }
+                prompt = text
+            }
+        }
+        return nil
+    }
+
+    // Explicit island detail only. Peer caches omit replies, so match the
+    // native final answer inside this exact turn, never the session's latest.
+    static func islandReply(session: String, start: Int, end: Int) async -> String? {
+        await Task.detached(priority: .utility) {
+            func read(_ root: URL?) -> String? {
+                guard let file = locateRollout(sessionId: session, sessionsRoot: root),
+                      let lines = tailLines(atPath: file.path, maxBytes: ApmeReviewRules.usageTailBytes)
+                else { return nil }
+                return finalAnswer(lines, start: start, end: end)
+            }
+            return AppPreferences.shared.withCodexDirectoryAccess {
+                read($0.appendingPathComponent("sessions", isDirectory: true))
+            } ?? read(nil)
+        }.value
+    }
+
+    static func finalAnswer(_ lines: [String], start: Int, end: Int) -> String? {
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        for line in lines.reversed() {
+            guard let row = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+                  let stamp = row["timestamp"] as? String, let date = iso.date(from: stamp) else { continue }
+            let ts = Int((date.timeIntervalSince1970 * 1000).rounded())
+            guard ts >= start else { break }
+            guard ts <= end, row["type"] as? String == "response_item",
+                  let p = row["payload"] as? [String: Any], p["role"] as? String == "assistant",
+                  p["phase"] as? String == "final_answer",
+                  let parts = p["content"] as? [[String: Any]] else { continue }
+            let answer = parts.filter { $0["type"] as? String == "output_text" }
+                .compactMap { $0["text"] as? String }.joined(separator: " ")
+            return answer.isEmpty ? nil : String(answer.prefix(480))
+        }
+        return nil
+    }
+
+    // Match usageFromTail in the Node reader. Only a bounded, complete
+    // active-turn window can be charged to the currently open task.
+    static func usageFromTail(_ lines: [String], codex: Bool, startedAt: Int) -> (input: Int, output: Int)? {
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let plain = ISO8601DateFormatter()
+        var seen = Set<String>()
+        var input = 0, output = 0
+        for line in lines.reversed() {
+            guard let row = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else { return nil }
+            guard let stamp = row["timestamp"] as? String,
+                  let date = iso.date(from: stamp) ?? plain.date(from: stamp) else { continue }
+            let type = row["type"] as? String
+            let payload = row["payload"] as? [String: Any]
+            let event = payload?["type"] as? String
+            let message = row["message"] as? [String: Any]
+            let boundary = codex ? type == "event_msg" && event == "task_started"
+                : type == "user" && message?["content"] is String
+            if Int((date.timeIntervalSince1970 * 1000).rounded()) < startedAt || boundary {
+                return input + output > 0 ? (input, output) : nil
+            }
+            guard codex ? (type == "event_msg" && event == "token_count") : type == "assistant" else { continue }
+            let info = payload?["info"] as? [String: Any]
+            let totals = info?["total_token_usage"] as? [String: Any]
+            let key = codex ? (totals?["total_tokens"] as? Int).map(String.init) : message?["id"] as? String
+            guard let usage = (codex ? info?["last_token_usage"] : message?["usage"]) as? [String: Any],
+                  let key, seen.insert(key).inserted else { continue }
+            guard let i = usage["input_tokens"] as? Int, let o = usage["output_tokens"] as? Int else { return nil }
+            let write = codex ? 0 : usage["cache_creation_input_tokens"] as? Int ?? 0
+            let read = codex ? 0 : usage["cache_read_input_tokens"] as? Int ?? 0
+            guard [i, o, write, read].allSatisfy({ (0...Int(Int32.max)).contains($0) }) else { return nil }
+            input += i + write + read
+            output += o
+            guard input + output <= Int(Int32.max) else { return nil }
+        }
+        return nil
+    }
+
     private static let maxDayDirs = 30
     private static let tailBytes = 128 * 1024
 
@@ -442,8 +546,12 @@ enum CodexRolloutResponseReader {
     /// How the latest turn ended (Node `codexTurnOutcomeFromRolloutPath`). The
     /// scan stops where the turn began: a failed turn has no reply of its own,
     /// and reading on would return the previous turn's.
-    static func latestTurn(sessionId: String, sessionsRoot: URL? = nil) -> (text: String?, failed: Bool) {
-        guard let file = locateRollout(sessionId: sessionId, sessionsRoot: sessionsRoot) else { return (nil, false) }
+    static func latestTurn(sessionId: String, sessionsRoot: URL? = nil, path: String? = nil,
+                           since: Int? = nil, requireCompletion: Bool = false) -> (text: String?, failed: Bool) {
+        guard let file = path.map({ URL(fileURLWithPath: $0) }) ?? locateRollout(sessionId: sessionId, sessionsRoot: sessionsRoot)
+        else { return (nil, false) }
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         func trimmed(_ value: Any?) -> String? {
             let text = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             return text.isEmpty ? nil : text
@@ -454,6 +562,12 @@ enum CodexRolloutResponseReader {
                   let record = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   record["type"] as? String == "event_msg",
                   let payload = record["payload"] as? [String: Any] else { continue }
+            if let since {
+                guard let raw = record["timestamp"] as? String,
+                      let date = iso.date(from: raw) ?? ISO8601DateFormatter().date(from: raw) else { continue }
+                if date.timeIntervalSince1970 * 1000 < Double(since) { break }
+            }
+            if requireCompletion && payload["type"] as? String != "task_complete" { continue }
             switch payload["type"] as? String {
             case "task_started", "user_message":
                 return (nil, failed)
@@ -1101,6 +1215,7 @@ final class DaemonServer {
     private let registry = SessionRegistry.shared
     /// Shutdown can interleave with any startup await on the daemon actor.
     /// Once stopped, this instance must never bind or start another subsystem.
+    private let observationStartedAt = Int(Date().timeIntervalSince1970 * 1000)
     private var startupStopped = false
     private var powerObservation: DaemonPowerObservation?
     private var wakeRecoveryTask: Task<Void, Never>?
@@ -6896,8 +7011,31 @@ final class DaemonServer {
             json: apmeEnrichedHookPayload(json: json, sessionId: sessionId),
             sessionId: sessionId
         )
+        if event == "codex_stop", let sessionId, let hook = normalizedApmeHook,
+           let collector = apmeCollector, !collector.hasRun(sessionId), json["synthetic_stop"] as? Bool != true {
+            let bare = Self.codexBareId(sessionId)
+            let read: (URL?) -> [String]? = { root in
+                guard let file = CodexRolloutResponseReader.locateRollout(sessionId: bare, sessionsRoot: root) else { return nil }
+                return CodexRolloutResponseReader.tailLines(atPath: file.path, maxBytes: ApmeReviewRules.usageTailBytes)
+            }
+            let scoped = AppPreferences.shared.withCodexDirectoryAccess { read($0.appendingPathComponent("sessions", isDirectory: true)) }
+            if let lines = scoped ?? read(nil),
+               let recovered = CodexRolloutResponseReader.handoverPrompt(lines, boot: observationStartedAt) {
+                var payload = hook.payload
+                payload["prompt"] = recovered.prompt
+                collector.handleHook(event: "user_prompt_submit", data: payload, recoveredStart: recovered.start)
+            }
+        }
         var apmeHandledEarly = false
         if normalizedApmeHook?.event == "user_prompt_submit", let hook = normalizedApmeHook {
+            if hook.payload["agent_type"] as? String == "codex-cli", let sessionId,
+               let collector = apmeCollector, collector.activeTurnStartedAt(sessionId: sessionId) != nil {
+                let prior = codexReply(sessionId: sessionId, json: json, requireCompletion: true)
+                if let text = prior.text {
+                    collector.setTurnResponse(text, sessionId: sessionId)
+                    collector.handleHook(event: "stop", data: ["session_id": sessionId, "synthetic_stop": true])
+                }
+            }
             apmeCollector?.handleHook(event: hook.event, data: hook.payload)
             apmeHandledEarly = true
         }
@@ -7342,8 +7480,27 @@ final class DaemonServer {
         // opened task id. Storage's existing duplicate-turn guard and
         // UNIQUE(task_id, dedup_key) collapse hook/SSE echoes inside one DB.
         if !apmeHandledEarly, let hook = normalizedApmeHook {
-            apmeCollector?.handleHook(event: hook.event, data: hook.payload)
             Self.stampApmeStopIdentity(hook, collector: apmeCollector)
+            if (hook.event == "stop" || hook.event == "session_end"), let sessionId, let collector = apmeCollector,
+               let start = collector.activeTurnStartedAt(sessionId: sessionId),
+               let agent = hook.payload["agent_type"] as? String, agent == "codex-cli" || agent == "claude-code" {
+                let codex = agent == "codex-cli"
+                let path = Self.nonEmptyString(json["transcript_path"])
+                let read: (URL?) -> [String]? = { root in
+                    let file = path ?? (codex ? CodexRolloutResponseReader.locateRollout(
+                        sessionId: Self.codexBareId(sessionId), sessionsRoot: root)?.path : nil)
+                    return file.flatMap { CodexRolloutResponseReader.tailLines(atPath: $0, maxBytes: ApmeReviewRules.usageTailBytes) }
+                }
+                let scoped = codex ? AppPreferences.shared.withCodexDirectoryAccess {
+                    read($0.appendingPathComponent("sessions", isDirectory: true))
+                } : nil
+                if let lines = scoped ?? read(nil),
+                   let usage = CodexRolloutResponseReader.usageFromTail(lines, codex: codex, startedAt: start) {
+                    collector.addUsageIncrement(inputTokens: usage.input, outputTokens: usage.output,
+                                                costUsd: nil, sessionId: sessionId)
+                }
+            }
+            apmeCollector?.handleHook(event: hook.event, data: hook.payload)
         }
         // Coordination evidence carried BY the hook itself (the Node daemon's
         // `CoordinationTracker` hook half): a received cross-session envelope
@@ -13954,6 +14111,26 @@ final class DaemonServer {
         broadcastRaw(["type": "timeline_event", "entry": claudeCodeEntryDict(entry)] as [String: Any])
     }
 
+    private func codexReply(sessionId: String, json: [String: Any], requireCompletion: Bool) -> (text: String?, failed: Bool) {
+        let bare = Self.codexBareId(sessionId)
+        let since = apmeCollector?.activeTurnStartedAt(sessionId: sessionId)
+        let path = Self.nonEmptyString(json["transcript_path"])
+        func read(_ root: URL?) -> (text: String?, failed: Bool) {
+            CodexRolloutResponseReader.latestTurn(sessionId: bare, sessionsRoot: root, path: path,
+                                                 since: since, requireCompletion: requireCompletion)
+        }
+        return AppPreferences.shared.withCodexDirectoryAccess {
+            read($0.appendingPathComponent("sessions", isDirectory: true))
+        } ?? read(nil)
+    }
+
+    nonisolated static func inlineStopReply(_ json: [String: Any]) -> String? {
+        for key in ["last_assistant_message", "assistant_response", "response", "output", "result"] {
+            if let text = json[key] as? String, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return text }
+        }
+        return nil
+    }
+
     private func appendCodexChatEnd(json: [String: Any], sessionId: String?, interrupted: Bool = false) {
         guard let sessionId else { return }
         let now = Date().timeIntervalSince1970 * 1000
@@ -13961,13 +14138,11 @@ final class DaemonServer {
         // and chat_end stamp the same anchor and a delayed peer Stop
         // hook can't reach in mid-handler.
         let claimedTs = claimCodexOpenTurnAnchor(sid: sessionId)
-        let rollout = CodexRolloutResponseReader.latestTurn(sessionId: sessionId)
-        let assistantText = (json["last_assistant_message"] as? String)
-            ?? (json["response"] as? String)
-            ?? (json["output"] as? String)
-            ?? (json["result"] as? String)
-            ?? rollout.text
-            ?? ""
+        let inline = Self.inlineStopReply(json)
+        let rollout: (text: String?, failed: Bool) = inline == nil
+            ? codexReply(sessionId: sessionId, json: json, requireCompletion: interrupted)
+            : (nil, false)
+        let assistantText = inline ?? rollout.text ?? ""
         let failed = assistantText.isEmpty && rollout.failed
         guard claimedTs != nil || !assistantText.isEmpty else {
             // No open turn AND no response body — nothing to anchor;
@@ -14367,7 +14542,7 @@ final class DaemonServer {
         // anchor and a delayed duplicate Stop claims nothing.
         let claimedTs = openCodeTurnAnchors.claimOpenTurn(sid: sessionId)
         let fallbackStartTs = openCodeTurnAnchors.lastChatStart(sid: sessionId)
-        let assistantText = (json["last_assistant_message"] as? String) ?? ""
+        let assistantText = Self.inlineStopReply(json) ?? ""
         let outcome = json["execution_outcome"] as? String
         let projectName = openCodeTimelineProjectName(sessionId: sessionId, json: json)
         let topicFromPrompt = openCodeLastPromptTopicBySession[sessionId]
@@ -14387,7 +14562,6 @@ final class DaemonServer {
             topicFromPrompt: topicFromPrompt,
             nowMs: now
         )
-        guard !entries.isEmpty else { return }
         if let resp = entries.first(where: { $0.type == "chat_response" }) {
             openCodeLastResponseBySession[sessionId] = resp.raw
         }
@@ -14462,7 +14636,7 @@ final class DaemonServer {
     /// stale-session eviction): the close row reads "Interrupted" instead of
     /// dishonestly claiming "Completed" for a turn whose Stop never fired.
     private func appendClaudeCodeChatEnd(json: [String: Any], sessionId: String?, interrupted: Bool = false) {
-        var assistantText = (json["last_assistant_message"] as? String) ?? ""
+        var assistantText = Self.inlineStopReply(json) ?? ""
         let now = Date().timeIntervalSince1970 * 1000
         let projectName = pushedSessionsById[sessionId ?? ""]?.projectName
         // Claim the open turn's anchor **once** at the top of the handler
@@ -15101,6 +15275,8 @@ final class DaemonServer {
     /// Runs once every 30s. Mirrors bridge/src/daemon-server.ts:951-990.
     private func apmeEvalTick() async {
         guard let store = apmeStore, let runner = apmeRunner else { return }
+
+        Task { await runner.recoverOneLocalTask(now: Int(Date().timeIntervalSince1970 * 1000)) }
 
         // 1. Enqueue unevaluated runs (run-level layer-2 judge).
         let pending = store.listUnevaluatedRuns(limit: 5)

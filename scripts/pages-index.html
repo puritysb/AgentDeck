@@ -565,6 +565,20 @@ html body :target { scroll-margin-block-start: 0; }
       <a class="btn btn-ghost" href="demo/" data-i18n="cta.demo">Try the live preview</a>
     </div>
 
+    <section id="intro" class="product-tour" aria-labelledby="intro-title">
+      <h2 id="intro-title" data-i18n="film.h">From the notch to every screen on your desk.</h2>
+      <figure class="hero-shot">
+        <video id="intro-video" controls playsinline preload="none" poster="media/current/agentdeck-intro-poster.jpg" width="1920" height="1080" aria-describedby="intro-caption">
+          <source src="media/current/agentdeck-intro.mp4" type="video/mp4">
+          <track kind="captions" src="media/current/agentdeck-intro.en.vtt" srclang="en" label="English">
+          <track kind="captions" src="media/current/agentdeck-intro.ko.vtt" srclang="ko" label="한국어">
+          <track kind="captions" src="media/current/agentdeck-intro.ja.vtt" srclang="ja" label="日本語">
+          <a href="media/current/agentdeck-intro.mp4" data-i18n="film.download">Download the introduction</a>
+        </video>
+        <figcaption id="intro-caption" data-i18n="film.caption">77 seconds · The Session Island at a MacBook notch, the states every agent shares, every connected surface and a Stream Deck answer. The island is a screen recording of the app with example sessions, shown on a generic laptop screen; the devices are real photographs.</figcaption>
+      </figure>
+    </section>
+
     <section id="mac-230" class="product-tour" aria-labelledby="mac-230-title">
       <h2 id="mac-230-title" data-i18n="mac230.h">Which session needs your attention?</h2>
       <figure class="hero-shot">
@@ -943,6 +957,9 @@ html body :target { scroll-margin-block-start: 0; }
   (function () {
     var I18N = {
       ko: {
+        "film.h": "노치에서 책상 위 모든 화면까지.",
+        "film.download": "소개 영상 다운로드",
+        "film.caption": "77초 · MacBook 노치의 Session Island, 모든 에이전트가 공유하는 상태, 연결된 모든 화면과 Stream Deck 응답. 아일랜드는 예시 세션으로 실행한 앱을 녹화해 일반 노트북 화면에 담았고, 기기는 실제 사진입니다.",
         "mac230.h": "지금 내 답을 기다리는 세션은 어디일까요?",
         "mac230.caption": "1분 · MacBook 노치나 원하는 모니터에서 세션과 사용량을 확인하세요. 설정 → Dashboard → Session island에서 Always Show를 선택하면 됩니다. 영상에는 예시 세션, 재현한 노치와 실제 외장 화면이 나옵니다. Claude 사용량은 Node 데몬에서 가져옵니다.",
         "mac230.download": "1분 소개 영상 다운로드",
@@ -1072,6 +1089,9 @@ html body :target { scroll-margin-block-start: 0; }
         'policy.canonical': '개인정보 처리방침은 영어 원문이 정본입니다.'
       },
       ja: {
+        "film.h": "ノッチから、デスクのすべての画面へ。",
+        "film.download": "紹介動画をダウンロード",
+        "film.caption": "77秒 · MacBookのノッチのSession Island、すべてのエージェント共通の状態、接続したすべての画面とStream Deckでの応答。アイランドはサンプルセッションで動かしたアプリの画面録画を一般的なノートパソコンの画面に収め、デバイスは実際の写真です。",
         "mac230.h": "返事を待っているセッションはどれ？",
         "mac230.caption": "1分 · MacBookのノッチや好きな画面でセッションと使用量を確認できます。設定 → Dashboard → Session island で Always Show を選びます。映像はサンプルセッション、再現したノッチと実際の外部画面を使用しています。Claudeの使用量はNodeデーモンから取得します。",
         "mac230.download": "1分の紹介動画をダウンロード",
@@ -1215,6 +1235,20 @@ html body :target { scroll-margin-block-start: 0; }
         if (!t && !orig.get(n)) n.innerHTML = '';
       });
       sel.value = l;
+      // Each locale has its own film with captions burned in; swap only before playback starts.
+      selectIntroFilm(document.getElementById('intro-video'), l);
+    }
+    function selectIntroFilm(v, locale) {
+      if (!v || !v.paused || v.currentTime !== 0) return;
+      var src = locale === 'ko' ? 'media/current/agentdeck-intro.ko.mp4'
+        : locale === 'ja' ? 'media/current/agentdeck-intro.ja.mp4'
+        : 'media/current/agentdeck-intro.mp4';
+      var source = v.querySelector('source');
+      if (!source || source.getAttribute('src') === src) return;
+      source.setAttribute('src', src);
+      var link = v.querySelector('a');
+      if (link) link.setAttribute('href', src);
+      v.load();
     }
     var l = localStorage.getItem(KEY) || 'en';
     if (['en', 'ko', 'ja'].indexOf(l) < 0) l = 'en';
