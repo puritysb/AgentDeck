@@ -1096,7 +1096,7 @@ struct IslandWorkSummary: Equatable {
         return text.isEmpty ? nil : text
     }
 
-    func refined(using summarize: (String, Bool) async -> String?) async -> Self {
+    func refined(using summarize: @Sendable (String, Bool) async -> String?) async -> Self {
         func line(_ source: String?, request: Bool) async -> String? {
             guard let source, source.count > 32, !Task.isCancelled else { return source }
             var sentences = [String]()
