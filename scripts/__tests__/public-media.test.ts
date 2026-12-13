@@ -184,6 +184,52 @@ describe('short Mac introduction', () => {
   });
 });
 
+describe('desk-to-notch introduction film', () => {
+  it('keeps pinned Recent Work captures separate from local credentials, cache and rollout recovery', () => {
+    const view = read('apple/AgentDeck/UI/MenuBar/NotchIslandView.swift');
+    expect(view).toContain('stateHolder.isCaptureFeedPinned ? (stateHolder.captureFeedPort ?? 0) : nil');
+    expect(view).toContain('source.capture ? "" : AuthManager.shared.token');
+    expect(view).toContain('source.capture ? MenuBarActivityGlance.recentWork(from: $0) : daemonService.recentIslandWork($0)');
+    expect(view).toContain('guard !owner.capture, let id = expanded');
+  });
+
+  it('leads the overview, links from the README and serves every locale with captions on demand', () => {
+    const html = section('intro');
+    expect(readme).toContain('https://puritysb.github.io/AgentDeck/#intro');
+    expect(overview.indexOf('id="intro"')).toBeLessThan(overview.indexOf('id="mac-230"'));
+    const video = tags(html, 'video')[0]!;
+    expect(video).toHaveProperty('controls');
+    expect(video).not.toHaveProperty('autoplay');
+    expect(video.preload).toBe('none');
+    expect(tags(html, 'track').map(track => track.srclang)).toEqual(['en', 'ko', 'ja']);
+    for (const media of mediaReferences(html)) expect(statSync(join(ROOT, 'docs', media)).size).toBeGreaterThan(0);
+    const code = overview.slice(overview.indexOf('function selectIntroFilm('), overview.indexOf('var l = localStorage.getItem(KEY)', overview.indexOf('function selectIntroFilm(')));
+    const attrs: Record<string, string> = {};
+    const target = {
+      paused: true, currentTime: 0, load() {},
+      querySelector: () => ({
+        getAttribute: (key: string) => attrs[key],
+        setAttribute: (key: string, value: string) => { attrs[key] = value; },
+      }),
+    };
+    for (const locale of ['en', 'ko', 'ja', 'unknown']) {
+      runInNewContext(code + 'selectIntroFilm(target, locale)', { target, locale });
+      const suffix = locale === 'ko' || locale === 'ja' ? '.' + locale : '';
+      const file = 'media/current/agentdeck-intro' + suffix + '.mp4';
+      expect(attrs).toEqual({ src: file, href: file });
+      expect(statSync(join(ROOT, 'docs', file)).size, file).toBeGreaterThan(0);
+    }
+    target.currentTime = 5;
+    runInNewContext(code + "selectIntroFilm(target, 'ko')", { target });
+    expect(attrs.src).toBe('media/current/agentdeck-intro.mp4');
+    const manifest = JSON.parse(read('docs/media/current/manifest.json'));
+    const film = manifest.assets.find((asset: any) => asset.file === 'agentdeck-intro.mp4');
+    expect(film.fictionalWorkspace).toBe(true);
+    expect(film.evidence).toMatch(/screen recording/i);
+    expect(film.evidence).toMatch(/fictional feed/);
+  });
+});
+
 describe('macOS 2.3 introduction', () => {
   it('links the 2.3 Mac video from the README and serves it with three caption tracks on demand', () => {
     const html = section('mac-230');

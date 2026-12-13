@@ -103,6 +103,15 @@ describe('Swift daemon still mirrors the hand-pinned APME constants', () => {
 });
 
 describe('APME bounded evidence selection', () => {
+  it('extracts the last complete result, ignoring invocations and unsupported claims', () => {
+    const baseline = 'Ran 4 tests in 0.004s\n\nFAILED (failures=2)';
+    expect(review.apmeTestSummary(baseline)).toBe('Ran 4 tests in 0.004s FAILED (failures=2)');
+    expect(review.apmeTestSummary(baseline + '\nRan 5 tests in 0.007s\r\n\r\nOK')).toBe('Ran 5 tests in 0.007s OK');
+    expect(review.apmeTestSummary('Tests  1 failed | 15 passed (16)')).toContain('1 failed');
+    expect(review.apmeTestSummary('pnpm test succeeded')).toBeUndefined();
+    expect(review.apmeTestSummary('=== 1 failed, 3 passed in 0.41s ===')).toContain('1 failed');
+    expect(review.apmeTestSummary('Executed 3 tests, with 0 failures in 1s')).toContain('0 failures');
+  });
   const vectors = JSON.parse(readFileSync(`${repoRoot}shared/apme-evidence-vectors.json`, 'utf8'));
   for (const v of vectors) {
     it(`preserves intent, final result and validation ${JSON.stringify(v)}`, () => {

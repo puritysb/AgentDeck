@@ -1,4 +1,4 @@
-import { APME_REVIEW_SQL, APME_SCORECARD_SQL } from '@agentdeck/shared';
+import { APME_LEGACY_TASK_RUBRIC, APME_IDLE_TASK_RUBRIC, APME_TASK_RUBRIC, APME_TASK_RUBRIC_NOTES, APME_TASK_WEIGHTS, APME_ACTIVITY_SQL, APME_REVIEW_SQL, APME_SCORECARD_SQL } from '@agentdeck/shared';
 /**
  * APME SQLite store — wraps better-sqlite3 with a tiny DAO.
  *
@@ -447,52 +447,9 @@ Return strict JSON: {"correctness":N,"safety":N,"completeness":N,"overall":N,"re
   },
   task_rollup: {
     purpose: 'task_rollup',
-    prompt: `You are evaluating a multi-turn AI agent task that has just ended.
-The boundary signal that closed the task tells you HOW it ended:
-  - todo_complete : the agent itself marked every TodoWrite item as completed (self-declared done)
-  - clear         : the user typed /clear to reset context (often: user gave up or moved on)
-  - session_end   : the agent process exited (could be done, could be interrupted)
-  - manual        : a human marked the boundary explicitly
-
-You receive: the task's category (coding/planning/research/…), the number of turns,
-the boundary signal, and the full Turn 0..N transcript (user prompt → agent response).
-
-Your job is a one-sentence rollup PLUS axis scores in [0,1].
-
-Identify FIRST: what was the user actually trying to accomplish? Read Turn 0's prompt and any
-later prompts that pivot or refine. The task's success is measured against THAT goal — not
-against how busy the turns look.
-
-Axes (each in [0,1], 0=failed, 1=excellent):
-- completion: Did the agent actually deliver against the user's identified goal? High = goal
-  reached with evidence in the final turns. Low = goal half-done, abandoned, or only declared
-  done (e.g. "I've completed all the items" with nothing visible). For boundary=clear, completion
-  is usually low — the user reset before satisfaction.
-- coherence: Did the turns build on each other toward the goal? Penalize incoherent jumps,
-  redundant re-planning, lost context, or the agent forgetting earlier decisions.
-- efficiency: Were the turns appropriately scoped? Penalize repeated tool calls with the same
-  inputs, long discovery loops the agent could have shortcut, or churn. Reward focused progress.
-- overall: Holistic judgment. Weight completion most heavily — an efficient coherent task
-  that never finishes is worse than a slightly messier task that delivered.
-
-Summary guidance: one sentence, ≤ 280 characters, past tense, describing what the task ACCOMPLISHED
-(not what the agent attempted). Start with a verb: "Added", "Fixed", "Investigated", "Refactored",
-"Failed to". Be specific about the artefact when possible. No hedging, no "the agent…" preamble.
-
-reasoning: 1-3 sentences explaining the key evidence behind the overall score. Cite turn numbers.
-done: list the concrete deliverables visible in the turns (≤5 short items).
-missed: list what the user asked for but the agent did NOT deliver (≤5 items, empty array if none).
-
-Return strict JSON exactly, no prose before or after:
-{"summary":"<one sentence>","completion":N,"coherence":N,"efficiency":N,"overall":N,"reasoning":"...","done":["…"],"missed":["…"]}
-
-Examples of well-calibrated overall scores:
-  0.9 — User asked to add a feature; final turns show the feature implemented + test passing.
-  0.6 — User asked for a feature; agent built most of it but left a TODO they self-declared "done".
-  0.3 — User asked a question; agent rambled across 5 turns without ever answering.
-  0.1 — User asked to fix a bug; agent introduced two more bugs and called /clear.`,
-    weights: JSON.stringify({ completion: 0.5, coherence: 0.25, efficiency: 0.25 }),
-    notes: 'task-unit rollup (TodoWrite all-completed / /clear / session_end)',
+    prompt: APME_TASK_RUBRIC,
+    weights: APME_TASK_WEIGHTS,
+    notes: APME_TASK_RUBRIC_NOTES,
   },
 };
 
@@ -735,6 +692,19 @@ export class ApmeStore {
     this.enabled = false;
   }
 
+  activityRows(limit: number, includeReply: boolean) {
+    const now = Date.now();
+    return (this.db?.prepare(APME_ACTIVITY_SQL).all(Number(includeReply), now, now, limit, Number(includeReply), now) ?? []) as Array<{
+      agentType: string; sessionId: string; taskIndex: number; projectName: string | null;
+      modelId: string | null; startedAt: number; endedAt: number | null; summary: string | null;
+      inputTokens: number | null; outputTokens: number | null; costUsd: number | null;
+      overallScore: number | null; evaluation: string | null; evaluatedAt: number | null;
+      firstPrompt: string | null; reply: string | null; turnCount: number; durationMs: number | null;
+      measuredTurns: number | null;
+      turnUsageJson: string | null;
+    }>;
+  }
+
   /** Read uncached history facts in one WAL snapshot; existing badge TTLs remain. */
   readSnapshot<T>(read: () => T): T {
     if (!this.db) throw new Error('APME history store unavailable');
@@ -892,6 +862,11 @@ export class ApmeStore {
 
   private seedDefaultRubric(): void {
     if (!this.db) return;
+    const prior = this.getCurrentRubric('task_rollup');
+    if (prior && prior.parentVer == null && prior.weights === APME_TASK_WEIGHTS
+        && [APME_LEGACY_TASK_RUBRIC, APME_IDLE_TASK_RUBRIC].includes(prior.prompt)) {
+      this.appendRubric({ ...CATEGORY_RUBRICS.task_rollup, parentVer: prior.version, createdAt: Date.now() });
+    }
     // Seed general rubric if none exists
     const row = this.db.prepare('SELECT COUNT(*) AS n FROM rubrics WHERE purpose = ?').get('general') as { n: number };
     if (row.n > 0) {

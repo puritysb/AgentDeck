@@ -17,7 +17,7 @@ import { isAbsolute, join } from 'path';
 import { realpath } from 'node:fs/promises';
 import { debug, log } from '../logger.js';
 import type { ApmeStore } from './store.js';
-import { APME_EVIDENCE_STRATEGY, apmeTurnEvidenceIndices, apmeEvidenceIndices, isApmeValidationEvent, clipApmeEvidenceText, APME_PROMPT_TEXT_CAP, APME_RESPONSE_TEXT_CAP, APME_TOOL_OUTPUT_CAP, APME_TURN_EVIDENCE_CAP, APME_EVENT_EVIDENCE_CAP } from '@agentdeck/shared';
+import { apmeTestSummary, APME_EVIDENCE_STRATEGY, apmeTurnEvidenceIndices, apmeEvidenceIndices, isApmeValidationEvent, clipApmeEvidenceText, APME_PROMPT_TEXT_CAP, APME_RESPONSE_TEXT_CAP, APME_TOOL_OUTPUT_CAP, APME_TURN_EVIDENCE_CAP, APME_EVENT_EVIDENCE_CAP } from '@agentdeck/shared';
 import type { ApmeConfig, ApmeJudgeConfig, ApmeJudgeBackend } from './settings.js';
 import { loadApmeConfig, shouldJudge, judgeBackendSupported, DEFAULT_APME_CONFIG } from './settings.js';
 import { loadMlxSettings, mlxChatUrl, mlxBaseUrl, mlxModelPin, resolveSafeMlxModel, guardedMlxFetch } from '@agentdeck/shared';
@@ -378,6 +378,13 @@ export class ApmeRunner {
     }
     const { task, rubric, sample, evidence, prompt: judgePrompt } = input;
     category = input.category;
+    // Stop may schedule a turn and its task together. Let the turn release
+    // local inference admission before the task spends a retry on 'busy'.
+    if (!this.judgeOverride && (cfg.judge.backend === 'mlx' || cfg.judge.backend === 'foundationModels')) {
+      for (let i = 0; i < 90 && this.runningTurnIds.size; i++) {
+        await new Promise<void>(resolve => setTimeout(resolve, 1000));
+      }
+    }
     this.store.noteTaskAttempt(taskId, 'running');
 
     try {
@@ -1007,7 +1014,9 @@ export function buildTrajectoryLines(sample: SessionSample, cap = APME_EVENT_EVI
         try { input = e.input == null ? '' : field(JSON.stringify(e.input)).slice(0, 120); } catch { input = ''; }
         let output = '';
         try { output = e.output == null ? '' : Array.from(field(typeof e.output === 'string' ? e.output : JSON.stringify(e.output))).slice(-APME_TOOL_OUTPUT_CAP).join(''); } catch { /* no serializable output */ }
+        const check = apmeTestSummary(output);
         lines.push(`  tool ${e.name}(${input})${e.status ? ` → ${e.status}` : ''}${error}${output ? ` output tail: ${output}` : ''}`);
+        if (check) lines.push(`  [Turn ${e.turnIndex}] Test output: ${check}`);
         break;
       }
       case 'model':

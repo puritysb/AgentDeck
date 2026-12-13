@@ -98,6 +98,37 @@ final class ApmeTaskBoundaryTests: XCTestCase {
         XCTAssertEqual((json["feedback"] as? [String: Any])?["verdict"] as? String, "incorrect")
     }
 
+    func testValidationAwareTaskRubricMigration() async throws {
+        let tmp = try makeTempStore()
+        defer { cleanup(tmp) }
+        let store = tmp.store
+        for seed in ApmeReviewRules.legacyTaskRubrics {
+            let old = store.appendRubric(purpose: "task_rollup", prompt: seed,
+                                         weights: ApmeReviewRules.taskWeights, parentVer: nil, notes: nil)
+            store.close()
+            XCTAssertTrue(store.open())
+            let updated = try XCTUnwrap(store.getCurrentRubric(purpose: "task_rollup"))
+            XCTAssertEqual(updated["parent_ver"] as? Int, old)
+            XCTAssertEqual(updated["prompt"] as? String, ApmeReviewRules.taskRubric)
+            let custom = store.appendRubric(purpose: "task_rollup", prompt: seed + " Extra criteria",
+                                            weights: ApmeReviewRules.taskWeights, parentVer: nil, notes: nil)
+            store.close()
+            XCTAssertTrue(store.open())
+            XCTAssertEqual(store.getCurrentRubric(purpose: "task_rollup")?["version"] as? Int, custom)
+        }
+    }
+
+    func testValidationEvidencePreservesTestFailuresDespiteSuccessfulTool() async {
+        let baseline = "Ran 4 tests in 0.004s\n\nFAILED (failures=2)"
+        let tool: [String: Any] = ["turnIndex": 1, "kind": "tool", "name": "Bash", "status": "success", "output": baseline]
+        let lines = ApmeRunner.buildTrajectoryLines(sample: ["events": [tool]])
+        XCTAssertTrue(lines.contains("  [Turn 1] Test output: Ran 4 tests in 0.004s FAILED (failures=2)"))
+        XCTAssertEqual(ApmeReviewRules.testSummary(baseline + "\nRan 5 tests in 0.007s\r\n\r\nOK"), "Ran 5 tests in 0.007s OK")
+        XCTAssertEqual(ApmeReviewRules.testSummary("Tests  1 failed | 15 passed (16)"), "Tests 1 failed | 15 passed (16)")
+        XCTAssertNil(ApmeReviewRules.testSummary("pnpm test succeeded"))
+        XCTAssertNotNil(ApmeReviewRules.testSummary("=== 1 failed, 3 passed in 0.41s ==="))
+    }
+
     func testP1EvidenceVectorsAndLongTaskFinalValidation() async throws {
         let url = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -1473,7 +1504,15 @@ final class ApmeTaskBoundaryTests: XCTestCase {
         }
         XCTAssertEqual(run.costUsd, 0.5)
         XCTAssertEqual(run.costKnown, false)
-        XCTAssertEqual(tmp.store.listTasksForRun(run.id).first?.costKnown, false)
+        let task = try XCTUnwrap(tmp.store.listTasksForRun(run.id).first)
+        XCTAssertFalse(task.costKnown)
+        XCTAssertEqual(task.inputTokens, 15)
+        XCTAssertEqual(task.outputTokens, 2)
+        tmp.store.updateTask(id: task.id, fields: ["inputTokens": 0, "outputTokens": 0])
+        tmp.store.close()
+        XCTAssertTrue(tmp.store.open())
+        XCTAssertEqual(tmp.store.getTask(id: task.id)?.inputTokens, 15)
+        XCTAssertEqual(tmp.store.getTask(id: task.id)?.outputTokens, 2)
     }
 
     /// session_end for one session must not tear down the other session's

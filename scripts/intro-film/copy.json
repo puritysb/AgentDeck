@@ -1,0 +1,47 @@
+{
+ "en": {
+  "hero": ["Every coding agent. One glance.", "From the notch to every screen on your desk."],
+  "c1": ["Session Island", "Your agents live around the notch.", "Session dots on the left, Claude and Codex usage on the right."],
+  "c2": ["Needs you", "When an agent asks, the island opens.", "Read the request and answer in place when the agent supports it."],
+  "c3": ["Done", "Know the moment work finishes.", "A short notice, then the island steps back."],
+  "c4": ["One click", "Every session, quota and recent result.", "Recent Work keeps the last 24 hours, with an evaluation when available."],
+  "c5": ["Island settings", "Settings open inside the island.", "Placement, shortcut and privacy, one click each."],
+  "statesTitle": "One set of states for every agent.",
+  "statesSub": "Claude Code · Codex · OpenCode · OpenClaw · Hermes · Kiro · Antigravity",
+  "legend": ["Working", "Needs you", "Idle"],
+  "c6": ["Every surface", "One signal, wherever you look.", "Mac, iPad, Android, e-ink, ESP32 displays and pixel matrices, from one local daemon."],
+  "c7": ["Stream Deck & Ulanzi", "Press a key to answer.", "Keys follow each session; dials show usage."],
+  "end": ["Watch your coding agents from every screen on your desk.", "MAC · IPHONE · IPAD · ANDROID · STREAM DECK · ULANZI · ESP32"],
+  "example": "Example sessions"
+ },
+ "ko": {
+  "hero": ["모든 코딩 에이전트를 한눈에.", "노치부터 책상 위 모든 화면까지."],
+  "c1": ["Session Island", "에이전트가 노치 주변에 머뭅니다.", "왼쪽에는 세션 상태, 오른쪽에는 Claude·Codex 사용량."],
+  "c2": ["응답 필요", "에이전트가 물으면 아일랜드가 열립니다.", "요청을 읽고, 지원하는 에이전트에는 그 자리에서 답합니다."],
+  "c3": ["완료", "작업이 끝난 순간을 알려 줍니다.", "짧게 알린 뒤 아일랜드는 다시 작아집니다."],
+  "c4": ["한 번 클릭", "모든 세션, 사용량, 최근 결과.", "Recent Work는 지난 24시간의 작업과 평가 결과를 보여 줍니다."],
+  "c5": ["아일랜드 설정", "설정도 아일랜드 안에서 엽니다.", "위치, 단축키, 개인정보 보호를 한 번의 클릭으로."],
+  "statesTitle": "모든 에이전트에 같은 상태 언어.",
+  "statesSub": "Claude Code · Codex · OpenCode · OpenClaw · Hermes · Kiro · Antigravity",
+  "legend": ["작업 중", "응답 필요", "대기"],
+  "c6": ["모든 화면", "어디를 보든 같은 신호.", "Mac, iPad, Android, e-ink, ESP32 디스플레이와 픽셀 매트릭스까지 하나의 로컬 데몬으로."],
+  "c7": ["Stream Deck & Ulanzi", "키를 눌러 답합니다.", "키는 세션을 따라가고, 다이얼은 사용량을 보여 줍니다."],
+  "end": ["책상 위 모든 화면에서 코딩 에이전트를 지켜보세요.", "MAC · IPHONE · IPAD · ANDROID · STREAM DECK · ULANZI · ESP32"],
+  "example": "예시 세션"
+ },
+ "ja": {
+  "hero": ["すべてのコーディングエージェントを、ひと目で。", "ノッチから、デスクのあらゆる画面まで。"],
+  "c1": ["Session Island", "エージェントはノッチのまわりに。", "左にセッションの状態、右に Claude と Codex の使用量。"],
+  "c2": ["応答が必要", "エージェントが尋ねると、アイランドが開きます。", "リクエストを読み、対応するエージェントにはその場で答えられます。"],
+  "c3": ["完了", "作業が終わった瞬間がわかります。", "短く知らせて、アイランドは元に戻ります。"],
+  "c4": ["ワンクリック", "すべてのセッション、使用量、最近の結果。", "Recent Work は直近 24 時間の作業と評価を表示します。"],
+  "c5": ["アイランド設定", "設定もアイランドの中で開きます。", "配置、ショートカット、プライバシーをワンクリックで。"],
+  "statesTitle": "すべてのエージェントに、同じ状態の言葉。",
+  "statesSub": "Claude Code · Codex · OpenCode · OpenClaw · Hermes · Kiro · Antigravity",
+  "legend": ["作業中", "応答が必要", "待機"],
+  "c6": ["すべての画面", "どこを見ても、同じシグナル。", "Mac、iPad、Android、電子ペーパー、ESP32 ディスプレイ、ピクセルマトリクスまで、ひとつのローカルデーモンで。"],
+  "c7": ["Stream Deck & Ulanzi", "キーを押して答える。", "キーはセッションを追い、ダイヤルは使用量を表示します。"],
+  "end": ["デスクのあらゆる画面から、コーディングエージェントを見守る。", "MAC · IPHONE · IPAD · ANDROID · STREAM DECK · ULANZI · ESP32"],
+  "example": "サンプルセッション"
+ }
+}

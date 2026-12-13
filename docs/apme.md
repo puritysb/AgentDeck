@@ -31,7 +31,48 @@ APME 는 데몬 안에서만 도는 모듈이 아니라 **볼 수 있는 표면*
   <img src="media/apme-work.png" width="880" alt="APME Work board — tasks with verdict, score, agent, project and turn count, filtered by attention, judged, reported, in-progress and orphaned">
 </p>
 
+## Recent Work in the macOS island
+
+The expanded island shows closed tasks below the live roster. The 24-hour
+window follows task end time, including idle closures. A closure alone says
+nothing about success. Expand a row in place for the recorded reply excerpt
+and input/output breakdown. The review filter uses the existing task verdict
+thresholds. Answering a prompt and keyboard session control take priority.
+
+Both daemon owners serve the same generated activity query. The authenticated
+`/apme/activity?recent=1` read adds up to 480 characters from the final turn
+of a closed local task. Handover caches omit that excerpt. They can supply a
+previous owner's summary and score, so the island can show a result without
+accessing another owner's database. The merged projection is capped at 500
+rows. The Node history worker serves this query outside the hook event loop.
+
+Observed Claude and Codex Stops read a bounded 2 MiB transcript tail when
+accessible. Claude input includes cache creation and reads. Codex input already
+includes cached tokens. Repeated message IDs or cumulative usage snapshots
+count once per turn. A missing boundary, unreadable file or absent usage can
+leave a turn unmeasured. The island marks partial totals with `≥` and missing
+totals with a dash. Historical records are not repriced or backfilled on read.
+
+For tasks with up to 128 completed turns, the handover snapshot carries
+working intervals and token counts. Both owners combine disjoint intervals
+and count repeated turns once. Ambiguous overlaps and older snapshots keep
+a single aggregate. When the peer omits the reply, expanding a Codex task
+can recover a locally accessible final answer within the last turn's interval.
+
 ## Task review and evaluation evidence
+
+The built-in task rubric asks the judge to compare the latest relevant
+check with the requested deliverables. Both daemons highlight recognized
+test summaries in the retained tool output and identify the turn they came
+from. A successful shell command can still contain a failing test run.
+The score remains an AI estimate. A failing test may fulfill a request to
+reproduce a bug, and passing tests may cover only part of a request.
+
+On opening a writable store, the daemon appends the revised rubric only
+for a matching original prompt and weights with no parent revision.
+Custom rubrics and earlier evaluations remain unchanged. Each judge sees
+the evidence available to its own daemon. A later evaluation with more
+turns can revise the estimate after a handover.
 
 The Work board opens a task's review directly. It separates the AI estimate,
 judge model/rubric/time, recorded reasoning and done/missed items from the

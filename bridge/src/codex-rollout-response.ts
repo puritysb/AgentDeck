@@ -26,7 +26,7 @@ import { homedir } from 'os';
 import { join } from 'path';
 import { debug } from './logger.js';
 import { open as openAsync, readdir as readdirAsync, stat as statAsync } from 'fs/promises';
-import { CODEX_APPROVAL_CONTEXT_BYTES, CODEX_APPROVAL_SCAN_WINDOW_BYTES, CODEX_APPROVAL_READ_TIMEOUT_MS, codexApprovalLatestReviewerRecord, codexApprovalSettingsPrefix, codexApprovalReviewerRecord, CODEX_OTEL_METADATA_RULES, codexSessionMetaSubagentVerdict } from '@agentdeck/shared';
+import { APME_USAGE_TAIL_BYTES, CODEX_APPROVAL_CONTEXT_BYTES, CODEX_APPROVAL_SCAN_WINDOW_BYTES, CODEX_APPROVAL_READ_TIMEOUT_MS, codexApprovalLatestReviewerRecord, codexApprovalSettingsPrefix, codexApprovalReviewerRecord, CODEX_OTEL_METADATA_RULES, codexSessionMetaSubagentVerdict } from '@agentdeck/shared';
 
 /** Max day directories to inspect, newest first. */
 const MAX_DAY_DIRS = 30;
@@ -121,6 +121,80 @@ export async function codexRolloutIsSubagent(sessionId: string, sessionsRoot?: s
     }
   }
   return undefined;
+}
+
+/** Observed sessions bypass the PTY usage tracker. Read only model records
+ * inside this turn. A truncated window is unknown, never a session total. */
+export function observedTurnUsage(agent: string, session: string, transcript: string, startedAt: number, endedAt?: number) {
+  const codex = agent === 'codex-cli';
+  if (!codex && agent !== 'claude-code') return null;
+  const path = transcript || (codex && locateCodexRollout(session.replace(/^codex:/, '')));
+  if (!path) return null;
+  return usageFromTail(readTail(path, APME_USAGE_TAIL_BYTES), codex, startedAt, endedAt);
+}
+
+// A Stop can be the first hook seen by a new owner. Only recover a
+// native turn spanning this boot, from the session's own bounded rollout.
+export function handoverPrompt(tail: string, boot: number) {
+  let prompt: string | undefined;
+  let afterBoot = false;
+  for (const line of tail.split('\n').reverse()) {
+    if (!line.trim()) continue;
+    try {
+      const row = JSON.parse(line);
+      const ts = Date.parse(row.timestamp);
+      if (!Number.isFinite(ts)) return;
+      const p = row.payload;
+      if (row.type === 'event_msg') {
+        if (p?.type === 'task_started') {
+          return ts < boot && afterBoot && prompt ? { prompt, startedAt: ts } : undefined;
+        }
+        if (p?.type === 'turn_aborted' || (p?.type === 'task_complete' && ts < boot)) return;
+        if (p?.type === 'token_count' && p.info && ts >= boot) afterBoot = true;
+      }
+      if (row.type === 'response_item' && p?.role === 'user' && prompt == null) {
+        const text = p.content?.find((c: { type: string }) => c.type === 'input_text')?.text;
+        if (typeof text !== 'string' || ts >= boot || text.startsWith('# AGENTS.md')) return;
+        prompt = text;
+      }
+    } catch { return; }
+  }
+}
+
+export function codexHandoverPrompt(session: string, boot: number) {
+  const path = locateCodexRollout(session.replace(/^codex:/, ''));
+  return path ? handoverPrompt(readTail(path, APME_USAGE_TAIL_BYTES), boot) : undefined;
+}
+
+export function usageFromTail(tail: string, codex: boolean, startedAt: number, endedAt = Infinity) {
+  const seen = new Set<string>();
+  let inputTokens = 0, outputTokens = 0;
+  for (const line of tail.split('\n').reverse()) {
+    if (!line.trim()) continue;
+    try {
+      const row = JSON.parse(line);
+      const ts = Date.parse(row.timestamp);
+      if (!Number.isFinite(ts) || ts > endedAt) continue;
+      const p = row.payload;
+      if (ts < startedAt || (codex ? row.type === 'event_msg' && p?.type === 'task_started'
+        : row.type === 'user' && typeof row.message?.content === 'string')) {
+        return seen.size && (inputTokens || outputTokens) ? { inputTokens, outputTokens, costUsd: null } : null;
+      }
+      if (codex ? row.type !== 'event_msg' || p?.type !== 'token_count' : row.type !== 'assistant') continue;
+      const usage = codex ? p.info?.last_token_usage : row.message?.usage;
+      const id = codex ? p.info?.total_token_usage?.total_tokens : row.message?.id;
+      if (!usage || id == null || seen.has(String(id))) continue;
+      // Codex repeats snapshots. Claude can stream the same message in blocks.
+      const counts = [usage.input_tokens, usage.output_tokens];
+      if (!codex) counts.push(usage.cache_creation_input_tokens ?? 0, usage.cache_read_input_tokens ?? 0);
+      if (!counts.every(n => Number.isSafeInteger(n) && n >= 0)) return null;
+      seen.add(String(id));
+      inputTokens += counts[0] + (counts[2] ?? 0) + (counts[3] ?? 0);
+      outputTokens += counts[1];
+      if (inputTokens + outputTokens > 2147483647) return null;
+    } catch { return null; }
+  }
+  return null;
 }
 
 function readTail(path: string, maxBytes: number): string {

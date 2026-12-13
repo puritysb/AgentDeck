@@ -770,6 +770,215 @@ private struct NotchAnswerBlock: View {
     }
 }
 
+// MARK: - Recent work
+
+private struct IslandMore: View {
+    let remaining: Int
+    let showing: Bool
+    let action: () -> Void
+
+    var body: some View {
+        if showing || remaining > 0 {
+            Button(action: action) {
+                HStack(spacing: 3) {
+                    Text(showing ? "Less" : "+\(remaining) more")
+                    Image(systemName: showing ? "chevron.up" : "chevron.down")
+                }
+                .font(.system(size: 10, weight: .medium))
+                .padding(.horizontal, 6)
+                .frame(height: 20)
+                .background(IslandStyle.card, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
+        }
+    }
+}
+
+private struct IslandWorkLines: View {
+    let source: IslandWorkSummary
+    let capture: Bool
+    @State private var refined: (source: IslandWorkSummary, lines: IslandWorkSummary)?
+
+    var body: some View {
+        let lines = refined.flatMap { !capture && $0.source == source ? $0.lines : nil } ?? source
+        VStack(alignment: .leading, spacing: 4) {
+            line("Request", lines.request ?? String(localized: "Request unavailable"), IslandStyle.working)
+                .help(source.request ?? "")
+            line("Reply", lines.reply ?? String(localized: "No recorded reply"), IslandStyle.subtext)
+                .help(source.reply ?? "")
+        }
+        .task(id: source) {
+            refined = nil
+            guard !capture, ["auto", "appleIntelligence"].contains(AppPreferences.shared.timelineSummaryProvider) else { return }
+            let summary = await source.refined { text, request in
+                await TimelineSummarizer.islandLine(text, request: request)
+            }
+            guard !Task.isCancelled else { return }
+            refined = (source, summary)
+        }
+    }
+
+    private func line(_ title: LocalizedStringKey, _ value: String, _ tint: Color) -> some View {
+        HStack(spacing: 6) {
+            Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(tint)
+                .frame(width: 50, alignment: .leading)
+            Text(verbatim: value).font(.system(size: 12)).lineLimit(1).truncationMode(.middle).minimumScaleFactor(0.9)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct NotchRecentWork: View {
+    @ObservedObject var controller: NotchSessionPanel
+    @ObservedObject var daemonService: DaemonService
+    /// A pinned capture feed's port. Recent Work fetches over HTTP rather than
+    /// from the feed, so without this a launch recording read this machine's
+    /// own daemon and put real task titles on camera.
+    var captureFeedPort: Int?
+    @State private var rows: [ApmeActivityHistory.Row]?
+    @State private var unavailable = false
+    @State private var expanded: String?
+    @State private var reviewOnly = false
+    @State private var recoveredReply: (id: String, text: String)?
+
+    private struct Owner: Equatable {
+        let port: Int
+        let generation: UInt64
+        let capture: Bool
+    }
+
+    private var owner: Owner {
+        Owner(port: captureFeedPort ?? Int(daemonService.port), generation: daemonService.islandReceiverGeneration,
+              capture: captureFeedPort != nil)
+    }
+
+    var body: some View {
+        let work = rows ?? []
+        let review = work.filter(\.needsReview)
+        let filtered = reviewOnly && !review.isEmpty ? review : work
+        let limit = controller.content.workLimit
+        VStack(spacing: 4) {
+            HStack(spacing: 8) {
+                IslandStyle.kicker(String(localized: "Recent Work"))
+                Text("24h · \(work.count)\(work.count >= 500 ? "+" : "")")
+                    .foregroundStyle(IslandStyle.subtext)
+                Spacer()
+                if !review.isEmpty {
+                    Button {
+                        reviewOnly.toggle()
+                        expanded = nil
+                    } label: {
+                        Text(reviewOnly ? "Show all" : "\(review.count) to review")
+                            .foregroundStyle(IslandStyle.awaiting)
+                    }.buttonStyle(.plain)
+                }
+                IslandMore(remaining: filtered.count - limit, showing: controller.moreWork) {
+                    expanded = nil
+                    controller.toggleWork()
+                }
+            }
+            .font(.system(size: 11, weight: .medium))
+            .padding(.horizontal, 5)
+            .frame(height: 20)
+            if work.isEmpty {
+                Text(unavailable ? "Work history unavailable" : rows == nil ? "Loading work…" : "No tasks closed in the last 24 hours")
+                    .font(.system(size: 12))
+                    .foregroundStyle(IslandStyle.subtext)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 4) {
+                        ForEach(filtered.prefix(limit), id: \.islandID) { row in
+                            workRow(row)
+                        }
+                    }
+                }
+            }
+        }
+        .onChange(of: filtered.count, initial: true) { _, count in
+            controller.updateWorkLayout(count: count, detail: expanded != nil)
+        }
+        .onChange(of: expanded) { _, id in
+            controller.updateWorkLayout(count: filtered.count, detail: id != nil)
+        }
+        .task(id: owner) {
+            let source = owner
+            rows = nil
+            expanded = nil
+            reviewOnly = false
+            while !Task.isCancelled {
+                let snapshot = source.port > 0 ? await ApmeActivityHistory.fetchSnapshot(
+                    port: source.port, token: source.capture ? "" : AuthManager.shared.token, recent: true) : nil
+                guard !Task.isCancelled, source == owner else { return }
+                unavailable = snapshot == nil
+                // Keep the capture feed independent of the real handover cache in both directions.
+                rows = snapshot.map {
+                    source.capture ? MenuBarActivityGlance.recentWork(from: $0) : daemonService.recentIslandWork($0)
+                }
+                if rows?.contains(where: \.needsReview) != true { reviewOnly = false }
+                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            }
+        }
+        .task(id: expanded) {
+            recoveredReply = nil
+            guard !owner.capture, let id = expanded, let row = rows?.first(where: { $0.islandID == id }),
+                  row.reply == nil, row.agentType == "codex-cli",
+                  let turn = row.turnUsage?.last, turn.count == 4,
+                  let text = await CodexRolloutResponseReader.islandReply(session: row.sessionId, start: turn[0], end: turn[1]),
+                  !Task.isCancelled, expanded == id else { return }
+            recoveredReply = (id, text)
+        }
+    }
+
+    private func workRow(_ row: ApmeActivityHistory.Row) -> some View {
+        let open = expanded == row.islandID
+        let reply = row.reply ?? (recoveredReply?.id == row.islandID ? recoveredReply?.text : nil)
+        return Button {
+            expanded = open ? nil : row.islandID
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                let request = row.request ?? (row.result == nil ? row.task : nil)
+                HStack(spacing: 6) {
+                    Text(open ? (row.projectName ?? row.agentType) : (request ?? String(localized: "Request unavailable")))
+                        .font(.system(size: 12, weight: .semibold))
+                        .lineLimit(1)
+                    Spacer(minLength: 2)
+                    Text(row.islandEvaluation)
+                        .foregroundStyle(row.needsReview ? IslandStyle.awaiting : IslandStyle.subtext)
+                        .fixedSize()
+                    Image(systemName: open ? "chevron.up" : "chevron.down")
+                }
+                if open {
+                    IslandWorkLines(source: IslandWorkSummary(request: request, reply: reply), capture: owner.capture)
+                } else {
+                    Text(reply ?? row.result ?? String(localized: "No recorded result"))
+                        .lineLimit(1)
+                        .foregroundStyle(IslandStyle.subtext)
+                }
+                HStack(spacing: 6) {
+                    Text([open ? nil : row.projectName, row.agentType, open ? row.modelId : nil].compactMap { $0 }.joined(separator: " · "))
+                        .lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 2)
+                    Text(row.islandTokens(detail: open)).fixedSize()
+                    if let end = row.endedAt {
+                        Text(Date(timeIntervalSince1970: Double(end) / 1000), style: .relative)
+                    }
+                }
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundStyle(IslandStyle.subtext)
+            }
+            .font(.system(size: 11))
+            .foregroundStyle(IslandStyle.text)
+            .padding(.horizontal, 9).padding(.vertical, 6)
+            .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
+            .background(IslandStyle.card, in: RoundedRectangle(cornerRadius: 9))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 // MARK: - Expanded
 
 private struct NotchExpandedBody: View {
@@ -779,6 +988,15 @@ private struct NotchExpandedBody: View {
     let daemonService: DaemonService
     @ObservedObject var controller: NotchSessionPanel
     @State private var pending: AttentionSessionReference?
+
+    private var recentWorkCapturePort: Int? {
+        #if DEBUG
+        // A malformed pin must not fall back to the local daemon.
+        return stateHolder.isCaptureFeedPinned ? (stateHolder.captureFeedPort ?? 0) : nil
+        #else
+        return nil
+        #endif
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -811,7 +1029,11 @@ private struct NotchExpandedBody: View {
             HStack(spacing: 8) {
                 IslandStyle.kicker(String(localized: "Sessions"))
                 if let roster {
-                    counts(roster)
+                    counts(roster).lineLimit(1)
+                    if controller.content.showsRecentWork && !controller.showingOlder {
+                        IslandMore(remaining: roster.visibleRows(showingOlder: false).count - controller.content.sessionLimit,
+                                   showing: controller.moreSessions, action: controller.toggleSessions)
+                    }
                 }
                 Spacer()
                 NotchPillButton(title: "Dashboard", systemImage: "macwindow", action: controller.openDashboard)
@@ -828,6 +1050,11 @@ private struct NotchExpandedBody: View {
                     .onChange(of: controller.keyboard?.reference, initial: true) { _, ref in
                         if let ref { proxy.scrollTo(ref, anchor: .center) }
                     }
+            }
+            if controller.content.showsRecentWork {
+                NotchRecentWork(controller: controller, daemonService: daemonService,
+                                captureFeedPort: recentWorkCapturePort)
+                    .frame(height: controller.content.workHeight)
             }
             if controller.keyboard != nil {
                 Text("↑↓ or 1–5 Select    ↩ Open    Tab Choices    Space Answer    Esc Close")
@@ -876,7 +1103,7 @@ private struct NotchExpandedBody: View {
         if let roster, !roster.rows.isEmpty {
             ScrollView {
                 LazyVStack(spacing: NotchContentMetrics.rowSpacing) {
-                    ForEach(Array(roster.visibleRows(showingOlder: controller.showingOlder).enumerated()),
+                    ForEach(Array(roster.visibleRows(showingOlder: controller.showingOlder).prefix(controller.content.sessionLimit).enumerated()),
                             id: \.element.id) { index, session in
                         let reference = AttentionSessionReference(endpoint: roster.endpoint, sessionID: session.id)
                         HStack(spacing: 6) {

@@ -144,8 +144,11 @@ final class NativeCDCIdentificationTests: XCTestCase {
         await serial.sendHeartbeat(at: openedAt.advanced(by: .seconds(45)))
         let afterDeadline = await serial.connectionCount
         XCTAssertEqual(afterDeadline, 0)
-        XCTAssertEqual(fcntl(sockets.serial, F_GETFD), -1)
-        XCTAssertEqual(errno, EBADF)
+        // Another thread can reuse the closed descriptor number before
+        // this task resumes. The retained nonblocking peer sees EOF only
+        // after the original endpoint closes (an open idle peer gives EAGAIN).
+        var byte: UInt8 = 0
+        XCTAssertEqual(Darwin.read(sockets.peer, &byte, 1), 0)
 
         let stillPluggedIn = await serial.portsEligibleForOpen([cdc, uart])
         XCTAssertEqual(stillPluggedIn, [uart])

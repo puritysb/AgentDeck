@@ -805,6 +805,174 @@
       "evidence": "AgentDeck 2.3 Mac introduction: the notch island (session marks, Claude and Codex usage rows, the needs-you notice, the expanded island and the jump to Work) and the refreshed 2D aquarium, captured from the Debug 2.3.0 candidate against the loopback demo feed with --relay-usage and AGENTDECK_NOTCH_SIMULATE=1 on an external display; the menu bar beside the island is blurred. Ends with the archived iPad 3D showcase (docs/media/aquarium-180-showcase.mp4) and desk photographs (setup-full.jpg, d200h-hero.jpg). 60 seconds with a silent audio track.",
       "storyboard": "scripts/macos-230-media-story.json",
       "transformation": "Generated from the story captions."
+    },
+    {
+      "file": "agentdeck-intro.mp4",
+      "kind": "screen-recording-product-tour",
+      "capturedAt": "2026-12-13",
+      "fictionalWorkspace": true,
+      "storyboard": "scripts/intro-film/render.mjs",
+      "sha256": "b9cb17df0867a04af267138eca4746bef5b36f3377e58c1a5768c9f3b7e2aac3",
+      "bytes": 17096539,
+      "dimensions": {
+        "width": 1920,
+        "height": 1080
+      },
+      "evidence": "Screen recording of the Session Island in a Debug build of the app, pinned to a fictional feed (scripts/intro-film/island-feed.mjs: api-server, website, docs, release-bot, research, design-system, mobile-app; Recent Work served by the same feed) and filmed with screencapture on a neutral wallpaper at 1.6 px per point with the real cursor; the request was answered with the island's own Allow once button pressed through Accessibility (scripts/intro-film/capture-island.sh). The settings page lists the recording Mac's display names. Device scenes are photographs already published in docs/media; Stream Deck keys, dials and pixel matrices come from AgentDeck's renderers (scripts/intro-film/bake-devices.mts).",
+      "transformation": "Composited by scripts/intro-film/render.mjs: a drawn laptop frame around the recording, camera zooms, two quiet stretches of the recording cut, captions and transitions; encoded with libx264."
+    },
+    {
+      "file": "agentdeck-intro.ko.mp4",
+      "kind": "screen-recording-product-tour",
+      "capturedAt": "2026-12-13",
+      "fictionalWorkspace": true,
+      "storyboard": "scripts/intro-film/render.mjs",
+      "sha256": "9b3200f54bc434374ca3e894b86d12e76f79f4b569320762d214abd49e0a9154",
+      "bytes": 17005931,
+      "dimensions": {
+        "width": 1920,
+        "height": 1080
+      },
+      "evidence": "Screen recording of the Session Island in a Debug build of the app, pinned to a fictional feed (scripts/intro-film/island-feed.mjs: api-server, website, docs, release-bot, research, design-system, mobile-app; Recent Work served by the same feed) and filmed with screencapture on a neutral wallpaper at 1.6 px per point with the real cursor; the request was answered with the island's own Allow once button pressed through Accessibility (scripts/intro-film/capture-island.sh). The settings page lists the recording Mac's display names. Device scenes are photographs already published in docs/media; Stream Deck keys, dials and pixel matrices come from AgentDeck's renderers (scripts/intro-film/bake-devices.mts).",
+      "transformation": "Composited by scripts/intro-film/render.mjs: a drawn laptop frame around the recording, camera zooms, two quiet stretches of the recording cut, captions and transitions; encoded with libx264."
+    },
+    {
+      "file": "agentdeck-intro.ja.mp4",
+      "kind": "screen-recording-product-tour",
+      "capturedAt": "2026-12-13",
+      "fictionalWorkspace": true,
+      "storyboard": "scripts/intro-film/render.mjs",
+      "sha256": "88af4ce1612d773102e04c98eb09b5e3ef0e163c86931acb0ccaa08276d82d14",
+      "bytes": 17168123,
+      "dimensions": {
+        "width": 1920,
+        "height": 1080
+      },
+      "evidence": "Screen recording of the Session Island in a Debug build of the app, pinned to a fictional feed (scripts/intro-film/island-feed.mjs: api-server, website, docs, release-bot, research, design-system, mobile-app; Recent Work served by the same feed) and filmed with screencapture on a neutral wallpaper at 1.6 px per point with the real cursor; the request was answered with the island's own Allow once button pressed through Accessibility (scripts/intro-film/capture-island.sh). The settings page lists the recording Mac's display names. Device scenes are photographs already published in docs/media; Stream Deck keys, dials and pixel matrices come from AgentDeck's renderers (scripts/intro-film/bake-devices.mts).",
+      "transformation": "Composited by scripts/intro-film/render.mjs: a drawn laptop frame around the recording, camera zooms, two quiet stretches of the recording cut, captions and transitions; encoded with libx264."
+    },
+    {
+      "file": "agentdeck-intro-poster.jpg",
+      "kind": "product-tour-preview",
+      "capturedAt": "2026-12-13",
+      "fictionalWorkspace": true,
+      "storyboard": "scripts/intro-film/render.mjs",
+      "sha256": "58a5c217b6ab590db5d656f6840e2aa25a1331d82236e0a5568f92d630893477",
+      "bytes": 40379,
+      "dimensions": {
+        "width": 1280,
+        "height": 720
+      },
+      "evidence": "Screen recording of the Session Island in a Debug build of the app, pinned to a fictional feed (scripts/intro-film/island-feed.mjs: api-server, website, docs, release-bot, research, design-system, mobile-app; Recent Work served by the same feed) and filmed with screencapture on a neutral wallpaper at 1.6 px per point with the real cursor; the request was answered with the island's own Allow once button pressed through Accessibility (scripts/intro-film/capture-island.sh). The settings page lists the recording Mac's display names. Device scenes are photographs already published in docs/media; Stream Deck keys, dials and pixel matrices come from AgentDeck's renderers (scripts/intro-film/bake-devices.mts).",
+      "transformation": "Composited by scripts/intro-film/render.mjs: a drawn laptop frame around the recording, camera zooms, two quiet stretches of the recording cut, captions and transitions; encoded with libx264."
+    },
+    {
+      "file": "agentdeck-intro-preview.gif",
+      "kind": "product-tour-preview",
+      "capturedAt": "2026-12-13",
+      "fictionalWorkspace": true,
+      "storyboard": "scripts/intro-film/render.mjs",
+      "sha256": "1fe88272095cd6f16e61ed400f91ee11a756541b220f363a7f719bbb4f7f3fa3",
+      "bytes": 571019,
+      "dimensions": {
+        "width": 720,
+        "height": 405
+      },
+      "evidence": "Screen recording of the Session Island in a Debug build of the app, pinned to a fictional feed (scripts/intro-film/island-feed.mjs: api-server, website, docs, release-bot, research, design-system, mobile-app; Recent Work served by the same feed) and filmed with screencapture on a neutral wallpaper at 1.6 px per point with the real cursor; the request was answered with the island's own Allow once button pressed through Accessibility (scripts/intro-film/capture-island.sh). The settings page lists the recording Mac's display names. Device scenes are photographs already published in docs/media; Stream Deck keys, dials and pixel matrices come from AgentDeck's renderers (scripts/intro-film/bake-devices.mts).",
+      "transformation": "Composited by scripts/intro-film/render.mjs: a drawn laptop frame around the recording, camera zooms, two quiet stretches of the recording cut, captions and transitions; encoded with libx264."
+    },
+    {
+      "file": "agentdeck-intro.en.vtt",
+      "kind": "captions",
+      "capturedAt": "2026-12-13",
+      "fictionalWorkspace": true,
+      "storyboard": "scripts/intro-film/render.mjs",
+      "sha256": "27fc305029fbc7c4f083a5ad1d0f8233ffa0938d25e0086ed1451596f208f810",
+      "bytes": 1248,
+      "evidence": "Screen recording of the Session Island in a Debug build of the app, pinned to a fictional feed (scripts/intro-film/island-feed.mjs: api-server, website, docs, release-bot, research, design-system, mobile-app; Recent Work served by the same feed) and filmed with screencapture on a neutral wallpaper at 1.6 px per point with the real cursor; the request was answered with the island's own Allow once button pressed through Accessibility (scripts/intro-film/capture-island.sh). The settings page lists the recording Mac's display names. Device scenes are photographs already published in docs/media; Stream Deck keys, dials and pixel matrices come from AgentDeck's renderers (scripts/intro-film/bake-devices.mts).",
+      "transformation": "Composited by scripts/intro-film/render.mjs: a drawn laptop frame around the recording, camera zooms, two quiet stretches of the recording cut, captions and transitions; encoded with libx264."
+    },
+    {
+      "file": "agentdeck-intro.ko.vtt",
+      "kind": "captions",
+      "capturedAt": "2026-12-13",
+      "fictionalWorkspace": true,
+      "storyboard": "scripts/intro-film/render.mjs",
+      "sha256": "9dd64296b76a5e9e62c95bd1d3917960cdd022a8fc2e5d09af9ddf6cc3384570",
+      "bytes": 1459,
+      "evidence": "Screen recording of the Session Island in a Debug build of the app, pinned to a fictional feed (scripts/intro-film/island-feed.mjs: api-server, website, docs, release-bot, research, design-system, mobile-app; Recent Work served by the same feed) and filmed with screencapture on a neutral wallpaper at 1.6 px per point with the real cursor; the request was answered with the island's own Allow once button pressed through Accessibility (scripts/intro-film/capture-island.sh). The settings page lists the recording Mac's display names. Device scenes are photographs already published in docs/media; Stream Deck keys, dials and pixel matrices come from AgentDeck's renderers (scripts/intro-film/bake-devices.mts).",
+      "transformation": "Composited by scripts/intro-film/render.mjs: a drawn laptop frame around the recording, camera zooms, two quiet stretches of the recording cut, captions and transitions; encoded with libx264."
+    },
+    {
+      "file": "agentdeck-intro.ja.vtt",
+      "kind": "captions",
+      "capturedAt": "2026-12-13",
+      "fictionalWorkspace": true,
+      "storyboard": "scripts/intro-film/render.mjs",
+      "sha256": "23d82f87d0c50070386be65fb10b4569a1d730d2e00775cdf0edaeeead8d83a5",
+      "bytes": 1671,
+      "evidence": "Screen recording of the Session Island in a Debug build of the app, pinned to a fictional feed (scripts/intro-film/island-feed.mjs: api-server, website, docs, release-bot, research, design-system, mobile-app; Recent Work served by the same feed) and filmed with screencapture on a neutral wallpaper at 1.6 px per point with the real cursor; the request was answered with the island's own Allow once button pressed through Accessibility (scripts/intro-film/capture-island.sh). The settings page lists the recording Mac's display names. Device scenes are photographs already published in docs/media; Stream Deck keys, dials and pixel matrices come from AgentDeck's renderers (scripts/intro-film/bake-devices.mts).",
+      "transformation": "Composited by scripts/intro-film/render.mjs: a drawn laptop frame around the recording, camera zooms, two quiet stretches of the recording cut, captions and transitions; encoded with libx264."
+    },
+    {
+      "file": "agentdeck-promo-notch.jpg",
+      "kind": "product-tour-preview",
+      "capturedAt": "2026-12-13",
+      "fictionalWorkspace": true,
+      "storyboard": "scripts/intro-film/render.mjs",
+      "sha256": "f893b017f56b873146c6210cd53f31960a85124463c9df74de1dc13e8190ff5a",
+      "bytes": 82830,
+      "dimensions": {
+        "width": 1920,
+        "height": 1080
+      },
+      "evidence": "Screen recording of the Session Island in a Debug build of the app, pinned to a fictional feed (scripts/intro-film/island-feed.mjs: api-server, website, docs, release-bot, research, design-system, mobile-app; Recent Work served by the same feed) and filmed with screencapture on a neutral wallpaper at 1.6 px per point with the real cursor; the request was answered with the island's own Allow once button pressed through Accessibility (scripts/intro-film/capture-island.sh). The settings page lists the recording Mac's display names. Device scenes are photographs already published in docs/media; Stream Deck keys, dials and pixel matrices come from AgentDeck's renderers (scripts/intro-film/bake-devices.mts).",
+      "transformation": "Composited by scripts/intro-film/render.mjs: a drawn laptop frame around the recording, camera zooms, two quiet stretches of the recording cut, captions and transitions; encoded with libx264."
+    },
+    {
+      "file": "agentdeck-promo-recent-work.jpg",
+      "kind": "product-tour-preview",
+      "capturedAt": "2026-12-13",
+      "fictionalWorkspace": true,
+      "storyboard": "scripts/intro-film/render.mjs",
+      "sha256": "74f064f85ccdb9523ab162889ad0a9188cc46cebecaac18b423e1fcbbb02ef93",
+      "bytes": 125743,
+      "dimensions": {
+        "width": 1920,
+        "height": 1080
+      },
+      "evidence": "Screen recording of the Session Island in a Debug build of the app, pinned to a fictional feed (scripts/intro-film/island-feed.mjs: api-server, website, docs, release-bot, research, design-system, mobile-app; Recent Work served by the same feed) and filmed with screencapture on a neutral wallpaper at 1.6 px per point with the real cursor; the request was answered with the island's own Allow once button pressed through Accessibility (scripts/intro-film/capture-island.sh). The settings page lists the recording Mac's display names. Device scenes are photographs already published in docs/media; Stream Deck keys, dials and pixel matrices come from AgentDeck's renderers (scripts/intro-film/bake-devices.mts).",
+      "transformation": "Composited by scripts/intro-film/render.mjs: a drawn laptop frame around the recording, camera zooms, two quiet stretches of the recording cut, captions and transitions; encoded with libx264."
+    },
+    {
+      "file": "agentdeck-promo-surfaces.jpg",
+      "kind": "product-tour-preview",
+      "capturedAt": "2026-12-13",
+      "fictionalWorkspace": true,
+      "storyboard": "scripts/intro-film/render.mjs",
+      "sha256": "f15a71ebae1ab671ac45b2cfe98d43f64d6bc4ba06c75773a4d178fd7aecd410",
+      "bytes": 341459,
+      "dimensions": {
+        "width": 1920,
+        "height": 1080
+      },
+      "evidence": "Screen recording of the Session Island in a Debug build of the app, pinned to a fictional feed (scripts/intro-film/island-feed.mjs: api-server, website, docs, release-bot, research, design-system, mobile-app; Recent Work served by the same feed) and filmed with screencapture on a neutral wallpaper at 1.6 px per point with the real cursor; the request was answered with the island's own Allow once button pressed through Accessibility (scripts/intro-film/capture-island.sh). The settings page lists the recording Mac's display names. Device scenes are photographs already published in docs/media; Stream Deck keys, dials and pixel matrices come from AgentDeck's renderers (scripts/intro-film/bake-devices.mts).",
+      "transformation": "Composited by scripts/intro-film/render.mjs: a drawn laptop frame around the recording, camera zooms, two quiet stretches of the recording cut, captions and transitions; encoded with libx264."
+    },
+    {
+      "file": "agentdeck-promo-stream-deck.jpg",
+      "kind": "product-tour-preview",
+      "capturedAt": "2026-12-13",
+      "fictionalWorkspace": true,
+      "storyboard": "scripts/intro-film/render.mjs",
+      "sha256": "dbc6843c2fd5de0a4847b125fbff534bd554f02fca0b1659f2866d3c917c668d",
+      "bytes": 159892,
+      "dimensions": {
+        "width": 1920,
+        "height": 1080
+      },
+      "evidence": "Screen recording of the Session Island in a Debug build of the app, pinned to a fictional feed (scripts/intro-film/island-feed.mjs: api-server, website, docs, release-bot, research, design-system, mobile-app; Recent Work served by the same feed) and filmed with screencapture on a neutral wallpaper at 1.6 px per point with the real cursor; the request was answered with the island's own Allow once button pressed through Accessibility (scripts/intro-film/capture-island.sh). The settings page lists the recording Mac's display names. Device scenes are photographs already published in docs/media; Stream Deck keys, dials and pixel matrices come from AgentDeck's renderers (scripts/intro-film/bake-devices.mts).",
+      "transformation": "Composited by scripts/intro-film/render.mjs: a drawn laptop frame around the recording, camera zooms, two quiet stretches of the recording cut, captions and transitions; encoded with libx264."
     }
   ],
   "workflowCapture": {

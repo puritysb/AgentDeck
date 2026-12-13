@@ -18,6 +18,7 @@ Copy-ready text for the App Store Connect submission form. Each field respects A
 
 ```text
 • Try Session Island with two sample sessions. Browse with the keyboard, hide preview details and respond to supported requests without leaving your work.
+• Open Recent Work in Session Island to review tasks completed in the past 24 hours. Each task shows the request and, when available, the final reply, token usage and AI evaluation.
 • Choose Pixel Aquarium or Living Aquarium. Both follow the time of day and seasons, with weather effects when recent data is available.
 • Review the full command and reason before answering an OpenClaw approval.
 ```
@@ -26,6 +27,7 @@ Copy-ready text for the App Store Connect submission form. Each field respects A
 
 ```text
 • 샘플 세션 두 개로 세션 아일랜드를 체험해 보세요. 키보드로 세션을 탐색하고 미리보기에서 세부 내용을 숨길 수 있습니다. 바로 응답할 수 있는 요청은 아일랜드에서 처리하세요.
+• 세션 아일랜드의 Recent Work에서 지난 24시간 동안 완료한 작업을 확인하세요. 작업별 요청과 함께 기록이 있는 경우 최종 응답, 토큰 사용량, AI 평가도 볼 수 있습니다.
 • Pixel Aquarium과 Living Aquarium 중 하나를 선택하세요. 두 화면 모두 시간대와 계절에 따라 바뀌고, 최신 날씨 정보가 있으면 비나 눈도 표시합니다.
 • OpenClaw 승인 요청에 답하기 전에 명령어 전체와 승인이 필요한 이유를 확인할 수 있습니다.
 ```
@@ -34,6 +36,7 @@ Copy-ready text for the App Store Connect submission form. Each field respects A
 
 ```text
 • 2つのサンプルセッションでセッションアイランドを試せます。キーボードでセッションを選び、プレビューの詳細を隠したり、対応するリクエストにその場で回答したりできます。
+• セッションアイランドの「Recent Work」で、過去24時間に完了したタスクを振り返れます。タスクごとに依頼内容と、記録がある場合は最終回答、トークン使用量、AIによる評価を確認できます。
 • Pixel AquariumとLiving Aquariumから選べます。どちらも時間帯や季節に合わせて変化し、最新の天気情報があれば雨や雪も表示します。
 • OpenClawの承認リクエストに回答する前に、コマンド全文と承認が必要な理由を確認できます。
 ```

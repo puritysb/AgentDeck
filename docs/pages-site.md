@@ -17,6 +17,19 @@ Runbook for the published site surfaces and the CI report generator. Moved out o
 - **The flasher is inside `design/lint.sh` scope.** `lint.sh` prunes `./tools/creature-simulator` but **not** `./tools/web-flasher`, so the app must stay token-clean — no raw hex, no `#fff`/`#000`, IBM Plex and JetBrains Mono only. Written clean rather than added to the prune list. Its `THIRD-PARTY.txt` is generated at build time by `scripts/generate-flash-third-party.mjs` from the installed packages' own LICENSE/NOTICE files: esptool-js is Apache-2.0 and a bundled `.js` is a redistribution, so the notice has to travel with it. Reading `node_modules` rather than checking a copy in keeps it honest about what actually shipped. The bridge npm package has no such obligation — it *declares* esptool-js as a dependency and bundles nothing.
 - **Device photography pipeline**: `scripts/crop-hardware-images.mjs` crops the hardware photos into the catalog card frames (STANDARD 1.75:1 = the 349x200 card, WIDE 3.73:1, HERO 3:2). **Sources are committed** in `assets/hardware-photos/` — the captures actually used, with the EXIF rotation baked in (so the crop table's coordinates are plain display-space pixels) and re-encoded at quality 78, halving 36 MB to 15 MB. The script defaults to that directory, so the repo regenerates its own published crops with no external files; pass a path to crop from raw camera originals instead. **`.rotate()` must be called with no argument** — that applies the EXIF orientation tag; passing an explicit angle skips it and crops from an unrotated buffer (many iPhone captures are orientation 6: stored 4032x3024, actually 3024x4032). Frame the device body with margin, not just its screen, and verify each crop in a browser before shipping.
 
+## Intro film
+
+The overview opens with `#intro`, a 77-second film that moves from a laptop screen to the
+notch to every surface: `docs/media/current/agentdeck-intro.mp4`. The player swaps in
+`agentdeck-intro.ko.mp4` or `.ja.mp4` through `selectIntroFilm` when the visitor picks
+that language, but only before playback starts. Those films have captions burned in;
+the three VTT tracks carry the same text for assistive technology. The README links
+`#intro` through `agentdeck-intro-preview.gif`. `agentdeck-promo-*.jpg` are stills for
+announcements and social cards. The island is a screen recording of a Debug
+build pinned to a fictional feed, and the device scenes use published
+photographs; `scripts/intro-film/README.md` lists what each layer is and how to
+rebuild it. `manifest.json` pins every file.
+
 ## Public aquarium media
 
 The README uses `docs/media/aquarium-preview.gif` as a linked motion preview to

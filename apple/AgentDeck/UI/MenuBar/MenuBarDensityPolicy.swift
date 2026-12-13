@@ -71,6 +71,11 @@ struct MenuBarActivityGlance: Equatable {
     let recentRows: [ApmeActivityHistory.Row]
     let completedRowCount: Int
 
+    static func recentWork(from snapshot: ApmeActivityHistory.Snapshot) -> [ApmeActivityHistory.Row] {
+        let glance = make(from: snapshot, recentLimit: snapshot.rows.count)
+        return Array(glance.recentRows.prefix(glance.completedCount))
+    }
+
     static func make(
         from snapshot: ApmeActivityHistory.Snapshot,
         nowMs explicitNowMs: Int? = nil,

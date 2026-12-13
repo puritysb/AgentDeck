@@ -1,0 +1,62 @@
+[
+  {
+    "file": "previews/en/03-island-tour.mp4",
+    "locale": "en",
+    "sha256": "fe6e32e0bf27c37afdefa55341caaa9098c7a9651cc4cc3b2eef5ad4f765aa83",
+    "bytes": 2836052,
+    "durationSeconds": 29.9,
+    "streams": [
+      {
+        "codec_name": "h264",
+        "width": 1920,
+        "height": 1080,
+        "r_frame_rate": "30/1"
+      },
+      {
+        "codec_name": "aac",
+        "r_frame_rate": "0/0"
+      }
+    ],
+    "source": "intro film master, 4.6 s to 34.5 s (the recorded island chapter), 0.6 s fade out, silent AAC stereo"
+  },
+  {
+    "file": "previews/ko/03-island-tour.mp4",
+    "locale": "ko",
+    "sha256": "1555359c8db60519ce7dceeb8bb1e969a7b307dc569942ac5539d882e9c127a2",
+    "bytes": 2779100,
+    "durationSeconds": 29.9,
+    "streams": [
+      {
+        "codec_name": "h264",
+        "width": 1920,
+        "height": 1080,
+        "r_frame_rate": "30/1"
+      },
+      {
+        "codec_name": "aac",
+        "r_frame_rate": "0/0"
+      }
+    ],
+    "source": "intro film master, 4.6 s to 34.5 s (the recorded island chapter), 0.6 s fade out, silent AAC stereo"
+  },
+  {
+    "file": "previews/ja/03-island-tour.mp4",
+    "locale": "ja",
+    "sha256": "fed8cd62815695139e6458db3514b6b8af7808e3a56b56f936bf1e50a86b4043",
+    "bytes": 2870499,
+    "durationSeconds": 29.9,
+    "streams": [
+      {
+        "codec_name": "h264",
+        "width": 1920,
+        "height": 1080,
+        "r_frame_rate": "30/1"
+      },
+      {
+        "codec_name": "aac",
+        "r_frame_rate": "0/0"
+      }
+    ],
+    "source": "intro film master, 4.6 s to 34.5 s (the recorded island chapter), 0.6 s fade out, silent AAC stereo"
+  }
+]
