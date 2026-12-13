@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import * as fs from 'node:fs/promises';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionInfo } from '@agentdeck/shared';
@@ -34,6 +35,16 @@ describe.runIf(process.platform === 'darwin')('macOS session reveal', () => {
     expect(await revealSession(row)).toBe('Tab selected');
     expect(execute.mock.calls[1][1].at(-1)).toMatch(new RegExp(id + '\\.lock$'));
     expect(execute.mock.calls[2][1][1]).toContain('/dev/ttys004');
+  });
+
+  it('locates a persistent iTerm session by its exact tty without entering text', async () => {
+    const tree = ps.replace('/Applications/iTerm.app/Contents/MacOS/iTerm2',
+      homedir() + '/Library/Application Support/iTerm2/iTermServer-3.7.9');
+    for (const stdout of [tree, '31', 'Tab selected']) execute.mockResolvedValueOnce({ stdout });
+    expect(await revealSession(row)).toBe('Tab selected');
+    const script = execute.mock.calls[2][1][1];
+    expect(script).toContain('/dev/ttys004');
+    expect(script).not.toContain('write');
   });
 
   it('follows a bundled CLI through tmux to its one attached Terminal tab and pane', async () => {

@@ -4,6 +4,7 @@
  * the managed PTY, so the port a hook reached says nothing about whose session
  * it is. Payloads are the captured vectors in shared/hook-harness-vectors.json.
  */
+import { useLoopbackFixture } from './helpers/loopback-fixture.js';
 import { createServer, type Server } from 'http';
 import type { AddressInfo } from 'net';
 import { readFileSync } from 'fs';
@@ -87,6 +88,7 @@ describe('ManagedHookGate', () => {
 });
 
 describe('createDaemonHookForwarder', () => {
+  useLoopbackFixture();
   const daemons: Server[] = [];
   afterEach(async () => {
     while (daemons.length) await new Promise((r) => daemons.pop()!.close(r));

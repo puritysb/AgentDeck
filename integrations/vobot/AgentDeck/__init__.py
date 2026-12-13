@@ -195,8 +195,22 @@ def _show(status, rows=(), attention=False):
 
 
 def _session_name(row):
-    name = row.get("displayName") or row.get("projectName") or "Session"
-    return "".join(c if " " <= c <= "~" else "?" for c in name[:64])
+    # The stock LVGL font only has printable ASCII. Prefer an intact
+    # project name over a damaged localized title on both dock views.
+    for key in ("displayName", "projectName"):
+        name = row.get(key)
+        if not isinstance(name, str):
+            continue
+        name = name[:64].strip()
+        if name and all(" " <= c <= "~" for c in name):
+            return name
+    for key in ("projectName", "displayName"):
+        name = row.get(key)
+        if isinstance(name, str):
+            text = " ".join("".join(c if " " <= c <= "~" else " " for c in name[:64]).split())
+            if any(c.isalnum() for c in text):
+                return text
+    return _creature(row.get("agentType")) or "Session"
 
 
 def _waiting_sessions(live):

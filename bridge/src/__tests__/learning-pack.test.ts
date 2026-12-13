@@ -50,7 +50,7 @@ describe('Surface learning pack', () => {
     for (const name of [
       'jp-n3-ko.pdl', 'jp-n3-ko.manifest.json', 'LICENSE-CC-BY-SA-4.0.txt', 'NOTICE.md',
     ]) {
-      expect(readFileSync(join(appleDirectory, name))).toEqual(readFileSync(join(directory, name)));
+      expect(readFileSync(join(appleDirectory, name)).equals(readFileSync(join(directory, name))), name).toBe(true);
     }
   });
 

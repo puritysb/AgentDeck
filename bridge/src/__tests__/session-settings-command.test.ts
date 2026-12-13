@@ -1,3 +1,4 @@
+import { useLoopbackFixture } from './helpers/loopback-fixture.js';
 import { describe, expect, it, vi } from 'vitest';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
@@ -18,6 +19,8 @@ function fixture() {
   const events: SessionSettingsEvent[] = [];
   return { adapter, events, reply: (event: SessionSettingsEvent) => events.push(event) };
 }
+
+useLoopbackFixture();
 
 describe('actual daemon settings command boundary', () => {
   it('correlates query and explicit-null write without replacing the concrete target', async () => {

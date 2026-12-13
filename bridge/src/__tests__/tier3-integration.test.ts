@@ -6,6 +6,7 @@
  * - Display state broadcast to all clients
  * - Voice transcription endpoint with silence detection
  */
+import { useLoopbackFixture } from './helpers/loopback-fixture.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createServer } from 'http';
 import { HookServer } from '../hook-server.js';
@@ -16,6 +17,8 @@ import { invalidateMdnsInstance, isNonFatalMdnsError } from '../mdns.js';
 import type { BridgeEvent, DisplayStateEvent } from '../types.js';
 
 // ─── mDNS crash recovery ────────────────────────────────────────────
+
+useLoopbackFixture();
 
 describe('mDNS crash recovery', () => {
   it('invalidateMdnsInstance does not throw when no instance exists', () => {

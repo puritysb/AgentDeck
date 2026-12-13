@@ -1,3 +1,5 @@
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // Every rung is a subprocess, so the ladder is exercised against a fake
@@ -417,7 +419,30 @@ describe('terminal Automation host guard', () => {
     Object.defineProperty(process, 'platform', { value: realPlatform });
   });
 
+  it('does not advance a question if the tty disappears before Enter', async () => {
+    const route = execRoute;
+    execRoute = (file, args) => file === 'osascript' && args.at(-1)?.includes('write s text ""')
+      ? { stdout: 'notfound' } : route(file, args);
+    expect((await deliver('selection')).ok).toBe(false);
+    expect(osaCalls()).toHaveLength(2);
+  });
+
   describe.each(['text', 'selection'] as const)('%s delivery', kind => {
+    it('recognizes the account’s persistent iTermServer and targets only the matching tty', async () => {
+      ancestry = chain(join(homedir(), 'Library/Application Support/iTerm2/iTermServer-3.7.9'));
+      expect(await deliver(kind)).toEqual({ ok: true, via: 'iterm2' });
+      expect(osaCalls().length).toBeGreaterThan(0);
+      for (const call of osaCalls()) expect(call.args.at(-1)).toContain('/dev/ttys003');
+    });
+
+    it.each(['/tmp/iTermServer-3.7.9', '/Users/other/Library/Application Support/iTerm2/iTermServer-3.7.9'])(
+      'refuses a lookalike helper at %s', async executable => {
+        ancestry = chain(executable);
+        expect((await deliver(kind)).ok).toBe(false);
+        expect(osaCalls()).toEqual([]);
+      },
+    );
+
     it.each(['Ghostty', 'WezTerm', 'kitty', 'Alacritty', 'Visual Studio Code'])('skips Automation for %s', async app => {
       ancestry = chain(`/Applications/${app}.app/Contents/MacOS/${app}`);
       // Both supported terminal apps may be running, but neither owns this session.

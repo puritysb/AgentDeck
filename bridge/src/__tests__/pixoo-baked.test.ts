@@ -14,11 +14,14 @@ describe('common fixed Pixoo baked core', () => {
   it('keeps policy and bundled fixed pixel source current and self-contained', async () => {
     for (const {path,expected} of [...policyOutputs(),...await sourceOutputs()]) expect(readFileSync(path,'utf8')).toBe(expected);
   });
+  // A single device renderer receives successive state changes. Exercise
+  // that lifecycle here, including invalidation of the previous loop.
+  const deviceRenderer = new PixooBakedRenderer();
   it.each(vectors)('$name has bounded frames, motion and a closed palindrome', ({input}) => {
-    const frames = new PixooBakedRenderer().render(input);
+    const frames = deviceRenderer.render(input);
     expect(frames).toHaveLength(input.loop === false ? 1 : P.uniqueFrames*2-2);
     expect(frames.every(f=>f.length===P.frameBytes)).toBe(true);
-    if (input.loop !== false) for(let i=1;i<7;i++) expect(frames[i]).toEqual(frames[14-i]);
+    if (input.loop !== false) for(let i=1;i<7;i++) expect(Buffer.from(frames[i]).equals(frames[14-i])).toBe(true);
     const commands = buildSendHttpGifCommands(frames,31,frames.length>1?P.picSpeedMs:1000);
     expect(commands.every(c=>Buffer.from(c.PicData,'base64').length===P.frameBytes)).toBe(true);
     expect(new Set(commands.map(c=>c.PicID)).size).toBe(1);
@@ -31,7 +34,10 @@ describe('common fixed Pixoo baked core', () => {
     try {
       const {renderPixooLoop}=await import('../pixoo/pixoo-renderer.js');
       const input=vectors[0].input;
-      expect(new PixooBakedRenderer().render(input)).toEqual(renderPixooLoop(input.state,input.usage,input.sessions,input.nowMs));
+      const frames = new PixooBakedRenderer().render(input);
+      const reference = renderPixooLoop(input.state,input.usage,input.sessions,input.nowMs);
+      expect(frames).toHaveLength(reference.length);
+      frames.forEach((frame, index) => expect(Buffer.from(frame).equals(reference[index]), `frame ${index}`).toBe(true));
     } finally { vi.restoreAllMocks(); vi.useRealTimers(); }
   });
   it('caches at most one loop and protects the cache from mutable overlays', () => {

@@ -4,6 +4,7 @@
  * the OAuth poll stands down while the reading is fresh, and a broadcast goes
  * out only for a repaint-worthy change. Rules: shared/src/claude-statusline.ts.
  */
+import { useLoopbackFixture } from './helpers/loopback-fixture.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createServer } from 'http';
 import { BridgeCore } from '../bridge-core.js';
@@ -47,6 +48,7 @@ function reading(overrides: Partial<ClaudeStatuslineReading> = {}): ClaudeStatus
 }
 
 describe('BridgeCore × Claude status-line relay', () => {
+  useLoopbackFixture();
   let core: BridgeCore;
   let httpServer: ReturnType<typeof createServer>;
   let port: number;
@@ -270,14 +272,12 @@ describe('BridgeCore × Claude status-line relay', () => {
       core.applyClaudeStatusline(reading());
       core.updateApiUsage(oauthUsage({ scopedLimits: [] }));
       core.startApiUsagePolling(10, fetchFn);
-      await new Promise((resolve) => setTimeout(resolve, 80));
+      await vi.waitFor(() => expect(core.oauthPollsSuppressed).toBeGreaterThan(0));
       expect(fetchFn).not.toHaveBeenCalled();
-      expect(core.oauthPollsSuppressed).toBeGreaterThan(0);
       expect(core.claudeUsageDiagnostics()).toMatchObject({ oauthPollSuppressed: true });
 
       core.claudeStatusline = { ...core.claudeStatusline!, receivedAt: Date.now() - 6 * MIN };
-      await new Promise((resolve) => setTimeout(resolve, 80));
-      expect(fetchFn).toHaveBeenCalled();
+      await vi.waitFor(() => expect(fetchFn).toHaveBeenCalled());
       expect(core.oauthPollsAttempted).toBeGreaterThan(0);
     } finally {
       await client.close();

@@ -22,7 +22,8 @@ import {
   type SessionEntry,
   type DaemonInfo,
 } from '../session-registry.js';
-import { HookServer } from '../hook-server.js';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
 import { hasVerifiedHealthOwner, lsofSocketOwner, procSocketOwner, socketOwnerProofSupported } from '../local-peer.js';
 
 let tempDir: TempDataDir;
@@ -238,11 +239,15 @@ describe('findDaemonPort', () => {
 
 describe('probeDaemonHealth', () => {
   it('returns health JSON from running server', async () => {
-    const server = new HookServer();
-    server.setMeta({ agentType: 'daemon', state: 'idle' });
-    await server.listen(0);
-
-    const addr = server.getServer().address();
+    // Exercise the probe's real peer proof once. A HookServer would also
+    // launch a second, unrelated OS lookup inside the probe's deadline.
+    const server = createServer((req, res) => {
+      if (req.url !== '/health') return res.writeHead(404).end();
+      res.end(JSON.stringify({ status: 'ok', agentType: 'daemon' }));
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const addr = server.address();
     const port = typeof addr === 'object' && addr ? addr.port : 0;
 
     try {
@@ -255,7 +260,7 @@ describe('probeDaemonHealth', () => {
         expect(hasVerifiedHealthOwner({ ...result })).toBe(false);
       }
     } finally {
-      await server.close();
+      await new Promise<void>(resolve => server.close(() => resolve()));
     }
   });
 

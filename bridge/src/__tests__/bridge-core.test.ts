@@ -5,6 +5,7 @@
  * and real UsageTracker. Verifies state building, usage broadcasting, client
  * connect flow, polling guards, and timeline wiring.
  */
+import { useLoopbackFixture } from './helpers/loopback-fixture.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createServer } from 'http';
 import { resolveRelayedUsageEvent } from '../relayed-usage.js';
@@ -36,6 +37,8 @@ function sampleApiUsage(overrides: Partial<ApiUsageData> = {}): ApiUsageData {
     ...overrides,
   };
 }
+
+useLoopbackFixture();
 
 describe('BridgeCore Orchestration', () => {
   let core: BridgeCore;

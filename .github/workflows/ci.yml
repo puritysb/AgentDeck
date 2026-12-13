@@ -198,7 +198,7 @@ jobs:
     name: macOS native parity (Swift toolchain)
     # Keep native execution on macOS while avoiding arm64 runner starvation.
     runs-on: macos-26-intel
-    timeout-minutes: 25
+    timeout-minutes: 35
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -233,6 +233,13 @@ jobs:
           pnpm --filter @agentdeck/shared build
           pnpm --filter @agentdeck/hooks build
           pnpm --filter @agentdeck/bridge build
+
+      # Keep cold registry fetches and the first optimized Rust compile
+      # outside the fixture's 180s subprocess deadline. The test still
+      # invokes Cargo to verify the artifact is current.
+      - name: Build the native Glance rasterizer
+        timeout-minutes: 10
+        run: cargo build --locked --release --manifest-path shared/glance-raster/Cargo.toml
 
       - name: macOS-gated Vitest cases
         # Swift fixture compilers and bounded VM renders share this runner.

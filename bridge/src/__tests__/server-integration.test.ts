@@ -4,6 +4,7 @@
  * Spins up real HTTP/WS servers on ephemeral ports.
  * Tests the full hook event → state transition → WS broadcast pipeline.
  */
+import { useLoopbackFixture } from './helpers/loopback-fixture.js';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { HookServer } from '../hook-server.js';
 import { WsServer } from '../ws-server.js';
@@ -26,6 +27,8 @@ async function postHook(port: number, eventName: string, data: Record<string, un
 async function getEndpoint(port: number, path: string): Promise<Response> {
   return fetch(`http://127.0.0.1:${port}${path}`);
 }
+
+useLoopbackFixture();
 
 describe('Server Integration', () => {
   let hookServer: HookServer;
@@ -212,48 +215,25 @@ describe('Server Integration', () => {
   // ─── SSE ──────────────────────────────────────────────────────────
 
   it('SSE client receives state_update events', async () => {
-    const events: string[] = [];
-
-    // Connect SSE client
-    const ssePromise = new Promise<void>((resolve) => {
-      const controller = new AbortController();
-      fetch(`http://127.0.0.1:${port}/sse`, { signal: controller.signal })
-        .then(async (res) => {
-          const reader = res.body!.getReader();
-          const decoder = new TextDecoder();
-          try {
-            while (true) {
-              const { done, value } = await reader.read();
-              if (done) break;
-              const text = decoder.decode(value);
-              if (text.includes('event: state_update')) {
-                events.push('state_update');
-                if (events.length >= 1) {
-                  controller.abort();
-                  resolve();
-                }
-              }
-            }
-          } catch {
-            // AbortError expected
-            resolve();
-          }
-        })
-        .catch(() => resolve());
-    });
-
-    // Wait a tick for SSE to connect
-    await new Promise((r) => setTimeout(r, 50));
-
-    // Trigger state change
-    await postHook(port, 'SessionStart');
-
-    await Promise.race([
-      ssePromise,
-      new Promise((r) => setTimeout(r, 2000)),
-    ]);
-
-    expect(events.length).toBeGreaterThanOrEqual(1);
+    const controller = new AbortController();
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/sse`, {
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(3000)]),
+      });
+      expect(res.status).toBe(200);
+      const reader = res.body!.getReader();
+      const decoder = new TextDecoder();
+      expect((await postHook(port, 'SessionStart')).status).toBe(200);
+      let frame = '';
+      while (!frame.includes('\n\n')) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        frame += decoder.decode(value, { stream: true });
+      }
+      expect(frame).toContain('event: state_update');
+    } finally {
+      controller.abort();
+    }
   });
 
   // ─── Multiple WS clients ─────────────────────────────────────────
