@@ -229,6 +229,14 @@ describe('TUI terrarium snapshots', () => {
     let streamed = 0;
     // Measure synchronous renderer work without charging other scheduled
     // processes to this frame. Older Node builds only expose process CPU.
+    // Warm the JIT and differ on an independent scene. Keep the measured
+    // scene, 40 frame sequence, byte ceiling and CPU budget unchanged.
+    const warm = structuredClone(ctx);
+    const warmDiff = new FrameDiff();
+    for (let i = 0; i < 20; i++) {
+      updateTerrarium(warm, i, 0.05);
+      warmDiff.render(renderTerrariumFrame(warm, 120, 24, 0), 120);
+    }
     const cpu = process.threadCpuUsage ?? process.cpuUsage;
     const t0 = cpu();
     for (let i = 0; i < 40; i++) {
