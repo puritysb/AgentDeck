@@ -1,9 +1,10 @@
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import * as localPeer from '../local-peer.js';
 import { requestDaemonStandDown } from '../session-registry.js';
 import { DaemonCheckpointStore } from '../daemon-checkpoint.js';
 import { AutonomousPocketEngine } from '../pocket-autonomy.js';
@@ -16,8 +17,23 @@ afterEach(() => {
 });
 async function peer(handler: (req: IncomingMessage, res: ServerResponse) => void, body: (port: number) => Promise<void>) {
   const server = createServer(handler); await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  try { await body((server.address() as { port: number }).port); }
-  finally { await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); }
+  const port = (server.address() as { port: number }).port;
+  // This fixture exercises checkpoint negotiation. Bind the client to the
+  // exact in-process peer without two system-wide lsof scans per POST.
+  const proof = vi.spyOn(localPeer, 'endAfterOwnerCheck').mockImplementation((req, payload) => {
+    req.once('socket', socket => socket.once('connect', () => {
+      if (socket.remoteAddress !== '127.0.0.1' || socket.remotePort !== port) {
+        req.destroy(new Error('Unexpected checkpoint fixture peer'));
+        return;
+      }
+      req.end(payload);
+    }));
+  });
+  try { await body(port); }
+  finally {
+    proof.mockRestore();
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
 }
 it('treats a refused/unknown owner as a refusal, never legacy endpoint absence', async () => {
   const requests: string[] = [];
