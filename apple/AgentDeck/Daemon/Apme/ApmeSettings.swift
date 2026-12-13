@@ -75,6 +75,17 @@ struct ApmeJudgeConfig: Codable {
     /// names `mlx` and whose server is offline still gets a visible skip
     /// rather than a silent downgrade (the rule `callJudge` already stated).
     var fallbackToFoundationModels: Bool = true
+    // Mirrors the Node FM leg. An explicit false disables local failover.
+    var fallbackToMlx: Bool? = nil
+
+    var localFallback: ApmeJudgeConfig? {
+        guard backend == .foundationModels, fallbackToMlx != false else { return nil }
+        // Never forward a relay URL, credentials or an FM model id to MLX.
+        var local = ApmeJudgeConfig()
+        local.repetitionPenalty = repetitionPenalty
+        local.fallbackToFoundationModels = false
+        return local
+    }
 }
 
 struct ApmeDeterministicConfig: Codable {
@@ -200,6 +211,7 @@ enum ApmeSettings {
             // carries the user's code and trajectory, to that third party on a
             // config line the loader had just refused. The old comment here
             // claimed this "matches settings.ts". It did not.
+            cfg.judge.fallbackToMlx = judge["fallbackToMlx"] as? Bool
             let namedBackend = judge["backend"] as? String
             let parsedBackend = namedBackend.flatMap { ApmeJudgeBackend(rawValue: $0) }
             let backendRejected = namedBackend != nil && parsedBackend == nil

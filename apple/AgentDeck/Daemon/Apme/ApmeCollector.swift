@@ -245,7 +245,9 @@ final class ApmeCollector {
         return true
     }
 
-    func handleHook(event: String, data: [String: Any]) {
+    func hasRun(_ session: String) -> Bool { sessionToRun[session] != nil }
+
+    func handleHook(event: String, data: [String: Any], recoveredStart: Int? = nil) {
         guard store.isOpen else { return }
         if let sid = payloadSessionKey(data) { noteCiWaitHook(sessionId: sid, event: event, data: data) }
         let isPrompt = event.lowercased() == "user_prompt_submit" || event == "UserPromptSubmit"
@@ -370,7 +372,8 @@ final class ApmeCollector {
                 // Open new turn
                 let turnIndex = prevIndex + 1
                 let turnId = UUID().uuidString
-                sessionToTurn[key] = ActiveTurn(id: turnId, runId: runId, index: turnIndex, startedAt: nowMs(), prompt: prompt)
+                let turnStart = recoveredStart ?? nowMs()
+                sessionToTurn[key] = ActiveTurn(id: turnId, runId: runId, index: turnIndex, startedAt: turnStart, prompt: prompt)
                 // The displaced-close above re-armed the idle-gap timer; a new
                 // turn is the "still working" signal, so disarm it again
                 // (mirrors the Node collector's clear at sessionToTurn.set).
@@ -388,7 +391,7 @@ final class ApmeCollector {
                     t.lastTurnIndex = turnIndex
                     sessionToTask[key] = t
                 }
-                store.insertTurn(id: turnId, runId: runId, turnIndex: turnIndex, prompt: prompt, startedAt: nowMs(), taskId: task?.id)
+                store.insertTurn(id: turnId, runId: runId, turnIndex: turnIndex, prompt: prompt, startedAt: turnStart, taskId: task?.id)
 
                 // Sample trajectory: the user message opens the turn's typed event log.
                 if let task {
@@ -1302,6 +1305,10 @@ final class ApmeCollector {
     /// sessions stamps another session's taskId onto this session's rows
     /// (the cross-session subtree bug). Mirrors
     /// bridge/src/apme/collector.ts getActiveTaskId(sessionId).
+    func activeTurnStartedAt(sessionId: String) -> Int? {
+        sessionToTurn[sessionId]?.startedAt
+    }
+
     func activeTaskId(sessionId: String?) -> String? {
         guard let sid = sessionId, !sid.isEmpty else { return activeTaskId }
         return sessionToTask[sid]?.id

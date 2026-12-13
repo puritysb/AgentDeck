@@ -1,6 +1,6 @@
 import { request, type ClientRequest } from 'node:http';
 import { execFile, execFileSync } from 'node:child_process';
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from 'node:fs';
+import { closeSync, constants, fstatSync, renameSync, lstatSync, openSync, readSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { isIP, type Socket } from 'node:net';
@@ -222,9 +222,58 @@ function readSwiftHandoverKey(port: number, pid: number): string | undefined {
   finally { if (fd !== undefined) closeSync(fd); }
 }
 
+// A LaunchAgent can own the Node listener but lack permission to publish
+// its health socket inside the sandbox. A successful interactive start can
+// publish the same socket inode, without copying credentials or granting the
+// service access to the container. Both directories must already be private.
+export function publishNodeHealthSocket(port: number, pid: number, directories = macOwnerSocketDirectories()): boolean {
+  if (process.platform !== 'darwin' || !Number.isInteger(port) || port < 1 || port > 65535
+      || !Number.isSafeInteger(pid) || pid <= 0 || directories.length !== 2) return false;
+  const [source, target] = directories;
+  try {
+    const uid = process.getuid?.();
+    for (const dir of directories) {
+      const parent = lstatSync(dirname(dir));
+      const info = lstatSync(dir);
+      if (!parent.isDirectory() || parent.uid !== uid || (parent.mode & 0o022) !== 0
+          || !info.isDirectory() || info.uid !== uid || (info.mode & 0o077) !== 0) return false;
+    }
+    const name = 'n-' + port + '-' + pid + '.sock';
+    const socket = join(source, name + '.handoff');
+    const info = lstatSync(socket);
+    if (!info.isSocket() || info.uid !== uid) return false;
+    const direct = lstatSync(join(target, name), { throwIfNoEntry: false });
+    if (direct) return direct.isSocket() && direct.uid === uid;
+    const alias = join(target, 'n-' + port + '-supervised.sock');
+    if (Buffer.byteLength(alias) > DARWIN_UNIX_SOCKET_PATH_MAX_BYTES) return false;
+    const old = lstatSync(alias, { throwIfNoEntry: false });
+    if (old && (!old.isSocket() || old.uid !== uid)) return false;
+    // A second hard link still resolves to the service's private path in
+    // the App Sandbox. Move a dedicated listener, retaining the original.
+    renameSync(socket, alias);
+    return true;
+  } catch { return false; }
+}
+
+// POSIX installers look for s-<port>-*<pid>.sock. The hooks infix keeps
+// this write-only endpoint out of swiftOwnerSocketPath's numeric PID match.
+export function nodeHookSocketPath(port: number): string | undefined {
+  if (process.platform !== 'darwin') return;
+  const directory = macOwnerSocketDirectories()[0];
+  const socket = join(directory, `s-${port}-hooks-${process.pid}.sock`);
+  if (Buffer.byteLength(socket) > DARWIN_UNIX_SOCKET_PATH_MAX_BYTES) return;
+  try {
+    const parent = lstatSync(dirname(directory));
+    if (!parent.isDirectory() || parent.uid !== process.getuid?.() || (parent.mode & 0o022) !== 0) return;
+    ensurePrivateDirectory(directory);
+    return socket;
+  } catch { return; }
+}
+
 export function nodeOwnerSocketPaths(port: number): string[] {
   if (process.platform !== 'darwin') return [];
-  return macOwnerSocketDirectories().flatMap(directory => {
+  const directories = macOwnerSocketDirectories();
+  const paths = directories.flatMap(directory => {
     try {
       const parent = lstatSync(dirname(directory));
       if (!parent.isDirectory() || parent.uid !== process.getuid?.() || (parent.mode & 0o022) !== 0) return [];
@@ -234,6 +283,11 @@ export function nodeOwnerSocketPaths(port: number): string[] {
       return [path];
     } catch { return []; }
   });
+  if (directories.length === 2 && paths.length === 1 && dirname(paths[0]) === directories[0]) {
+    const handoff = paths[0] + '.handoff';
+    if (Buffer.byteLength(handoff) <= DARWIN_UNIX_SOCKET_PATH_MAX_BYTES) paths.push(handoff);
+  }
+  return paths;
 }
 
 export async function fetchLocalOperator(port: number, path: string, init: {

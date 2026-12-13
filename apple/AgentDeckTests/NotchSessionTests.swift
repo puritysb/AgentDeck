@@ -5,6 +5,32 @@ import XCTest
 @testable import AgentDeck
 
 final class NotchSessionTests: XCTestCase {
+    func testGlanceFitsWholeRowsAndExpandsWithinDisplayBudget() {
+        for budget: CGFloat in [373, 510, 680] {
+            for more in [false, true] {
+                var metrics = NotchContentMetrics(sessionRows: 50, quotaWindows: 2)
+                metrics.showsRecentWork = true
+                metrics.hasOlderLine = true
+                metrics.fitLists(bodyLimit: budget, workCount: 90, moreSessions: false,
+                                 moreWork: more, detail: false)
+                XCTAssertLessThanOrEqual(metrics.expandedBodyHeight, budget)
+                XCTAssertGreaterThan(metrics.sessionLimit, 0)
+                XCTAssertGreaterThan(metrics.workLimit, 0)
+                XCTAssertEqual(metrics.workLimit == .max, more)
+                XCTAssertLessThan(metrics.sessionLimit, 50)
+            }
+        }
+    }
+
+    func testEmptyHistoryReleasesSpaceForSessions() {
+        var metrics = NotchContentMetrics(sessionRows: 9)
+        metrics.showsRecentWork = true
+        metrics.fitLists(bodyLimit: 500, workCount: 0, moreSessions: true, moreWork: false, detail: false)
+        XCTAssertEqual(metrics.sessionLimit, .max)
+        XCTAssertLessThan(metrics.workHeight, 62)
+        XCTAssertLessThanOrEqual(metrics.expandedBodyHeight, 500)
+    }
+
     @MainActor
     func testIslandProbeRequiresDirectSuccessAtTheRequestedURL() throws {
         let url = try XCTUnwrap(URL(string: "http://127.0.0.1:18789/chat"))

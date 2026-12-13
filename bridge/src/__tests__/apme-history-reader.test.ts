@@ -66,6 +66,15 @@ describe('APME read-only history worker', () => {
     expect(decode(await value.read('tasks', params))).toEqual(historyProjection(store, 'tasks', new URLSearchParams(params)));
     const expected = historyProjection(store, 'communications', new URLSearchParams()) as { events: unknown[] };
     expect(decode(await value.read('communications', '')).events).toEqual(expected.events);
+    collector.addUsageIncrement('reader-test', { inputTokens: 8, outputTokens: 4, costUsd: null });
+    collector.recordStopReply('reader-test', 'Calibration passed');
+    collector.noteTurnStop('reader-test', {});
+    collector.closeRun('reader-test');
+    const activity = decode(await value.read('activity', 'recent=1'));
+    expect(activity.rows).toContainEqual(expect.objectContaining({
+      sessionId: 'reader-test', reply: 'Calibration passed', inputTokens: 8, outputTokens: 4, measuredTurns: 1,
+    }));
+    expect(JSON.stringify(decode(await value.read('activity', '')))).not.toContain('Calibration passed');
     collector.openRun({ sessionId: 'later', agentType: 'claude-code' });
     collector.ingestHook('later', 'UserPromptSubmit', { prompt: 'A later WAL write' });
     expect(decode(await value.read('tasks', 'session=later')).total).toBe(1);

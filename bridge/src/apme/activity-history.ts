@@ -7,6 +7,7 @@
  * deleted at any time and rebuilt from the source rows on the next handover.
  */
 
+import { deriveTaskTitle } from '@agentdeck/shared';
 import { createHash } from 'crypto';
 import { mkdirSync, readFileSync } from 'fs';
 import { join } from 'path';
@@ -22,6 +23,13 @@ const MAX_BODY_BYTES = 5 * 1024 * 1024;
 const FUZZY_HANDOVER_GAP_MS = 5 * 60 * 1000;
 
 export interface ApmeActivityRow {
+  request?: string | null;
+  result?: string | null;
+  reply?: string | null;
+  evaluation?: string | null;
+  evaluatedAt?: number | null;
+  turnUsage?: number[][];
+  measuredTurns?: number | null;
   originKey: string;
   agentType: string;
   sessionId: string;
@@ -91,21 +99,8 @@ export function activityOriginKey(input: {
   return `activity:v1:${digest(`${agent}\0${session}\0${input.taskIndex}\0${normalizedTask(input.firstPrompt)}`)}`;
 }
 
-export function localActivityRows(store: ApmeStore, limit = MAX_ROWS): ApmeActivityRow[] {
-  const page = store.listTaskPage({ limit: Math.min(Math.max(limit, 1), MAX_ROWS) });
-  return page.tasks.map((task) => {
-    const turns = store.listTurnsForTask(task.id);
-    const now = Date.now();
-    // "Time used" means agent-working time, not wall time between the first
-    // and last prompt. Summing closed turn intervals keeps a lunch break or an
-    // overnight user think-time out of the number; only the currently-open
-    // turn accrues up to now.
-    const activeDurationMs = turns.reduce((total, turn) => {
-      const started = typeof turn.started_at === 'number' ? turn.started_at : null;
-      if (started == null) return total;
-      const ended = typeof turn.ended_at === 'number' ? turn.ended_at : now;
-      return total + Math.max(0, ended - started);
-    }, 0);
+export function localActivityRows(store: ApmeStore, limit = MAX_ROWS, includeReply = false): ApmeActivityRow[] {
+  return store.activityRows(Math.min(Math.max(limit, 1), MAX_ROWS), includeReply).map((task) => {
     const agentType = canonicalAgent(String(task.agentType));
     const sessionId = canonicalSession(agentType, task.sessionId);
     const firstPrompt = normalizedTask(task.firstPrompt ?? '');
@@ -121,12 +116,19 @@ export function localActivityRows(store: ApmeStore, limit = MAX_ROWS): ApmeActiv
       task: label.slice(0, 500),
       startedAt: task.startedAt,
       endedAt,
-      durationMs: activeDurationMs,
+      durationMs: task.durationMs ?? 0,
+      request: deriveTaskTitle(firstPrompt),
+      result: normalizedTask(task.summary ?? '').slice(0, 500) || null,
+      reply: includeReply && task.reply ? normalizedTask(task.reply) : null,
+      evaluation: task.evaluation,
+      evaluatedAt: task.evaluatedAt,
+      measuredTurns: task.measuredTurns,
+      turnUsage: task.turnUsageJson ? JSON.parse(task.turnUsageJson) : undefined,
       turnCount: task.turnCount,
       inputTokens: task.inputTokens ?? null,
       outputTokens: task.outputTokens ?? null,
       costUsd: task.costUsd ?? null,
-      overallScore: task.overallScore ?? task.compositeScore ?? null,
+      overallScore: task.overallScore ?? null,
       provenance: ['node'],
     };
   });
@@ -162,46 +164,105 @@ function quality(row: ApmeActivityRow): number {
     + (row.inputTokens != null || row.outputTokens != null || row.costUsd != null ? 1 : 0);
 }
 
+// Snapshots can make several round trips. Union complete turn intervals,
+// never add task totals. Ambiguous overlaps retain the conservative rollup.
+function ledger(row: ApmeActivityRow): number[][] | undefined {
+  const turns = row.turnUsage;
+  if (!Array.isArray(turns) || !turns.length || turns.length !== row.turnCount
+    || !turns.every(t => Array.isArray(t) && t.length === 4 && t.every(Number.isSafeInteger)
+      && t[0] >= 0 && t[1] >= t[0] && t[2] >= -1 && t[3] >= -1)) return;
+  for (const [axis, total] of [[2, row.inputTokens], [3, row.outputTokens]] as const) {
+    if (turns.reduce((n, t) => n + Math.max(0, t[axis]), 0) !== (total ?? 0)) return;
+  }
+  return turns;
+}
+
+function joinUsage(a: ApmeActivityRow, b: ApmeActivityRow): Partial<ApmeActivityRow> | undefined {
+  const left = ledger(a), right = ledger(b);
+  if (!left || !right) return;
+  const turns: number[][] = [];
+  for (const t of [...left, ...right].sort((x, y) => x[0] - y[0])) {
+    const prev = turns.at(-1);
+    if (prev && t[0] === prev[0]) {
+      if (t[2] + t[3] > prev[2] + prev[3]) turns[turns.length - 1] = t;
+    } else if (prev && t[0] < prev[1]) return;
+    else turns.push(t);
+  }
+  const total = (axis: number) => turns.some(t => t[axis] >= 0)
+    ? turns.reduce((n, t) => n + Math.max(0, t[axis]), 0) : null;
+  const inputTokens = total(2), outputTokens = total(3);
+  const durationMs = turns.reduce((n, t) => n + (t[1] - t[0]), 0);
+  if (![inputTokens ?? 0, outputTokens ?? 0, durationMs].every(Number.isSafeInteger)) return;
+  // An abandoned first fragment may be judged after the final turn.
+  // Compare turn chronology before comparing judge timestamps.
+  const delta = left[left.length - 1][0] - right[right.length - 1][0];
+  const latest = delta > 0 ? a : delta < 0 ? b : undefined;
+  const first = left[0][0] === right[0][0] ? (left.length <= right.length ? a : b)
+    : left[0][0] < right[0][0] ? a : b;
+  return { turnUsage: turns, turnCount: turns.length, inputTokens, outputTokens, durationMs,
+    measuredTurns: turns.filter(t => t[2] >= 0 && t[3] >= 0).length,
+    request: first.request ?? a.request ?? b.request,
+    reply: latest ? latest.reply : b.reply ?? a.reply,
+    ...(latest && { overallScore: latest.overallScore, result: latest.result, task: latest.task,
+      evaluatedAt: latest.evaluatedAt, evaluation: latest.evaluation, endedAt: latest.endedAt }),
+    costUsd: turns.length === left.length ? a.costUsd : turns.length === right.length ? b.costUsd : null };
+}
+
 function mergePair(a: ApmeActivityRow, b: ApmeActivityRow): ApmeActivityRow {
   const rich = quality(b) > quality(a) ? b : a;
   const other = rich === a ? b : a;
   const ended = [a.endedAt, b.endedAt].filter((v): v is number => typeof v === 'number');
   const startedAt = Math.min(a.startedAt, b.startedAt);
   const endedAt = ended.length ? Math.max(...ended) : null;
+  // A score and its summary are one verdict. A later correction can lower it.
+  const usage = (other.measuredTurns ?? 0) > (rich.measuredTurns ?? 0)
+    || (rich.inputTokens == null && rich.outputTokens == null)
+    || (rich.inputTokens === 0 && rich.outputTokens === 0
+        && ((other.inputTokens ?? 0) > 0 || (other.outputTokens ?? 0) > 0)) ? other : rich;
+  const verdict = b.overallScore != null && (a.overallScore == null || (b.evaluatedAt ?? 0) > (a.evaluatedAt ?? 0))
+    ? b : a.overallScore != null ? a : (b.evaluatedAt ?? 0) > (a.evaluatedAt ?? 0) ? b : rich;
   return {
     ...rich,
+    request: rich.request ?? other.request,
+    result: verdict.result,
+    reply: rich.reply ?? other.reply,
+    evaluation: verdict.evaluation,
+    evaluatedAt: verdict.evaluatedAt,
+    measuredTurns: usage.measuredTurns,
     originKey: [a.originKey, b.originKey].sort()[0],
     projectName: rich.projectName ?? other.projectName,
     modelId: rich.modelId ?? other.modelId,
-    task: rich.task || other.task,
+    task: verdict.result ?? (rich.task || other.task),
     startedAt,
     endedAt,
     // Durations already represent summed turn-working intervals. Rebuilding
     // from the merged wall-clock bounds would put user think time back in.
     durationMs: Math.max(a.durationMs, b.durationMs),
     turnCount: Math.max(a.turnCount, b.turnCount),
-    inputTokens: maxNullable(a.inputTokens, b.inputTokens),
-    outputTokens: maxNullable(a.outputTokens, b.outputTokens),
-    costUsd: maxNullable(a.costUsd, b.costUsd),
-    overallScore: maxNullable(a.overallScore, b.overallScore),
+    inputTokens: usage.inputTokens,
+    outputTokens: usage.outputTokens,
+    costUsd: usage.costUsd,
+    turnUsage: ledger(usage) ?? (other.turnCount === usage.turnCount ? ledger(other) : undefined),
+    overallScore: verdict.overallScore,
+    ...joinUsage(a, b),
     provenance: Array.from(new Set([...a.provenance, ...b.provenance])).sort() as Array<'node' | 'swift'>,
   };
 }
 
-function maxNullable(a: number | null, b: number | null): number | null {
-  if (a == null) return b;
-  if (b == null) return a;
-  return Math.max(a, b);
-}
-
 export function mergeActivityRows(rows: ApmeActivityRow[], limit = MAX_ROWS): ApmeActivityRow[] {
   const merged: ApmeActivityRow[] = [];
-  for (const row of [...rows].sort((a, b) => a.startedAt - b.startedAt || a.originKey.localeCompare(b.originKey))) {
+  // A Stop recovered after takeover creates a task at receipt time.
+  // Its first turn may have started minutes earlier on the other daemon.
+  const chronological = rows.map(row => {
+    const start = ledger(row)?.[0]?.[0];
+    return start != null && start < row.startedAt ? { ...row, startedAt: start } : row;
+  });
+  for (const row of chronological.sort((a, b) => a.startedAt - b.startedAt || a.originKey.localeCompare(b.originKey))) {
     const index = merged.findIndex((candidate) => isSameActivity(candidate, row));
     if (index >= 0) merged[index] = mergePair(merged[index], row);
     else merged.push(row);
   }
-  return merged.sort((a, b) => b.startedAt - a.startedAt).slice(0, limit);
+  return merged.sort((a, b) => (b.endedAt ?? b.startedAt) - (a.endedAt ?? a.startedAt) || a.originKey.localeCompare(b.originKey)).slice(0, limit);
 }
 
 export function summarizeActivity(rows: ApmeActivityRow[]): ApmeAgentActivitySummary[] {
@@ -237,7 +298,8 @@ export function loadPeerActivityRows(): ApmeActivityRow[] {
 }
 
 export function savePeerActivityRows(rows: ApmeActivityRow[]): void {
-  const merged = mergeActivityRows([...loadPeerActivityRows(), ...rows]);
+  const merged = mergeActivityRows([...loadPeerActivityRows(), ...rows])
+    .map(row => ({ ...row, reply: null }));
   const snapshot = makeActivitySnapshot(merged);
   const path = cachePath();
   mkdirSync(getDataDir(), { recursive: true });
@@ -249,8 +311,8 @@ export function makeActivitySnapshot(rows: ApmeActivityRow[]): ApmeActivitySnaps
   return { schema: APME_ACTIVITY_SCHEMA, capturedAt: Date.now(), rows: merged, agents: summarizeActivity(merged) };
 }
 
-export function activitySnapshotForStore(store: ApmeStore, limit = MAX_ROWS): ApmeActivitySnapshot {
-  return makeActivitySnapshot([...localActivityRows(store, limit), ...loadPeerActivityRows()]);
+export function activitySnapshotForStore(store: ApmeStore, limit = MAX_ROWS, includeReply = false): ApmeActivitySnapshot {
+  return makeActivitySnapshot([...localActivityRows(store, limit, includeReply), ...loadPeerActivityRows()]);
 }
 
 function isActivityRow(value: unknown): value is ApmeActivityRow {

@@ -12,6 +12,21 @@ import XCTest
 
 final class ApmeJudgeCrossDaemonTests: XCTestCase {
 
+    func testFoundationModelsFallbackDropsRelayAndHonorsOptOut() {
+        var judge: [String: Any] = ["backend": "foundationModels", "endpoint": "https://example.invalid", "model": "apple-intelligence"]
+        withSettings(["apme": ["judge": judge]]) {
+            let local = ApmeSettings.load().judge.localFallback
+            XCTAssertEqual(local?.backend, .mlx)
+            XCTAssertNil(local?.endpoint)
+            XCTAssertEqual(local?.model, "default")
+            XCTAssertEqual(local?.fallbackToFoundationModels, false)
+        }
+        judge["fallbackToMlx"] = false
+        withSettings(["apme": ["judge": judge]]) {
+            XCTAssertNil(ApmeSettings.load().judge.localFallback)
+        }
+    }
+
     // MARK: - Where the MLX judge posts
 
     /// Point `AGENTDECK_DATA_DIR` at a temp dir holding `settings`, run `body`.

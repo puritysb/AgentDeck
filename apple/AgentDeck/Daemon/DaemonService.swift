@@ -264,6 +264,17 @@ final class DaemonService: ObservableObject {
     /// state. Sync once per minute while Node owns the port; the last good
     /// snapshot remains available if Node later exits and Swift is promoted.
     private var lastApmePeerSyncAt: Date?
+
+    // Reply excerpts never enter the persistent peer cache. Keep the last
+    // interactive snapshot across a local handover while this app is alive.
+    private var islandHistory: [ApmeActivityHistory.Row] = []
+
+    func recentIslandWork(_ snapshot: ApmeActivityHistory.Snapshot) -> [ApmeActivityHistory.Row] {
+        var current = snapshot
+        current.rows = ApmeActivityHistory.merge(rows: snapshot.rows + islandHistory)
+        islandHistory = MenuBarActivityGlance.recentWork(from: current)
+        return islandHistory
+    }
     /// Re-entrancy guard for reclaimCanonicalPortIfNeeded — a patient probe
     /// (up to 5s) can outlive one 5s health tick.
     private var isReclaimingPort = false
@@ -1239,12 +1250,12 @@ final class DaemonService: ObservableObject {
                     catch { DaemonLogger.shared.error("Peer pairing retirement was refused; local credentials retained") }
                     guard !Task.isCancelled, isUsingExternalDaemon, Int(port) == currentPort else { return }
                     if lastApmePeerSyncAt.map({ Date().timeIntervalSince($0) >= 60 }) ?? true {
-                        lastApmePeerSyncAt = Date()
                         let synced = await ApmeActivityHistory.syncFromPeer(
                             port: currentPort,
                             token: AuthManager.shared.token
                         )
                         if synced {
+                            lastApmePeerSyncAt = Date()
                             DaemonLogger.shared.throttledDebug(
                                 "APME", key: "peer-activity-sync",
                                 "Merged external daemon activity into the local dashboard cache",

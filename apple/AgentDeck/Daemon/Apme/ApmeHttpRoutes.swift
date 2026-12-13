@@ -174,7 +174,7 @@ enum ApmeHttpRoutes {
         // untouched; cached peer rows are merged only for display/export.
         await httpServer.get("/apme/activity") { request in
             if let denied = Self.requireToken(request) { return denied }
-            return .json(ApmeActivityHistory.snapshot(store: store).dictionary)
+            return .json(ApmeActivityHistory.snapshot(store: store, includeReply: request.queryParams["recent"] == "1").dictionary)
         }
 
         // Run detail — supports both Node-compatible /apme/run/<id> and the

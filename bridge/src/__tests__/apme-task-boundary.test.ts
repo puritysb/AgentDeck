@@ -476,8 +476,10 @@ describe('P1 long task judge evidence', () => {
   it('includes initial request, final response and older validation output in a bounded prompt', () => {
     const turns=Array.from({length:50},(_,i)=>({turn_index:i,prompt:'request '+i,response:'response '+i,tool_calls:2}));
     turns[49].response='FIRST RESULT '+ 'x'.repeat(4000)+' FINAL_RESULT_RETAINED';
-    const events=Array.from({length:60},(_,i)=>({kind:'tool',name:'Read',input:{path:'file-'+i},status:'success',output:''}));
-    events[20]={kind:'tool',name:'Bash',input:{path:'pnpm test'},status:'success',output:'SECRET '+ 'x'.repeat(1000)+' FINAL_TESTS_PASSED'};
+    const events=Array.from({length:60},(_,i)=>({turnIndex:i,kind:'tool',name:'Read',input:{path:'file-'+i},status:'success',output:''}));
+    events[20]={turnIndex:15,kind:'tool',name:'Bash',input:{path:'pnpm test'},status:'success',output:'SECRET '+ 'x'.repeat(1000)+' FINAL_TESTS_PASSED'};
+    events[55] = { turnIndex: 48, kind: 'tool', name: 'Bash', input: { path: 'python -m unittest' },
+      status: 'success', output: 'Ran 4 tests in 0.004s\nFAILED (failures=2)' };
     const store={getTask:()=>({id:'task',runId:'run',taskCategory:'coding'}),listTurnsForTask:()=>turns,
       getRun:()=>({taskCategory:'coding'}),getCurrentRubric:()=>({version:1,prompt:'Judge task evidence'}),
       getSample:()=>({events,cost:{inputTokens:0,outputTokens:0,costUsd:0},model:{modelId:'model'}})} as unknown as ApmeStore;
@@ -485,6 +487,7 @@ describe('P1 long task judge evidence', () => {
     expect(input.kind).toBe('ready');if(input.kind!=='ready')return;
     expect(input.prompt).toContain('request 0');expect(input.prompt).toContain('FINAL_RESULT_RETAINED');
     expect(input.prompt).toContain('FINAL_TESTS_PASSED');expect(input.prompt).not.toContain('SECRET');
+    expect(input.prompt).toContain('[Turn 48] Test output: Ran 4 tests in 0.004s FAILED (failures=2)');
     expect(input.prompt).toContain('40 more turns omitted');
     expect(input.evidence.turnIndices).toHaveLength(10);expect(input.evidence.turnIndices).toContain(49);
     expect(input.evidence.eventIndices).toHaveLength(30);expect(input.evidence.eventIndices).toContain(20);

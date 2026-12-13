@@ -297,18 +297,35 @@ actor ApmeRunner {
         }
     }
 
-    private func runTaskEvalIfNeeded(runId: String, taskId: String, category: String?, boundarySignal: String?) async {
+    // Only recover local work. Never enable a metered backend by retrying
+    // a task that was recorded under different settings.
+    func recoverOneLocalTask(now: Int) async {
+        let config = configOverride ?? ApmeSettings.load()
+        guard config.enabled, runningTaskIds.isEmpty, runningTurnIds.isEmpty, runningRunIds.isEmpty,
+              config.judge.backend == .mlx || config.judge.backend == .foundationModels,
+              let id = store.nextLocalTaskRetry(now: now) else { return }
+        if config.judge.backend == .mlx {
+            let ready = await ApmeJudgeMlx.isReachable()
+            guard ready || (config.judge.fallbackToFoundationModels && ApmeJudgeFoundationModels.isAvailable) else { return }
+        } else if !ApmeJudgeFoundationModels.isAvailable { return }
+        guard runningTaskIds.isEmpty, runningTurnIds.isEmpty, runningRunIds.isEmpty,
+              let task = store.getTask(id: id), task.compositeScore == nil, task.summary == nil else { return }
+        await runTaskEvalIfNeeded(runId: task.runId, taskId: id, category: task.taskCategory,
+                                  boundarySignal: task.boundarySignal, recoveryConfig: config)
+    }
+
+    private func runTaskEvalIfNeeded(runId: String, taskId: String, category: String?, boundarySignal: String?, recoveryConfig: ApmeConfig? = nil) async {
         if runningTaskIds.contains(taskId) {
             DaemonLogger.shared.debug("APME", "skip duplicate task eval task=\(taskId.prefix(8))")
             return
         }
         runningTaskIds.insert(taskId)
         defer { runningTaskIds.remove(taskId) }
-        await runTaskEval(runId: runId, taskId: taskId, category: category, boundarySignal: boundarySignal)
+        await runTaskEval(runId: runId, taskId: taskId, category: category, boundarySignal: boundarySignal, recoveryConfig: recoveryConfig)
     }
 
-    private func runTaskEval(runId: String, taskId: String, category: String?, boundarySignal: String?) async {
-        let config = configOverride ?? ApmeSettings.load()
+    private func runTaskEval(runId: String, taskId: String, category: String?, boundarySignal: String?, recoveryConfig: ApmeConfig?) async {
+        let config = recoveryConfig ?? configOverride ?? ApmeSettings.load()
         guard config.enabled else { store.noteTaskAttempt(taskId, status: "blocked", reason: "disabled"); return }
         guard let task = store.getTask(id: taskId) else { return }
         let turns = store.listTurnsForTask(taskId)
@@ -335,6 +352,13 @@ actor ApmeRunner {
               let rubricPrompt = rubric["prompt"] as? String
         else { store.noteTaskAttempt(taskId, status: "blocked", reason: "missing_evidence_or_rubric"); return }
 
+        // A Stop can enqueue both evaluations. The local inference guard
+        // rejects concurrent requests, so give the turn time to release it.
+        if config.judge.backend == .mlx || config.judge.backend == .foundationModels {
+            for _ in 0..<90 where !runningTurnIds.isEmpty {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            }
+        }
         store.noteTaskAttempt(taskId, status: "running")
         let sample = store.getSampleDict(taskId)
         let evidence = Self.taskEvidenceSelection(turns: turns, sample: sample)
@@ -592,8 +616,13 @@ actor ApmeRunner {
     private func callJudge(prompt: String, config: ApmeJudgeConfig) async -> JudgeOutput? {
         switch config.backend {
         case .foundationModels:
-            return await ApmeJudgeFoundationModels.judge(prompt: prompt)
-                .map { JudgeOutput(text: $0, label: ApmeJudgeFoundationModels.judgeModelLabel) }
+            if let text = await ApmeJudgeFoundationModels.judge(prompt: prompt) {
+                return JudgeOutput(text: text, label: ApmeJudgeFoundationModels.judgeModelLabel)
+            }
+            guard let local = config.localFallback, !Task.isCancelled else { return nil }
+            DaemonLogger.shared.info("APME judge: foundationModels produced no verdict — falling back to MLX")
+            return await ApmeJudgeMlx.judge(prompt: prompt, config: local)
+                .map { JudgeOutput(text: $0, label: ApmeJudgeMlx.judgeModelLabel) }
         case .mlx:
             if let text = await ApmeJudgeMlx.judge(prompt: prompt, config: config) {
                 return JudgeOutput(text: text, label: ApmeJudgeMlx.judgeModelLabel)
@@ -753,6 +782,9 @@ actor ApmeRunner {
                         let data = try? JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed]),
                         let text = String(data: data, encoding: .utf8) { output = text.unicodeScalars.suffix(ApmeReviewRules.outputCap).map(String.init).joined() }
                 lines.append("  tool \(name)(\(input))\(status)\(error)" + (output.isEmpty ? "" : " output tail: \(output)"))
+                if let check = ApmeReviewRules.testSummary(output), let index = event["turnIndex"] as? Int {
+                    lines.append("  [Turn \(index)] Test output: \(check)")
+                }
             case "model":
                 let model = event["model"] as? String ?? "unknown"
                 let input = event["inputTokens"] as? Int ?? 0

@@ -1033,7 +1033,7 @@ struct NotchIslandGeometry: Equatable {
     var menuBarHeight: CGFloat { cutout.height }
 
     /// Tallest the expanded island grows; longer lists scroll.
-    static let expandedBodyLimit: CGFloat = 420
+    static let expandedBodyLimit: CGFloat = 680
 
     func size(for mode: NotchMode, content: NotchContentMetrics = .init()) -> CGSize {
         let compact = cutout.width + 2 * wingWidth
@@ -1042,7 +1042,7 @@ struct NotchIslandGeometry: Equatable {
         case .peek: CGSize(width: max(compact + 2 * 64, 360), height: cutout.height + 38)
         case .alert(let alert): CGSize(width: max(compact + 2 * 70, 420), height: cutout.height + 64
             + (alert.answers == nil ? 0 : NotchContentMetrics.answerHeight))
-        case .expanded: CGSize(width: max(compact + 2 * 90, 540),
+        case .expanded: CGSize(width: max(compact + 2 * 90, 660),
                                height: cutout.height + min(content.expandedBodyHeight, Self.expandedBodyLimit))
         }
         return CGSize(width: min(wanted.width, maxWidth), height: min(wanted.height, maxHeight))
@@ -1075,6 +1075,37 @@ struct NotchIslandGeometry: Equatable {
     }
 }
 
+extension ApmeActivityHistory.Row {
+    var islandID: String { "\(originKey)-\(startedAt)" }
+    var needsReview: Bool {
+        guard let score = overallScore else { return false }
+        return ApmeRunner.deriveTaskOutcome(score) != "success"
+    }
+    var islandEvaluation: String {
+        if let score = overallScore {
+            let verdict = switch ApmeRunner.deriveTaskOutcome(score) {
+            case "success": String(localized: "Met")
+            case "partial": String(localized: "Partial")
+            default: String(localized: "Missed")
+            }
+            return "AI \(score.formatted(.percent.precision(.fractionLength(0)))) · \(verdict)"
+        }
+        switch evaluation {
+        case "failed": return String(localized: "Eval failed")
+        case "excluded", "blocked": return String(localized: "Not evaluated")
+        case "running": return String(localized: "Eval requested")
+        default: return String(localized: "No evaluation")
+        }
+    }
+    func islandTokens(detail: Bool) -> String {
+        guard let inputTokens, let outputTokens, inputTokens >= 0, outputTokens >= 0,
+              inputTokens <= Int.max - outputTokens else { return String(localized: "Tokens —") }
+        let prefix = (measuredTurns ?? 0) < turnCount ? "≥ " : ""
+        if detail { return "\(prefix)\(inputTokens) in · \(outputTokens) out" }
+        return prefix + (inputTokens + outputTokens).formatted(.number.notation(.compactName)) + " tokens"
+    }
+}
+
 /// What the expanded island has to hold, so it opens only as far as its
 /// content and grows or shrinks when sessions come and go.
 struct NotchContentMetrics: Equatable {
@@ -1101,6 +1132,46 @@ struct NotchContentMetrics: Equatable {
     static let pinnedHeaderHeight: CGFloat = 44
     /// Header, six setting rows and a two-line note; no scrolling.
     static let settingsBodyHeight: CGFloat = 336
+    var showsRecentWork = false
+    var workHeight: CGFloat = 148
+    var sessionLimit = Int.max
+    var workLimit = Int.max
+
+    /// Split the available body between complete rows. Only expanded lists
+    /// scroll, except on screens too short to fit even one row per section.
+    mutating func fitLists(bodyLimit: CGFloat, workCount: Int, moreSessions: Bool,
+                           moreWork: Bool, detail: Bool) {
+        guard showsRecentWork else { return }
+        let step = Self.rowHeight + Self.rowSpacing
+        let workStep: CGFloat = 62
+        let count = sessionRows
+        sessionRows = min(1, count)
+        workHeight = workCount == 0 ? 54 : 24 + workStep
+        var space = bodyLimit - expandedBodyHeight
+        var shown = min(1, workCount)
+        while true {
+            let sessionFits = sessionRows < min(count, moreSessions ? count : 5) && space >= step
+            let workFits = shown < min(workCount, moreWork ? workCount : 4) && space >= workStep
+            if workFits && (!sessionFits || (moreWork != moreSessions ? moreWork : shown < max(1, sessionRows))) {
+                shown += 1
+                workHeight += workStep
+                space -= workStep
+            } else if sessionFits {
+                sessionRows += 1
+                space -= step
+            } else { break }
+        }
+        // Preserve the tapped row even if its detail needs extra space.
+        if detail {
+            while sessionRows > 1 && space < 160 {
+                sessionRows -= 1
+                space += step
+            }
+            workHeight += min(160, max(0, space))
+        }
+        sessionLimit = moreSessions ? Int.max : sessionRows
+        workLimit = moreWork ? Int.max : shown
+    }
     static let introductionHeight: CGFloat = 74
 
     init(sessionRows: Int = 0, quotaWindows: Int = 0, answerRows: Int = 0) {
@@ -1126,7 +1197,8 @@ struct NotchContentMetrics: Equatable {
             : 72
         let older: CGFloat = hasOlderLine ? Self.olderLineHeight + Self.rowSpacing : 0
         let intro: CGFloat = introduction ? Self.introductionHeight + 10 : 0
-        return 6 + intro + quota + header + list + older + 14 + (keyboardMode ? 24 : 0)
+        let work: CGFloat = showsRecentWork ? workHeight + 10 : 0
+        return 6 + work + intro + quota + header + list + older + 14 + (keyboardMode ? 24 : 0)
     }
 }
 #endif
