@@ -45,10 +45,6 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## Unreleased
 
-- Stream Deck and Ulanzi session keys now show a working session in the same
-  cyan as the Session Island, Dashboard, Android and ESP32 screens, instead of
-  a key-only teal. Key labels use the same cyan and amber. On the detail key,
-  amber marks only a question that needs you, not a running tool.
 - The gear in the expanded Session Island now opens the island's own settings
   inside the island instead of the Settings window. Placement, display,
   shortcut, detail hiding, no-progress notices and Presentation mode each take
@@ -102,6 +98,8 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## 2026-12-12 — Stream Deck 2.4.0
 
+- Session keys use cyan for work in progress and amber for requests that
+  need your response. The detail key uses the same colors for tools and questions.
 - Respond to individual Claude question groups, OpenCode requests and
   OpenClaw approvals. The deck guards against repeated responses while
   delivery is pending.
@@ -122,6 +120,8 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## 2026-12-11 — Ulanzi 2.3.1
 
+- Session keys use cyan for work in progress and amber for requests that
+  need your response. The detail key uses the same colors for tools and questions.
 - The Ulanzi Studio plugin can connect to the secured local daemon in AgentDeck for Mac 2.3.1. The update also includes the 2.3.0 LCD keypad improvements for supported Ulanzi decks.
 
 ## 2026-12-10 — npm 2.3.3

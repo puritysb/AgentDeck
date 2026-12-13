@@ -1,6 +1,6 @@
 {
   "note": "Raw colour literals per native or renderer file. May only go down. Regenerate with `node scripts/check-native-palette.mjs --write` after removing literals.",
-  "total": 571,
+  "total": 572,
   "files": {
     "android/app/src/main/kotlin/dev/agentdeck/ui/component/AgentDeckLogo.kt": 1,
     "android/app/src/main/kotlin/dev/agentdeck/ui/component/BrandIcon.kt": 33,
@@ -47,6 +47,7 @@
     "esp32/src/ui/widgets/hud_bar.cpp": 25,
     "esp32/src/ui/widgets/ttgo_activity.cpp": 2,
     "esp32/src/ui/widgets/ttgo_state.cpp": 2,
+    "plugin-ulanzi/src/app.ts": 1,
     "plugin/src/renderers/display-tile.ts": 29,
     "plugin/src/renderers/launcher-renderer.ts": 10,
     "plugin/src/renderers/usage-dial-renderer.ts": 7,

@@ -1,11 +1,21 @@
 import { describe, it, expect } from 'vitest';
-import { measure, readBaseline, regressions } from '../check-native-palette.mjs';
+import { countRendererColours, measure, readBaseline, regressions } from '../check-native-palette.mjs';
 
-describe('native Dashboard palette ratchet', () => {
-  it('adds no raw colour literal to a Swift, Kotlin or ESP32 Dashboard file', () => {
+describe('native and renderer palette ratchet', () => {
+  it('adds no raw colour literal to a monitored file', () => {
     // Use a design token (DesignTokens.* / ProductPalette::*), or remove a literal
     // and run `node scripts/check-native-palette.mjs --write` to lower the floor.
     expect(regressions(measure(), readBaseline())).toEqual([]);
+  });
+
+  it('counts literal colours after SVG URLs and interpolations while ignoring comments', () => {
+    const source = [
+      '// const example = "#123";',
+      'const svg = \'<svg xmlns="http://www.w3.org/2000/svg"><rect fill="#000"/></svg>\';',
+      'const path = `<path d="${d}" stroke="#abcdef" fill="${active ? "#ffff" : token}"/>`;',
+      '/* "#123456" */ const accent = "#11223344";',
+    ].join('\n');
+    expect(countRendererColours(source)).toBe(4);
   });
 
   it('flags a file that gains a literal and a new file that starts with one', () => {

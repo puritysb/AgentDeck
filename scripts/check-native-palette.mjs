@@ -13,8 +13,26 @@
 // A raw colour belongs in design/tokens.css (then a mirror / generated file),
 // not in a view. Token binding files and generated mirrors are exempt.
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+// Use the renderer workspace's existing compiler. A URL inside an SVG
+// string contains //, which cannot be stripped as a line comment.
+const ts = createRequire(new URL('../shared/package.json', import.meta.url))('typescript');
+
+export function countRendererColours(source) {
+  const tree = ts.createSourceFile('renderer.ts', source, ts.ScriptTarget.Latest);
+  let count = 0;
+  function visit(node) {
+    if (ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node)) {
+      count += node.text.match(/(?:^|['"])#(?:[a-f\d]{8}|[a-f\d]{6}|[a-f\d]{4}|[a-f\d]{3})\b/gi)?.length ?? 0;
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(tree);
+  return count;
+}
 
 const rootArg = process.argv.indexOf('--root');
 const root = rootArg > 0 ? path.resolve(process.argv[rootArg + 1]) : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -48,8 +66,6 @@ const PATTERNS = {
     new RegExp(`\\.(?:foregroundStyle|foregroundColor|fill|tint|background|stroke)\\(\\s*\\.(?:${SYSTEM_HUES})\\b`, 'g'),
   ],
   kotlin: [/\bColor\(\s*0x[0-9A-Fa-f]{6,8}\b/g],
-  // A quoted hex colour, including the attribute values inside SVG templates.
-  ts: [/['"`]#(?:[0-9A-Fa-f]{8}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{3})\b/g],
   // Six-digit hex outside the generated palette: in this UI code these are colours.
   cpp: [/\b0x[0-9A-Fa-f]{6}\b/g],
 };
@@ -76,8 +92,10 @@ export function measure() {
     const files = scope.dirs.flatMap((d) => walk(d, EXT[scope.lang], [])).concat(scope.files ?? []);
     for (const file of files) {
       if (EXEMPT.has(file)) continue;
-      const text = stripComments(fs.readFileSync(path.join(root, file), 'utf8'));
-      const n = PATTERNS[scope.lang].reduce((sum, re) => sum + (text.match(re)?.length ?? 0), 0);
+      const source = fs.readFileSync(path.join(root, file), 'utf8');
+      const text = scope.lang === 'ts' ? source : stripComments(source);
+      const n = scope.lang === 'ts' ? countRendererColours(text)
+        : PATTERNS[scope.lang].reduce((sum, re) => sum + (text.match(re)?.length ?? 0), 0);
       if (n > 0) counts[file.split(path.sep).join('/')] = n;
     }
   }
