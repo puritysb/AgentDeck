@@ -1,12 +1,26 @@
 #if os(macOS)
 import SwiftUI
 
+/// Opens the live island once onboarding closes. Absent in previews and tests,
+/// where finishing simply dismisses the sheet.
+struct SessionIslandIntroductionKey: EnvironmentKey {
+    static let defaultValue: (@MainActor @Sendable () -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    var introduceSessionIsland: (@MainActor @Sendable () -> Void)? {
+        get { self[SessionIslandIntroductionKey.self] }
+        set { self[SessionIslandIntroductionKey.self] = newValue }
+    }
+}
+
 struct OnboardingSheet: View {
     @EnvironmentObject private var preferences: AppPreferences
     @EnvironmentObject private var stateHolder: AgentStateHolder
     @EnvironmentObject private var daemonService: DaemonService
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.introduceSessionIsland) private var introduceSessionIsland
     @StateObject private var flow: OnboardingFlow
 
     init(flow: OnboardingFlow = OnboardingFlow()) {
@@ -14,41 +28,108 @@ struct OnboardingSheet: View {
     }
     @State private var feedback: [String: String] = [:]
     @State private var showsOtherAgents = false
+    @State private var displays = IslandDisplay.connected
 
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: DesignTokens.Spacing.s5) {
                     switch flow.step {
                     case .appearance:
                         OnboardingAppearance()
                         Text("This Mac is all you need. Extra devices are optional.")
                             .font(.callout)
                     case .agents: agents
+                    case .island: island
                     case .ready: ready
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(28)
+                .padding(DesignTokens.Spacing.s8)
             }
             Divider()
-            HStack(spacing: 12) {
-                Text("Step \(flow.step.rawValue + 1) of 3")
-                    .font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: DesignTokens.Spacing.s3) {
+                progress
                 Button("Set Up Later") { finish() }
                     .accessibilityIdentifier("onboarding-skip")
                 Spacer()
                 if flow.step != .appearance { Button("Back") { flow.back() } }
-                Button(flow.step == .ready ? "Open Dashboard" : "Continue") {
+                Button(flow.step == .ready ? String(localized: "Get Started") : String(localized: "Continue")) {
                     if flow.step == .agents { recordAgentChoiceIfNeeded() }
-                    if flow.step == .ready { finish() } else { flow.next() }
+                    if flow.step == .ready { finish(introducingIsland: true) } else { flow.next() }
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("onboarding-next")
-            }.padding(20)
+            }.padding(DesignTokens.Spacing.s5)
         }
         .frame(width: 680, height: 660)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
+            displays = IslandDisplay.connected
+        }
+    }
+
+    /// One dot per step; the current one is a pill. Numbers stay for VoiceOver.
+    private var progress: some View {
+        HStack(spacing: DesignTokens.Spacing.s1) {
+            ForEach(OnboardingFlow.Step.allCases, id: \.self) { step in
+                Capsule()
+                    .fill(step.rawValue <= flow.step.rawValue ? DesignTokens.Kelp.s500 : Color.secondary.opacity(0.3))
+                    .frame(width: step == flow.step ? 16 : 6, height: 6)
+            }
+        }
+        .animation(.easeOut(duration: Double(DesignTokens.Motion.base) / 1000), value: flow.step)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Step \(flow.step.rawValue + 1) of \(OnboardingFlow.Step.allCases.count)")
+    }
+
+    /// Whether the live island is on screen right now with the current choice.
+    private var islandVisible: Bool {
+        !preferences.islandPresentationMode
+            && IslandDisplay.placement(on: displays, mode: preferences.islandMode,
+                                       preferredID: preferences.islandDisplayID) != nil
+    }
+
+    private var hasCameraHousing: Bool { displays.contains { $0.physical != nil } }
+
+    private var island: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.s4) {
+            OnboardingHeader(
+                kicker: String(localized: "Session island"),
+                title: hasCameraHousing ? String(localized: "Your sessions, beside the camera")
+                                        : String(localized: "Your sessions, at the top of the screen"),
+                lede: String(localized: "When an agent needs you or finishes, the island opens on its own. Click it to see every session, answer a question, or jump to the session’s window."))
+            IslandPracticeStage(notched: hasCameraHousing)
+            VStack(alignment: .leading, spacing: DesignTokens.Spacing.s2) {
+                Text("Where to show it").font(.headline)
+                Picker(SessionIslandCopy.mode, selection: $preferences.islandMode) {
+                    ForEach(SessionIslandMode.allCases, id: \.self) { mode in Text(mode.title).tag(mode) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .accessibilityIdentifier("onboarding-island-mode")
+                if preferences.islandMode == .always {
+                    Picker(SessionIslandCopy.display, selection: $preferences.islandDisplayID) {
+                        ForEach(SessionIslandCopy.displayChoices(displays, selected: preferences.islandDisplayID), id: \.id) { choice in
+                            Text(verbatim: choice.title).tag(choice.id)
+                        }
+                    }
+                    .frame(maxWidth: 360)
+                }
+                if islandVisible {
+                    Label("It’s on now. Look at the top of your screen. The gear inside the island changes these settings.",
+                          systemImage: "checkmark.circle")
+                        .font(.callout)
+                } else {
+                    Text(SessionIslandCopy.detail(mode: preferences.islandMode, displays: displays,
+                                                  selected: preferences.islandDisplayID))
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+            }
+            .padding(DesignTokens.Spacing.s4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.quaternary, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.xl, style: .continuous))
+        }
     }
 
     /// Record the fresh user's agent choice once they have made one — leaving
@@ -66,10 +147,9 @@ struct OnboardingSheet: View {
     }
 
     private var agents: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("Connect the agents you use").font(.title.bold())
-            Text("Choose either, both, or continue without connecting. AgentDeck observes work in your existing apps; it does not start an agent or ask for an account password.")
-                .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.s4) {
+            OnboardingHeader(kicker: String(localized: "Agents"), title: String(localized: "Connect the agents you use"),
+                             lede: String(localized: "Choose either, both, or continue without connecting. AgentDeck observes work in your existing apps; it does not start an agent or ask for an account password."))
             agentCard("claude", name: "Claude Code", type: "claude-code",
                       detail: "Allow activity reporting from Claude Code. You choose its settings file before AgentDeck adds its own entries.")
             agentCard("codex", name: "Codex App & CLI", type: "codex-app",
@@ -102,7 +182,7 @@ struct OnboardingSheet: View {
     }
 
     private func agentCard(_ id: String, name: String, type: String, detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.s2) {
             HStack {
                 SessionCreatureIcon(agentType: type, tint: SessionBrand.color(for: type), size: 28)
                 Text(name).font(.headline)
@@ -136,21 +216,19 @@ struct OnboardingSheet: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
-        .padding(16)
-        .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
+        .padding(DesignTokens.Spacing.s4)
+        .background(.quaternary, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.xl, style: .continuous))
     }
 
     private var ready: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Your dashboard is yours").font(.title.bold())
-            if hasSession("claude") || hasSession("codex") || stateHolder.state.siblingSessions.contains(where: \.alive) {
-                Text("Your sessions are visible. Open the dashboard to follow their activity.")
-            } else if preferences.hasConfiguredObservation {
-                Text("Observation is set up. Your next agent activity will appear here. You can use your agent as usual.")
-            } else {
-                Text("You can look around now. Connect an agent later from Settings → Dashboard → Set Up AgentDeck to see live work.")
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.s4) {
+            OnboardingHeader(kicker: String(localized: "Ready"), title: String(localized: "Your dashboard is yours"),
+                             lede: readyLede)
+            if islandVisible {
+                Label("When you finish, the island opens once at the top of the screen so you know where to look.",
+                      systemImage: "rectangle.topthird.inset.filled")
+                    .font(.callout)
             }
-            IslandPracticeButton(preferences: preferences)
             Text("Want to use a device you already have?").font(.headline)
             Picker("Optional devices", selection: $flow.interest) {
                 ForEach(OnboardingFlow.Interest.allCases) { item in Text(item.title).tag(item) }
@@ -164,6 +242,16 @@ struct OnboardingSheet: View {
                 Task { await NotificationPermission.chooseFromUserAction() }
             }
         }
+    }
+
+    private var readyLede: String {
+        if hasSession("claude") || hasSession("codex") || stateHolder.state.siblingSessions.contains(where: \.alive) {
+            return String(localized: "Your sessions are visible. Follow them here or from the island.")
+        }
+        if preferences.hasConfiguredObservation {
+            return String(localized: "Observation is set up. Your next agent activity will appear here. You can use your agent as usual.")
+        }
+        return String(localized: "You can look around now. Connect an agent later from Settings → Dashboard → Set Up AgentDeck to see live work.")
     }
 
     @ViewBuilder private var deviceStory: some View {
@@ -192,12 +280,21 @@ struct OnboardingSheet: View {
         }
     }
 
-    private func finish(opening window: String? = nil) {
+    private func finish(opening window: String? = nil, introducingIsland: Bool = false) {
         recordAgentChoiceIfNeeded()
         preferences.hasSeenMonitorEmptyGuide = true
         preferences.hasSeenOnboarding = true
+        let introduce = introducingIsland && islandVisible ? introduceSessionIsland : nil
         dismiss()
         if let window { openWindow(id: window) }
+        // After the sheet's own click and dismissal, so the island's
+        // click-outside monitor does not close it the moment it opens.
+        if let introduce {
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(450))
+                introduce()
+            }
+        }
     }
 }
 #endif

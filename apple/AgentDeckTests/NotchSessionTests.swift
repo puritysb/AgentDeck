@@ -980,4 +980,59 @@ final class NotchSessionTests: XCTestCase {
         return count
     }
 }
+
+@MainActor
+final class NotchIslandSettingsTests: XCTestCase {
+    func testSettingsPageReplacesTheRosterAtOneHeightAndIntroductionAddsItsCard() {
+        var metrics = NotchContentMetrics(sessionRows: 12, quotaWindows: 2)
+        let roster = metrics.expandedBodyHeight
+        metrics.introduction = true
+        XCTAssertEqual(metrics.expandedBodyHeight, roster + NotchContentMetrics.introductionHeight + 10)
+        metrics.settingsPage = true
+        XCTAssertEqual(metrics.expandedBodyHeight, NotchContentMetrics.settingsBodyHeight,
+                       "The settings page does not scroll and does not grow with the roster")
+        XCTAssertLessThanOrEqual(NotchContentMetrics.settingsBodyHeight, NotchIslandGeometry.expandedBodyLimit)
+    }
+
+    func testBothSettingsSurfacesOfferTheSameDisplays() {
+        let displays = [IslandDisplay(id: "a", name: "Studio Display", frame: .zero, menuBarHeight: 24, physical: nil)]
+        XCTAssertEqual(SessionIslandCopy.displayChoices(displays, selected: "").map(\.id), ["", "a"])
+        XCTAssertEqual(SessionIslandCopy.displayChoices(displays, selected: "gone").map(\.id), ["", "a", "gone"],
+                       "A disconnected choice stays visible instead of silently switching")
+        XCTAssertEqual(SessionIslandCopy.displayChoices(displays, selected: "gone").last?.title,
+                       SessionIslandCopy.disconnectedDisplay)
+        XCTAssertEqual(SessionIslandMode.allCases.map(\.title), ["Automatic", "Always Show", "Off"])
+    }
+
+    func testSettingsPageFitsWithEveryRowAndANote() async throws {
+        let suite = "NotchIslandSettings.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let prefs = AppPreferences(defaults: defaults)
+        prefs.islandMode = .always
+        prefs.islandShortcutUnavailable = true
+        let page = NotchIslandSettingsPage(preferences: prefs, controller: NotchSessionPanel())
+            .padding(.horizontal, 23)
+            .padding(.top, 6)
+            .padding(.bottom, 12)
+            .frame(width: 540)
+            .background(IslandStyle.surface)
+            .environment(\.colorScheme, .dark)
+        let host = NSHostingView(rootView: page)
+        host.appearance = NSAppearance(named: .darkAqua)
+        let height = host.fittingSize.height
+        XCTAssertLessThanOrEqual(height, NotchContentMetrics.settingsBodyHeight,
+                                 "Six rows and the note must fit the fixed page without scrolling")
+        host.frame = NSRect(x: 0, y: 0, width: 540, height: NotchContentMetrics.settingsBodyHeight)
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(100))
+        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let attachment = XCTAttachment(data: try XCTUnwrap(bitmap.representation(using: .png, properties: [:])),
+                                       uniformTypeIdentifier: "public.png")
+        attachment.name = "island-settings-page"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}
 #endif

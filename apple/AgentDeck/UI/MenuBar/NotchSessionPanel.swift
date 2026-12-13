@@ -91,6 +91,10 @@ extension IslandDisplay {
     }
 }
 
+enum IslandPage: Equatable {
+    case sessions, settings
+}
+
 /// Owns the notch island window and its mode.
 ///
 /// The window is created once at the largest size any mode needs and never
@@ -112,6 +116,13 @@ final class NotchSessionPanel: NSObject, ObservableObject {
     @Published private(set) var decisions = IslandDecisions()
     @Published private(set) var summaryOnly = false
     @Published private(set) var showingOlder = false
+    /// What the expanded island shows: the roster, or the island's own settings.
+    @Published private(set) var page: IslandPage = .sessions
+    /// The card that greets the island once, right after onboarding.
+    @Published private(set) var introducing = false
+    /// A display change made from the settings page waits until the page
+    /// closes, so the island does not jump to another screen under the pointer.
+    @Published private(set) var placementDeferred = false
     // Keep this binding after the label disappears so the menu can return.
     private var menuBar: Binding<Bool>?
 
@@ -190,6 +201,11 @@ final class NotchSessionPanel: NSObject, ObservableObject {
             return
         }
         guard placement != geometry || panel == nil else { return }
+        if panel != nil, page == .settings, mode.isExpanded {
+            placementDeferred = true
+            return
+        }
+        placementDeferred = false
         geometry = placement
         if let panel {
             controlTower?.close()
@@ -284,6 +300,9 @@ final class NotchSessionPanel: NSObject, ObservableObject {
         turnsVersion = nil
         attention = NotchAttention()
         showingOlder = false
+        page = .sessions
+        introducing = false
+        placementDeferred = false
         content = NotchContentMetrics()
         mode = .compact
         hovering = false
@@ -325,6 +344,8 @@ final class NotchSessionPanel: NSObject, ObservableObject {
         if keyboard != nil { dismiss(); return }
         guard let panel, preferences?.islandPresentationMode == false else { return }
         controlTower?.close()
+        page = .sessions
+        introducing = false
         expand()
         var cursor = IslandKeyboard()
         if let roster = currentRoster, let row = selectedPrompt?.resolve(in: roster) ?? roster.lead {
@@ -387,6 +408,9 @@ final class NotchSessionPanel: NSObject, ObservableObject {
         panel?.allowsKey = false
         transition(to: hovering && !wasKeyboard ? .peek : .compact)
         showingOlder = false
+        page = .sessions
+        introducing = false
+        if placementDeferred { refreshPlacement() }
         // Release the key window before the next keystroke, even during collapse.
         if let panel, panel.isKeyWindow {
             panel.orderOut(nil)
@@ -456,6 +480,7 @@ final class NotchSessionPanel: NSObject, ObservableObject {
         menu.addItem(withTitle: String(localized: "Browse Sessions with Keyboard"), action: #selector(keyboardFromMenu), keyEquivalent: "").target = self
         menu.addItem(withTitle: String(localized: "Control Tower"), action: #selector(showControlTowerFromMenu), keyEquivalent: "").target = self
         menu.addItem(withTitle: String(localized: "Open Dashboard"), action: #selector(openDashboardFromMenu), keyEquivalent: "").target = self
+        menu.addItem(withTitle: String(localized: "Island Settings"), action: #selector(islandSettingsFromMenu), keyEquivalent: "").target = self
         menu.addItem(withTitle: String(localized: "Settings…"), action: #selector(openSettingsFromMenu), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: String(localized: "Presentation Mode"), action: #selector(presentFromMenu), keyEquivalent: "").target = self
@@ -469,6 +494,7 @@ final class NotchSessionPanel: NSObject, ObservableObject {
     @objc private func showControlTowerFromMenu() { Task { showControlTower() } }
     @objc private func openDashboardFromMenu() { Task { openDashboard() } }
     @objc private func openSettingsFromMenu() { Task { openSettings() } }
+    @objc private func islandSettingsFromMenu() { Task { showIslandSettings() } }
     @objc private func presentFromMenu() { preferences?.islandPresentationMode = true }
     @objc private func hideIslandFromMenu() { Task { hideIsland() } }
 
@@ -507,6 +533,43 @@ final class NotchSessionPanel: NSObject, ObservableObject {
     func openSettings() {
         openScene(id: "settings")
     }
+
+    /// The island's own settings, in place of the roster. The pointer never
+    /// leaves the island and no window opens.
+    func showIslandSettings() {
+        guard let panel, preferences?.islandPresentationMode == false else { return }
+        controlTower?.close()
+        if keyboard != nil {
+            keyboard = nil
+            panel.allowsKey = false
+        }
+        selectedPrompt = nil
+        introducing = false
+        if !mode.isExpanded { transition(to: .expanded) }
+        withAnimation(Self.animation(opening: true)) { page = .settings }
+        observeRoster()
+    }
+
+    func closeIslandSettings() {
+        guard page == .settings else { return }
+        withAnimation(Self.animation(opening: false)) { page = .sessions }
+        observeRoster()
+        if placementDeferred { refreshPlacement() }
+    }
+
+    /// After onboarding: open the island once, with a card that says what it is,
+    /// so the first look at the top of the screen is not a guess.
+    func introduce() {
+        guard panel != nil, preferences?.islandPresentationMode == false else { return }
+        introducing = true
+        page = .sessions
+        expand()
+        // The greeting comes first; a waiting question stays one click away in the list.
+        selectedPrompt = nil
+        observeRoster()
+    }
+
+    var islandPreferences: AppPreferences? { preferences }
 
     private func openScene(id: String) {
         controlTower?.close()
@@ -569,6 +632,8 @@ final class NotchSessionPanel: NSObject, ObservableObject {
                                           showingOlder: showingOlder)
         metrics.keyboardMode = keyboard != nil
         if mode.isExpanded { metrics.answerRows = selectedPrompt == nil ? 0 : 1 }
+        metrics.settingsPage = mode.isExpanded && page == .settings
+        metrics.introduction = mode.isExpanded && introducing && page == .sessions
         if metrics != content {
             withAnimation(Self.animation(opening: metrics.expandedBodyHeight > content.expandedBodyHeight)) {
                 content = metrics
@@ -667,7 +732,9 @@ final class NotchSessionPanel: NSObject, ObservableObject {
         case .alert(let alert):
             scheduleAlertEnd(alert, after: 1.4)
         case .expanded:
-            guard keyboard == nil else { return }
+            // A settings page or the introduction is read, not glanced at:
+            // only a click elsewhere closes them.
+            guard keyboard == nil, page == .sessions, !introducing else { return }
             after(0.7) { controller in
                 guard !controller.hovering, controller.mode.isExpanded else { return }
                 controller.dismiss()

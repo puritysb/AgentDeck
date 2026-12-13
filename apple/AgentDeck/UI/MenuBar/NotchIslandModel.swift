@@ -876,8 +876,58 @@ struct IslandKeyboard: Equatable {
     }
 }
 
-enum SessionIslandMode: String {
+enum SessionIslandMode: String, CaseIterable {
     case automatic, always, off
+
+    var title: String {
+        switch self {
+        case .automatic: String(localized: "Automatic")
+        case .always: String(localized: "Always Show")
+        case .off: String(localized: "Off")
+        }
+    }
+}
+
+/// The island's own settings, worded once for both places that show them:
+/// Settings → Dashboard and the settings page inside the expanded island.
+enum SessionIslandCopy {
+    static let mode = String(localized: "Session island")
+    static let display = String(localized: "Island display")
+    static let mainDisplay = String(localized: "Main Display")
+    static let disconnectedDisplay = String(localized: "Disconnected display")
+    static let shortcut = String(localized: "Global island shortcut")
+    static let shortcutUnavailable = String(localized: "Shortcut unavailable. Choose a different combination.")
+    static let shortcutHint = String(localized: "The shortcut works while the island is visible. Use ↑↓ to select a session and Esc to return.")
+    static let summaryOnly = String(localized: "Hide project and question details until expanded")
+    static let progressNotices = String(localized: "Show when no progress is reported")
+    static let presentation = String(localized: "Presentation mode")
+    static let presentationHint = String(localized: "Hides the island and its menu details. Other windows and notifications remain visible.")
+    /// Shown next to the controls that make the island disappear from under the pointer.
+    static let comeBack = String(localized: "Off and Presentation mode hide the island. Turn it back on from the AgentDeck menu bar icon.")
+
+    /// Every display the island may be pinned to; "" follows the main display.
+    static func displayChoices(_ displays: [IslandDisplay], selected: String) -> [(id: String, title: String)] {
+        var choices = [(id: "", title: mainDisplay)] + displays.map { (id: $0.id, title: $0.name) }
+        if !selected.isEmpty, !displays.contains(where: { $0.id == selected }) {
+            choices.append((id: selected, title: disconnectedDisplay))
+        }
+        return choices
+    }
+
+    static func detail(mode: SessionIslandMode, displays: [IslandDisplay], selected: String) -> String {
+        let missing = !selected.isEmpty && !displays.contains { $0.id == selected }
+        switch mode {
+        case .off: return String(localized: "Use the menu bar icon to open Control Tower.")
+        case .automatic:
+            return displays.contains { $0.physical != nil }
+                ? String(localized: "Sessions and usage appear beside the camera. Choose Always Show to use another display.")
+                : String(localized: "No camera notch detected. Choose Always Show to see sessions and usage on this Mac.")
+        case .always:
+            return missing
+                ? String(localized: "Using the main display until the selected display reconnects.")
+                : String(localized: "Click the island at the top of the display to see sessions. Right-click for Control Tower.")
+        }
+    }
 }
 
 struct IslandDisplay: Identifiable, Equatable {
@@ -1001,6 +1051,10 @@ struct NotchContentMetrics: Equatable {
     /// At most one card is pinned above the scrolling roster.
     var keyboardMode = false
     var answerRows = 0
+    /// The island's own settings replace the roster at one fixed height.
+    var settingsPage = false
+    /// The one-time card that greets the island after onboarding.
+    var introduction = false
 
     static let largest = NotchContentMetrics(sessionRows: 99, quotaWindows: 2)
 
@@ -1010,6 +1064,9 @@ struct NotchContentMetrics: Equatable {
     static let answerHeight: CGFloat = 128
     // Title and Open action, with spacing above and below the pinned card.
     static let pinnedHeaderHeight: CGFloat = 44
+    /// Header, six setting rows and a two-line note; no scrolling.
+    static let settingsBodyHeight: CGFloat = 336
+    static let introductionHeight: CGFloat = 74
 
     init(sessionRows: Int = 0, quotaWindows: Int = 0, answerRows: Int = 0) {
         self.answerRows = answerRows
@@ -1026,13 +1083,15 @@ struct NotchContentMetrics: Equatable {
     }
 
     var expandedBodyHeight: CGFloat {
+        if settingsPage { return Self.settingsBodyHeight }
         let quota: CGFloat = quotaWindows > 0 ? 34 + 43 * CGFloat(quotaWindows) + 10 : 0
         let header: CGFloat = 24 + 10
         let list: CGFloat = sessionRows > 0
             ? CGFloat(sessionRows) * Self.rowHeight + CGFloat(answerRows) * (Self.answerHeight + Self.pinnedHeaderHeight) + CGFloat(sessionRows - 1) * Self.rowSpacing
             : 72
         let older: CGFloat = hasOlderLine ? Self.olderLineHeight + Self.rowSpacing : 0
-        return 6 + quota + header + list + older + 14 + (keyboardMode ? 24 : 0)
+        let intro: CGFloat = introduction ? Self.introductionHeight + 10 : 0
+        return 6 + intro + quota + header + list + older + 14 + (keyboardMode ? 24 : 0)
     }
 }
 #endif
