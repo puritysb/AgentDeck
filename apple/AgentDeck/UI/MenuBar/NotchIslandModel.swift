@@ -128,6 +128,33 @@ struct NotchTurnEvidence: Equatable {
     }
 }
 
+/// A receipt describes a past check, never a live CI status. Rebuild from
+/// the current history on each change so reconnects cannot retain a verdict.
+struct IslandCiReceipt: Equatable {
+    let timestamp: Double
+    let label: String
+
+    static func current(_ entries: [TimelineEntry]) -> [String: Self] {
+        var tasks: [String: TimelineEntry] = [:]
+        var receipts: [String: Self] = [:]
+        for entry in entries where entry.type == .taskStart || entry.type == .chatStart {
+            guard let session = entry.sessionId, !session.isEmpty else { continue }
+            let key = NotchIdentity.session(session)
+            if entry.ts >= (tasks[key]?.ts ?? 0) { tasks[key] = entry }
+        }
+        for entry in entries where entry.type == .scheduled && entry.raw.hasPrefix("Task CI · ") {
+            guard let session = entry.sessionId, let task = entry.taskId, !task.isEmpty else { continue }
+            let key = NotchIdentity.session(session)
+            guard let anchor = tasks[key], anchor.taskId == task, entry.ts >= anchor.ts,
+                  entry.ts >= (receipts[key]?.timestamp ?? 0) else { continue }
+            let fields = entry.raw.components(separatedBy: " · ")
+            guard fields.count >= 4, ["verified", "unverified", "not met", "pending"].contains(fields[1]) else { continue }
+            receipts[key] = Self(timestamp: entry.ts, label: "CI \(fields[1])")
+        }
+        return receipts
+    }
+}
+
 /// What the island remembers beside the daemon's roster.
 struct NotchAttention: Equatable {
     // All keyed by `NotchIdentity.session`.
@@ -137,6 +164,7 @@ struct NotchAttention: Equatable {
     var lastActive: [String: Date] = [:]
     var turns: [String: NotchTurnEvidence] = [:]
     var noProgress: Set<String> = []
+    var ciReceipts: [String: IslandCiReceipt] = [:]
 }
 
 /// Only continuous observation counts toward a quiet-turn notice. Fresh
@@ -256,6 +284,13 @@ struct NotchSessionRoster {
 
     func isFailed(_ row: SessionInfo) -> Bool { Self.rank(row, attention) == .failed }
     func isFinished(_ row: SessionInfo) -> Bool { Self.rank(row, attention) == .finished }
+
+    func ciReceipt(_ row: SessionInfo) -> String? {
+        guard let receipt = attention.ciReceipts[NotchIdentity.session(row.id)] else { return nil }
+        let stamp = Date(timeIntervalSince1970: receipt.timestamp / 1000)
+        guard stamp <= date, date.timeIntervalSince(stamp) < 300 else { return nil }
+        return "\(receipt.label) · \(ageLabel(since: stamp))"
+    }
 
     func reportsNoProgress(_ row: SessionInfo) -> Bool { attention.noProgress.contains(NotchIdentity.session(row.id)) }
 

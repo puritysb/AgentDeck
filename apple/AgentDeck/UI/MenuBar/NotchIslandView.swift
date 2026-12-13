@@ -1055,7 +1055,7 @@ private struct NotchSessionRow: View {
                         Text(roster.distinctTitle(session))
                             .font(.system(size: 12.5, weight: .semibold))
                             .lineLimit(1)
-                        Text(failed ? "FAILED" : finished ? "DONE" : state?.sessionWords.short ?? "OFFLINE")
+                        Text(failed ? "FAILED" : finished ? "REPLIED" : state?.sessionWords.short ?? "OFFLINE")
                             .font(.system(size: 8.5, weight: .bold))
                             .kerning(0.4)
                             .foregroundStyle(chip)
@@ -1080,7 +1080,8 @@ private struct NotchSessionRow: View {
                                 .accessibilityLabel("\(progress.source) · \(progress.age)")
                         }
                     }
-                    Text(roster.reportsNoProgress(session) ? "No progress signal" : subtitle(state))
+                    Text(roster.reportsNoProgress(session) ? "No progress signal" :
+                         (state?.isAwaiting == true ? subtitle(state) : roster.ciReceipt(session) ?? subtitle(state)))
                         .font(.system(size: 10.5))
                         .foregroundStyle(state?.isAwaiting == true ? IslandStyle.text.opacity(0.85) : IslandStyle.subtext)
                         .lineLimit(1)

@@ -745,6 +745,40 @@ describe.skipIf(DARWIN_BLOCKED)('daemon hub (real CLI process)', () => {
     }
   });
 
+  it('binds CI to the active task and emits a receipt without contacting GitHub on declaration', async () => {
+    const client = await connect(daemon.port);
+    const sessionId = 'ses_e2e_task_ci';
+    const base = { session_id: sessionId, cwd: '/tmp/agentdeck-e2e-opencode' };
+    const url = `http://127.0.0.1:${daemon.port}/task/ci`;
+    const request = (headers = {}) => fetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify({ sessionId, action: 'expect', repo: 'private/project', sha: 'a'.repeat(40),
+        run: '123', attempt: '1', job: 'Internal build', step: 'Internal test' }),
+      signal: AbortSignal.timeout(3000),
+    });
+    try {
+      const Origin = 'https://example.invalid';
+      expect((await request({ Origin })).status).toBe(401);
+      const Authorization = `Bearer ${(await health(daemon.port))?.pairingToken}`;
+      expect((await request({ Origin, Authorization })).status).toBe(403);
+      expect((await request()).status).toBe(409);
+      await postHook(daemon.port, 'opencode_session_start', base);
+      await postHook(daemon.port, 'opencode_user_prompt_submit', { ...base, prompt: 'Run tests' });
+      const response = await request();
+      expect(response.status).toBe(200);
+      const { taskId } = await response.json() as { taskId: string };
+      expect(taskId).toBeTruthy();
+      const receipt = await waitFor('task CI declaration', () => client.frames
+        .filter(f => f.type === 'timeline_event').map(f => f.entry as Record<string, unknown>)
+        .find(e => e.sessionId === sessionId && e.type === 'scheduled' && String(e.raw).startsWith('Task CI')));
+      expect(receipt).toMatchObject({ taskId, raw: expect.stringContaining('unverified') });
+      expect(JSON.stringify(receipt)).not.toContain('private/project');
+    } finally {
+      await postHook(daemon.port, 'opencode_session_end', base);
+      client.close();
+    }
+  });
+
   it('stamps an observed OpenCode turn with the model and endpoint its stop names', async () => {
     // The OpenCode observer (v5) payload: `model` / `model_provider` are the
     // assistant message's modelID / providerID. `local`, not the `alibaba`

@@ -10,6 +10,7 @@ import UserNotifications
 @MainActor
 final class RemoteObservationController: ObservableObject {
     static let shared = RemoteObservationController()
+    @Published private(set) var recoveryCandidate: RemoteObservationSnapshot?
     @Published private(set) var writer: RemotePublicationJournal?
     @Published private(set) var reader = RemoteReaderJournal()
     @Published private(set) var snapshot: RemoteObservationSnapshot?
@@ -195,8 +196,34 @@ final class RemoteObservationController: ObservableObject {
         #endif
     }
 
+    func recoverPublisher() async {
+        guard !busy, let previous = recoveryCandidate, previous.allowsRecovery(at: now()),
+              var journal = writer, !journal.enabled, journal.intent == .none else { return }
+        recoveryCandidate = nil
+        busy = true
+        let token = generation
+        defer { if token == generation { busy = false } }
+        do {
+            let account = try await transport.account()
+            guard token == generation, account.identity == journal.account else { throw RemoteObservationError.accountChanged }
+            try await transport.quiesce()
+            guard token == generation else { return }
+            // Persist the new identity before a possibly ambiguous commit.
+            // Enable sharing can safely retry even if the reply never arrives.
+            journal = RemotePublicationJournal(account: account.identity, revision: 1)
+            writer = journal
+            try persistWriter()
+            try await transport.recover(previous: previous, stopped: journal.snapshot(roster: nil, at: now(), disabled: true), account: account)
+            guard token == generation else { return }
+            status = "This Mac can now share. Enable sharing here, then turn notifications back on on your receiving devices."
+        } catch {
+            if token == generation { status = "Recovery could not be confirmed. Sharing is off. Try Enable sharing to check again." }
+        }
+    }
+
     func enableSharing() async {
         guard !busy else { return }
+        recoveryCandidate = nil
         busy = true; let token = generation
         defer { if token == generation { busy = false } }
         do {
@@ -234,6 +261,7 @@ final class RemoteObservationController: ObservableObject {
     }
 
     func stopSharing(delete: Bool = false) async {
+        recoveryCandidate = nil
         // User stop takes precedence over an in-flight save. Persist intent before any network work.
         generation += 1; let token = generation; busy = true
         releaseActivity()
@@ -335,7 +363,17 @@ final class RemoteObservationController: ObservableObject {
                 writer?.enabled = false; releaseActivity()
             }
             do { try persistWriter(); status = message(error) }
-            catch { status = "The outbox could not be saved. Publication is paused; retry when local storage is available." }
+            catch { status = "The outbox could not be saved. Publication is paused; retry when local storage is available."; return }
+            if error as? RemoteObservationError == .anotherPublisher, journal.intent == .none,
+               let account = try? await transport.account(), token == generation, account.identity == journal.account,
+               let current = try? await transport.snapshot(account: account), token == generation,
+               current.installationID != journal.installationID, (try? current.validate()) != nil {
+                if current.allowsRecovery(at: now()) {
+                    recoveryCandidate = current
+                } else {
+                    status = "Another installation shared recently. Stop sharing there or wait 24 hours after its last update, then try Enable sharing again."
+                }
+            }
         }
     }
 
@@ -583,6 +621,7 @@ final class RemoteObservationController: ObservableObject {
     }
 
     func accountChanged() async {
+        recoveryCandidate = nil
         generation += 1; let token = generation; busy = true
         releaseActivity()
         writer?.revokeConsent()

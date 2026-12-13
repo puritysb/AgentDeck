@@ -52,6 +52,13 @@ private actor MemoryObservationStore: RemoteObservationTransport {
     func holdEventRead(_ id: UUID) { heldEventID = id }
     func isHoldingEvent() -> Bool { heldEventRead != nil }
     func releaseEventRead() { heldEventID = nil; heldEventRead?.resume(); heldEventRead = nil }
+    func recover(previous: RemoteObservationSnapshot, stopped: RemoteObservationSnapshot, account: RemoteObservationAccount) throws {
+        try check(account)
+        guard latest == previous, stopped.sourceState == .disabled, previous.allowsRecovery(at: stopped.publishedAt)
+        else { throw RemoteObservationError.anotherPublisher }
+        latest = stopped
+        if failAfterPublish { failAfterPublish = false; throw URLError(.timedOut) }
+    }
     func publish(_ snapshot: RemoteObservationSnapshot, events changes: [RemoteEventMutation], account: RemoteObservationAccount) async throws {
         try check(account)
         if let latest, latest.installationID != snapshot.installationID { throw RemoteObservationError.anotherPublisher }
@@ -184,6 +191,60 @@ final class RemoteObservationProductTests: XCTestCase {
         } catch {
             XCTAssertEqual(error as? RemoteObservationError, .anotherPublisher)
         }
+    }
+
+    func testRecoveryRequiresUnchangedPublisherAndAccount() async throws {
+        let fixture = Fixture()
+        let id = UUID()
+        let model = fixture.model()
+        let live = summary(id, at: fixture.time)
+        await fixture.store.replaceSnapshot(live)
+        await model.enableSharing()
+        XCTAssertNil(model.recoveryCandidate)
+        fixture.time.addTimeInterval(RemoteObservationSnapshot.recoveryDelay)
+        await model.enableSharing()
+        XCTAssertEqual(model.recoveryCandidate, live)
+        let resumed = summary(id, at: fixture.time, revision: 2)
+        await fixture.store.replaceSnapshot(resumed)
+        await model.recoverPublisher()
+        let afterRace = await fixture.store.latest
+        XCTAssertEqual(afterRace, resumed)
+        fixture.time.addTimeInterval(RemoteObservationSnapshot.recoveryDelay)
+        await model.enableSharing()
+        XCTAssertNotNil(model.recoveryCandidate)
+        await fixture.store.configure(identity: "account-b")
+        await model.recoverPublisher()
+        let afterSwitch = await fixture.store.latest
+        XCTAssertEqual(afterSwitch, resumed)
+        XCTAssertNil(model.recoveryCandidate)
+    }
+
+    func testRecoveryAfterLostJournalAndAmbiguousWriteDoesNotReplayWait() async throws {
+        let original = Fixture()
+        let publisher = original.model()
+        await publisher.enableSharing()
+        await publisher.stopSharing()
+        let old = try require(await original.store.latest)
+        let fresh = Fixture(store: original.store)
+        fresh.rows([row(waiting: true)])
+        let replacement = fresh.model()
+        await replacement.enableSharing()
+        XCTAssertEqual(replacement.recoveryCandidate, old)
+        await fresh.store.configure(failAfterPublish: true)
+        await replacement.recoverPublisher()
+        XCTAssertEqual(replacement.writer?.enabled, false)
+        let restored = fresh.model()
+        restored.restoreDisk()
+        await restored.enableSharing()
+        let recovered = try require(await fresh.store.latest)
+        XCTAssertNotEqual(recovered.installationID, old.installationID)
+        XCTAssertEqual(recovered.waitingCount, 1)
+        let counts = await fresh.store.counts()
+        XCTAssertEqual(counts.creations, 0)
+        await publisher.enableSharing()
+        let afterLateWrite = await fresh.store.latest
+        XCTAssertEqual(afterLateWrite, recovered)
+        XCTAssertNil(publisher.recoveryCandidate)
     }
 
     func testDetailsConsentIsSeparateAndClearsWithStop() async throws {

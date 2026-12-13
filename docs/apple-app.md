@@ -183,11 +183,11 @@ you still intend it. A pending deletion also retries automatically.
 
 Reinstalling after moving local data aside can give the same Mac a new
 publisher identity. If the original installation still works, use it to
-finish the pending operation. To transfer ownership to a fresh installation,
-first decide whether to remove the previous remote history and subscriptions.
-Only the original owner can do that. If you only have a backup, preserve both
-copies of the app data. There is no automatic takeover or supported way to
-merge publisher records. Avoid deleting local session data to resolve this error.
+finish the pending operation and stop sharing. If the original data is gone,
+wait 24 hours after the last update. Choose **Enable sharing** on the new Mac.
+If the old publisher has retired, review its last update and choose
+**Recover sharing…** → **Use this Mac**. Enable sharing again and turn
+notifications back on at the receiver. Keep your local session data.
 
 See the [privacy policy](https://puritysb.github.io/AgentDeck/#privacy) and the
 [technical description](apple-remote-observation.md) for data handling.

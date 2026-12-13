@@ -4,6 +4,7 @@ struct RemoteObservationView: View {
     var embedded = false
     @ObservedObject private var model = RemoteObservationController.shared
     @Environment(\.scenePhase) private var scenePhase
+    @State private var confirmRecovery = false
     @State private var confirmDelete = false
 
     var body: some View {
@@ -83,6 +84,18 @@ struct RemoteObservationView: View {
             } else {
                 Button("Enable sharing") { Task { await model.enableSharing() } }
                     .disabled(model.busy || model.writer.map { $0.intent != .none } == true)
+            }
+            if let previous = model.recoveryCandidate {
+                Text("Last publication: \(previous.publishedAt.formatted()). Recover only if the previous installation is no longer in use.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button("Recover sharing…") { confirmRecovery = true }
+                    .disabled(model.busy)
+                    .confirmationDialog("Replace the previous publisher?", isPresented: $confirmRecovery, titleVisibility: .visible) {
+                        Button("Use this Mac", role: .destructive) { Task { await model.recoverPublisher() } }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("The previous installation will lose access to publish. Sharing stays off until you enable it. Local sessions are unchanged.")
+                    }
             }
             if let intent = model.writer?.intent, intent != .none {
                 Text(intent == .delete ? "Remote deletion pending" : "Stop sharing pending")

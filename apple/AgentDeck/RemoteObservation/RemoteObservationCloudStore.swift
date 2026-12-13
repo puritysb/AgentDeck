@@ -238,6 +238,36 @@ actor RemoteObservationCloudStore: RemoteObservationTransport {
         }
     }
 
+    private static func encodeSnapshot(_ snapshot: RemoteObservationSnapshot, into record: CKRecord) throws {
+        record["schemaVersion"] = snapshot.schemaVersion
+        record["installationID"] = snapshot.installationID.uuidString
+        record["revision"] = snapshot.revision
+        record["publishedAt"] = snapshot.publishedAt
+        record["expiresAt"] = snapshot.expiresAt
+        record.encryptedValues["payload"] = try RemoteObservationContract.encode(snapshot)
+    }
+
+    func recover(previous: RemoteObservationSnapshot, stopped: RemoteObservationSnapshot,
+                 account: RemoteObservationAccount) async throws {
+        try previous.validate()
+        try stopped.validate()
+        let id = CKRecord.ID(recordName: RemoteObservationContract.snapshotRecord, zoneID: Self.zoneID)
+        guard stopped.sourceState == .disabled, stopped.installationID != previous.installationID,
+              let record = try await fetch(id, account: account),
+              record["installationID"] as? String == previous.installationID.uuidString,
+              try Self.payload(RemoteObservationSnapshot.self, record: record,
+                               recordType: RemoteObservationContract.snapshotType) == previous,
+              previous.allowsRecovery(at: Date()),
+              previous.sourceState == .disabled || record.modificationDate.map({
+                  Date().timeIntervalSince($0) >= RemoteObservationSnapshot.recoveryDelay
+              }) == true
+        else { throw RemoteObservationError.anotherPublisher }
+        // Keep the fetched change tag. A heartbeat between fetch and modify
+        // invalidates this write. Never delete the zone or reuse event IDs.
+        try Self.encodeSnapshot(stopped, into: record)
+        try await modify(saving: [record], account: account)
+    }
+
     func publish(_ snapshot: RemoteObservationSnapshot, events: [RemoteEventMutation], account: RemoteObservationAccount) async throws {
         try snapshot.validate()
         guard events.count <= RemoteObservationPolicy.pendingLimit else { throw RemoteObservationError.invalidData }
@@ -250,12 +280,7 @@ actor RemoteObservationCloudStore: RemoteObservationTransport {
             guard previous.revision <= snapshot.revision else { throw RemoteObservationError.invalidData }
         }
         let record = current ?? CKRecord(recordType: RemoteObservationContract.snapshotType, recordID: id)
-        record["schemaVersion"] = snapshot.schemaVersion
-        record["installationID"] = snapshot.installationID.uuidString
-        record["revision"] = snapshot.revision
-        record["publishedAt"] = snapshot.publishedAt
-        record["expiresAt"] = snapshot.expiresAt
-        record.encryptedValues["payload"] = try RemoteObservationContract.encode(snapshot)
+        try Self.encodeSnapshot(snapshot, into: record)
         var records = [record]
         // Resolve bounded batches concurrently so one slow read cannot age every later event in the queue.
         let existingEvents = try await withThrowingTaskGroup(of: (RemoteEventMutation, CKRecord?).self) { group in
@@ -367,8 +392,23 @@ actor RemoteObservationCloudStore: RemoteObservationTransport {
 
     func delete(installation: UUID, account: RemoteObservationAccount) async throws {
         try await quiesce()
-        if let current = try await snapshot(account: account), current.installationID != installation {
-            throw RemoteObservationError.anotherPublisher
+        // A zone delete has no change tag. Reserve the snapshot with a
+        // conditional update first. Recovery racing this write either wins
+        // (the delete aborts) or sees a recent, unavailable publisher.
+        let id = CKRecord.ID(recordName: RemoteObservationContract.snapshotRecord, zoneID: Self.zoneID)
+        if let record = try await fetch(id, account: account) {
+            let current = try Self.payload(RemoteObservationSnapshot.self, record: record,
+                                           recordType: RemoteObservationContract.snapshotType)
+            try current.validate()
+            guard current.installationID == installation, record["installationID"] as? String == installation.uuidString
+            else { throw RemoteObservationError.anotherPublisher }
+            let now = Date()
+            let reservation = RemoteObservationSnapshot(installationID: installation, revision: current.revision,
+                sourceState: .unavailable, observedAt: nil, publishedAt: now,
+                expiresAt: now.addingTimeInterval(RemoteObservationPolicy.readerLifetime),
+                workingCount: nil, waitingCount: nil, activeEventIDs: [])
+            try Self.encodeSnapshot(reservation, into: record)
+            try await modify(saving: [record], account: account)
         }
         let fetch = CKFetchSubscriptionsOperation.fetchAllSubscriptionsOperation()
         let collected = RemoteCloudCollection<CKSubscription>()

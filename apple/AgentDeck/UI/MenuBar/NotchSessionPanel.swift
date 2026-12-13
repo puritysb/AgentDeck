@@ -597,6 +597,7 @@ final class NotchSessionPanel: NSObject, ObservableObject {
         var next = attention
         if turnsVersion != stateHolder.timelineVersion {
             turnsVersion = stateHolder.timelineVersion
+            next.ciReceipts = IslandCiReceipt.current(stateHolder.timelineStore.entries)
             next.turns = NotchTurnEvidence.merge(
                 next.turns, with: NotchTurnEvidence.bySession(stateHolder.timelineStore.entries))
             if let rows = stateHolder.attentionSessionSnapshot?.sessions {
