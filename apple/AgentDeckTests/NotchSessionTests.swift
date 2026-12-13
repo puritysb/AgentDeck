@@ -484,6 +484,18 @@ final class NotchSessionTests: XCTestCase {
                      "a reconnect starts a new baseline")
     }
 
+    func testCiReceiptRequiresMatchingTaskAndDoesNotSurviveMissingHistory() {
+        let start = TimelineEntry(ts: 100, type: .taskStart, raw: "Build", sessionId: "a", taskId: "one")
+        let receipt = TimelineEntry(ts: 110, type: .scheduled, raw: "Task CI · verified · abc · run 7/1", sessionId: "a", taskId: "one")
+        let next = TimelineEntry(ts: 120, type: .chatStart, raw: "New task", sessionId: "a", taskId: "two")
+        let late = TimelineEntry(ts: 130, type: .scheduled, raw: receipt.raw, sessionId: "a", taskId: "one")
+        XCTAssertEqual(IslandCiReceipt.current([receipt, start])["a"]?.label, "CI verified")
+        XCTAssertTrue(IslandCiReceipt.current([receipt]).isEmpty)
+        XCTAssertTrue(IslandCiReceipt.current([start, next, late]).isEmpty)
+        XCTAssertTrue(IslandCiReceipt.current([]).isEmpty)
+        XCTAssertFalse(NotchTurnEvidence.bySession([start, receipt])["a"]?.finished == true)
+    }
+
     private func notchTurns(_ rows: [(String, TimelineEntryType, String, TimeInterval, TimeInterval?)],
                             _ start: Date) -> [String: NotchTurnEvidence] {
         func ms(_ offset: TimeInterval) -> Double { start.addingTimeInterval(offset).timeIntervalSince1970 * 1000 }

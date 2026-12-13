@@ -469,6 +469,31 @@ See [the configurations and release procedure](../RELEASING.md#dot-development-a
 
 ## Check a task's CI evidence
 
+To record a check on a task, declare the expected step on the local Node
+daemon while the task is active. Use the session ID from the daemon and
+copy the returned `taskId` into the second command.
+
+```bash
+agentdeck task expect-ci --session-id SESSION --repo owner/project \
+  --sha 0123456789abcdef0123456789abcdef01234567 --run 12345 --attempt 2 \
+  --job "Test macOS" --step "Run tests" --pr 42
+agentdeck task check-ci --session-id SESSION --task-id TASK
+```
+
+Only the check reads GitHub using the daemon user's `gh` connection.
+The optional `--pr` requires the run to reference that PR and its current
+head to match. A rerun requires a new declaration. Repeat the check to
+refresh evidence. Each receipt describes the time of that check. The
+timeline shows the commit prefix, run and attempt, available numeric job
+and step IDs and the reason. The CLI returns the full target. Session Island
+shows the latest matching receipt for five minutes. The task stays open.
+
+A new declaration replaces the prior target for that task. The daemon keeps
+up to 128 declarations in memory. After restart, declare again on the active
+task. Timeline history alone cannot authorize a new check.
+
+### Read a single attempt without recording it
+
 For unattended work, use the exact expected GitHub commit, run attempt, job and
 test step. This read-only CLI command uses the normal local GitHub CLI (`gh`)
 connection. It prints JSON without changing the task, the CI run, or the repo.

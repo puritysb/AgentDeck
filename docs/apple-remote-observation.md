@@ -108,15 +108,20 @@ to iCloud with the original Apple Account and open Settings → Remote monitorin
 - For **Remote deletion pending**, choose **Retry remote deletion** only if
   you still intend to erase the shared observations, events and notification
   subscriptions. Wait for confirmation before enabling a replacement publisher.
-- To move publication to a fresh installation, first confirm that the old
-  publisher is yours and that you want to remove its remote history. Use
-  **Delete remote data…** on the original installation and wait for confirmation.
-  Enable sharing on the new installation and check for a fresh update on a receiver.
+- To move publishing without erasing history, stop sharing on the old
+  installation and wait for confirmation.
 
-If the original data is unavailable, leave sharing off on the new installation.
-An offline second Mac can still own the snapshot. There is no supported
-takeover from a fresh installation. Track [issue #862](https://github.com/puritysb/AgentDeck/issues/862)
-without posting account identifiers, logs or local data.
+On the new installation, use the same Apple Account and choose **Enable sharing**.
+If another installation owns the snapshot, check the last publication. Choose
+**Recover sharing…** only when that installation has been retired. If you lost
+its local data, wait at least 24 hours after the last update and try again.
+An offline Mac can still be in use. Inactivity alone never transfers ownership.
+
+**Use this Mac** replaces the unchanged snapshot with a stopped snapshot under
+a fresh installation ID. A newer publication cancels recovery. Enable sharing
+again and refresh the receiver. Turn notifications back on for the new publisher.
+Existing waits form a baseline and do not trigger new alerts. Local sessions
+are unchanged. If confirmation is interrupted, try **Enable sharing** again.
 
 ## Notification compatibility
 

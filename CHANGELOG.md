@@ -45,6 +45,13 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## Unreleased
 
+## 2026-12-12 — Apple 2.4.0
+
+- After reinstalling on Mac, recover remote monitoring from a stopped
+  publisher or one that has not updated for 24 hours. Review the last
+  publication before confirming. Sharing stays off until you enable it.
+- Session Island and the Mac timeline show the result of a requested CI
+  check separately from the end of the agent's response.
 - The gear in the expanded Session Island now opens the island's own settings
   inside the island instead of the Settings window. Placement, display,
   shortcut, detail hiding, no-progress notices and Presentation mode each take
@@ -52,8 +59,6 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 - First-run setup on Mac adds a Session Island step. Try the sample island,
   choose where it appears, and finish to see the live island open once with a
   short introduction. Setup pages share one header and spacing style.
-
-## 2026-12-12 — Apple 2.4.0
 
 - Session Island opens OpenClaw chats and the Hermes Sessions page in
   your browser when their local web interfaces are available. For Hermes
@@ -85,6 +90,8 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## 2026-12-12 — npm 2.4.0
 
+- Declare a GitHub Actions step for an active task with `agentdeck task expect-ci`.
+  Run `agentdeck task check-ci` to record the result on that task's timeline.
 - The CLI daemon now supplies local OpenClaw and Hermes session details
   so Session Island on Mac can open the corresponding app or web interface.
 - The terminal reef follows local time and seasons. The daemon supplies

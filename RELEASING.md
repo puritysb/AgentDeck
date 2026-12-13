@@ -45,16 +45,16 @@ store's consumed versions and builds before upload. The historical 36a542a
 receipt covers the desktop patch only. Run `pnpm verify:full --record` on
 the combined source and verify the signed Apple archives before submission.
 
-### Open issues outside the candidate's claims
+### Recovery and task evidence acceptance
 
-- [#862](https://github.com/puritysb/AgentDeck/issues/862) needs a recovery
-  path when the original Mac installation is gone. Keep publishing blocked
-  during pending deletion. Test reinstall, account changes and late writes
-  across two Macs before claiming recovery.
-- [#875](https://github.com/puritysb/AgentDeck/issues/875) still needs the
-  expected commit, run attempt, job and step attached to the task and its
-  receipt in the Mac timeline. A successful turn or a read-only CI lookup
-  cannot close the task.
+- [#862](https://github.com/puritysb/AgentDeck/issues/862) On two Macs, check
+  that a fresh install cannot replace a recently active publisher. Test
+  explicit recovery after stopping or 24 hours of inactivity, account changes,
+  delayed writes, pending deletion and receiver notification rebinding.
+- [#875](https://github.com/puritysb/AgentDeck/issues/875) Declare an exact
+  CI step on an active task. Check the Mac timeline and Session Island after
+  a rerun, PR head change and reconnect. A reply or CI receipt must never
+  close the task automatically.
 
 ### Checks before distribution
 
