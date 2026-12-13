@@ -70,9 +70,11 @@ final class OnboardingFlowTests: XCTestCase {
         XCTAssertEqual(flow.step, .appearance)
         flow.next()
         flow.next()
+        XCTAssertEqual(flow.step, .island, "Setup leads to the island before the last page")
+        flow.next()
         flow.interest = .streamDeck
         flow.back()
-        XCTAssertEqual(flow.step, .agents)
+        XCTAssertEqual(flow.step, .island)
         flow.next()
         flow.next()
         XCTAssertEqual(flow.step, .ready)
@@ -148,8 +150,8 @@ final class OnboardingPresentationTests: XCTestCase {
         let state = AgentStateHolder()
         let daemon = DaemonService() // XCTest guard prevents starting the hub.
         let flow = OnboardingFlow()
-        for page in ["appearance", "agents", "ready", "stream-deck", "displays"] {
-            if page == "agents" || page == "ready" { flow.next() }
+        for page in ["appearance", "agents", "island", "ready", "stream-deck", "displays"] {
+            if ["agents", "island", "ready"].contains(page) { flow.next() }
             if page == "stream-deck" { flow.interest = .streamDeck }
             if page == "displays" { flow.interest = .displays }
             let view = OnboardingSheet(flow: flow)
@@ -178,6 +180,7 @@ final class OnboardingPresentationTests: XCTestCase {
             XCTAssertFalse(prefs.codexConfigInstalled)
             XCTAssertEqual(prefs.hookInstallConsent, .unknown)
             XCTAssertEqual(prefs.codexConfigConsent, .unknown)
+            XCTAssertEqual(prefs.islandMode, .automatic, "Showing the island step must not change where it appears")
         }
     }
 }

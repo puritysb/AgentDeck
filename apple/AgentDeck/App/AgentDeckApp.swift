@@ -101,6 +101,7 @@ struct AgentDeckApp: App {
                         .environmentObject(preferences)
                         .environmentObject(stateHolder)
                         .environmentObject(daemonService)
+                        .environment(\.introduceSessionIsland, { [notchSessionPanel] in notchSessionPanel.introduce() })
                 }
         }
         .windowStyle(.hiddenTitleBar)

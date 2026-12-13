@@ -45,6 +45,14 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## Unreleased
 
+- The gear in the expanded Session Island now opens the island's own settings
+  inside the island instead of the Settings window. Placement, display,
+  shortcut, detail hiding, no-progress notices and Presentation mode each take
+  one click. **All Settings** still opens the full window.
+- First-run setup on Mac adds a Session Island step. Try the sample island,
+  choose where it appears, and finish to see the live island open once with a
+  short introduction. Setup pages share one header and spacing style.
+
 ## 2026-12-12 — Apple 2.4.0
 
 - Session Island opens OpenClaw chats and the Hermes Sessions page in

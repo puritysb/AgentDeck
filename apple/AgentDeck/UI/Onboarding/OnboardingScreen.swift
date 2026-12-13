@@ -101,10 +101,8 @@ struct OnboardingScreen: View {
 
     private var connectionGuidance: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Connect to your Mac").font(.title.bold())
-            Text("Open AgentDeck on your Mac on the same network. Allow Local Network access to find it, then open Devices → Pair Device on your Mac to approve this device or show its QR code.")
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            OnboardingHeader(kicker: String(localized: "Connect"), title: String(localized: "Connect to your Mac"),
+                             lede: String(localized: "Open AgentDeck on your Mac on the same network. Allow Local Network access to find it, then open Devices → Pair Device on your Mac to approve this device or show its QR code."))
             if stateHolder.connection.status == .connected {
                 Label("Connected to AgentDeck", systemImage: "checkmark.circle")
                 Text("Your Mac shares the agent activity it receives. If no sessions are active, you can still open the dashboard.")

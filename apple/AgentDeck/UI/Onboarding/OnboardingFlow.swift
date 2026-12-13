@@ -4,7 +4,9 @@ import SwiftUI
 /// never revokes access, installs an integration, or fabricates a live session.
 @MainActor
 final class OnboardingFlow: ObservableObject {
-    enum Step: Int, CaseIterable { case appearance, agents, ready }
+    /// The Mac's steps; the island step leads from setup to where sessions
+    /// will actually be followed. The iOS companion uses only appearance.
+    enum Step: Int, CaseIterable { case appearance, agents, island, ready }
     enum Interest: String, CaseIterable, Identifiable {
         case mac, streamDeck, displays
         var id: String { rawValue }
@@ -43,15 +45,37 @@ final class OnboardingFlow: ObservableObject {
     }
 }
 
+/// One header grammar for every first-run page (DESIGN.md §5.3): a mono
+/// kicker naming the step, the page title, then a left-aligned lede.
+struct OnboardingHeader: View {
+    let kicker: String
+    let title: String
+    let lede: String
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.s2) {
+            Text(kicker.uppercased())
+                .font(.system(size: DesignTokens.FontSize.kicker, weight: .semibold, design: .monospaced))
+                .kerning(DesignTokens.FontSize.kicker * DesignTokens.Tracking.kicker)
+                .foregroundStyle(colorScheme == .dark ? DesignTokens.Kelp.s300 : DesignTokens.Kelp.s700)
+            Text(title).font(.title.bold())
+            Text(lede)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: 560, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
 /// Uses the real renderers; this empty habitat is explicitly a theme preview,
 /// never synthetic activity placed into the user's session store.
 struct OnboardingAppearance: View {
     @EnvironmentObject private var preferences: AppPreferences
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Make yourself at home").font(.title.bold())
-            Text("See your AI work, recent results and usage in one place. Choose a view — you can change it later in Settings.")
-                .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.s4) {
+            OnboardingHeader(kicker: String(localized: "Appearance"), title: String(localized: "Make yourself at home"),
+                             lede: String(localized: "See your AI work, recent results and usage in one place. Choose a view — you can change it later in Settings."))
             Picker("Appearance", selection: Binding(get: { preferences.effectiveDashboardType }, set: { preferences.dashboardType = $0 })) {
                 ForEach(AppPreferences.DashboardType.available) { theme in
                     Text(theme.title).tag(theme)
@@ -69,7 +93,7 @@ struct OnboardingAppearance: View {
                 }
             }
             .frame(height: 210)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.xl, style: .continuous))
             .allowsHitTesting(false)
             .accessibilityLabel("Appearance preview, no live sessions")
             Text("Appearance preview · Your sessions appear after you connect an agent.")
