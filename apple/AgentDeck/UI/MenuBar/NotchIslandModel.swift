@@ -1096,9 +1096,9 @@ struct IslandWorkSummary: Equatable {
         return text.isEmpty ? nil : text
     }
 
-    func refined(using summarize: @Sendable (String, Bool) async -> String?) async -> Self {
+    func refined(fits: @Sendable (String) -> Bool, using summarize: @Sendable (String, Bool) async -> String?) async -> Self {
         func line(_ source: String?, request: Bool) async -> String? {
-            guard let source, source.count > 32, !Task.isCancelled else { return source }
+            guard let source, !Task.isCancelled, !fits(source) else { return source }
             var sentences = [String]()
             source.enumerateSubstrings(in: source.startIndex..<source.endIndex, options: .bySentences) {
                 if let sentence = Self.clean($0) { sentences.append(sentence) }
@@ -1111,12 +1111,52 @@ struct IslandWorkSummary: Equatable {
             }
             let selected = Self.clean(await summarize(source, request))
             // Never attribute generated wording or a fragment stripped of negation to the agent.
-            if let selected, sentences.contains(selected) { return selected }
-            return fallback ?? sentences.first
+            let focus = selected.flatMap { sentences.firstIndex(of: $0) }
+                ?? fallback.flatMap { sentences.firstIndex(of: $0) } ?? 0
+            return Self.excerpt(sentences, focus: focus, fits: fits)
         }
         let first = await line(request, request: true)
         let second = await line(reply, request: false)
         return Self(request: first, reply: second)
+    }
+
+    /// Grow around the chosen sentence in source order. Prefer the reason
+    /// preceding an outcome, then the next sentence if the reason won't fit.
+    private static func excerpt(_ sentences: [String], focus: Int, fits: (String) -> Bool) -> String {
+        var start = focus, end = focus
+        var text = sentences[focus]
+        guard fits(text) else { return text }
+        while true {
+            if start > 0, fits(sentences[start - 1] + " " + text) {
+                start -= 1
+                text = sentences[start] + " " + text
+            } else if end + 1 < sentences.count, fits(text + " " + sentences[end + 1]) {
+                end += 1
+                text += " " + sentences[end]
+            } else { break }
+        }
+
+        // A short answer may sit next to a paragraph-sized sentence. Mark
+        // partial context explicitly and never clip the selected sentence.
+        if end + 1 < sentences.count {
+            var prefix = ""
+            for word in sentences[end + 1].split(separator: " ") {
+                let candidate = prefix + " " + word
+                guard fits(text + candidate + "…") else { break }
+                prefix = candidate
+            }
+            if !prefix.isEmpty { return text + prefix + "…" }
+        }
+        if start > 0 {
+            var suffix = ""
+            for word in sentences[start - 1].split(separator: " ").reversed() {
+                let candidate = word + " " + suffix
+                guard fits("…" + candidate + text) else { break }
+                suffix = candidate
+            }
+            if !suffix.isEmpty { return "…" + suffix + text }
+        }
+        return text
     }
 }
 
