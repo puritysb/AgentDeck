@@ -105,9 +105,9 @@
     "pnpm": ">=11.5.0 <12"
   },
   "devDependencies": {
-    "@elgato/cli": "^1.10.6",
+    "@elgato/cli": "^1.10.7",
     "@eslint/js": "^10.0.1",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/w3c-web-serial": "^1.0.9",
     "@vitest/coverage-v8": "^4.1.12",
     "ajv": "^8.20.0",
