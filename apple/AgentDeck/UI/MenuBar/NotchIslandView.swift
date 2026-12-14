@@ -798,24 +798,37 @@ private struct IslandMore: View {
 private struct IslandWorkLines: View {
     let source: IslandWorkSummary
     let capture: Bool
-    @State private var refined: (source: IslandWorkSummary, lines: IslandWorkSummary)?
+    private struct Layout: Equatable {
+        let source: IslandWorkSummary
+        let width: CGFloat
+        let capture: Bool
+    }
+    @State private var textWidth: CGFloat = 0
+    @State private var refined: (layout: Layout, lines: IslandWorkSummary)?
+    nonisolated private static let pointSize: CGFloat = 12
+    nonisolated private static let minimumScale: CGFloat = 0.9
 
     var body: some View {
-        let lines = refined.flatMap { !capture && $0.source == source ? $0.lines : nil } ?? source
+        let layout = Layout(source: source, width: textWidth, capture: capture)
+        let lines = refined.flatMap { $0.layout == layout ? $0.lines : nil } ?? source
         VStack(alignment: .leading, spacing: 4) {
             line("Request", lines.request ?? String(localized: "Request unavailable"), IslandStyle.working)
                 .help(source.request ?? "")
             line("Reply", lines.reply ?? String(localized: "No recorded reply"), IslandStyle.subtext)
                 .help(source.reply ?? "")
         }
-        .task(id: source) {
+        .task(id: layout) {
             refined = nil
-            guard !capture, ["auto", "appleIntelligence"].contains(AppPreferences.shared.timelineSummaryProvider) else { return }
-            let summary = await source.refined { text, request in
+            guard layout.width > 0, !capture,
+                  ["auto", "appleIntelligence"].contains(AppPreferences.shared.timelineSummaryProvider) else { return }
+            let summary = await source.refined(fits: { text in
+                let font = NSFont.systemFont(ofSize: Self.pointSize)
+                return (text as NSString).size(withAttributes: [.font: font]).width * Self.minimumScale <= layout.width
+            }) { text, request in
                 await TimelineSummarizer.islandLine(text, request: request)
             }
             guard !Task.isCancelled else { return }
-            refined = (source, summary)
+            refined = (layout, summary)
         }
     }
 
@@ -823,7 +836,11 @@ private struct IslandWorkLines: View {
         HStack(spacing: 6) {
             Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(tint)
                 .frame(width: 50, alignment: .leading)
-            Text(verbatim: value).font(.system(size: 12)).lineLimit(1).truncationMode(.middle).minimumScaleFactor(0.9)
+            Text(verbatim: value)
+                .font(.system(size: Self.pointSize))
+                .lineLimit(1).truncationMode(.middle).minimumScaleFactor(Self.minimumScale)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width.rounded(.down) } action: { textWidth = $0 }
         }
         .accessibilityElement(children: .combine)
     }
