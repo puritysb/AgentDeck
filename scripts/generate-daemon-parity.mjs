@@ -45,6 +45,7 @@ enum DaemonParityRules {
     static let takeoverYieldMs = ${rules.DAEMON_TAKEOVER_YIELD_MS}
     static let localHandoverKeyHeader = ${JSON.stringify(rules.DAEMON_HANDOVER.localKeyHeader)}
     static let localHandoverKeyBytes = ${rules.DAEMON_HANDOVER.localKeyBytes}
+    static let healthProofHeader = ${JSON.stringify(rules.DAEMON_HANDOVER.healthProofHeader)}
     static let localHandoverKeySuffix = ${JSON.stringify(rules.DAEMON_HANDOVER.localKeySuffix)}
     static let kiroObservationWindowMs = ${rules.KIRO_OBSERVATION_WINDOW_MS}
     static let sessionSilentSeconds: Double = ${rules.SESSION_PRESENCE_POLICY.silentMs / 1000}

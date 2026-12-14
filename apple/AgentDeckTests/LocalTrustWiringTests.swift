@@ -37,6 +37,26 @@ final class DaemonAccessPolicyWiringTests: XCTestCase {
         }
     }
 
+    func testNodeHealthProofBindsBodyNonceAndConnection() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("n-9120.key")
+        let nonce = "01234567-89ab-cdef-0123-456789abcdef"
+        let proof = "vFhFmss4C2/Vn4PKqixBcwUfU/TKpfR9QnoBapO93Hg="
+        let body = Data("{}".utf8)
+        let challenge = OwnerVerifiedHealth.Challenge(port: 9120, client: 54321, nonce: nonce, directory: dir)
+        XCTAssertFalse(challenge.verifies(body, proof: proof))
+        try Data((0..<32).map(UInt8.init)).write(to: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        XCTAssertTrue(challenge.verifies(body, proof: proof))
+        XCTAssertFalse(challenge.verifies(Data("[]".utf8), proof: proof))
+        XCTAssertFalse(OwnerVerifiedHealth.Challenge(port: 9120, client: 54322, nonce: nonce, directory: dir).verifies(body, proof: proof))
+        XCTAssertFalse(OwnerVerifiedHealth.Challenge(port: 9120, client: 54321, nonce: UUID().uuidString, directory: dir).verifies(body, proof: proof))
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path)
+        XCTAssertFalse(challenge.verifies(body, proof: proof))
+    }
+
     func testLoopbackWithoutAccountProofGetsOnlyPublicHealth() throws {
         let status = request("GET /status HTTP/1.1\r\nHost: 127.0.0.1:9120", ownerVerified: false)
         XCTAssertEqual(decision(status)?.status, 401)
