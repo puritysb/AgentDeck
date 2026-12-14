@@ -1,5 +1,6 @@
 import { TaskCiChecks } from './task-ci.js';
-import { isCurrentUserTCPPeer, nodeHookSocketPath, nodeOwnerSocketPaths } from './local-peer.js';
+import { DAEMON_HANDOVER } from '@agentdeck/shared';
+import { nodeHealthSigner, isCurrentUserTCPPeer, nodeHookSocketPath, nodeOwnerSocketPaths } from './local-peer.js';
 import { DeviceSecurityReplica } from './device-security-replica.js';
 import { DeviceSecurityManager } from './device-security-manager.js';
 import { ClaudeAttentionLifecycle } from '@agentdeck/shared';
@@ -2214,6 +2215,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
   );
   const deviceSecurityReplica = new DeviceSecurityReplica();
   let deviceSecurity: DeviceSecurityManager | null = null;
+  let signHealth: ReturnType<typeof nodeHealthSigner> | undefined;
   const httpServer = createServer((req, res) => {
     if (!isLocalConnection(req.socket.remoteAddress ?? '') || localTrustOf(req) !== 'trusted') {
       handleDaemonRequest(req, res, false);
@@ -2392,8 +2394,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     }
     if (req.method === 'GET' && pathname === '/health') {
       const snap = core.stateMachine.getSnapshot();
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({
+      const body = JSON.stringify({
         status: 'ok', mode: 'daemon', state: snap.state, isSwift: false,
         hermesObserver: 1,
         hermesAttention: 1,
@@ -2456,7 +2457,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
               enabled: false,
               error: getApmeInitFailure() ?? 'unknown init failure',
             },
-      }));
+      });
+      const nonce = req.headers[DAEMON_HANDOVER.healthProofHeader];
+      if (localOwner && !ownerSocket && typeof nonce === 'string' && req.socket.remotePort) {
+        const proof = signHealth?.(nonce, req.socket.remotePort, body);
+        if (proof) res.setHeader(DAEMON_HANDOVER.healthProofHeader, proof);
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(body);
       return;
     }
     // Setup status — the ONE route a browser page may read cross-origin, and
@@ -5092,6 +5100,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     await listenOnce(httpServer, port, bindHost);
   }
 
+  signHealth = process.platform === 'darwin' && !process.env.AGENTDECK_DATA_DIR
+    ? nodeHealthSigner(port) : undefined;
   let dotConfigured = false;
   try { dotConfigured = readDotConfiguration(getDataDir())?.enabled === true; } catch { /* Unknown configuration cannot assert presence. */ }
 

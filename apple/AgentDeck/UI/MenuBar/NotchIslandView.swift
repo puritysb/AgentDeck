@@ -795,6 +795,26 @@ private struct IslandMore: View {
     }
 }
 
+private struct IslandWorkText: View {
+    let value: String
+    let request: Bool
+    var weight: NSFont.Weight = .regular
+    @State private var width: CGFloat = 0
+
+    var body: some View {
+        let font = NSFont.systemFont(ofSize: 12, weight: weight)
+        let text = width > 0 ? IslandWorkSummary.compact(value, request: request) {
+            ($0 as NSString).size(withAttributes: [.font: font]).width <= width - 2
+        } : " "
+        Text(verbatim: text)
+            .font(Font(font))
+            .lineLimit(1)
+            .minimumScaleFactor(0.9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width.rounded(.down) } action: { width = $0 }
+    }
+}
+
 private struct IslandWorkLines: View {
     let source: IslandWorkSummary
     let capture: Bool
@@ -806,15 +826,14 @@ private struct IslandWorkLines: View {
     @State private var textWidth: CGFloat = 0
     @State private var refined: (layout: Layout, lines: IslandWorkSummary)?
     nonisolated private static let pointSize: CGFloat = 12
-    nonisolated private static let minimumScale: CGFloat = 0.9
 
     var body: some View {
         let layout = Layout(source: source, width: textWidth, capture: capture)
         let lines = refined.flatMap { $0.layout == layout ? $0.lines : nil } ?? source
         VStack(alignment: .leading, spacing: 4) {
-            line("Request", lines.request ?? String(localized: "Request unavailable"), IslandStyle.working)
+            line("Request", request: true, lines.request ?? String(localized: "Request unavailable"), IslandStyle.working)
                 .help(source.request ?? "")
-            line("Reply", lines.reply ?? String(localized: "No recorded reply"), IslandStyle.subtext)
+            line("Reply", request: false, lines.reply ?? String(localized: "No recorded reply"), IslandStyle.subtext)
                 .help(source.reply ?? "")
         }
         .task(id: layout) {
@@ -823,7 +842,7 @@ private struct IslandWorkLines: View {
                   ["auto", "appleIntelligence"].contains(AppPreferences.shared.timelineSummaryProvider) else { return }
             let summary = await source.refined(fits: { text in
                 let font = NSFont.systemFont(ofSize: Self.pointSize)
-                return (text as NSString).size(withAttributes: [.font: font]).width * Self.minimumScale <= layout.width
+                return (text as NSString).size(withAttributes: [.font: font]).width <= layout.width - 2
             }) { text, request in
                 await TimelineSummarizer.islandLine(text, request: request)
             }
@@ -832,14 +851,11 @@ private struct IslandWorkLines: View {
         }
     }
 
-    private func line(_ title: LocalizedStringKey, _ value: String, _ tint: Color) -> some View {
+    private func line(_ title: LocalizedStringKey, request: Bool, _ value: String, _ tint: Color) -> some View {
         HStack(spacing: 6) {
             Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(tint)
                 .frame(width: 50, alignment: .leading)
-            Text(verbatim: value)
-                .font(.system(size: Self.pointSize))
-                .lineLimit(1).truncationMode(.middle).minimumScaleFactor(Self.minimumScale)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            IslandWorkText(value: value, request: request)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width.rounded(.down) } action: { textWidth = $0 }
         }
         .accessibilityElement(children: .combine)
@@ -956,10 +972,16 @@ private struct NotchRecentWork: View {
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 let request = row.request ?? (row.result == nil ? row.task : nil)
+                let summary = IslandWorkSummary(request: request, reply: reply)
                 HStack(spacing: 6) {
-                    Text(open ? (row.projectName ?? row.agentType) : (request ?? String(localized: "Request unavailable")))
-                        .font(.system(size: 12, weight: .semibold))
-                        .lineLimit(1)
+                    if open {
+                        Text(row.projectName ?? row.agentType)
+                            .font(.system(size: 12, weight: .semibold))
+                            .lineLimit(1)
+                    } else {
+                        IslandWorkText(value: summary.request ?? String(localized: "Request unavailable"),
+                                       request: true, weight: .semibold)
+                    }
                     Spacer(minLength: 2)
                     Text(row.islandEvaluation)
                         .foregroundStyle(row.needsReview ? IslandStyle.awaiting : IslandStyle.subtext)
@@ -967,10 +989,10 @@ private struct NotchRecentWork: View {
                     Image(systemName: open ? "chevron.up" : "chevron.down")
                 }
                 if open {
-                    IslandWorkLines(source: IslandWorkSummary(request: request, reply: reply), capture: owner.capture)
+                    IslandWorkLines(source: summary, capture: owner.capture)
                 } else {
-                    Text(reply ?? row.result ?? String(localized: "No recorded result"))
-                        .lineLimit(1)
+                    IslandWorkText(value: summary.reply ?? IslandWorkSummary(request: nil, reply: row.result).reply
+                                   ?? String(localized: "No recorded result"), request: false)
                         .foregroundStyle(IslandStyle.subtext)
                 }
                 HStack(spacing: 6) {

@@ -1087,76 +1087,100 @@ struct IslandWorkSummary: Equatable {
 
     private static func clean(_ raw: String?) -> String? {
         guard let raw else { return nil }
-        let text = String(raw.prefix(2000))
-            .replacingOccurrences(of: #"\[([^\]]+)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
-            .replacingOccurrences(of: #"(?m)^\s*(?:#{1,6}|[-•>])\s+"#, with: "", options: .regularExpression)
-            .replacingOccurrences(of: "**", with: "")
-            .replacingOccurrences(of: "`", with: "")
+        let text = String(raw.prefix(4000))
+            .replacingOccurrences(of: #"(?ms)^\s*(?:```|~~~).*?(?:^(?:```|~~~)|\z)"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"!?(?:\[([^\]]*)\])\((?:[^()\n]|\([^()]*\))*\)"#, with: "$1", options: .regularExpression)
+            .replacingOccurrences(of: #"(?m)^\s*(?:[| :\-]+$|(?:#{1,6}|[-+•*>]|\d+[.)])\s+|\[[ xX]\]\s+)"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"(?i)https?://\S+|<[^>\n]+>|\s*\|\s*|\\(?=\s)|~~"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"\*\*|__|`+"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"(?<!\w)[*_]([^*_\n]+)[*_](?!\w)"#, with: "$1", options: .regularExpression)
+            .replacingOccurrences(of: #"\s+([.,!?。])"#, with: "$1", options: .regularExpression)
             .split(whereSeparator: \.isWhitespace).joined(separator: " ")
         return text.isEmpty ? nil : text
     }
 
+    private static func caution(_ text: String) -> Bool {
+        text.range(of: #"실패|못했|미확인|보류|차단|하지 않|안 됐|않았|필요|失敗|未確認|\b(fail(ed|ure)?|blocked|unverified|could not|not|never|pending|unable|cannot|no)\b"#,
+                   options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    // Always render a width-safe local sentence, including while a model is
+    // loading, during capture, and when on-device summarization is disabled.
+    static func compact(_ source: String, request: Bool, fits: (String) -> Bool) -> String {
+        if fits(source), !source.contains("…"), !source.contains("...") { return source }
+        var sentences = [String]()
+        source.enumerateSubstrings(in: source.startIndex..<source.endIndex, options: .bySentences) { part, _, _, _ in
+            if let sentence = part?.trimmingCharacters(in: .whitespacesAndNewlines), !sentence.isEmpty { sentences.append(sentence) }
+        }
+        let warning = !request && sentences.contains(where: caution)
+        let options = sentences.filter { !warning || caution($0) }
+        if let best = options.first(where: { fits($0) && !$0.contains("…") && !$0.contains("...") && $0.count >= 8 }) {
+            if let i = sentences.firstIndex(of: best), i > 0 {
+                let context = sentences[i - 1] + " " + best
+                if fits(context), !context.contains("…"), !context.contains("...") { return context }
+            }
+            return best
+        }
+        let focus = options.first ?? source
+        let clauses = focus.components(separatedBy: CharacterSet(charactersIn: ",;，。"))
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+        for clause in clauses.reversed() where clause.count >= 8 && (!warning || caution(clause)) {
+            let line = clause.hasSuffix(".") ? clause : clause + "."
+            if fits(line), !line.contains("…"), !line.contains("...") { return line }
+        }
+        // Prefer a complete trailing clause over joining unrelated fragments.
+        let parts = focus.replacingOccurrences(
+            of: #"(지만|는데|되며|했고|하고|해서|하여|하니|그러나|하지만|때문에|으므로|\bbut|\bhowever)\s+"#,
+            with: "$1\n", options: [.regularExpression, .caseInsensitive]).split(separator: "\n")
+        for start in parts.indices.dropFirst() {
+            let clause = parts[start...].joined(separator: " ")
+            if fits(clause), clause.count >= 8, !clause.contains("…"), !clause.contains("..."),
+               !warning || caution(clause) { return clause }
+        }
+        let words = focus.split(separator: " ")
+        let korean = focus.range(of: #"[가-힣]"#, options: .regularExpression) != nil
+        if korean {
+            for count in stride(from: min(12, words.count), through: 3, by: -1) {
+                let ending = words.suffix(count).joined(separator: " ")
+                if fits(ending), !ending.contains("…"), !ending.contains("..."),
+                   !warning || caution(ending) { return ending }
+            }
+        }
+        let label = request ? String(localized: "Review request") : String(localized: "Review reply")
+        for count in stride(from: min(6, words.count), through: 1, by: -1) {
+            let topic = words.prefix(count).joined(separator: " ")
+            let hint = label + " · " + topic
+            if fits(hint), !hint.contains("…"), !hint.contains("...") { return hint }
+        }
+        return label
+    }
+
+    private static func grounded(_ sentence: String, in source: String) -> Bool {
+        guard !sentence.contains("\n"), !sentence.contains("…"), !sentence.contains("..."),
+              !sentence.contains(". "), !sentence.contains("요약은 다음") else { return false }
+        let original = source.lowercased()
+        let terms = sentence.lowercased().split { !$0.isLetter && !$0.isNumber }
+        guard !terms.contains(where: { $0.contains(where: \.isNumber) && !original.contains($0) }) else { return false }
+        let significant = terms.filter { $0.count >= 2 }
+        let matches = significant.filter { original.contains($0.prefix(2)) }
+        return !matches.isEmpty && matches.count * 2 >= significant.count
+    }
+
     func refined(fits: @Sendable (String) -> Bool, using summarize: @Sendable (String, Bool) async -> String?) async -> Self {
         func line(_ source: String?, request: Bool) async -> String? {
-            guard let source, !Task.isCancelled, !fits(source) else { return source }
-            var sentences = [String]()
-            source.enumerateSubstrings(in: source.startIndex..<source.endIndex, options: .bySentences) {
-                if let sentence = Self.clean($0) { sentences.append(sentence) }
-                if sentences.count >= 20 { $3 = true }
-            }
-            guard sentences.count > 1 else { return source }
-            let fallback = sentences.first { sentence in
-                !request && sentence.range(of: #"실패|못했|미확인|보류|失敗|未確認|\b(fail(ed|ure)?|blocked|unverified|could not|not tested)\b"#,
-                                           options: [.regularExpression, .caseInsensitive]) != nil
-            }
-            let selected = Self.clean(await summarize(source, request))
-            // Never attribute generated wording or a fragment stripped of negation to the agent.
-            let focus = selected.flatMap { sentences.firstIndex(of: $0) }
-                ?? fallback.flatMap { sentences.firstIndex(of: $0) } ?? 0
-            return Self.excerpt(sentences, focus: focus, fits: fits)
+            guard let source else { return nil }
+            let fallback = Self.compact(source, request: request, fits: fits)
+            guard fallback != source, !Task.isCancelled,
+                  let sentence = Self.clean(await summarize(source, request)),
+                  sentence.count >= 8, fits(sentence), Self.grounded(sentence, in: source),
+                  sentence.last.map({ ".!?。！？".contains($0) }) == true,
+                  Self.caution(source) == Self.caution(sentence) else { return fallback }
+            if source.contains(fallback), fallback.contains(sentence) || (Self.caution(fallback) && fits(fallback) && fallback.count < sentence.count) { return fallback }
+            return sentence
         }
         let first = await line(request, request: true)
         let second = await line(reply, request: false)
         return Self(request: first, reply: second)
-    }
-
-    /// Grow around the chosen sentence in source order. Prefer the reason
-    /// preceding an outcome, then the next sentence if the reason won't fit.
-    private static func excerpt(_ sentences: [String], focus: Int, fits: (String) -> Bool) -> String {
-        var start = focus, end = focus
-        var text = sentences[focus]
-        guard fits(text) else { return text }
-        while true {
-            if start > 0, fits(sentences[start - 1] + " " + text) {
-                start -= 1
-                text = sentences[start] + " " + text
-            } else if end + 1 < sentences.count, fits(text + " " + sentences[end + 1]) {
-                end += 1
-                text += " " + sentences[end]
-            } else { break }
-        }
-
-        // A short answer may sit next to a paragraph-sized sentence. Mark
-        // partial context explicitly and never clip the selected sentence.
-        if end + 1 < sentences.count {
-            var prefix = ""
-            for word in sentences[end + 1].split(separator: " ") {
-                let candidate = prefix + " " + word
-                guard fits(text + candidate + "…") else { break }
-                prefix = candidate
-            }
-            if !prefix.isEmpty { return text + prefix + "…" }
-        }
-        if start > 0 {
-            var suffix = ""
-            for word in sentences[start - 1].split(separator: " ").reversed() {
-                let candidate = word + " " + suffix
-                guard fits("…" + candidate + text) else { break }
-                suffix = candidate
-            }
-            if !suffix.isEmpty { return "…" + suffix + text }
-        }
-        return text
     }
 }
 

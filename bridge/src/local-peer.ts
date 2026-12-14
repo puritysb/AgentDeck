@@ -5,7 +5,8 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { isIP, type Socket } from 'node:net';
 import { endianness } from 'node:os';
-import { ensurePrivateDirectory } from './private-files.js';
+import { createHmac, randomBytes } from 'node:crypto';
+import { atomicWritePrivateFile, ensurePrivateDirectory } from './private-files.js';
 import { windowsTCPPeerOwner } from './windows-peer-owner.js';
 import { promisify } from 'node:util';
 import { DAEMON_HANDOVER } from '@agentdeck/shared';
@@ -197,6 +198,31 @@ function macAppCacheDirectory(): string | null {
     macAppCache = join(root, MAC_APP_BUNDLE_ID);
   } catch { /* No account-private Darwin cache was available. */ }
   return macAppCache;
+}
+
+// A login service cannot always publish a socket inside the app container.
+// Authenticate the exact response and the live loopback port pair instead.
+// The random key never crosses HTTP. A new listener replaces the old key.
+export function nodeHealthSigner(port: number, cache: () => string | null = macAppCacheDirectory) {
+  const key = randomBytes(DAEMON_HANDOVER.localKeyBytes);
+  let published = false;
+  return (nonce: string, client: number, body: string): string | undefined => {
+    if (!/^[0-9a-f-]{36}$/i.test(nonce) || !client) return;
+    try {
+      const root = cache();
+      if (!root) return;
+      const folder = join(root, 'adk');
+      const file = join(folder, 'n-' + port + DAEMON_HANDOVER.localKeySuffix);
+      if (!published || !lstatSync(file, { throwIfNoEntry: false })) {
+        const parent = lstatSync(root);
+        if (!parent.isDirectory() || parent.uid !== process.getuid?.() || (parent.mode & 0o077)) return;
+        ensurePrivateDirectory(folder);
+        atomicWritePrivateFile(file, key);
+        published = true;
+      }
+      return createHmac('sha256', key).update([port, client, nonce, body].join('\n')).digest('base64');
+    } catch { return; }
+  };
 }
 
 function readSwiftHandoverKey(port: number, pid: number): string | undefined {
