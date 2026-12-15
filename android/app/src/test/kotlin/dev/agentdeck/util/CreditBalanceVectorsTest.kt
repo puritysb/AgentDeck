@@ -14,7 +14,7 @@ import java.io.File
 @RunWith(RobolectricTestRunner::class)
 class CreditBalanceVectorsTest {
     private val vectors: JSONObject by lazy {
-        var dir: File? = File(System.getProperty("user.dir")).absoluteFile
+        var dir: File? = File(checkNotNull(System.getProperty("user.dir"))).absoluteFile
         while (dir != null && !File(dir, "shared/credit-balance-vectors.json").exists()) dir = dir.parentFile
         JSONObject(File(requireNotNull(dir), "shared/credit-balance-vectors.json").readText())
     }

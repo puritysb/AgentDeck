@@ -5,7 +5,16 @@ import XCTest
 @testable import AgentDeck
 
 final class OpenClawGatewayTrustTests: XCTestCase {
-    func testOnlyTheSelectedGatewayCertificateAuthenticatesTheLocalEndpoint() throws {
+    func testOnlyTheSelectedGatewayCertificateAuthenticatesTheLocalEndpoint() async throws {
+        // SecTrust evaluation can block. Keep both trust objects on the worker,
+        // as the URLSession delegate does during a real handshake.
+        try await Task.detached {
+            try Self.checkGatewayCertificates()
+        }.value
+    }
+
+    private static func checkGatewayCertificates() throws {
+        XCTAssertFalse(Thread.isMainThread)
         let saved = try XCTUnwrap(OpenClawGatewayTrust(certificateData: Data(Self.paired.utf8)))
         let other = try XCTUnwrap(OpenClawGatewayTrust(certificateData: Data(Self.other.utf8)))
         let pinned = try peerTrust(saved)
@@ -27,7 +36,7 @@ final class OpenClawGatewayTrustTests: XCTestCase {
         XCTAssertEqual(OpenClawGatewayTrust.saved(defaults: defaults)?.certificateDER, trust.certificateDER)
     }
 
-    private func peerTrust(_ trust: OpenClawGatewayTrust) throws -> SecTrust {
+    private static func peerTrust(_ trust: OpenClawGatewayTrust) throws -> SecTrust {
         let leaf = try XCTUnwrap(SecCertificateCreateWithData(nil, trust.certificateDER as CFData))
         var result: SecTrust?
         XCTAssertEqual(SecTrustCreateWithCertificates(leaf, SecPolicyCreateSSL(true, "localhost" as CFString), &result), errSecSuccess)

@@ -11,7 +11,7 @@ import java.io.File
 @RunWith(RobolectricTestRunner::class)
 class CreatureFloorSpacingTest {
     private fun vectorsFile(): File {
-        var dir: File? = File(System.getProperty("user.dir")).absoluteFile
+        var dir: File? = File(checkNotNull(System.getProperty("user.dir"))).absoluteFile
         while (dir != null && !File(dir, "shared/floor-spacing-vectors.json").exists()) dir = dir.parentFile
         return File(requireNotNull(dir) { "shared/floor-spacing-vectors.json not found" }, "shared/floor-spacing-vectors.json")
     }

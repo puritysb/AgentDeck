@@ -100,7 +100,7 @@ class KelpField {
 
         path.reset()
         path.moveTo(baseX, baseY)
-        path.quadraticBezierTo(baseX + sway, (baseY + tipY) * 0.5f, baseX + sway * 0.7f, tipY)
+        path.quadraticTo(baseX + sway, (baseY + tipY) * 0.5f, baseX + sway * 0.7f, tipY)
 
         scope.drawPath(
             path = path,
@@ -122,7 +122,7 @@ class KelpField {
             val y1 = baseY - (i + 0.5f) * segHeight
             val y2 = baseY - (i + 1f) * segHeight
             val cpX = baseX + sway
-            path.quadraticBezierTo(cpX, y1, baseX + sway * 0.6f, y2)
+            path.quadraticTo(cpX, y1, baseX + sway * 0.6f, y2)
         }
 
         // Main stem

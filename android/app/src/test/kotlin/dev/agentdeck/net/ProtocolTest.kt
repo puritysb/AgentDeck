@@ -118,8 +118,8 @@ class ProtocolTest {
         val event = parseBridgeMessage(json) as BridgeEvent.State
         assertEquals(AgentState.AWAITING_PERMISSION, event.data.state)
         assertEquals(2, event.data.options!!.size)
-        assertEquals("Allow", event.data.options!![0].label)
-        assertTrue(event.data.options!![0].recommended!!)
+        assertEquals("Allow", event.data.options[0].label)
+        assertTrue(event.data.options[0].recommended!!)
         assertEquals("Allow file write?", event.data.question)
     }
 
@@ -130,7 +130,7 @@ class ProtocolTest {
         assertEquals("openclaw", event.data.agentType)
         assertNotNull(event.data.agentCapabilities)
         assertFalse(event.data.agentCapabilities!!.hasTerminal)
-        assertTrue(event.data.agentCapabilities!!.hasOptionLists)
+        assertTrue(event.data.agentCapabilities.hasOptionLists)
     }
 
     @Test
@@ -138,9 +138,9 @@ class ProtocolTest {
         val json = """{"type":"state_update","state":"idle","modelCatalog":[{"name":"opus-4","role":"primary"},{"name":"sonnet-4","available":false}]}"""
         val event = parseBridgeMessage(json) as BridgeEvent.State
         assertEquals(2, event.data.modelCatalog!!.size)
-        assertEquals("opus-4", event.data.modelCatalog!![0].name)
-        assertEquals("primary", event.data.modelCatalog!![0].role)
-        assertFalse(event.data.modelCatalog!![1].available)
+        assertEquals("opus-4", event.data.modelCatalog[0].name)
+        assertEquals("primary", event.data.modelCatalog[0].role)
+        assertFalse(event.data.modelCatalog[1].available)
     }
 
     @Test
@@ -148,7 +148,7 @@ class ProtocolTest {
         val json = """{"type":"state_update","state":"idle","ollamaStatus":{"available":true,"models":[{"name":"qwen2.5:7b","size":4500000000}]}}"""
         val event = parseBridgeMessage(json) as BridgeEvent.State
         assertTrue(event.data.ollamaStatus!!.available)
-        assertEquals("qwen2.5:7b", event.data.ollamaStatus!!.models[0].name)
+        assertEquals("qwen2.5:7b", event.data.ollamaStatus.models[0].name)
     }
 
     @Test

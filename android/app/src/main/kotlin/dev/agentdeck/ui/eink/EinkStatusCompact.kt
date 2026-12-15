@@ -116,12 +116,12 @@ private fun LimitsColumn(state: DashboardState) {
 
     if (hasLimits) {
         if (has5h) {
-            val pct = usage.fiveHourPercent!!
+            val pct = usage.fiveHourPercent
             val reset = usage.fiveHourResetsAt?.let { formatResetTime(it) } ?: ""
             GaugeText("5h", pct, reset, stale)
         }
         if (has7d) {
-            val pct = usage.sevenDayPercent!!
+            val pct = usage.sevenDayPercent
             val reset = usage.sevenDayResetsAt?.let { formatResetTime(it) } ?: ""
             GaugeText("7d", pct, reset, stale)
         }

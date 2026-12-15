@@ -1135,7 +1135,7 @@ private fun DetailPane(
             val detailText = bodyEntry.detail
             val showDetail = !detailText.isNullOrEmpty() &&
                 shouldShowDetailForDashboard(bodyEntry, detailText)
-            val summaryIsBodyOpening = showDetail && detailText != null &&
+            val summaryIsBodyOpening = showDetail &&
                 timelineSummaryIsRedundantWithDetail(summarySource, detailText)
             if (!summaryIsBodyOpening) {
                 Text(
@@ -1169,7 +1169,7 @@ private fun DetailPane(
                         .padding(horizontal = 8.dp),
                 ) {
                     item { ToolActivityDetail(focusedGroup, scale) }
-                    if (showDetail && detailText != null) {
+                    if (showDetail) {
                         item { TimelineMarkdownView(text = detailText) }
                     }
                 }
