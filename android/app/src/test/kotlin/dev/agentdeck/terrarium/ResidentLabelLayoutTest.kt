@@ -77,7 +77,7 @@ class ResidentLabelLayoutTest {
     }
 
     @Test fun `every shared vector matches (Swift replays the same file)`() {
-        var dir: File? = File(System.getProperty("user.dir")).absoluteFile
+        var dir: File? = File(checkNotNull(System.getProperty("user.dir"))).absoluteFile
         while (dir != null && !File(dir, "shared/resident-label-vectors.json").exists()) dir = dir.parentFile
         val vectors = JSONObject(File(requireNotNull(dir), "shared/resident-label-vectors.json").readText()).getJSONArray("vectors")
         fun box(a: JSONArray) = LabelBox(a.getDouble(0).toFloat(), a.getDouble(1).toFloat(), a.getDouble(2).toFloat(), a.getDouble(3).toFloat())

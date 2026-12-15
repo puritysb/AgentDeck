@@ -719,6 +719,7 @@ object BackgroundCountSerializer : KSerializer<Int?> {
         return number.toInt()
     }
 
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     override fun serialize(encoder: Encoder, value: Int?) {
         if (value == null) encoder.encodeNull() else encoder.encodeInt(value)
     }

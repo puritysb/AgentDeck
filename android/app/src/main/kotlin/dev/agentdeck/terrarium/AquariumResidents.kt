@@ -73,7 +73,7 @@ internal fun visibleAquariumResidents(items: List<AquariumResident>, focusedId: 
     items.sortedWith(compareBy<AquariumResident> {
         when { it.id == focusedId -> 0; it.state == OctopusVisualState.ASKING -> 1
             it.ciWait?.agentWaiting == true || it.ciWait?.phase == "failed" -> 2; it.state == OctopusVisualState.WORKING -> 3; else -> 4 }
-    }.thenBy { if (it.ciWait?.agentWaiting == true || it.ciWait?.phase == "failed") it.ciWait?.openedAt ?: 0L else 0L }.thenBy { it.id }).take(TerrariumRules.NATIVE_RESIDENT_LIMIT)
+    }.thenBy { if (it.ciWait?.agentWaiting == true || it.ciWait?.phase == "failed") it.ciWait.openedAt else 0L }.thenBy { it.id }).take(TerrariumRules.NATIVE_RESIDENT_LIMIT)
 
 internal data class ShellNeighbourSlot(val x:Float,val y:Float,val z:Float)
 internal fun shellNeighbour(index:Int,count:Int,aspect:Float):ShellNeighbourSlot {

@@ -743,7 +743,7 @@ internal fun EinkPaperBoard(
     }
     if (showFrame && !historyMode) {
         Box(modifier.fillMaxSize().background(Paper).padding(scale.contentPadding).testTag("paper-terrarium")) {
-            tank?.invoke(Modifier.fillMaxSize())
+            tank(Modifier.fillMaxSize())
         }
         return
     }

@@ -113,7 +113,7 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.1")
 
     // DataStore
-    implementation("androidx.datastore:datastore-preferences:1.0.0")
+    implementation("androidx.datastore:datastore-preferences:1.3.0")
 
     // Debug
     debugImplementation("androidx.compose.ui:ui-tooling")

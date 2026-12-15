@@ -165,8 +165,8 @@ class RockFormation {
         // Cable from left rocks to right rocks
         val cablePath = Path().apply {
             moveTo(w * 0.1f, bottomY - baseWidth * 0.02f)
-            quadraticBezierTo(w * 0.3f, bottomY + baseWidth * 0.02f, w * 0.5f, bottomY - baseWidth * 0.01f)
-            quadraticBezierTo(w * 0.65f, bottomY + baseWidth * 0.01f, w * 0.75f, bottomY - baseWidth * 0.04f)
+            quadraticTo(w * 0.3f, bottomY + baseWidth * 0.02f, w * 0.5f, bottomY - baseWidth * 0.01f)
+            quadraticTo(w * 0.65f, bottomY + baseWidth * 0.01f, w * 0.75f, bottomY - baseWidth * 0.04f)
         }
 
         scope.drawPath(
