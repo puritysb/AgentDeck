@@ -933,7 +933,7 @@ struct LocalWorkspaceHook: Sendable {
 /// See `DaemonActor` for why the daemon's isolation is a global actor rather
 /// than making this type an `actor`.
 @DaemonActor
-final class DaemonServer {
+final class DaemonServer: InProcessDaemonRuntime {
     struct SurfaceRuntimeError: Error, Equatable {
         let status: Int
         let code: String
@@ -2232,7 +2232,7 @@ final class DaemonServer {
             // `apme.runner.onResult` handler in bridge/src/daemon-server.ts
             // (lines 902-974). Persists turn-level outcome/composite, emits
             // apmeEval WS events, and appends ★ eval_result timeline entries.
-            Task {
+            Task { [weak self] in
                 await runner.onResult { [weak self] result in
                     guard let self else { return }
                     Task { @DaemonActor in
@@ -2247,7 +2247,7 @@ final class DaemonServer {
             // headers gain a score + outcome badge without a duplicate row.
             // Mirrors `runner.onTaskEvaluated` wiring in
             // bridge/src/apme/index.ts.
-            Task {
+            Task { [weak self] in
                 await runner.onTaskEvaluated { [weak self] event in
                     guard let self else { return }
                     // The actor listener runs in a nonisolated context but
@@ -3646,7 +3646,7 @@ final class DaemonServer {
         // exactly one route — a minimal GET /health with no pairingToken, no
         // module inventory, no session state. Everything else 401s before
         // route dispatch (stream routes included — see HTTPServer.handle).
-        await PairingWindowStore.shared.setCredentialGeneration { AuthManager.shared.credentialGeneration }
+        PairingWindowStore.shared.setCredentialGeneration { AuthManager.shared.credentialGeneration }
         await httpServer.setCredentialGeneration { AuthManager.shared.credentialGeneration }
         await httpServer.setAccessPolicy { [weak self] request in
             let pairingOpen = await PairingWindowStore.shared.isOpen()
@@ -9952,7 +9952,7 @@ final class DaemonServer {
                 return
             }
             broadcastVoiceState("idle", text: text, sessionId: sessionId)
-            Task {
+            Task { [weak self] in
                 await gatewayAdapter.enqueueDeckVoice(text) { [weak self] result in
                     Task { @DaemonActor in
                         guard let self, self.gatewayAdapter === gatewayAdapter else { return }
@@ -10452,7 +10452,7 @@ final class DaemonServer {
         DaemonLogger.shared.info("OpenClaw Gateway detected, connecting...")
 
         let adapter = OpenClawAdapter(trust: OpenClawGatewayTrust.saved())
-        Task {
+        Task { [self] in
             await adapter.setOnEvent { [weak self] event in
                 let box = SendableDict(event)
                 Task { @DaemonActor in self?.handleGatewayEvent(box.value) }
@@ -11279,7 +11279,7 @@ final class DaemonServer {
         // hooks; CLI chat does not) still wins — observation only fills gaps.
         let kiroSnapshot = LocalKiroObserver.observe()
         let observedKiroSessions = LocalKiroObserver.collect(observed: kiroSnapshot)
-        if observedKiroSessions.isEmpty { kiroTimelineFeed.pump([], observed: []) }
+        if observedKiroSessions.isEmpty { _ = kiroTimelineFeed.pump([], observed: []) }
         let currentKiroIds = Set(observedKiroSessions.map { ObservedAgentRules.rawSessionId($0.id) })
         for sessionId in kiroApmeSessions.subtracting(currentKiroIds) {
             apmeCollectorKiro?.handleHook(event: "session_end", data: [

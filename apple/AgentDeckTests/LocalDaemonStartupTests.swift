@@ -134,7 +134,7 @@ final class LocalDaemonStartupTests: XCTestCase {
 
     @MainActor
     func testRestartWaitsForOldShutdownAndIgnoresLateReadyAndStartupError() async {
-        let journal = await StartupJournal()
+        let journal = StartupJournal()
         let old = await StartupRuntime(name: "old", port: 49_150,
                                        suspendStart: true, suspendShutdown: true, journal: journal)
         let latest = await StartupRuntime(name: "latest", port: 49_151, journal: journal)

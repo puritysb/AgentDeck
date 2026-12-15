@@ -33,7 +33,7 @@ final class DaemonStartupCancellationTests: XCTestCase {
         let firstStarted = expectation(description: "first module is suspended")
         let first = SuspendedStartupModule(name: "first", started: firstStarted)
         let second = SuspendedStartupModule(name: "second")
-        let manager = await ModuleManager()
+        let manager = ModuleManager()
         await manager.register(first)
         await manager.register(second)
         let startup = Task { await manager.startAll() }
@@ -51,8 +51,8 @@ final class DaemonStartupCancellationTests: XCTestCase {
         let firstStarted = expectation(description: "first module is suspended")
         let first = SuspendedStartupModule(name: "first", started: firstStarted)
         let second = SuspendedStartupModule(name: "second")
-        let manager = await ModuleManager()
-        let gate = await StartupPermission()
+        let manager = ModuleManager()
+        let gate = StartupPermission()
         await manager.register(first)
         await manager.register(second)
         let startup = Task { @DaemonActor in

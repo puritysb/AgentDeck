@@ -1,6 +1,7 @@
 #if os(macOS)
 import XCTest
 import Security
+import LocalAuthentication
 @testable import AgentDeck
 
 private final class CalendarTestMemory: @unchecked Sendable {
@@ -57,11 +58,20 @@ final class CalendarTests: XCTestCase {
     }
     func testDeviceOnlyKeychainRecordRestoresAndDeletesWithoutPersistingURLInDefaults() async throws {
         let service = "bound.serendipity.agent.deck.calendar-test." + UUID().uuidString
-        let probe: [String: Any] = [kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:service + ".probe",kSecAttrAccount as String:"probe",kSecUseDataProtectionKeychain as String:true,kSecValueData as String:Data([1]),kSecUseAuthenticationUI as String:kSecUseAuthenticationUIFail]
+        let context = LAContext()
+        context.interactionNotAllowed = true
+        let probe: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service + ".probe",
+            kSecAttrAccount as String: "probe",
+            kSecUseDataProtectionKeychain as String: true,
+            kSecValueData as String: Data([1]),
+            kSecUseAuthenticationContext as String: context,
+        ]
         let availability = SecItemAdd(probe as CFDictionary, nil)
         if availability == errSecMissingEntitlement { throw XCTSkip("Unsigned host cannot use Data Protection Keychain; signed audit verifies it.") }
         XCTAssertEqual(availability, errSecSuccess)
-        _ = SecItemDelete(probe.filter { $0.key != kSecValueData as String && $0.key != kSecUseAuthenticationUI as String } as CFDictionary)
+        _ = SecItemDelete(probe.filter { $0.key != kSecValueData as String } as CFDictionary)
         let storage = CalendarSecretStorage.keychain(service: service)
         defer { storage.setConsent(false); try? storage.remove(); UserDefaults.standard.removeObject(forKey: service + ".consent") }
         let first = CalendarConnection(storage: storage)

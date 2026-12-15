@@ -1139,7 +1139,7 @@ struct TopologyRail: View {
 
     /// Compact window label from a duration in minutes: whole days → "Nd",
     /// whole hours → "Nh", else "Nm". Days checked first so 10080 → "7d".
-    static func windowLabel(_ minutes: Int?) -> String {
+    nonisolated static func windowLabel(_ minutes: Int?) -> String {
         guard let m = minutes, m > 0 else { return "·" }
         if m % 1440 == 0 { return "\(m / 1440)d" }
         if m % 60 == 0 { return "\(m / 60)h" }

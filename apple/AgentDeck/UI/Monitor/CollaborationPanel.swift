@@ -110,7 +110,7 @@ final class CollaborationFeed: ObservableObject {
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
         var authorized = URLComponents(url: url, resolvingAgainstBaseURL: false)!
-        let token = await AuthManager.shared.token
+        let token = AuthManager.shared.token
         authorized.queryItems = (authorized.queryItems ?? []) + [URLQueryItem(name: "token", value: token)]
         let (bytes, response) = try await session.bytes(from: authorized.url!)
         guard let response = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }

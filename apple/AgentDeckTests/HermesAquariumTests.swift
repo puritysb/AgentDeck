@@ -82,7 +82,7 @@ final class HermesAquariumTests: XCTestCase {
         let second = UUID()
         var operations: [String] = []
         var oldContent: NSObject? = NSObject()
-        weak var retainedContent = oldContent
+        let retainedContent = { [weak oldContent] in oldContent }
         scene.beginMount(first)
         scene.synchronize(TerrariumState(), size: CGSize(width: 800, height: 600),
                           viewingMode: false, reduceMotion: false, active: true)
@@ -95,10 +95,10 @@ final class HermesAquariumTests: XCTestCase {
             }
         }
         oldContent = nil
-        XCTAssertNotNil(retainedContent, "Content remains available for explicit removal while mounted")
+        XCTAssertNotNil(retainedContent(), "Content remains available for explicit removal while mounted")
         scene.beginMount(second)
         XCTAssertEqual(operations, ["cancel first", "detach first"])
-        XCTAssertNil(retainedContent, "An old RealityView content/renderer cannot be retained after detach")
+        XCTAssertNil(retainedContent(), "An old RealityView content/renderer cannot be retained after detach")
 
         scene.installSubscription(mountID: second) { operations.append("cancel second") }
         scene.installDetachment(mountID: second) { operations.append("detach second") }

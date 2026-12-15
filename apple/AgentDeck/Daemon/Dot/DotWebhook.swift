@@ -73,7 +73,8 @@ final class DotWebhook {
                     while let row = cursor {
                         var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
                         if getnameinfo(row.pointee.ai_addr, row.pointee.ai_addrlen, &buffer, socklen_t(buffer.count), nil, 0, NI_NUMERICHOST) == 0 {
-                            addresses.append(String(cString: buffer))
+                            let bytes = buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
+                            addresses.append(String(decoding: bytes, as: UTF8.self))
                         }
                         cursor = row.pointee.ai_next
                     }

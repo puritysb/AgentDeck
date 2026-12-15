@@ -31,7 +31,6 @@ const BUNDLED = [
   { name: 'esptool-js', from: 'root' },
   { name: 'pako', from: 'esptool-js' },
   { name: 'atob-lite', from: 'esptool-js' },
-  { name: 'tslib', from: 'esptool-js' },
 ];
 
 const LICENSE_NAMES = ['LICENSE', 'LICENSE.md', 'LICENSE.txt', 'LICENCE', 'license'];

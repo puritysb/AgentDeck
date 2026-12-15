@@ -774,7 +774,7 @@ final class ApmeStore: @unchecked Sendable {
         state: String? = nil, view: String? = nil,
         order: String? = nil, q: String? = nil
     ) -> (total: Int, tasks: [[String: Any]]) {
-        guard let db else { return (0, []) }
+        guard db != nil else { return (0, []) }
         let limit = min(max(rawLimit, 1), 500)
         let offset = max(rawOffset, 0)
         var (conds, args) = Self.buildTaskFilterWhere(
