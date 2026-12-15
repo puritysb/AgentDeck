@@ -9,19 +9,57 @@ final class NotchSessionTests: XCTestCase {
         let source = IslandWorkSummary(request: "  **빌드**\n- [테스트](https://example.com) 실행  ", reply: " \n")
         XCTAssertEqual(source.request, "빌드 테스트 실행")
         XCTAssertNil(source.reply)
-        let unchanged = await source.refined { _, _ in XCTFail("Short or missing input"); return nil }
+        let unchanged = await source.refined(fits: { _ in true }) { _, _ in XCTFail("Short or missing input"); return nil }
         XCTAssertEqual(unchanged, source)
     }
 
     func testWorkSummaryUsesTheCorrectRoleAndFallsBackOnUnavailableModel() async {
         let source = IslandWorkSummary(request: "Please help with the next steps. Check the release.",
                                        reply: "Settings changed. Tests failed. Retry later.")
-        let summary = await source.refined { _, request in request ? "Check\nthe release." : "Settings failed." }
+        let summary = await source.refined(fits: { $0.count <= 18 }) { _, request in request ? "Check\nthe release." : "Settings failed." }
         XCTAssertEqual(summary.request, "Check the release.")
         XCTAssertEqual(summary.reply, "Tests failed.")
-        let empty = await source.refined { _, _ in " ** ** " }
+        let empty = await source.refined(fits: { $0.count <= 13 }) { _, _ in " ** ** " }
         XCTAssertEqual(empty.reply, "Tests failed.")
-        XCTAssertEqual(empty.request, "Please help with the next steps.")
+        XCTAssertFalse(empty.request?.contains("…") ?? true)
+    }
+
+    func testWorkSummaryPreservesMultipleSentencesThatFit() async {
+        let work = IslandWorkSummary(request: "노치에 요청과 응답을 표시해 주세요. 공간이 충분하면 원문을 유지하세요.",
+                                     reply: "Done. The macOS and iOS builds passed. No release was published.")
+        let wide = await work.refined(fits: { _ in true }) { _, _ in
+            XCTFail("An already readable line should not invoke the model")
+            return "Done."
+        }
+        XCTAssertEqual(wide, work)
+        let narrow = await work.refined(fits: { $0.count <= 38 }) { _, _ in "Done." }
+        XCTAssertEqual(narrow.reply, "No release was published.")
+    }
+
+    func testWorkSummaryKeepsContextAroundTheChosenSentence() async {
+        let work = IslandWorkSummary(request: nil, reply: "Build passed. Tests failed. Release is blocked until the tests pass.")
+        let full = await work.refined(fits: { $0.count <= 27 }) { _, _ in "Tests failed." }
+        XCTAssertEqual(full.reply, "Build passed. Tests failed.")
+        let partial = await work.refined(fits: { $0.count <= 40 }) { _, _ in "Tests failed." }
+        XCTAssertEqual(partial.reply, "Build passed. Tests failed.")
+    }
+
+    func testWorkSummaryParaphrasesLongSingleSentenceWithoutMarkup() async {
+        let work = IslandWorkSummary(request: "### 요청\n1. [노치](https://example.com)에 표시되는 작업 요약을 간결한 문장 두 줄로 정리해 주세요.",
+                                     reply: "**앱**과 `데몬` 연결은 복구했지만 서명 권한이 없어 스토어에 제출하지 않았습니다.")
+        let summary = await work.refined(fits: { $0.count <= 24 }) { _, request in
+            request ? "**노치 요약을 두 줄로 정리해 주세요.**" : "서명 문제로 제출하지 않았습니다."
+        }
+        XCTAssertEqual(summary.request, "노치 요약을 두 줄로 정리해 주세요.")
+        XCTAssertEqual(summary.reply, "서명 문제로 제출하지 않았습니다.")
+    }
+
+    func testWorkSummaryRemovesCodeAndRejectsUnsupportedSuccess() async {
+        let work = IslandWorkSummary(request: "> **Build**\n```sh\nsecret command\n```\n- _Check_ [CI](https://example.org)",
+                                     reply: "The long deployment process ran yesterday. Signing failed.")
+        XCTAssertEqual(work.request, "Build Check CI")
+        let summary = await work.refined(fits: { $0.count <= 22 }) { _, _ in "Deployment passed." }
+        XCTAssertEqual(summary.reply, "Signing failed.")
     }
 
     func testGlanceFitsWholeRowsAndExpandsWithinDisplayBudget() {

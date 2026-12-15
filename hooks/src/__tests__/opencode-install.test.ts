@@ -100,10 +100,14 @@ describe('AgentDeckObserver event sequencing', () => {
   async function observer(client: unknown = null) {
     dir = mkdtempSync(join(tmpdir(), 'agentdeck-oc-run-'));
     const file = join(dir, 'agentdeck.mjs');
-    // Sequencing tests must not read the maintainer's real daemon/container files.
+    // Keep both discovery paths in memory. An actual lstat can outlive
+    // flush() under load or route a fixture to a real Swift listener.
     writeFileSync(file, opencodePluginSource().replace(
       'import { readFile } from "node:fs/promises";',
       'const readFile = async () => { throw new Error("fixture: no registry"); };',
+    ).replace(
+      'import { lstat, readdir } from "node:fs/promises";',
+      'const lstat = async () => { throw new Error("fixture: no owner socket"); };',
     ), 'utf-8');
     const mod = await import(pathToFileURL(file).href);
     const plugin = await mod.AgentDeckObserver({ directory: '/tmp/proj', client });

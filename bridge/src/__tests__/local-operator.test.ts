@@ -68,3 +68,22 @@ it.runIf(process.platform === 'darwin')('publishes only an owned private health 
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+it.runIf(process.platform === 'darwin')('rotates the response proof across listener restarts and binds the client port', async () => {
+  const { nodeHealthSigner } = await import('../local-peer.js');
+  const { createHmac } = await import('node:crypto');
+  const fs = await import('node:fs');
+  const dir = fs.mkdtempSync('/tmp/ad-proof-');
+  try {
+    const nonce = '01234567-89ab-cdef-0123-456789abcdef';
+    const sign = nodeHealthSigner(9120, () => dir);
+    expect(sign('bad', 54321, '{}')).toBeUndefined();
+    const first = sign(nonce, 54321, '{}');
+    const key = fs.readFileSync(dir + '/adk/n-9120.key');
+    expect(first).toBe(createHmac('sha256', key).update('9120\n54321\n' + nonce + '\n{}').digest('base64'));
+    expect(sign(nonce, 54322, '{}')).not.toBe(first);
+    const next = nodeHealthSigner(9120, () => dir)(nonce, 54321, '{}');
+    expect(next).toBeTruthy();
+    expect(next).not.toBe(first);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

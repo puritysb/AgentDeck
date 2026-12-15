@@ -180,13 +180,19 @@ describe('APME read-only history worker', () => {
     const probe = vi.spyOn(Worker.prototype, 'terminate').mockImplementationOnce(function(this: Worker) {
       return barrier.then(() => terminate.call(this));
     });
-    const value = reader(fixture(), 200);
+    // A real worker can take longer than 200 ms to start during a build.
+    // Expire only the blocked read, independently of worker startup time.
+    const deadline = 5_000;
+    const value = reader(fixture(), deadline);
     try {
       await value.read('tasks', 'ready');
-      await expect(value.read('tasks', 'block')).rejects.toThrow('deadline');
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const rejected = expect(value.read('tasks', 'block')).rejects.toThrow('deadline');
+      vi.advanceTimersByTime(deadline);
+      await rejected;
       expect(value.diagnostics().retiring).toBe(true);
       await expect(value.read('tasks', 'another')).rejects.toThrow('unavailable');
       expect(probe).toHaveBeenCalledTimes(1);
-    } finally { finish(); probe.mockRestore(); }
+    } finally { vi.useRealTimers(); finish(); probe.mockRestore(); }
   });
 });

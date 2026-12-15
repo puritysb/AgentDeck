@@ -35,6 +35,7 @@ enum DaemonParityRules {
     static let takeoverYieldMs = 147000
     static let localHandoverKeyHeader = "x-agentdeck-handover-key"
     static let localHandoverKeyBytes = 32
+    static let healthProofHeader = "x-agentdeck-health-proof"
     static let localHandoverKeySuffix = ".key"
     static let kiroObservationWindowMs = 1800000
     static let sessionSilentSeconds: Double = 1800
