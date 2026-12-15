@@ -15,6 +15,7 @@ export const DAEMON_HANDOVER = {
   darwinPortReclaimMs: 90_000,
   startupMarginMs: 15_000,
   localKeyHeader: 'x-agentdeck-handover-key',
+  healthProofHeader: 'x-agentdeck-health-proof',
   localKeyBytes: 32,
   localKeySuffix: '.key',
 } as const;

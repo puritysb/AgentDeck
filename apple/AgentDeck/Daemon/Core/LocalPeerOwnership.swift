@@ -6,6 +6,7 @@ import Foundation
 import Darwin
 import Network
 import Security
+import CryptoKit
 
 /// A PID reported by a peer is only a supplemental check. Credential
 /// custody and operator access require proof from the live TCP connection.
@@ -204,6 +205,33 @@ enum DaemonOwnerSocket {
 /// Health metadata may change local credential custody, so bind it to the
 /// actual connected peer before sending the request.
 enum OwnerVerifiedHealth {
+    // When the sandbox cannot inspect TCP ownership, only send a public
+    // challenge. Never trust the body until this connection's proof matches.
+    struct Challenge {
+        let port: UInt16
+        let client: UInt16
+        let nonce: String
+        let directory: URL
+
+        func verifies(_ body: Data, proof: String) -> Bool {
+            guard let tag = Data(base64Encoded: proof), tag.count == SHA256.byteCount else { return false }
+            var status = stat()
+            guard lstat(directory.path, &status) == 0, status.st_uid == getuid(),
+                  status.st_mode & S_IFMT == S_IFDIR, status.st_mode & 0o077 == 0 else { return false }
+            let file = directory.appendingPathComponent("n-\(port)" + DaemonParityRules.localHandoverKeySuffix)
+            let fd = open(file.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+            guard fd >= 0 else { return false }
+            defer { close(fd) }
+            let count = DaemonParityRules.localHandoverKeyBytes
+            guard fstat(fd, &status) == 0, status.st_uid == getuid(), status.st_size == count,
+                  status.st_mode & S_IFMT == S_IFREG, status.st_mode & 0o077 == 0 else { return false }
+            var key = Data(count: count)
+            guard key.withUnsafeMutableBytes({ Darwin.read(fd, $0.baseAddress, count) }) == count else { return false }
+            let message = Data("\(port)\n\(client)\n\(nonce)\n".utf8) + body
+            return HMAC<SHA256>.isValidAuthenticationCode(tag, authenticating: message, using: SymmetricKey(data: key))
+        }
+    }
+
     static func read(port: UInt16, timeout: TimeInterval) async -> Data? {
         guard let endpoint = NWEndpoint.Port(rawValue: port) else { return nil }
         let tcp = NWEndpoint.hostPort(host: "127.0.0.1", port: endpoint)
@@ -231,6 +259,7 @@ enum OwnerVerifiedHealth {
         private let port: NWEndpoint.Port
         private let timeout: TimeInterval
         private var continuation: CheckedContinuation<Data?, Never>?
+        private var challenge: Challenge?
         private var response = Data()
 
         init(target: NWEndpoint, port: NWEndpoint.Port, timeout: TimeInterval, continuation: CheckedContinuation<Data?, Never>) {
@@ -246,11 +275,16 @@ enum OwnerVerifiedHealth {
             connection.stateUpdateHandler = { [self] state in
                 switch state {
                 case .ready:
-                    guard verifiedBySocketDirectory || LocalTCPPeer.sameUser(on: connection) else {
-                        finish(nil)
-                        return
+                    var header = ""
+                    if !verifiedBySocketDirectory && !LocalTCPPeer.sameUser(on: connection) {
+                        guard let directory = AgentDeckPaths.daemonHandoverKeyDirectory,
+                              let client = LocalTCPPeer.Endpoint(endpoint: connection.currentPath?.localEndpoint)
+                        else { finish(nil); return }
+                        let nonce = UUID().uuidString
+                        challenge = Challenge(port: port.rawValue, client: client.port, nonce: nonce, directory: directory)
+                        header = "\(DaemonParityRules.healthProofHeader): \(nonce)\r\n"
                     }
-                    let request = "GET /health HTTP/1.0\r\nHost: 127.0.0.1:\(port.rawValue)\r\nConnection: close\r\n\r\n"
+                    let request = "GET /health HTTP/1.0\r\nHost: 127.0.0.1:\(port.rawValue)\r\n\(header)Connection: close\r\n\r\n"
                     connection.send(content: Data(request.utf8), completion: .contentProcessed { [self] error in
                         if error == nil { receive() } else { finish(nil) }
                     })
@@ -270,12 +304,12 @@ enum OwnerVerifiedHealth {
                     response.append(data)
                 }
                 if error != nil { finish(nil) }
-                else if complete { finish(Self.responseBody(response)) }
+                else if complete { finish(responseBody(response)) }
                 else { receive() }
             }
         }
 
-        private static func responseBody(_ data: Data) -> Data? {
+        private func responseBody(_ data: Data) -> Data? {
             guard let delimiter = data.range(of: Data("\r\n\r\n".utf8)),
                   delimiter.lowerBound <= 16 * 1024,
                   let header = String(data: data[..<delimiter.lowerBound], encoding: .utf8)
@@ -285,7 +319,15 @@ enum OwnerVerifiedHealth {
             guard status == "200",
                   !lines.dropFirst().contains(where: { $0.lowercased().hasPrefix("transfer-encoding:") })
             else { return nil }
-            return Data(data[delimiter.upperBound...])
+            let body = Data(data[delimiter.upperBound...])
+            if let challenge {
+                let prefix = DaemonParityRules.healthProofHeader + ":"
+                let headers = lines.dropFirst().filter { $0.lowercased().hasPrefix(prefix) }
+                guard headers.count == 1, let value = headers.first,
+                      challenge.verifies(body, proof: value.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces))
+                else { return nil }
+            }
+            return body
         }
 
         private func finish(_ data: Data?) {

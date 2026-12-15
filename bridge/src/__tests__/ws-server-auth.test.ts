@@ -34,23 +34,25 @@ afterAll(() => {
   http.close();
 });
 
-/**
- * Resolve the outcome of a connection attempt. A rejected connection still
- * completes the WS handshake (client 'open' fires) and is then closed with
- * 4001, so we treat "stayed open past a short grace window" as accepted and
- * any close as rejected.
- */
+// A rejected socket also fires open. Require a frame sent by the server's
+// authenticated callback instead of assuming a delayed close means success.
 function attempt(query: string): Promise<{ ok: boolean; code?: number }> {
-  return new Promise((resolve) => {
+  server.onClientConnect(client => client.send('admitted'));
+  return new Promise((resolve, reject) => {
     const ws = new WebSocket(`ws://127.0.0.1:${port}${query}`);
+    const timeout = setTimeout(() => {
+      ws.terminate();
+      reject(new Error('No admission or rejection received'));
+    }, 3000);
     let settled = false;
     const done = (r: { ok: boolean; code?: number }) => {
       if (settled) return;
       settled = true;
+      clearTimeout(timeout);
       resolve(r);
       try { ws.close(); } catch { /* ignore */ }
     };
-    ws.on('open', () => { setTimeout(() => done({ ok: true }), 60); });
+    ws.on('message', data => { if (data.toString() === 'admitted') done({ ok: true }); });
     ws.on('close', (code) => done({ ok: false, code }));
     ws.on('error', () => { /* close will follow */ });
   });
