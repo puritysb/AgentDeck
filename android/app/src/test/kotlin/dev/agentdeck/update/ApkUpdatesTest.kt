@@ -33,6 +33,7 @@ class ApkUpdatesTest {
     fun `signer set falls back to legacy signatures when signingInfo is empty`() {
         // What API 28-29 return for a v2-only archive read with GET_SIGNING_CERTIFICATES.
         val signature = android.content.pm.Signature("3082010a")
+        @Suppress("DEPRECATION") // Deliberately populate only the legacy signer field.
         val archive = android.content.pm.PackageInfo().apply { signatures = arrayOf(signature) }
         assertEquals(setOf(signature.toCharsString()), ApkUpdates.signerSet(archive))
         assertTrue(ApkUpdates.signerSet(android.content.pm.PackageInfo()).isEmpty())

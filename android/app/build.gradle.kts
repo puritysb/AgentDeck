@@ -2,7 +2,6 @@ import java.util.Properties
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
 }
@@ -127,11 +126,32 @@ dependencies {
 }
 
 // Package the canonical typeface directly; no manually maintained font mirror.
-val aquariumFonts by tasks.registering(Copy::class) {
-    from(rootProject.file("../bridge/assets/fonts")) {
-        include("IBMPlexSans-Regular.ttf", "LICENSES.md")
+abstract class AquariumFonts : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val fonts: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val output: DirectoryProperty
+
+    @get:Inject
+    abstract val files: FileSystemOperations
+
+    @TaskAction
+    fun packageFonts() {
+        files.sync {
+            from(fonts) { into("fonts") }
+            into(output)
+        }
     }
-    into(layout.buildDirectory.dir("generated/aquariumAssets/fonts"))
 }
-android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/aquariumAssets"))
-tasks.named("preBuild").configure { dependsOn(aquariumFonts) }
+
+val aquariumFonts by tasks.registering(AquariumFonts::class) {
+    fonts.from(rootProject.fileTree("../bridge/assets/fonts") {
+        include("IBMPlexSans-Regular.ttf", "LICENSES.md")
+    })
+    output.set(layout.buildDirectory.dir("generated/aquariumAssets"))
+}
+androidComponents.onVariants { variant ->
+    variant.sources.assets?.addGeneratedSourceDirectory(aquariumFonts, AquariumFonts::output)
+}
