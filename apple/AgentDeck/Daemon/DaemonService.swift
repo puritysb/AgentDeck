@@ -652,7 +652,7 @@ final class DaemonService: ObservableObject {
     /// Stop daemon
     func stop() async {
         beginStop()
-        await waitForLocalTeardown(localTeardownTask)
+        _ = await waitForLocalTeardown(localTeardownTask)
     }
 
     @discardableResult

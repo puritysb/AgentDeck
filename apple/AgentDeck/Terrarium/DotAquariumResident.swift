@@ -45,7 +45,7 @@ final class DotAquariumResident {
               let source = CGImageSourceCreateWithData(data as CFData,nil),
               let image = CGImageSourceCreateThumbnailAtIndex(source,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,
                   kCGImageSourceThumbnailMaxPixelSize:DotAppearanceRules.portraitSize] as CFDictionary),
-              let texture = try? TextureResource.generate(from:image,options:.init(semantic:.color)) else { return }
+              let texture = try? TextureResource(image: image, options: .init(semantic: .color)) else { return }
         var material = UnlitMaterial();material.color = .init(texture:.init(texture));material.blending = .transparent(opacity:.init(floatLiteral:1))
         portrait.model?.materials = [material];portrait.isEnabled = true
         for eye in root.children where eye.name == "pearl-eye" { eye.isEnabled = false }

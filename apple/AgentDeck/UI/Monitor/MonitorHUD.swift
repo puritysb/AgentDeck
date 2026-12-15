@@ -1,5 +1,6 @@
 // MonitorHUD.swift — Semi-transparent HUD overlay (matches Android MonitorHUD)
 
+import Combine
 import SwiftUI
 
 #if os(macOS)

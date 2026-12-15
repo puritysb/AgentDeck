@@ -1639,8 +1639,11 @@ final class JarBuddyBudgetTests: XCTestCase {
         // all; -Onone builds allocate while iterating ranges, so Debug is bounded.
         let optimized = !_isDebugAssertConfiguration()
         if let mathAllocations {
-            if optimized { XCTAssertEqual(mathAllocations, 0, "Steady-state buddy and pearl maths allocate nothing") }
-            else { XCTAssertLessThan(mathAllocations / 600, 60, "Debug build: bounded per-frame maths allocations") }
+            #if DEBUG
+            XCTAssertLessThan(mathAllocations / 600, 60, "Debug build: bounded per-frame maths allocations")
+            #else
+            XCTAssertEqual(mathAllocations, 0, "Steady-state buddy and pearl maths allocate nothing")
+            #endif
         }
 
         let baseline = measureUpdate(tasks: 0), crowded = measureUpdate(tasks: 20)
@@ -1657,8 +1660,11 @@ final class JarBuddyBudgetTests: XCTestCase {
         // extra allocations from -Onone iteration. Budgets leave CI headroom.
         XCTAssertLessThan(crowded.microsPerFrame - baseline.microsPerFrame, optimized ? 120 : 600, report)
         if let a = baseline.allocationsPerFrame, let b = crowded.allocationsPerFrame {
-            if optimized { XCTAssertLessThanOrEqual(b - a, 0.05, "Buddies add no per-frame allocation to the update: " + report) }
-            else { XCTAssertLessThan(b - a, 600, "Debug build: bounded per-frame allocations: " + report) }
+            #if DEBUG
+            XCTAssertLessThan(b - a, 600, "Debug build: bounded per-frame allocations: " + report)
+            #else
+            XCTAssertLessThanOrEqual(b - a, 0.05, "Buddies add no per-frame allocation to the update: " + report)
+            #endif
         }
         // Drawing 36 jars, 108 pearls and their bubbles stays a small share of a 60 fps frame.
         XCTAssertLessThan(crowdedDraw - baseDraw, 6, report)
@@ -1691,8 +1697,11 @@ final class JarBuddyBudgetTests: XCTestCase {
         let optimized = !_isDebugAssertConfiguration()
         XCTAssertLessThan(crowded.microsPerFrame - baseline.microsPerFrame, optimized ? 1200 : 3000, report)
         if let a = baseline.allocationsPerFrame, let b = crowded.allocationsPerFrame {
-            if optimized { XCTAssertLessThanOrEqual(b - a, 0.05, "Buddies add no per-frame allocation to the 3D step: " + report) }
-            else { XCTAssertLessThan(b - a, 900, "Debug build: bounded per-frame allocations: " + report) }
+            #if DEBUG
+            XCTAssertLessThan(b - a, 900, "Debug build: bounded per-frame allocations: " + report)
+            #else
+            XCTAssertLessThanOrEqual(b - a, 0.05, "Buddies add no per-frame allocation to the 3D step: " + report)
+            #endif
         }
     }
 }

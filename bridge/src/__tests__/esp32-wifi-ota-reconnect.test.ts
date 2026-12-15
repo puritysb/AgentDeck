@@ -105,7 +105,12 @@ describe('WiFi OTA reconnect-follow', () => {
       });
       __wifiOtaTestApi.registerWifiEsp32(KEY_DEVICE, socketA);
 
-      const res = await __wifiOtaTestApi.performWifiEsp32Ota(core, 'ttgo_t_display', path);
+      // Only the dropped frame should miss its deadline. Advance the mock
+      // socket's immediates and the retry timer on the same virtual clock.
+      vi.useFakeTimers();
+      const transfer = __wifiOtaTestApi.performWifiEsp32Ota(core, 'ttgo_t_display', path);
+      await vi.runAllTimersAsync();
+      const res = await transfer;
 
       expect(res.ok).toBe(true);
       expect(res.chunks).toBe(8);
@@ -118,6 +123,7 @@ describe('WiFi OTA reconnect-follow', () => {
       // The end frame lands on the reconnected socket.
       expect(sends.find((s) => s.evt.type === 'esp32_ota_end')?.sock).toBe(socketB);
     } finally {
+      vi.useRealTimers();
       rmSync(dir, { recursive: true, force: true });
     }
   });

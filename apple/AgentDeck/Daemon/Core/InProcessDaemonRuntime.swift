@@ -17,8 +17,6 @@ protocol InProcessDaemonRuntime: AnyObject, Sendable {
     func deviceStatusSnapshots() async -> DaemonServer.DeviceStatusSnapshots
 }
 
-extension DaemonServer: InProcessDaemonRuntime {}
-
 /// One server's App Nap protection, held across startup and normal service.
 /// Startup may suspend before its listener or device modules are ready. Taking
 /// the activity only after that work finishes leaves the handover itself

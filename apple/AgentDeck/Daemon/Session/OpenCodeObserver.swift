@@ -178,7 +178,7 @@ final class OpenCodeObserver {
                 DaemonLogger.shared.debug("OpenCode", "SSE stream error: \(error.localizedDescription)")
             }
 
-            await self?.handleStreamDropped(epoch: epoch)
+            self?.handleStreamDropped(epoch: epoch)
         }
     }
 

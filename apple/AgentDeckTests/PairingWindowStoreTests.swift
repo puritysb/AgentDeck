@@ -24,16 +24,16 @@ final class PairingWindowStoreTests: XCTestCase {
 
     func testCodeCannotOutliveItsCredentialGeneration() async {
         let store = freshStore(), phase = PairingGenerationProbe()
-        await store.setCredentialGeneration { phase.read() }
-        _ = await store.open()
-        let first = await store.isOpen(); XCTAssertTrue(first)
+        store.setCredentialGeneration { phase.read() }
+        _ = store.open()
+        let first = store.isOpen(); XCTAssertTrue(first)
         phase.set("1:first")
-        let retired = await store.isOpen(); XCTAssertFalse(retired)
-        _ = await store.open()
-        let second = await store.isOpen(); XCTAssertTrue(second)
+        let retired = store.isOpen(); XCTAssertFalse(retired)
+        _ = store.open()
+        let second = store.isOpen(); XCTAssertTrue(second)
         phase.set("2:second")
-        let retiredAgain = await store.isOpen(); XCTAssertFalse(retiredAgain)
-        await store.resetForTests()
+        let retiredAgain = store.isOpen(); XCTAssertFalse(retiredAgain)
+        store.resetForTests()
     }
 
     // MARK: - Shape rules (parity with the TS SSOT)

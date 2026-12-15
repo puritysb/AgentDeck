@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Observed CI attaches to an actual session. No helper is a new resident or agent.
 enum CiCompanionPresentation {
-  nonisolated(unsafe) static let sprite: CGImage? = {
+  nonisolated static let sprite: CGImage? = {
     guard let url = Bundle.main.url(forResource: "ci-companion", withExtension: "png"),
       let source = CGImageSourceCreateWithURL(url as CFURL, nil)
     else { return nil }

@@ -439,7 +439,6 @@ extension DashboardState {
         let kiroSlots = CreatureLayout.layoutKiroCreatures(count: kiroCount)
 
         var kiroCreatures: [KiroCreatureState] = []
-    var hermesCreatures: [HermesCreatureState] = []
         var kiroSlotIdx = 0
         if primaryIsKiro {
             let s = kiroSlots.first ?? CreatureSlot(x: 0.18, y: 0.24, scale: 1.0)
