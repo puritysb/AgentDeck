@@ -17,6 +17,8 @@
     #include "board_esp32_c6_147.h"
 #elif defined(BOARD_IPS10) || defined(BOARD_JC8012P4A1C)
     #include "board_jc8012p4a1c.h"
+#elif defined(BOARD_WAVESHARE_P4_86)
+    #include "board_waveshare_p4_86.h"
 #elif defined(BOARD_NM_EPD_420)
     #include "board_nm_epd_420.h"
 #elif defined(BOARD_LILYGO_EPD47)
@@ -66,6 +68,8 @@ inline const char* agentdeckBoardName() {
         return "86box";
     #elif defined(BOARD_IPS10) || defined(BOARD_JC8012P4A1C)
         return "ips_10";
+    #elif defined(BOARD_WAVESHARE_P4_86)
+        return "waveshare_p4_86";
     #else
         return "ips_35";
     #endif
