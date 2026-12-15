@@ -191,6 +191,9 @@ final class AppPreferences: ObservableObject, @unchecked Sendable {
     /// paid opt-in — the Settings UI surfaces that before accepting.
     @Published var apmeJudgeBackend: String {
         didSet {
+            let oldScope = ApmeAPIKeyStorage.scope(backend: oldValue, endpoint: apmeJudgeEndpoint)
+            let newScope = ApmeAPIKeyStorage.scope(backend: apmeJudgeBackend, endpoint: apmeJudgeEndpoint)
+            resetApmeJudgeSelectionIfNeeded(from: oldScope, to: newScope)
             defaults.set(apmeJudgeBackend, forKey: Keys.apmeJudgeBackend)
             writeApmeJudgeConfigToSettingsJson()
         }
@@ -201,6 +204,9 @@ final class AppPreferences: ObservableObject, @unchecked Sendable {
     /// `apmeJudgeBackend == "openai"`.
     @Published var apmeJudgeEndpoint: String {
         didSet {
+            let oldScope = ApmeAPIKeyStorage.scope(backend: apmeJudgeBackend, endpoint: oldValue)
+            let newScope = ApmeAPIKeyStorage.scope(backend: apmeJudgeBackend, endpoint: apmeJudgeEndpoint)
+            resetApmeJudgeSelectionIfNeeded(from: oldScope, to: newScope)
             defaults.set(apmeJudgeEndpoint, forKey: Keys.apmeJudgeEndpoint)
             writeApmeJudgeConfigToSettingsJson()
         }
@@ -210,15 +216,25 @@ final class AppPreferences: ObservableObject, @unchecked Sendable {
     @Published var apmeJudgeModel: String {
         didSet {
             defaults.set(apmeJudgeModel, forKey: Keys.apmeJudgeModel)
-            writeApmeJudgeConfigToSettingsJson()
+            if !resettingApmeJudgeSelection { writeApmeJudgeConfigToSettingsJson() }
         }
     }
 
     /// Remote judge credentials use the device-local Keychain in shipped apps.
     /// Unsandboxed developer builds retain the private CLI profile contract.
     @Published var apmeJudgeCredentialNotice = ""
+    private var resettingApmeJudgeSelection = false
+
+    private func resetApmeJudgeSelectionIfNeeded(from oldScope: String?, to newScope: String?) {
+        guard oldScope != newScope else { return }
+        resettingApmeJudgeSelection = true
+        apmeJudgeApiKey = ""
+        apmeJudgeModel = ""
+        resettingApmeJudgeSelection = false
+    }
     @Published var apmeJudgeApiKey: String {
         didSet {
+            guard !resettingApmeJudgeSelection else { return }
             do {
                 try apmeCredentialProfile.save(apmeJudgeApiKey, backend: apmeJudgeBackend,
                                                endpoint: apmeJudgeEndpoint, model: apmeJudgeModel)
@@ -463,7 +479,11 @@ final class AppPreferences: ObservableObject, @unchecked Sendable {
         self.hasSeenOnboarding = defaults.object(forKey: Keys.hasSeenOnboarding) as? Bool ?? false
         self.openCodeMonitoringEnabled = defaults.object(forKey: Keys.openCodeMonitoringEnabled) as? Bool ?? false
         self.openCodeServerURL = defaults.string(forKey: Keys.openCodeServerURL) ?? "http://127.0.0.1:4096"
-        do { self.apmeJudgeApiKey = try apmeCredentialProfile.migrate() }
+        do {
+            let key = try apmeCredentialProfile.migrate()
+            self.apmeJudgeApiKey = apmeCredentialProfile.keyForDisplay(
+                key, backend: apmeJudgeBackend, endpoint: apmeJudgeEndpoint)
+        }
         catch { self.apmeJudgeCredentialNotice = "The API key could not be loaded or migrated. Unlock this device and try again." }
     }
 

@@ -174,9 +174,17 @@ enum ApmeSettings {
 
     /// Load the runtime profile; hosted tests require an explicit fixture directory.
     /// Returns defaults on any failure — the daemon must keep booting.
-    static func load(environment: [String: String] = ProcessInfo.processInfo.environment) -> ApmeConfig {
+    static func load(environment: [String: String] = ProcessInfo.processInfo.environment,
+                     keyStorage: ApmeAPIKeyStorage? = ApmeAPIKeyStorage.current) -> ApmeConfig {
         var config = readSettingsDataBounded(environment: environment).map(parse) ?? ApmeConfig()
-        config.judge.apiKey = try? ApmeAPIKeyStorage.resolve(configured: config.judge.apiKey)
+        if let keyStorage {
+            let scope = ApmeAPIKeyStorage.scope(backend: config.judge.backend.rawValue, endpoint: config.judge.endpoint)
+            config.judge.apiKey = ApmeAPIKeyStorage.unpack(try? keyStorage.load(), scope: scope)
+            if config.judge.backend == .openai, let endpoint = config.judge.endpoint,
+               config.judge.apiKey == nil, !ApmeAPIKeyStorage.isLoopback(endpoint) {
+                config.judge.endpoint = nil
+            }
+        }
         return config
     }
 

@@ -54,12 +54,47 @@ struct ApmeAPIKeyStorage: Sendable {
         })
     }
 
-    /// A secure store never falls back to a plaintext config, even when empty or
-    /// temporarily unavailable. CLI/development profiles retain their file contract.
-    static func resolve(configured: String?, storage: Self? = current) throws -> String? {
-        let key: String?
-        if let storage { key = try storage.load() } else { key = configured }
-        return key.flatMap { $0.isEmpty ? nil : $0 }
+    // Use the full normalized URL rather than a hostname: paths can select
+    // different tenants on the same custom gateway.
+    static func scope(backend: String, endpoint: String?) -> String? {
+        if backend == "api" { return "anthropic" }
+        guard backend == "openai", let endpoint else { return nil }
+        let clean = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard var url = URLComponents(string: clean),
+              let scheme = url.scheme?.lowercased(), ["https", "http"].contains(scheme),
+              let host = url.host?.lowercased(), !host.isEmpty,
+              url.user == nil, url.password == nil, url.query == nil, url.fragment == nil
+        else { return nil }
+        url.scheme = scheme
+        url.host = host
+        if (scheme == "https" && url.port == 443) || (scheme == "http" && url.port == 80) { url.port = nil }
+        while url.percentEncodedPath.hasSuffix("/") { url.percentEncodedPath.removeLast() }
+        return url.string.map { "openai:" + $0 }
+    }
+
+    static func isLoopback(_ endpoint: String) -> Bool {
+        guard scope(backend: "openai", endpoint: endpoint) != nil,
+              let host = URLComponents(string: endpoint.trimmingCharacters(in: .whitespacesAndNewlines))?.host?.lowercased()
+        else { return false }
+        return ["127.0.0.1", "localhost", "::1", "[::1]"].contains(host)
+    }
+
+    private struct BoundCredential: Codable {
+        let scope: String
+        let key: String
+    }
+
+    static func pack(_ key: String, scope: String?) throws -> String {
+        guard !key.isEmpty, let scope else { return "" }
+        return String(decoding: try JSONEncoder().encode(BoundCredential(scope: scope, key: key)), as: UTF8.self)
+    }
+
+    static func unpack(_ stored: String?, scope: String?) -> String? {
+        guard let stored, let scope,
+              let record = try? JSONDecoder().decode(BoundCredential.self, from: Data(stored.utf8)),
+              record.scope == scope, !record.key.isEmpty
+        else { return nil }
+        return record.key
     }
 }
 
@@ -72,6 +107,7 @@ final class ApmeCredentialProfile {
     let url: URL?
     private let defaults: UserDefaults
     private var acknowledged = false
+    private var savedScope: String?
 
     static var currentURL: URL? {
         guard !AgentDeckApp.isHostedTest(environment: ProcessInfo.processInfo.environment) else { return nil }
@@ -119,10 +155,22 @@ final class ApmeCredentialProfile {
         var apme = root["apme"] as? [String: Any] ?? [:]
         var judge = apme["judge"] as? [String: Any] ?? [:]
         let legacy = defaults.string(forKey: Self.legacyKey) ?? (judge["apiKey"] as? String) ?? ""
+        let persistedScope = ApmeAPIKeyStorage.scope(backend: judge["backend"] as? String ?? "",
+                                                       endpoint: judge["endpoint"] as? String)
+        savedScope = persistedScope
         let key: String
         if let storage {
-            if let existing = try storage.load() { key = existing }
-            else { try storage.save(legacy); key = legacy }
+            if let existing = try storage.load() {
+                // Never infer a destination for an unbound key carried from an old install.
+                key = ApmeAPIKeyStorage.unpack(existing, scope: persistedScope) ?? ""
+            } else {
+                // A legacy plaintext credential from the same settings record
+                // can be kept only if that record scopes it to a destination.
+                let scoped = defaults.object(forKey: Self.legacyKey) == nil ? (judge["apiKey"] as? String ?? "") : ""
+                try storage.save(persistedScope != nil && !scoped.isEmpty
+                                 ? ApmeAPIKeyStorage.pack(scoped, scope: persistedScope) : legacy)
+                key = persistedScope == nil ? "" : scoped
+            }
             // Do not scrub the only copy until a secure write has succeeded.
             acknowledged = true
             if judge.removeValue(forKey: "apiKey") != nil {
@@ -130,22 +178,28 @@ final class ApmeCredentialProfile {
                 try write(root)
             }
         } else {
-            key = legacy
-            // Unsandboxed developer builds share the explicit CLI profile, with
-            // private file permissions, rather than duplicating keys in defaults.
-            if url != nil, defaults.object(forKey: Self.legacyKey) != nil {
-                if key.isEmpty { judge.removeValue(forKey: "apiKey") } else { judge["apiKey"] = key }
-                apme["judge"] = judge; root["apme"] = apme
-                try write(root)
-            }
+            // A defaults-only key has no trustworthy destination. Never copy
+            // it into the CLI profile or replace a separately configured key.
+            // Keep the legacy copy until an explicit save or clear succeeds.
+            key = judge["apiKey"] as? String ?? ""
             acknowledged = true
         }
-        if storage != nil || url != nil { defaults.removeObject(forKey: Self.legacyKey) }
+        if storage != nil { defaults.removeObject(forKey: Self.legacyKey) }
+        return key
+    }
+
+    func keyForDisplay(_ key: String, backend: String, endpoint: String) -> String {
+        guard let savedScope, savedScope == ApmeAPIKeyStorage.scope(backend: backend, endpoint: endpoint) else {
+            return ""
+        }
         return key
     }
 
     func save(_ key: String, backend: String, endpoint: String, model: String) throws {
-        if let storage { try storage.save(key) }
+        let scope = ApmeAPIKeyStorage.scope(backend: backend, endpoint: endpoint)
+        guard key.isEmpty || scope != nil else { throw CocoaError(.fileWriteInvalidFileName) }
+        if let storage { try storage.save(ApmeAPIKeyStorage.pack(key, scope: scope)) }
+        savedScope = scope
         acknowledged = true
         try writeConfiguration(key: key, backend: backend, endpoint: endpoint, model: model)
         if storage != nil || url != nil { defaults.removeObject(forKey: Self.legacyKey) }
@@ -156,13 +210,19 @@ final class ApmeCredentialProfile {
         var root = try read()
         var apme = root["apme"] as? [String: Any] ?? [:]
         var judge = apme["judge"] as? [String: Any] ?? [:]
+        let scope = ApmeAPIKeyStorage.scope(backend: backend, endpoint: endpoint)
+        let activeKey = scope != nil && scope == savedScope ? key : ""
+        // A destination being edited in the UI is not ready to receive task
+        // evidence until the user enters its key. Save no remote URL in the
+        // runtime profile while pending (including the Node dev profile).
+        let awaitingKey = backend == "openai" && !ApmeAPIKeyStorage.isLoopback(endpoint) && activeKey.isEmpty
         judge["backend"] = backend
-        for (name, value) in [("endpoint", endpoint), ("model", model)] {
+        for (name, value) in [("endpoint", awaitingKey ? "" : endpoint), ("model", model)] {
             let clean = value.trimmingCharacters(in: .whitespacesAndNewlines)
             if clean.isEmpty { judge.removeValue(forKey: name) } else { judge[name] = clean }
         }
-        if storage != nil || key.isEmpty { judge.removeValue(forKey: "apiKey") }
-        else { judge["apiKey"] = key }
+        if storage != nil || activeKey.isEmpty { judge.removeValue(forKey: "apiKey") }
+        else { judge["apiKey"] = activeKey }
         apme["judge"] = judge; root["apme"] = apme
         try write(root)
     }

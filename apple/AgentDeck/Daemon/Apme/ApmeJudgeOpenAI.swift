@@ -33,7 +33,7 @@ enum ApmeJudgeOpenAI {
         case transport(String)
         var description: String {
             switch self {
-            case .noEndpoint: return "no endpoint configured (set apme.judge.endpoint)"
+            case .noEndpoint: return "no evaluation endpoint is ready; check the address and saved key"
             case .http(let c): return "server returned HTTP \(c)"
             case .outputLimit: return "the judge reached its output limit before completion"
             case .empty: return "the judge returned an empty response"
@@ -60,6 +60,15 @@ enum ApmeJudgeOpenAI {
         return e
     }
 
+    // Require the configured URL to be the final destination, for both
+    // model discovery and evaluation (which may contain private task data).
+    private final class NoRedirects: NSObject, URLSessionTaskDelegate, Sendable {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest) async -> URLRequest? { nil }
+    }
+
+    private static let noRedirects = NoRedirects()
+
     /// Resolve a model id when the user left it unset. Ollama → /api/tags,
     /// everything else → /v1/models.
     static func resolveModel(base: String, apiKey: String?, configured: String) async throws -> String {
@@ -70,7 +79,7 @@ enum ApmeJudgeOpenAI {
             return r
         }
         if let url = URL(string: base + "/api/tags"),
-           let (data, resp) = try? await URLSession.shared.data(for: authed(url)),
+           let (data, resp) = try? await URLSession.shared.data(for: authed(url), delegate: noRedirects),
            (resp as? HTTPURLResponse)?.statusCode == 200,
            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let models = json["models"] as? [[String: Any]],
@@ -80,7 +89,7 @@ enum ApmeJudgeOpenAI {
         }
         for path in ["/v1/models", "/models"] {
             guard let url = URL(string: base + path),
-                  let (data, resp) = try? await URLSession.shared.data(for: authed(url)),
+                  let (data, resp) = try? await URLSession.shared.data(for: authed(url), delegate: noRedirects),
                   (resp as? HTTPURLResponse)?.statusCode == 200,
                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let models = json["data"] as? [[String: Any]] else { continue }
@@ -112,7 +121,10 @@ enum ApmeJudgeOpenAI {
     /// omission — see `ApmeJudgeMlx.judge`, the leg that DOES send it.
     static func judgeThrowing(prompt: String, config: ApmeJudgeConfig) async throws -> String {
         guard let endpoint = config.endpoint, !endpoint.isEmpty else { throw JudgeError.noEndpoint }
-        let apiKey = try ApmeAPIKeyStorage.resolve(configured: config.apiKey)
+        // The runtime configuration already resolved the credential for this
+        // exact destination. Re-reading Keychain here can pair a newer key with
+        // an older in-flight configuration.
+        let apiKey = config.apiKey
         let b = base(endpoint)
         let model = try await resolveModel(base: b, apiKey: apiKey, configured: config.model)
         LastResolvedModel.set(model)
@@ -208,7 +220,7 @@ enum ApmeJudgeOpenAI {
 
     private static func send(_ request: URLRequest) async throws -> (Data, Int) {
         if let injected = currentTransport() { return try await injected(request) }
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await URLSession.shared.data(for: request, delegate: noRedirects)
         return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
 }

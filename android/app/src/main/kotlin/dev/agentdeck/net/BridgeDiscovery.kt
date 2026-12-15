@@ -4,7 +4,11 @@ import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
+import android.os.Build
 import android.util.Log
+import androidx.annotation.RequiresApi
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -24,6 +28,45 @@ private inline fun discoveryDebug(message: () -> String) {
     if (VERBOSE_DISCOVERY_LOGS || Log.isLoggable(TAG, Log.DEBUG)) {
         Log.d(TAG, message())
     }
+}
+
+// API 34 replaced one-shot resolution with a subscription. Keep the serial
+// queue bounded even when a service disappears without sending an update.
+@RequiresApi(34)
+private suspend fun NsdManager.resolveOnce(info: NsdServiceInfo, listener: NsdManager.ResolveListener) {
+    val result = CompletableDeferred<Pair<NsdServiceInfo, Int?>>()
+    val callback = object : NsdManager.ServiceInfoCallback {
+        override fun onServiceUpdated(serviceInfo: NsdServiceInfo) {
+            result.complete(serviceInfo to null)
+        }
+        override fun onServiceInfoCallbackRegistrationFailed(errorCode: Int) {
+            result.complete(info to errorCode)
+        }
+        override fun onServiceLost() {
+            result.complete(info to NsdManager.FAILURE_INTERNAL_ERROR)
+        }
+        override fun onServiceInfoCallbackUnregistered() {
+            result.complete(info to NsdManager.FAILURE_INTERNAL_ERROR)
+        }
+    }
+    try {
+        registerServiceInfoCallback(info, { it.run() }, callback)
+    } catch (e: RuntimeException) {
+        Log.w(TAG, "Cannot resolve ${info.serviceName}: ${e.message}")
+        listener.onResolveFailed(info, NsdManager.FAILURE_INTERNAL_ERROR)
+        return
+    }
+    val response = try {
+        withTimeoutOrNull(10_000) { result.await() }
+    } finally {
+        try {
+            unregisterServiceInfoCallback(callback)
+        } catch (_: IllegalArgumentException) {
+            // Android already discarded the callback after registration failed.
+        }
+    }
+    if (response != null && response.second == null) listener.onServiceResolved(response.first)
+    else listener.onResolveFailed(info, response?.second ?: NsdManager.FAILURE_INTERNAL_ERROR)
 }
 
 private fun isUsableBridgeHost(host: String?): Boolean {
@@ -194,7 +237,12 @@ class BridgeDiscovery(context: Context) {
                                 if (!queuedNames.remove(si.serviceName)) { startNextResolve(); return }
                             }
                             if (si.port !in 1..65535) { startNextResolve(); return }
-                            val resolvedHost = si.host?.hostAddress
+                            val resolvedHost = if (Build.VERSION.SDK_INT >= 34) {
+                                si.hostAddresses.firstOrNull { isUsableBridgeHost(it.hostAddress) }?.hostAddress
+                            } else {
+                                @Suppress("DEPRECATION") // Only address accessor on API 29–33.
+                                si.host?.hostAddress
+                            }
                             val token = try {
                                 si.attributes["token"]?.let { String(it, Charsets.UTF_8) }
                             } catch (_: Exception) { null }
@@ -226,7 +274,12 @@ class BridgeDiscovery(context: Context) {
                         }
                     }
                     try {
-                        nsdManager.resolveService(next, listener)
+                        if (Build.VERSION.SDK_INT >= 34) {
+                            launch { nsdManager.resolveOnce(next, listener) }
+                        } else {
+                            @Suppress("DEPRECATION") // No ServiceInfoCallback before API 34.
+                            nsdManager.resolveService(next, listener)
+                        }
                     } catch (e: Exception) {
                         // NsdManager throws when the same listener is reused or
                         // discovery is gone. Re-queue and try the next.

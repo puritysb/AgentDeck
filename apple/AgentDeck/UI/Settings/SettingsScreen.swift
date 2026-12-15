@@ -1240,12 +1240,13 @@ struct SettingsScreen: View {
                     let configured = ApmeJudgeApi.isConfigured
                     Label(
                         configured
-                            ? "ANTHROPIC_API_KEY detected. Calls cost Anthropic credits."
-                            : "Set ANTHROPIC_API_KEY in environment or AgentDeck settings. Paid backend — opt-in only.",
+                            ? "Anthropic key configured. Calls cost Anthropic credits."
+                            : "Save an Anthropic key or configure ANTHROPIC_API_KEY. Calls are paid.",
                         systemImage: configured ? "dollarsign.circle.fill" : "key.slash"
                     )
                     .font(.system(size: 11))
                     .foregroundStyle(configured ? .yellow : .orange)
+                    apmeJudgeKeyFields
 #else
                     Label(
                         "Anthropic API judge runs on the macOS daemon.",
@@ -1276,6 +1277,32 @@ struct SettingsScreen: View {
     @State private var detecting = false
 #endif
 
+    @State private var apmeNewProviderKey = ""
+
+    private var apmeJudgeKeyFields: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                SecureField("New API key (required for cloud; optional for local)", text: $apmeNewProviderKey)
+                    .textFieldStyle(.roundedBorder).font(.system(size: 11))
+                Button("Save Key") {
+                    preferences.apmeJudgeApiKey = apmeNewProviderKey.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if preferences.apmeJudgeCredentialNotice.isEmpty { apmeNewProviderKey = "" }
+                }
+                .disabled(apmeNewProviderKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                if !preferences.apmeJudgeApiKey.isEmpty {
+                    Button("Clear Saved Key") { preferences.apmeJudgeApiKey = ""; apmeNewProviderKey = "" }
+                }
+            }
+            .onChange(of: preferences.apmeJudgeBackend) { _, _ in apmeNewProviderKey = "" }
+            .onChange(of: preferences.apmeJudgeEndpoint) { _, _ in apmeNewProviderKey = "" }
+            .onDisappear { apmeNewProviderKey = "" }
+            if !preferences.apmeJudgeCredentialNotice.isEmpty {
+                Text(preferences.apmeJudgeCredentialNotice)
+                    .font(.system(size: 11)).foregroundStyle(TerrariumHUD.subtext)
+            }
+        }
+    }
+
     private var openAIJudgeFields: some View {
         VStack(alignment: .leading, spacing: 8) {
             // One-tap presets fill the endpoint for the common providers.
@@ -1293,12 +1320,9 @@ struct SettingsScreen: View {
                 .textFieldStyle(.roundedBorder).font(.system(size: 11))
             TextField("Model (blank = auto-detect from the server)", text: $preferences.apmeJudgeModel)
                 .textFieldStyle(.roundedBorder).font(.system(size: 11))
-            SecureField("API key (required for OpenRouter / cloud; blank for local)", text: $preferences.apmeJudgeApiKey)
-                .textFieldStyle(.roundedBorder).font(.system(size: 11))
-            if !preferences.apmeJudgeCredentialNotice.isEmpty {
-                Text(preferences.apmeJudgeCredentialNotice)
-                    .font(.system(size: 11)).foregroundStyle(TerrariumHUD.subtext)
-            }
+            apmeJudgeKeyFields
+            Text("Cloud evaluations may send parts of your session and tool output to the configured provider. When you change providers, choose the model and save that provider’s key before evaluations resume.")
+                .font(.system(size: 11)).foregroundStyle(TerrariumHUD.subtext)
 
 #if os(macOS)
             HStack(spacing: 8) {
