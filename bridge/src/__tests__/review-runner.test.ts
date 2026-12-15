@@ -78,22 +78,24 @@ describe('judgeTierNote — honest capability labelling', () => {
 });
 
 describe('renderJudgeGuidanceHtml — no-judge setup flow', () => {
-  it('ranks API → OpenRouter → OpenClaw → local → Apple, and states the local model minimum', () => {
+  it('ranks API → compatible cloud → OpenClaw → local → Apple, and states the local model minimum', () => {
     const html = renderJudgeGuidanceHtml({ backend: 'foundationModels', reason: 'not ready' });
     const apiIdx = html.indexOf('Anthropic API');
-    const openrouterIdx = html.indexOf('OpenRouter');
+    const compatibleCloudIdx = html.indexOf('OpenAI-compatible cloud');
     const openclawIdx = html.indexOf('OpenClaw gateway');
     const localIdx = html.indexOf('Local Ollama');
     const appleIdx = html.indexOf('Apple Intelligence');
     expect(apiIdx).toBeGreaterThan(0);
-    expect(apiIdx).toBeLessThan(openrouterIdx);
-    expect(openrouterIdx).toBeLessThan(openclawIdx);
+    expect(apiIdx).toBeLessThan(compatibleCloudIdx);
+    expect(compatibleCloudIdx).toBeLessThan(openclawIdx);
     expect(openclawIdx).toBeLessThan(localIdx);
     expect(localIdx).toBeLessThan(appleIdx);
     expect(html).toMatch(/8B/); // realistic local minimum
     expect(html).toMatch(/ANTHROPIC_API_KEY|ant auth login/);
-    // OpenRouter path uses the generic openai backend.
-    expect(html).toContain('openrouter.ai/api/v1');
+    expect(html).toContain('"backend": "openai"');
+    expect(html).toContain('https://api.example.invalid/v1');
+    expect(html).toContain('Replace all three together');
+    expect(html).toContain('share task evidence');
   });
 
   it('reassures that not using REVIEW is a supported choice (no background nagging)', () => {
@@ -142,8 +144,8 @@ describe('renderJudgeGuidanceHtml — detected local providers', () => {
   it('omits the detected block when nothing is running', () => {
     const html = renderJudgeGuidanceHtml({ backend: 'foundationModels', detected: [] });
     expect(html).not.toContain('Detected on this machine');
-    // Still lists OpenRouter + local options as opt-in.
-    expect(html).toContain('OpenRouter');
+    // Still lists the generic cloud and local options.
+    expect(html).toContain('OpenAI-compatible cloud');
     expect(html).toContain('Ollama');
   });
 });

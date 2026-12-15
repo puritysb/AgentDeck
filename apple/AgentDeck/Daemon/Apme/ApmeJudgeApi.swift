@@ -197,13 +197,14 @@ enum ApmeJudgeApi {
             return env
         }
         if let storage = ApmeAPIKeyStorage.current {
-            return try? ApmeAPIKeyStorage.resolve(configured: nil, storage: storage)
+            return ApmeAPIKeyStorage.unpack(try? storage.load(), scope: "anthropic")
         }
         guard let path = ApmeSettings.resolvedSettingsPath(environment: environment) else { return nil }
         guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let apme = json["apme"] as? [String: Any],
               let judge = apme["judge"] as? [String: Any],
+              judge["backend"] == nil || judge["backend"] as? String == "api",
               let key = judge["apiKey"] as? String,
               !key.isEmpty
         else { return nil }

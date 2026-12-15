@@ -481,9 +481,9 @@ struct ReviewGuidancePanelView: View {
     private struct Tier: Identifiable { let id = UUID(); let rank: Int; let name: String; let note: String; let detail: String }
     private let tiers: [Tier] = [
         .init(rank: 1, name: "Anthropic API", note: "best review quality (usage-billed, opt-in)",
-              detail: "Settings → APME judge → backend \"api\", model claude-opus-5. Credential: ANTHROPIC_API_KEY, an `ant auth login` profile, or an apiKey in settings."),
-        .init(rank: 2, name: "OpenRouter / any OpenAI-compatible cloud", note: "one key, hundreds of models",
-              detail: "backend \"openai\", endpoint https://openrouter.ai/api/v1, apiKey sk-or-…, model of your choice. Together/Groq/Fireworks work the same way."),
+              detail: "Settings → APME judge → backend \"api\", model claude-opus-5. Save an Anthropic key in APME settings, or use ANTHROPIC_API_KEY."),
+        .init(rank: 2, name: "OpenAI-compatible cloud", note: "usage-billed, opt-in",
+              detail: "In APME settings, enter your provider’s API endpoint and model, then save that provider’s key. Cloud reviews may share task evidence with that provider."),
         .init(rank: 3, name: "OpenClaw gateway", note: "strong quality via your subscription models",
               detail: "backend \"openclaw\" — works when the OpenClaw gateway is connected."),
         .init(rank: 4, name: "Local Ollama / LM Studio / MLX", note: "free & private; needs a capable model",

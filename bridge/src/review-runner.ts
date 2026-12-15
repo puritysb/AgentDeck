@@ -369,11 +369,11 @@ ${detectedBlock}
   <pre>{ "apme": { "judge": { "backend": "api", "model": "claude-opus-5" } } }</pre>
   <p style="font-size:13px">Credential: <code>export ANTHROPIC_API_KEY=…</code>, or <code>ant auth login</code>, or add <code>"apiKey"</code> next to the model. <code>claude-haiku-4-5</code> is the budget option if review volume is high.</p>
 
-  <h2><span class="rank">2</span>OpenRouter <span class="tier">— one key, hundreds of models (usage-billed)</span></h2>
+  <h2><span class="rank">2</span>OpenAI-compatible cloud <span class="tier">— usage-billed, opt-in</span></h2>
   <pre>{ "apme": { "judge": { "backend": "openai",
-    "endpoint": "https://openrouter.ai/api/v1",
-    "apiKey": "sk-or-…", "model": "anthropic/claude-opus-4" } } }</pre>
-  <p style="font-size:13px">If you already have an OpenRouter key. Any OpenAI-compatible cloud (Together, Groq, Fireworks, …) works the same way — set <code>endpoint</code> + <code>apiKey</code> + <code>model</code>.</p>
+    "endpoint": "https://api.example.invalid/v1",
+    "apiKey": "your-provider-key", "model": "your-model-id" } } }</pre>
+  <p style="font-size:13px">Use your provider’s API endpoint, model ID and key. Replace all three together when changing providers. Cloud reviews may share task evidence with that provider; check its billing and data policies first.</p>
 
   <h2><span class="rank">3</span>OpenClaw gateway <span class="tier">— strong quality via your existing subscription models</span></h2>
   <pre>{ "apme": { "judge": { "backend": "openclaw" } } }</pre>
