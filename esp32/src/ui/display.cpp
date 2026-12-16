@@ -1650,7 +1650,7 @@ void displayInit() {
     // so ESP-Hosted retains a contiguous SDIO RX pool.
     static constexpr size_t BUF_LINES = IPS10_DRAW_LINES;
 #elif defined(BOARD_WAVESHARE_P4_86)
-    static constexpr size_t BUF_LINES = 16;
+    static constexpr size_t BUF_LINES = 32;
 #else
     static constexpr size_t BUF_LINES = 40;
 #endif
