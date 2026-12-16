@@ -43,9 +43,31 @@ file's own rule forbids reconstructing its notes. The commit above is the
 record. `npm 1.0.16` (`37c674b8`) is a different case and needs nothing — it was
 bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
-## Unreleased
+## 2026-12-16 — ESP32 2.4.1
 
-- ESP32 adds the Waveshare ESP32-P4-WIFI6-Touch-LCD-4B (4" 720×720, ESP32-P4 + C6) as a WiFi OTA board. Flash it over the bottom USB-C port; the browser flasher does not offer it yet.
+- Use the Waveshare ESP32-P4-WIFI6-Touch-LCD-4B as a 720×720 display.
+  Install the first image through the bottom USB-C port (UART0). The browser
+  flasher does not offer this board. Wi-Fi OTA is enabled but has not been
+  verified on the physical board for this release.
+- P4 displays retain saved Wi-Fi credentials when switching to USB serial.
+
+## 2026-12-16 — npm 2.4.1
+
+- The daemon renders Pixoo animations faster and starts with a fresh
+  animation state after an interrupted render.
+- The CLI recognizes the Waveshare P4 4-inch display as `waveshare_p4_86`.
+  Use the bottom USB-C port for the first installation.
+
+## 2026-12-16 — Android 2.4.1
+
+- On Android 14 and later, AgentDeck can keep looking for other daemons
+  when a nearby service disappears during discovery.
+
+## 2026-12-16 — Apple 2.4.1
+
+- On Mac, changing the review provider or endpoint clears the current model
+  and key selection. Select a model and save a key for the new destination.
+- The Mac daemon recognizes the Waveshare P4 4-inch display.
 
 ## 2026-12-12 — Apple 2.4.0
 

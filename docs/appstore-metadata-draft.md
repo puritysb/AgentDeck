@@ -12,6 +12,29 @@ Copy-ready text for the App Store Connect submission form. Each field respects A
 **Content Rating**: 4+ (no user-generated content, no ads, no external links to age-restricted sites)
 **Price**: Free
 
+## Prepared macOS 2.4.1 update text
+
+### English — macOS What's New
+
+```text
+• When you change the review provider or server address, AgentDeck clears the selected model and API key so the previous key stays with its original destination.
+• AgentDeck now recognizes the Waveshare P4 4-inch display.
+```
+
+### Korean — macOS 새로운 기능
+
+```text
+• 작업 평가 서비스나 서버 주소를 바꾸면 선택한 모델과 API 키가 초기화됩니다. 이전 키가 새 서버로 전송되는 일을 방지합니다.
+• 이제 Waveshare P4 4인치 디스플레이를 인식합니다.
+```
+
+### Japanese — macOS このバージョンの新機能
+
+```text
+• タスク評価のサービスやサーバーのアドレスを変更すると、モデルと API キーの選択が解除されます。以前のキーが新しいサーバーに送信されるのを防ぎます。
+• Waveshare P4 の4インチディスプレイを認識できるようになりました。
+```
+
 ## Prepared macOS 2.4.0 update text
 
 ### English — macOS What's New

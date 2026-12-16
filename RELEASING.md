@@ -21,6 +21,23 @@ component matches. Minor and patch values are ignored in both directions for
 compatibility: for example, `1.0.9` and `1.3.0` are compatible regardless of which
 side is newer.
 
+## 2.4.1 patch decision (2026-12-16)
+
+This patch extends existing P4 display support to another panel and fixes
+discovery, rendering and provider selection. It preserves the 2.x protocol.
+The December 16 readback found no newer reserved versions.
+
+| Channel | Public version and consumed build | Candidate | User impact |
+| --- | --- | --- | --- |
+| ESP32 | 2.4.0 | 2.4.1 | Waveshare P4 panel support and Wi-Fi credential retention |
+| npm | 2.4.0 on all four packages | 2.4.1 | Faster Pixoo rendering and the Waveshare board profile |
+| Android on Play and GitHub | 2.4.0 (34) | 2.4.1 (35) | Discovery can continue when a service disappears on Android 14 or later |
+| Mac | 2.4.0 (14001) | 2.4.1, new CI build | Review keys stay with their provider and endpoint. The daemon recognizes the new panel. |
+
+The Apple tag builds both platforms. Keep iOS on the public 2.4.0 (14001)
+until it has a separate user-facing change. Leave the deck plugins and
+Mini Dock unchanged. Publish firmware before the CLI reads its manifest.
+
 ## 2.4.0 candidate decision (2026-12-12)
 
 Session Island and Living Aquarium form one minor milestone. The Mac can
