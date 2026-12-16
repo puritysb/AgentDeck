@@ -39,6 +39,7 @@ enum class ConnectionStatus {
 class BridgeConnection internal constructor(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val usbUrl: String = BridgeConstants.LOCALHOST_WS_URL,
+    dispatcher: okhttp3.Dispatcher = okhttp3.Dispatcher(),
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
 
@@ -76,6 +77,7 @@ class BridgeConnection internal constructor(
     // 20s stale window the TUI and macOS app use — rather than the old ~45s lag
     // where a dead daemon's sessions lingered on screen as if live.
     private val client = OkHttpClient.Builder()
+        .dispatcher(dispatcher)
         .readTimeout(22, TimeUnit.SECONDS)
         .pingInterval(15, TimeUnit.SECONDS)
         .build()

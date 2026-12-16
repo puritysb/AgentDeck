@@ -75,6 +75,15 @@ android {
     }
 }
 
+// Keep local SDK discovery unchanged unless a verified SDK directory is supplied.
+providers.gradleProperty("robolectricSdkDir").orNull?.let { sdkDir ->
+    tasks.withType<Test>().configureEach {
+        inputs.files(fileTree(sdkDir) { include("*.jar") }).withPathSensitivity(PathSensitivity.NAME_ONLY)
+        systemProperty("robolectric.dependency.dir", sdkDir)
+        systemProperty("robolectric.offline", "true")
+    }
+}
+
 // Kotlin 2.x removed `android.kotlinOptions`; the JVM target now lives on the
 // Kotlin extension's compilerOptions DSL.
 kotlin {
