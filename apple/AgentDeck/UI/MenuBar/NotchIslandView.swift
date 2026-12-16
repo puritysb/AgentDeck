@@ -3,12 +3,13 @@ import AppKit
 import SwiftUI
 
 // The island is drawn in the camera housing's own black so the compact
-// silhouette reads as the hardware growing, not as a window beside it.
+// silhouette reads as the hardware growing, not as a window beside it — the
+// one sanctioned pure black in the product (DESIGN.md §5.15).
 // Colour inside it only ever means something: cyan activity, amber needs-you
 // (the only brightness pulse), the quota severity ramp, and brand marks.
 
 enum IslandStyle {
-    static let surface = Color.black
+    static let surface = DesignTokens.UI.hardwareBlack
     static let text = DesignTokens.Tide.s50
     static let subtext = DesignTokens.Tide.s50.opacity(0.62)
     static let faint = DesignTokens.Tide.s50.opacity(0.38)
@@ -34,6 +35,31 @@ enum IslandStyle {
             .foregroundStyle(faint)
     }
 
+    /// Island motion, DESIGN.md §5.15. Durations come from the shared motion
+    /// tokens; the springs are the island's own and are named here once.
+    enum Motion {
+        static let fast = Double(DesignTokens.Motion.fast) / 1000
+        static let base = Double(DesignTokens.Motion.base) / 1000
+        /// One full brightness cycle of the awaiting pulse (`mbPulse`).
+        static let pulse = Double(DesignTokens.Motion.pulse) / 1000
+        static let open = Animation.spring(response: 0.42, dampingFraction: 0.74)
+        static let close = Animation.spring(response: 0.34, dampingFraction: 0.9)
+        /// Content fills in just after the silhouette starts to grow.
+        static let fill = Animation.spring(response: 0.38, dampingFraction: 0.86).delay(0.07)
+        static let reorder = Animation.spring(response: 0.35, dampingFraction: 0.8)
+        static let rowArrival = Animation.spring(response: 0.4, dampingFraction: 0.85)
+        static let gauge = Animation.spring(response: 0.6, dampingFraction: 0.85)
+
+        /// `mbPulse` brightness: 1 → 0.55 → 1, eased, once per `pulse`.
+        static func pulseOpacity(at date: Date) -> Double {
+            let phase = date.timeIntervalSinceReferenceDate * 2 * .pi / pulse
+            return 0.55 + 0.45 * (0.5 + 0.5 * cos(phase))
+        }
+    }
+
+    /// The camera housing's own corner radii, grown with the island. These sit
+    /// outside the §4.3 radius scale on purpose: they continue the hardware's
+    /// silhouette rather than a card's (DESIGN.md §5.15).
     static func radii(_ mode: NotchMode) -> (top: CGFloat, bottom: CGFloat) {
         switch mode {
         case .compact: (6, 10)
@@ -94,7 +120,15 @@ struct NotchIslandView: View {
     @ObservedObject var controller: NotchSessionPanel
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { time in
+        // State changes repaint through the observed objects; the clock only
+        // ages what is already shown. Open modes print relative times, so they
+        // tick every second. The compact wings print no time, and the coarser
+        // tick still drops a snapshot within seconds of its 20-second limit.
+        TimelineView(.periodic(from: .now, by: Self.tick(controller.mode))) { _ in
+            // Read the clock at paint time, not the tick's date: a snapshot
+            // received after the last tick would otherwise look as if it came
+            // from the future and fail its freshness check.
+            let now = Date()
             if let geometry = controller.geometry {
                 NotchIsland(
                     geometry: geometry,
@@ -102,8 +136,8 @@ struct NotchIslandView: View {
                     content: controller.content,
                     hovering: controller.hovering,
                     roster: NotchSessionRoster(snapshot: stateHolder.attentionSessionSnapshot,
-                                               attention: controller.attention, at: time.date),
-                    quota: NotchQuotaSummary(state: stateHolder.state, now: time.date),
+                                               attention: controller.attention, at: now),
+                    quota: NotchQuotaSummary(state: stateHolder.state, now: now),
                     stateHolder: stateHolder,
                     daemonService: daemonService,
                     controller: controller)
@@ -111,6 +145,10 @@ struct NotchIslandView: View {
             }
         }
         .preferredColorScheme(.dark)
+    }
+
+    nonisolated static func tick(_ mode: NotchMode) -> TimeInterval {
+        mode == .compact ? 5 : 1
     }
 }
 
@@ -274,14 +312,14 @@ struct NotchIsland: View {
         .asymmetric(
             insertion: .opacity.combined(with: .scale(scale: 0.94, anchor: .top))
                 .combined(with: .offset(y: -6))
-                .animation(.spring(response: 0.38, dampingFraction: 0.86).delay(0.07)),
-            removal: .opacity.animation(.easeOut(duration: 0.1)))
+                .animation(IslandStyle.Motion.fill),
+            removal: .opacity.animation(.easeOut(duration: IslandStyle.Motion.fast)))
     }
 
     /// Between the roster and the settings page the island keeps its shape;
     /// only the content crossfades.
     private static var pageTransition: AnyTransition {
-        .opacity.animation(.easeInOut(duration: Double(DesignTokens.Motion.base) / 1000))
+        .opacity.animation(.easeInOut(duration: IslandStyle.Motion.base))
     }
 
     @ViewBuilder
@@ -518,6 +556,9 @@ struct NotchAgentBadge: View {
         .frame(width: size, height: size)
     }
 
+    /// Only amber moves (DESIGN.md §2.7, §10). Working is a static cyan arc: a
+    /// spinner would animate for as long as any agent works, which is most of
+    /// the day, and would compete with the one signal that should.
     @ViewBuilder
     private var ring: some View {
         if state?.isAwaiting == true {
@@ -525,27 +566,15 @@ struct NotchAgentBadge: View {
                 Circle().stroke(IslandStyle.awaiting, lineWidth: 1.8)
             } else {
                 TimelineView(.animation(minimumInterval: 1 / 30)) { context in
-                    let phase = context.date.timeIntervalSinceReferenceDate
-                    let pulse = 0.55 + 0.45 * (0.5 + 0.5 * sin(phase * 2 * .pi / 1.6))
                     Circle().stroke(IslandStyle.awaiting, lineWidth: 1.8)
-                        .opacity(pulse)
-                        .shadow(color: IslandStyle.awaiting.opacity(0.6 * pulse), radius: 3)
+                        .opacity(IslandStyle.Motion.pulseOpacity(at: context.date))
                 }
             }
         } else if state?.isActive == true {
-            if reduceMotion {
-                Circle().trim(from: 0, to: 0.7).stroke(IslandStyle.working, style: .init(lineWidth: 1.8, lineCap: .round))
-            } else {
-                TimelineView(.animation(minimumInterval: 1 / 30)) { context in
-                    let turn = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.4) / 1.4
-                    Circle()
-                        .trim(from: 0, to: 0.32)
-                        .stroke(AngularGradient(colors: [IslandStyle.working.opacity(0), IslandStyle.working],
-                                                center: .center, startAngle: .degrees(0), endAngle: .degrees(115)),
-                                style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
-                        .rotationEffect(.degrees(turn * 360))
-                }
-            }
+            Circle()
+                .trim(from: 0, to: 0.7)
+                .stroke(IslandStyle.working, style: .init(lineWidth: 1.8, lineCap: .round))
+                .rotationEffect(.degrees(-90))
         }
     }
 }
@@ -571,7 +600,7 @@ private struct NotchSessionDots: View {
                     .fixedSize()
             }
         }
-        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: roster.rows.map(\.id))
+        .animation(IslandStyle.Motion.reorder, value: roster.rows.map(\.id))
     }
 
     @ViewBuilder
@@ -579,9 +608,7 @@ private struct NotchSessionDots: View {
         let color = failed ? DesignTokens.UI.error : finished ? IslandStyle.done : IslandStyle.color(state)
         if state?.isAwaiting == true, !reduceMotion {
             TimelineView(.animation(minimumInterval: 1 / 30)) { context in
-                let phase = context.date.timeIntervalSinceReferenceDate
-                let pulse = 0.5 + 0.5 * (0.5 + 0.5 * sin(phase * 2 * .pi / 1.6))
-                Capsule().fill(color).opacity(pulse).frame(width: 5, height: 5)
+                Capsule().fill(color).opacity(IslandStyle.Motion.pulseOpacity(at: context.date)).frame(width: 5, height: 5)
             }
             .frame(width: 5, height: 5)
         } else if state?.isActive == true {
@@ -606,7 +633,7 @@ private struct NotchQuotaBar: View {
                 Capsule()
                     .fill(LinearGradient(colors: [color.opacity(0.65), color], startPoint: .leading, endPoint: .trailing))
                     .frame(width: max(height, proxy.size.width * window.fraction))
-                    .animation(.spring(response: 0.6, dampingFraction: 0.85), value: window.fraction)
+                    .animation(IslandStyle.Motion.gauge, value: window.fraction)
             }
         }
         .frame(height: height)
@@ -1172,7 +1199,7 @@ private struct NotchExpandedBody: View {
                         }
                         .accessibilityAddTraits(controller.keyboard?.reference == reference ? .isSelected : [])
                         .transition(.opacity.combined(with: .offset(y: 8)))
-                        .animation(.spring(response: 0.4, dampingFraction: 0.85).delay(0.03 * Double(min(index, 6))),
+                        .animation(IslandStyle.Motion.rowArrival.delay(0.03 * Double(min(index, 6))),
                                    value: roster.rows.count)
                     }
                     if roster.olderCount > 0 && controller.keyboard == nil {
@@ -1378,7 +1405,7 @@ private struct NotchSessionRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { inside in withAnimation(.easeOut(duration: 0.12)) { hovered = inside } }
+        .onHover { inside in withAnimation(.easeOut(duration: IslandStyle.Motion.fast)) { hovered = inside } }
         .contextMenu {
             Button("View in Dashboard", action: viewDashboard)
             if finished { Button("Mark as Read", action: markSeen) }

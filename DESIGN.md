@@ -7,8 +7,8 @@ locale: en
 canonical: true
 status: stable
 owner: Design system maintainers
-reviewed: 2026-11-02
-revision: 2026-11-02
+reviewed: 2026-12-17
+revision: 2026-12-17
 source_of_truth: DESIGN.md
 validators: [python3 design/verify-tokens-sync.py, bash design/lint.sh]
 ---
@@ -530,6 +530,71 @@ as its height holds. Firmware that cannot afford a scene omits it.
 Refresh only the affected zones. Type sizes step, never shrink to fit. Empty
 states state facts (`No sessions`), never placeholders.
 
+### 5.15 Session Island (macOS notch)
+
+**The island is the camera housing growing, not a window beside it.** It hangs
+from the top edge of the display, centred on the notch (or on a stand-in cutout
+when **Always Show** places it on a display without one), and only grows down
+and outward. Behaviour, settings and answer rules live in
+[docs/apple-app.md](docs/apple-app.md#session-status-at-the-notch); this section
+owns what it looks like. Source: `apple/AgentDeck/UI/MenuBar/NotchIslandView.swift`
+(`IslandStyle`) and `NotchIslandModel.swift` (`NotchIslandGeometry`).
+
+**Surface.** `--ui-hardware-black` (`#000000`), the one sanctioned pure black in
+the product: anything lighter shows a seam against the physical housing. No
+other surface may use it. Text is `--tide-50` at four fixed strengths: 100%,
+62% secondary, 38% faint/kicker, and 6% / 11% / 8% / 14% for card, card hover,
+hairline and gauge track. Once the island is wider than the housing it gains a
+1px hairline rim and an 18px drop shadow so it has an edge against a black
+wallpaper; the compact island has neither.
+
+**Colour means state, nothing else.** Session hues come from `--session-*`
+(§2.7), quota bars from the §2.8 severity ramp, agent marks from
+`design/brand/`. Finished is `--ui-ok`, failed `--ui-error`.
+
+**Four modes, one silhouette.** The window is sized once for the largest mode;
+the shape animates inside it and the transparent remainder passes clicks to the
+menu bar.
+
+| Mode | Width | Height below the menu bar | Corner radii (top / bottom) | Opens on |
+|---|---|---|---|---|
+| Compact | housing + two wings | 0 | 6 / 10 | always |
+| Peek | ≥ 360, compact + 128 | 38 | 9 / 16 | 250 ms hover |
+| Alert | ≥ 420, compact + 140 | 64, +128 with answers | 11 / 22 | a session change that matters |
+| Expanded | ≥ 660, compact + 180 | content, capped at 680, then scrolls | 13 / 28 | click or shortcut |
+
+The radii continue the housing's own corners and therefore sit outside the §4.3
+card scale on purpose; do not reuse them elsewhere. Alerts close by themselves
+after 20 s when they carry answers, 6 s when a session needs you and 3.5 s for a
+completion, and never while the pointer is over them.
+
+**Type.** The two roles of §3.3 at island scale: platform sans for everything
+human, platform mono for kickers and counts, tabular digits for numbers.
+
+| Role | Size (pt) | Weight |
+|---|---|---|
+| Kicker (mono, uppercase, `--tr-badge`) | 9.5 | bold |
+| Micro: counts, badges, `+N` | 8–9 | bold |
+| Caption: timestamps, footnotes, mono detail | 10–10.5 | medium |
+| Body: rows, questions, gauge labels | 11–11.5 | medium / semibold |
+| Title: session and alert headline | 12–13 | semibold |
+
+Row heights in `NotchContentMetrics` are measured against these sizes; change
+both together.
+
+**Motion.** Only amber moves (§2.7, §10). An awaiting badge ring and session dot
+pulse once per `--d-pulse` (1.1 s), opacity 1 → 0.55 → 1; a working session is a
+static cyan arc around its mark and a short cyan bar in the dot row, never a
+spinner. With Reduce Motion the pulse becomes a steady ring. Shape changes use
+the island's named springs (`IslandStyle.Motion`): open (response 0.42, damping
+0.74), close (0.34, 0.9), content fill after 70 ms (0.38, 0.86), reorder (0.35,
+0.8), row arrival (0.4, 0.85, staggered 30 ms), gauge (0.6, 0.85); hover and
+removal fades use `--d-fast`, page crossfades `--d-base`.
+
+**Idle cost.** At rest nothing on the island animates unless a session is
+waiting. The compact island re-reads the clock every 5 s, only to drop a stale
+roster; open modes tick every second because they print relative times.
+
 ---
 
 ## 6. Iconography
@@ -648,6 +713,7 @@ Each panel has its own pixel grid, dynamic range, and refresh rate. Designs MUST
 |----------------------|--------------|-------------------------------------|------------------------------------|
 | macOS menubar        | 22pt height  | 1px alignment, monochrome glyph     | Native, calm, identical to Apple   |
 | macOS popup          | 360×520      | Vibrant blur, dark mode default     | Aquarium-deep, kelp accents        |
+| macOS Session Island | Notch housing + wings, ≤ 680pt open | Hangs from the camera housing; one fixed window | Housing black, state colour only (§5.15) |
 | iPad full UI         | 2160×1620    | Touch, 44pt min targets             | Sand background, full color        |
 | Lenovo Tab dashboard | 1920×1200    | Always-on, slight burn-in risk      | Dark ink ground, calm motion       |
 | Ulanzi D200H / D200X  | Logical 960×540 | LCD keys, vendor-plugin delivery | Compact identity + readable state |
@@ -687,7 +753,7 @@ Dot-matrix agent marks are generated from `design/brand/*.svg`; event scenes pre
 
 ## 10. Don'ts
 
-- ❌ Pure `#000` or `#fff`.
+- ❌ Pure `#000` or `#fff`. (The Session Island's `--ui-hardware-black` is the lone exception, §5.15.)
 - ❌ A third typeface.
 - ❌ Drop shadows on text.
 - ❌ Gradients as backgrounds. (Radial glow under the hero visual is the lone exception.)

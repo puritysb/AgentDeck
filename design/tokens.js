@@ -48,6 +48,7 @@
     waterDeep: '#0A1628',
     waterMid: '#0F2744',
     waterShallow: '#163B5C',
+    hardwareBlack: '#000000',
   };
 
   // Session state (product UI) — DESIGN.md §2.7. Only awaiting may pulse.
