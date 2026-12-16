@@ -306,81 +306,79 @@ static void fillRect(int x, int y, int w, int h, uint16_t color) {
 
 // Draw filled circle
 static void fillCircle(int cx, int cy, int r, uint32_t color24, uint8_t alpha) {
-    int r2 = r * r;
+    if (r < 0) return;
+    const int r2 = r * r;
     for (int dy = -r; dy <= r; dy++) {
-        for (int dx = -r; dx <= r; dx++) {
-            if (dx * dx + dy * dy <= r2) {
-                setPixelAlpha(cx + dx, cy + dy, color24, alpha);
-            }
+        const int half = int(sqrtf(float(r2 - dy * dy)));
+        for (int dx = -half; dx <= half; dx++) {
+            setPixelAlpha(cx + dx, cy + dy, color24, alpha);
         }
     }
 }
 
-// Draw an 8-bit alpha coverage mask (e.g. a rasterized creature silhouette) scaled
-// into a destination box, tinted with color24 and modulated by a global alpha.
-// Bilinear sampling so the single high-res master downsizes/upsizes smoothly.
+// Scales an 8-bit coverage mask into a destination box with bilinear sampling and
+// blends it over the canvas. 16.16 fixed point, clipped once per call: creature
+// silhouettes are the largest animated area, and per-pixel float math with bounds
+// checks cost ~18 ms a frame on the P4 86. rowColor(py) gives each row's tint.
+template <typename RowColor>
+static inline void blitAlphaMask(const uint8_t* mask, int maskW, int maskH,
+                                 int x0, int y0, int dstW, int dstH,
+                                 uint8_t alpha, RowColor rowColor) {
+    if (!mask || dstW <= 0 || dstH <= 0 || alpha == 0) return;
+    const int32_t stepX = int32_t((int64_t(maskW) << 16) / dstW);
+    const int32_t stepY = int32_t((int64_t(maskH) << 16) / dstH);
+    // Destination pixel centres mapped back into mask space.
+    const int32_t originX = stepX / 2 - 0x8000, originY = stepY / 2 - 0x8000;
+    const int firstX = max(0, -x0), endX = min(dstW, int(canvasW) - x0);
+    const int firstY = max(0, -y0), endY = min(dstH, int(canvasH) - y0);
+    for (int py = firstY; py < endY; ++py) {
+        const int32_t sy = originY + py * stepY;
+        const int y1 = sy >> 16;
+        const int wy = (sy >> 8) & 0xFF;
+        const uint8_t* top = mask + constrain(y1, 0, maskH - 1) * maskW;
+        const uint8_t* bot = mask + constrain(y1 + 1, 0, maskH - 1) * maskW;
+        const uint32_t color24 = rowColor(py);
+        const int fr = (color24 >> 16) & 0xFF, fg = (color24 >> 8) & 0xFF, fb = color24 & 0xFF;
+        const uint16_t solid = rgb565(fr, fg, fb);
+        uint16_t* row = canvas_buf + (y0 + py) * canvasW + x0;
+        int32_t sx = originX + firstX * stepX;
+        for (int px = firstX; px < endX; ++px, sx += stepX) {
+            const int x1 = sx >> 16;
+            const int wx = (sx >> 8) & 0xFF;
+            const int xa = x1 < 0 ? 0 : (x1 >= maskW ? maskW - 1 : x1);
+            const int xb = x1 + 1 < 0 ? 0 : (x1 + 1 >= maskW ? maskW - 1 : x1 + 1);
+            const int a00 = top[xa], a10 = top[xb], a01 = bot[xa], a11 = bot[xb];
+            if (!(a00 | a10 | a01 | a11)) continue;  // most of a silhouette's box is empty
+            const int upper = (a00 << 8) + (a10 - a00) * wx;
+            const int lower = (a01 << 8) + (a11 - a01) * wx;
+            const int cov = ((upper << 8) + (lower - upper) * wy + 0x8000) >> 16;
+            const int a = (cov * alpha) / 255;
+            if (a == 0) continue;
+            if (a >= 250) { row[px] = solid; continue; }
+            uint8_t r, g, bl;
+            decodePixel(row[px], r, g, bl);
+            const int ia = 255 - a;
+            row[px] = rgb565((fr * a + r * ia) >> 8, (fg * a + g * ia) >> 8, (fb * a + bl * ia) >> 8);
+        }
+    }
+}
+
+// Tints a coverage mask (e.g. a rasterized creature silhouette) with color24,
+// modulated by a global alpha.
 static void fillAlphaMask(const uint8_t* mask, int maskW, int maskH,
                           int x0, int y0, int dstW, int dstH,
                           uint32_t color24, uint8_t alpha) {
-    if (!mask || dstW <= 0 || dstH <= 0 || alpha == 0) return;
-    const float fx = (float)maskW / dstW;
-    const float fy = (float)maskH / dstH;
-    for (int py = 0; py < dstH; py++) {
-        // Map dst pixel center back into mask space, then clamp for bilinear taps.
-        float sy = (py + 0.5f) * fy - 0.5f;
-        int y1 = (int)floorf(sy);
-        float wy = sy - y1;
-        int ya = y1 < 0 ? 0 : (y1 >= maskH ? maskH - 1 : y1);
-        int yb = (y1 + 1) < 0 ? 0 : ((y1 + 1) >= maskH ? maskH - 1 : y1 + 1);
-        for (int px = 0; px < dstW; px++) {
-            float sx = (px + 0.5f) * fx - 0.5f;
-            int x1 = (int)floorf(sx);
-            float wx = sx - x1;
-            int xa = x1 < 0 ? 0 : (x1 >= maskW ? maskW - 1 : x1);
-            int xb = (x1 + 1) < 0 ? 0 : ((x1 + 1) >= maskW ? maskW - 1 : x1 + 1);
-            float a00 = mask[ya * maskW + xa], a10 = mask[ya * maskW + xb];
-            float a01 = mask[yb * maskW + xa], a11 = mask[yb * maskW + xb];
-            float top = a00 + (a10 - a00) * wx;
-            float bot = a01 + (a11 - a01) * wx;
-            int cov = (int)(top + (bot - top) * wy + 0.5f);
-            if (cov <= 0) continue;
-            uint8_t a = (uint8_t)((cov * alpha) / 255);
-            if (a) setPixelAlpha(x0 + px, y0 + py, color24, a);
-        }
-    }
+    blitAlphaMask(mask, maskW, maskH, x0, y0, dstW, dstH, alpha,
+                  [color24](int) { return color24; });
 }
 
 // Alpha-mask draw with a vertical color gradient (top → bottom), e.g. the crayfish
-// shell shading. Same bilinear coverage sampling as fillAlphaMask.
+// shell shading.
 static void fillAlphaMaskGradient(const uint8_t* mask, int maskW, int maskH,
                                   int x0, int y0, int dstW, int dstH,
                                   uint32_t colorTop, uint32_t colorBottom, uint8_t alpha) {
-    if (!mask || dstW <= 0 || dstH <= 0 || alpha == 0) return;
-    const float fx = (float)maskW / dstW;
-    const float fy = (float)maskH / dstH;
-    for (int py = 0; py < dstH; py++) {
-        uint32_t rowColor = lerpColor(colorTop, colorBottom, (py + 0.5f) / dstH);
-        float sy = (py + 0.5f) * fy - 0.5f;
-        int y1 = (int)floorf(sy);
-        float wy = sy - y1;
-        int ya = y1 < 0 ? 0 : (y1 >= maskH ? maskH - 1 : y1);
-        int yb = (y1 + 1) < 0 ? 0 : ((y1 + 1) >= maskH ? maskH - 1 : y1 + 1);
-        for (int px = 0; px < dstW; px++) {
-            float sx = (px + 0.5f) * fx - 0.5f;
-            int x1 = (int)floorf(sx);
-            float wx = sx - x1;
-            int xa = x1 < 0 ? 0 : (x1 >= maskW ? maskW - 1 : x1);
-            int xb = (x1 + 1) < 0 ? 0 : ((x1 + 1) >= maskW ? maskW - 1 : x1 + 1);
-            float a00 = mask[ya * maskW + xa], a10 = mask[ya * maskW + xb];
-            float a01 = mask[yb * maskW + xa], a11 = mask[yb * maskW + xb];
-            float top = a00 + (a10 - a00) * wx;
-            float bot = a01 + (a11 - a01) * wx;
-            int cov = (int)(top + (bot - top) * wy + 0.5f);
-            if (cov <= 0) continue;
-            uint8_t a = (uint8_t)((cov * alpha) / 255);
-            if (a) setPixelAlpha(x0 + px, y0 + py, rowColor, a);
-        }
-    }
+    blitAlphaMask(mask, maskW, maskH, x0, y0, dstW, dstH, alpha,
+                  [=](int py) { return lerpColor(colorTop, colorBottom, (py + 0.5f) / dstH); });
 }
 
 // Draw line (Bresenham)
