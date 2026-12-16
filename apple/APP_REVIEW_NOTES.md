@@ -15,7 +15,7 @@ validators: [bash apple/scripts/verify-appstore-archive.sh]
 
 # AgentDeck Dashboard — App Review Notes
 
-**Prepared candidate — macOS and iOS 2.4.0, December 12.** The marked fields below are drafts for review.
+**Prepared candidate — macOS 2.4.1, December 16. iOS remains at 2.4.0.** The marked fields below are drafts for review.
 
 **Historical submission — macOS and iOS 2.0.0, November 2:** the owner authorized
 build, upload and submission with updated media and localized copy. Submission/build readback is recorded
@@ -702,9 +702,10 @@ Contact: admin@foundby.kr
 ```text
 NO ACCOUNT REQUIRED. Review on a clean Mac with only AgentDeck installed.
 
-NEW IN 2.4.0 — MACOS ONLY
-Settings > Dashboard > Try Session Island shows two sample sessions. Click the island and answer the sample question. No live agent receives it. Close the preview to keep current settings. Setup also offers Pixel Aquarium and Living Aquarium.
-Outside the preview, open Session Island to see Recent Work. It lists tasks completed in the past 24 hours. Without recorded tasks, it shows an empty state.
+NEW IN 2.4.1 — MACOS ONLY
+Review settings clear the selected model and API key when the provider or endpoint changes. The Mac recognizes the Waveshare P4 4-inch display. Review requires neither a provider key nor a display.
+
+In Settings > Dashboard > Try Session Island, answer a sample question without contacting a live agent. Recent Work lists completed tasks for 24 hours.
 
 REMOTE MONITORING (INTRODUCED IN 2.2.0)
 Settings > Remote monitoring: optional sharing of encrypted work counts and attention updates to the user's private CloudKit database for the iPhone, iPad and Watch apps (same Apple Account; no AgentDeck server). Session/allowance details are a separate switch. No prompts, project names, paths or credentials are uploaded. Stop sharing and Delete remote data are durable offline. Off by default.
