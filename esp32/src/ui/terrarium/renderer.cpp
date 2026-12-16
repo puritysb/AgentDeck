@@ -46,7 +46,13 @@ static std::unique_ptr<DotRenderCache> dotCache;
 #define dotText (dotCache->text)
 static lv_draw_buf_t draw_buf;
 static uint16_t* canvas_buf = nullptr;
-#if defined(BOARD_IPS10)
+// Boards with PSRAM to spare and a canvas large enough that repainting the static
+// layers dominates the frame (P4 86: 94 of 290 ms) keep them pre-rendered.
+#if defined(BOARD_IPS10) || defined(BOARD_WAVESHARE_P4_86)
+#define TERRARIUM_BASE_CACHE 1
+#endif
+
+#if defined(TERRARIUM_BASE_CACHE)
 // Cached static base = water-gradient background + sand/rocks terrain. These two passes are
 // static (no animation) yet the most expensive per frame (~456K px combined). Render once →
 // memcpy every frame instead of recomputing. See render() for the reorder rationale.
@@ -105,15 +111,18 @@ static_assert(sinTable.v[SIN_TABLE_SIZE / 4] > 0.9999999f && sinTable.v[SIN_TABL
               "the compile-time sine table must peak at a quarter turn");
 }  // namespace
 
+// Float only: M_PI is a double, and the FPUs here are single precision, so a single
+// stray M_PI turns every call into software arithmetic (measured on the P4: the
+// caustics pass spent ~2000 cycles per sample).
 float fastSin(float rad) {
-    float norm = fmodf(rad, 2.0f * M_PI);
-    if (norm < 0) norm += 2.0f * M_PI;
-    int idx = (int)(norm / (2.0f * M_PI) * SIN_TABLE_SIZE) % SIN_TABLE_SIZE;
+    float turns = rad * 0.15915494309f;  // 1 / (2 pi)
+    turns -= floorf(turns);
+    int idx = (int)(turns * SIN_TABLE_SIZE) % SIN_TABLE_SIZE;
     return sinTable.v[idx];
 }
 
 float fastCos(float rad) {
-    return fastSin(rad + M_PI / 2.0f);
+    return fastSin(rad + 1.57079632679f);
 }
 
 // RGB565 byte-swap for SWAPPED format (big-endian)
@@ -410,7 +419,7 @@ void init(lv_obj_t* parent) {
     }
 #endif
 
-#if defined(BOARD_IPS10)
+#if defined(TERRARIUM_BASE_CACHE)
     // Static-base cache (bg + terrain). Same geometry as the live canvas.
     if (!baseCache) {
         baseCache = (uint16_t*)ps_malloc((size_t)canvasW * canvasH * sizeof(uint16_t));
@@ -764,7 +773,7 @@ void render(float dt) {
 #define PROF(acc) do{}while(0)
 #endif
 
-#if defined(BOARD_IPS10)
+#if defined(TERRARIUM_BASE_CACHE)
     if (baseCache) {
         // Static base = bg + terrain, rendered ONCE then memcpy'd each frame. Light rays
         // (water band) and caustics (sand-top band) are reordered AFTER terrain here, but
@@ -1064,6 +1073,16 @@ lv_obj_t* Terrarium_getCanvas() {
 namespace Draw {
     void pixel(int x, int y, uint16_t color) { setPixel(x, y, color); }
     void pixelA(int x, int y, uint32_t color24, uint8_t alpha) { setPixelAlpha(x, y, color24, alpha); }
+    void glowRow(int y, int x0, int x1, float centerPx, float halfPx, float peakAlpha, uint32_t color24) {
+        if (y < 0 || y >= canvasH || halfPx <= 0) return;
+        const float invHalf = 1.0f / halfPx;
+        const int end = min(int(canvasW), x1);
+        for (int x = max(0, x0); x < end; ++x) {
+            const float d = (x - centerPx) * invHalf;
+            const float a = (1.0f - d * d) * peakAlpha;
+            if (a >= 1.0f) setPixelAlpha(x, y, color24, uint8_t(a));
+        }
+    }
     void rect(int x, int y, int w, int h, uint16_t color) { fillRect(x, y, w, h, color); }
     void circle(int cx, int cy, int r, uint32_t color24, uint8_t alpha) { fillCircle(cx, cy, r, color24, alpha); }
     void line(int x0, int y0, int x1, int y1, uint32_t color24, uint8_t alpha) { drawLine(x0, y0, x1, y1, color24, alpha); }

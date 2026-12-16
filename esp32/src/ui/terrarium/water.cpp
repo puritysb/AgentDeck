@@ -103,18 +103,8 @@ void renderLightRays(uint16_t* buf, int w, int h, float time) {
             float leftX = centerX - currentWidth / 2;
             float rightX = centerX + currentWidth / 2;
 
-            int px1 = (int)(leftX * w);
-            int px2 = (int)(rightX * w);
-
-            for (int x = max(0, px1); x < min(w, px2); x++) {
-                // Gaussian-ish falloff from center
-                float dx = ((float)x / w - centerX) / (currentWidth / 2);
-                float intensity = (1.0f - dx * dx) * alpha;
-                if (intensity > 0.005f) {
-                    uint8_t a = (uint8_t)(intensity * 255);
-                    Draw::pixelA(x, y, 0x4488AA, a);
-                }
-            }
+            Draw::glowRow(y, (int)(leftX * w), (int)(rightX * w), centerX * w,
+                          currentWidth / 2 * w, alpha * 255.0f, 0x4488AA);
         }
     }
 }
