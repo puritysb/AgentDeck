@@ -1006,7 +1006,30 @@ static void disp_flush(lv_display_t* display, const lv_area_t* area, uint8_t* px
     g_flushInnerUs += (micros() - _fs);
 #endif
 #elif defined(BOARD_WAVESHARE_P4_86)
-    ws_tft.drawBitmap(area->x1, area->y1, area->x2 + 1, area->y2 + 1, px_map);
+    // LVGL renders into the other buffer while DMA2D copies this one; the panel's
+    // completion callback releases it.
+    // esp_lcd's DMA2D copy assumes a contiguous w*h source. LVGL's partial buffers keep a
+    // full-width stride, so any area narrower than the screen (settings, splash, slider)
+    // must be packed first or every row lands skewed ("snow"). Full-width areas stay zero-copy.
+    const void* src = px_map;
+    if (stride_pixels != w) {
+        static uint16_t* stage = nullptr;
+        static size_t stageBytes = 0;
+        const size_t need = ((size_t)w * h * sizeof(uint16_t) + 127u) & ~(size_t)127u;
+        if (need > stageBytes) {
+            if (stage) heap_caps_free(stage);
+            stage = (uint16_t*)heap_caps_aligned_alloc(128, need, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+            stageBytes = stage ? need : 0;
+        }
+        if (!stage) {
+            lv_display_flush_ready(display);   // never stall LVGL; this area is dropped
+            return;
+        }
+        const uint16_t* in = (const uint16_t*)px_map;
+        for (uint32_t y = 0; y < h; y++) memcpy(stage + (size_t)y * w, in + (size_t)y * stride_pixels, w * sizeof(uint16_t));
+        src = stage;
+    }
+    if (ws_tft.drawBitmap(area->x1, area->y1, area->x2 + 1, area->y2 + 1, src)) return;
 #else
     tft.startWrite();
     if (stride_pixels == w) {
@@ -1611,6 +1634,9 @@ void displayInit() {
 #else
     disp = lv_display_create(g_screenW, g_screenH);
     lv_display_set_flush_cb(disp, disp_flush);
+#if defined(BOARD_WAVESHARE_P4_86)
+    ws_tft.onDrawDone([](void* display) { lv_display_flush_ready(static_cast<lv_display_t*>(display)); }, disp);
+#endif
 #endif
 
     // SPI/QSPI panels: partial render with DMA-capable buffers, big-endian RGB565.
