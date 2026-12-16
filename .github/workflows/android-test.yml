@@ -20,9 +20,20 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
+      - name: Cache pinned Robolectric Android SDKs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/robolectric
+          key: robolectric-v1-${{ hashFiles('android/ci/robolectric-sdks.sha256') }}
+
+      - name: Verify or fetch test SDKs before starting JUnit
+        run: |
+          bash android/ci/test-robolectric-cache.sh
+          bash android/ci/prepare-robolectric.sh "$RUNNER_TEMP/robolectric"
+
       - name: Unit tests
         working-directory: android
-        run: ./gradlew :app:testDebugUnitTest
+        run: ./gradlew :app:testDebugUnitTest -ProbolectricSdkDir="$RUNNER_TEMP/robolectric"
 
       # The HTML/XML reports are what make a failure diagnosable — the console
       # output names the failing test but not the assertion diff.

@@ -7,8 +7,8 @@ locale: en
 canonical: true
 status: stable
 owner: Hardware maintainers
-reviewed: 2026-08-24
-revision: 2026-08-24
+reviewed: 2026-12-16
+revision: 2026-12-16
 source_of_truth: docs/hardware-compatibility.md
 validators: [node scripts/build-design-system-viewer.mjs --check, bash esp32/robot/run.sh all]
 translations: [ko, ja]
@@ -50,6 +50,7 @@ Do not copy numeric specifications into domain guides. Link back to this matrix 
 | 86 Box 4.0 | ESP32 display | ESP32-S3 | ST7701 IPS · 480×480 | USB serial · Wi-Fi WS | Yes |
 | TTGO T-Display 1.14 | ESP32 display | ESP32 classic | ST7789 · 135×240 | USB serial · Wi-Fi WS | Yes |
 | Waveshare LCD 1.47 | ESP32 display | ESP32-C6 | ST7789 · 172×320 | USB serial · Wi-Fi WS | Yes |
+| Waveshare P4 86 Box 4.0 | ESP32 display | ESP32-P4 + C6 | ST7703 / JD9365DA · 720×720 | USB serial · Wi-Fi WS | Yes |
 | IPS 10.1 | ESP32 display | ESP32-P4 + C6 | JD9365 MIPI-DSI · 800×1280 | USB serial · Wi-Fi WS | Yes |
 | T-Embed Companion Knob | ESP32 knob | ESP32-S3 | ST7789 · 320×170 + 8-LED ring | Wi-Fi WS · USB serial | Yes |
 | T-Display-S3-Pro Focus Strip | ESP32 strip | ESP32-S3 | ST7796U · 480×222 + touch | Wi-Fi WS · USB serial | Yes |
@@ -78,7 +79,7 @@ Do not copy numeric specifications into domain guides. Link back to this matrix 
 
 `App Store` describes compatibility with the submitted Apple app and its Swift daemon, not whether third-party host software is bundled. Stream Deck and D200H still require their vendor applications.
 
-**Counted surfaces: 29.** Public surface-count claims (README, landing page) mirror this derivation: every row above except the protocol rows (SSE stream) counts. D200X is Partial because its 14-key action is SDK/simulator-covered but awaits real-hardware verification and its three encoders are not implemented. XTeink X3/X4 operate normally (both register with the daemon over Wi-Fi) but run the community CrossPoint fork — their Partial mark states that distribution limitation, see operational exceptions. Update this line and the mirrors together when rows change.
+**Counted surfaces: 30.** Public surface-count claims (README, landing page) mirror this derivation: every row above except the protocol rows (SSE stream) counts. D200X is Partial because its 14-key action is SDK/simulator-covered but awaits real-hardware verification and its three encoders are not implemented. XTeink X3/X4 operate normally (both register with the daemon over Wi-Fi) but run the community CrossPoint fork — their Partial mark states that distribution limitation, see operational exceptions. Update this line and the mirrors together when rows change.
 
 ## ESP32 board specification sheet
 
@@ -93,6 +94,7 @@ Rows are ordered by overall capability, applied in this precedence: SoC class, t
 | Board | `device_info.board` · env | SoC | Flash · PSRAM | Display | Controller | Input | Notable peripherals | Host link | OTA slot | Status |
 |---|---|---|---|---|---|---|---|---|---:|---|
 | JC8012P4A1C | `ips_10` · `ips10` | ESP32-P4NRW32 + C6 | 16 MB · 32 MB | 10.1″ IPS LCD · 800×1280 | JD9365 MIPI-DSI | GSL3680 touch | Front MIPI-CSI 1080p camera (sensor unconfirmed) · ESP32-C6 Wi-Fi coprocessor · ES8311 audio codec (0x18) + speaker (playback verified) · 2× mic (vendor spec, unused) | CH340 USB serial | 6 MB | Shipping |
+| Waveshare ESP32-P4-WIFI6-Touch-LCD-4B | `waveshare_p4_86` · `ws_p4_86` | ESP32-P4NRW32 + C6 | 16 MB · 32 MB | 4.0″ IPS LCD · 720×720 | ST7703 / JD9365DA MIPI-DSI (auto-probe) | GT911 touch (0x5D / 0x14) | ESP32-C6 Wi-Fi coprocessor (SDIO) | Bottom USB-C UART0 serial | 6 MB | Shipping |
 | ESP32-S3-4848S040 | `86box` · `box_86` | ESP32-S3 | 16 MB · 8 MB | 4.0″ IPS LCD · 480×480 | ST7701 RGB | GT911 touch | — | CH340 USB serial | 7.75 MB | Shipping |
 | JC3248W535 | `ips_35` · `ips35` | ESP32-S3 | 16 MB · 8 MB | 3.5″ IPS LCD · 480×320 | AXS15231B QSPI | AXS15231B touch (0x3B) | FAT data partition | Native USB JTAG | 3.5 MB | Shipping |
 | LilyGO T-Display-S3-Pro V1.1 · GC0308 | `t_display_pro` · `t_display_pro` | ESP32-S3R8 | 16 MB · 8 MB | 2.33″ IPS LCD · 480×222 | ST7796U SPI | CST226SE touch (0x5A) · 4 physical buttons (BOOT + split rocker are app-readable; RST is hard reset) | GC0308 camera · SY6970 PMU (0x6A) · LTR-553ALS (0x23) · microSD · 470 mAh | Native USB JTAG | 6 MB | Shipping |
@@ -175,7 +177,7 @@ Operational exceptions:
 |---|---|---|---|
 | macOS | macOS 26 · Xcode 26.6 · Swift 6 | In-process Swift daemon on port 9120 | App Store sandbox; no subprocesses or bundled interpreter |
 | iOS / iPadOS | iOS 17 · Swift 6 | Bonjour + same-LAN WS | Client only; no direct hardware modules |
-| Android | minSdk 29 · target/compileSdk 36 · JDK 17 | ADB localhost first, then mDNS | ADB reverse is CLI-only; same-LAN discovery is sandbox-safe |
+| Android | minSdk 29 · targetSdk 36 · compileSdk 37 · JDK 17 | ADB localhost first, then mDNS | ADB reverse is CLI-only; same-LAN discovery is sandbox-safe |
 | Node bridge | Node.js 22+ | Daemon on port 9120 | Supported on macOS and Windows 11; Linux is not an official host |
 
 Android e-ink uses vendor-native refresh controls: MOAAN Pantone uses Rockchip `EinkManager`; the tested Crema S (IWG, Qualcomm sdm660) uses native Onyx `View.setDefaultUpdateMode` / `invalidate()` / explicit `refreshScreen(...)` extensions, and SDK-based Onyx devices use their update-mode API, Bigme uses a color palette path, and Kobo falls back to invalidation. Android and Apple share the wire protocol; their render and discovery layers remain platform-native.

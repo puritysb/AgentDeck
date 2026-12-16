@@ -193,6 +193,23 @@ export const ESP32_BOARDS: Esp32BoardSpec[] = [
     ],
   },
   {
+    id: 'waveshare_p4_86', env: 'ws_p4_86', name: 'Waveshare P4 86 Box 4"', display: '4" 720x720 ST7703/JD9365',
+    aliases: ['ws_p4_86'],
+    chipFamily: 'ESP32-P4', flashSize: '16MB', flashMode: 'dio', flashFreq: '40m',
+    bootloaderOffset: 0x2000, uploadBaud: 460800,
+    esptoolFlags: [],
+    before: 'default_reset', after: 'hard_reset', stub: true, nativeUsb: false,
+    ota: true,
+    webFlash: false, webFlashStatus: 'unverified',
+    webFlashVerified:
+      'Flashed and verified via PlatformIO esptool 5.3 over bottom USB-C UART0 (CH343/WCH, 460800); browser esptool-js unverified.',
+    notes: [
+      'ESP32-P4: the bootloader lives at 0x2000, not 0x0.',
+      'Use the bottom USB-C port (UART0 bridge) for flashing and serial logs; the top USB-C port is P4 native USB OTG.',
+      'pioarduino 55.03.311 ships ESP-Hosted 2.12.11; boards whose C6 coprocessor was updated to 3.1.0 report host/slave version mismatch on Wi-Fi init unless C6 runs matching 2.x firmware.',
+    ],
+  },
+  {
     id: 'trmnl_75', env: 'trmnl_75', name: 'Seeed TRMNL 7.5"', display: '7.5" 800x480 e-ink UC8179',
     aliases: ['inkdeck'],
     chipFamily: 'ESP32-S3', flashSize: '8MB', flashMode: 'dio', flashFreq: '80m',

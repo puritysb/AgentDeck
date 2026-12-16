@@ -1,3 +1,4 @@
+import { Script } from 'node:vm';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -47,6 +48,22 @@ describe('common fixed Pixoo baked core', () => {
     renderer.clear(); expect(renderer.render(input)[0][0]).toBe(original);
     expect(()=>renderer.render({...input,sessions:Array(33).fill({})})).toThrow('pixoo_bake_limit');
     expect(()=>renderer.render({...input,usage:{extra:'x'.repeat(P.maxInputBytes)} as any})).toThrow('pixoo_bake_limit');
+  });
+  it('discards a partially advanced VM after an interrupted bake', () => {
+    const renderer = new PixooBakedRenderer();
+    const first = vectors[0].input, next = vectors[1].input;
+    renderer.render(first);
+    const original = Script.prototype.runInContext;
+    const interrupted = vi.spyOn(Script.prototype, 'runInContext').mockImplementationOnce(
+      function (this: Script, context, options) {
+        original.call(this, context, options);
+        throw new Error('interrupted bake');
+      });
+    try {
+      expect(() => renderer.render(next)).toThrow('interrupted bake');
+    } finally { interrupted.mockRestore(); }
+    const bytes = (r: PixooBakedRenderer) => r.render(next).map(frame => Buffer.from(frame).toString('base64'));
+    expect(bytes(renderer)).toEqual(bytes(new PixooBakedRenderer()));
   });
   it.skipIf(process.platform!=='darwin')('compares every RGB byte with the actual Swift/JavaScriptCore renderer', () => {
     const dir=mkdtempSync(join(tmpdir(),'pixoo-baked-'));

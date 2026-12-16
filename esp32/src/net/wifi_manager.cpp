@@ -300,20 +300,23 @@ void wifiSetRadioParked(bool parked) {
     if (parked) {
         radioParked = true;
         wifiWasConnected = false;
-#if defined(BOARD_IPS10)
+#if defined(BOARD_IPS10) || defined(BOARD_WAVESHARE_P4_86)
         // ESP32-P4 reaches WiFi through an ESP32-C6 running ESP-Hosted over
         // SDIO. WiFi.mode(WIFI_OFF) tears that transport down all the way
         // through hostedDeinitWiFi(). If a final RX packet is still in flight,
         // the C6 can enqueue into buffers that the P4 just destroyed and trip
         // sdio_rx_get_buffer/sdio_push_data_to_queue assertions.
         //
-        // A serial-primary IPS10 only needs network traffic quiesced; it does
+        // A serial-primary P4 only needs network traffic quiesced; it does
         // not need the hosted transport destroyed. Disassociate the STA while
         // leaving ESP-Hosted initialized. radioParked suppresses mDNS/WS work
         // in main.cpp, so the disconnected link stays quiet until USB drops.
+        Net::mdnsStop();
         if (WiFi.getMode() != WIFI_OFF && WiFi.isConnected()) {
-            if (!WiFi.disconnect(false, 1000)) {
-                Serial.println("[WiFi] IPS10 STA quiesce timed out; hosted transport kept alive");
+            // WiFiSTAClass takes (wifioff, eraseap, timeoutLength). The
+            // two-argument form would convert the timeout into eraseap=true.
+            if (!WiFi.disconnect(false, false, 1000)) {
+                Serial.println("[WiFi] P4 STA quiesce timed out; hosted transport kept alive");
             }
         }
 #else

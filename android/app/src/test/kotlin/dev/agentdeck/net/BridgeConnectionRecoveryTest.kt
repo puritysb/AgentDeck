@@ -82,7 +82,7 @@ class BridgeConnectionRecoveryTest {
     @Test fun `temporary authentication refusal waits then recovers without a user retry`() {
         Fixture(401).use { f ->
             f.connection.connect(f.server.url)
-            f.await { f.connection.unauthorizedEndpoints.value.isNotEmpty() }
+            f.awaitRefusal { f.connection.unauthorizedEndpoints.value.isNotEmpty() }
             f.server.approved = true
             f.clock.advanceTimeBy(PairingCodeRules.CLIENT_RECONNECT_COOLDOWN_MS)
             f.await { f.connection.status.value == ConnectionStatus.CONNECTED }
@@ -94,7 +94,7 @@ class BridgeConnectionRecoveryTest {
         Peer(host = "127.0.0.1").use { usb ->
             Fixture(401, usb.url).use { f ->
                 f.connection.autoConnect(f.server.url)
-                f.await { f.connection.unauthorizedEndpoints.value.isNotEmpty() }
+                f.awaitRefusal { f.connection.unauthorizedEndpoints.value.isNotEmpty() }
                 usb.approved = true
                 f.clock.advanceTimeBy(PairingCodeRules.CLIENT_RECONNECT_COOLDOWN_MS)
                 f.await { f.connection.status.value == ConnectionStatus.CONNECTED }
@@ -109,11 +109,11 @@ class BridgeConnectionRecoveryTest {
         Peer(host = "127.0.0.1").use { usb ->
             Fixture(401, usb.url).use { f ->
                 f.connection.autoConnect(f.server.url)
-                f.await { f.connection.unauthorizedEndpoints.value.isNotEmpty() }
+                f.awaitRefusal { f.connection.unauthorizedEndpoints.value.isNotEmpty() }
                 f.server.approved = true
                 f.clock.advanceTimeBy(PairingCodeRules.CLIENT_RECONNECT_COOLDOWN_MS)
                 for (attempt in 1..2) {
-                    f.await { usb.requests.get() >= attempt && f.connection.status.value == ConnectionStatus.DISCONNECTED }
+                    f.awaitRefusal { usb.requests.get() >= attempt && f.connection.status.value == ConnectionStatus.DISCONNECTED }
                     f.clock.advanceTimeBy(1_000)
                 }
                 f.await { f.connection.status.value == ConnectionStatus.CONNECTED }
@@ -129,7 +129,15 @@ class BridgeConnectionRecoveryTest {
         val server = Peer(code)
         val clock = TestCoroutineScheduler()
         private val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(clock))
-        val connection = BridgeConnection(scope, usbUrl) { clock.currentTime }
+        private val dispatcher = okhttp3.Dispatcher()
+        val connection = BridgeConnection(scope, usbUrl, dispatcher) { clock.currentTime }
+
+        // OkHttp publishes DISCONNECTED before it queues the backoff on the
+        // test dispatcher. Advancing virtual time in that gap skips the retry.
+        // Wait for the real refused call to finish, then drain the queued launch.
+        fun awaitRefusal(predicate: () -> Boolean) {
+            await { predicate() && dispatcher.runningCallsCount() == 0 }
+        }
 
         fun await(predicate: () -> Boolean) {
             val deadline = System.nanoTime() + 5_000_000_000L
@@ -146,7 +154,7 @@ class BridgeConnectionRecoveryTest {
             // IPv6 loopback exercises the selected-network-host branch rather
             // than the special localhost/ADB budget, using no LAN or devices.
             for (attempt in 1..6) {
-                await { server.requests.get() >= attempt && connection.status.value == ConnectionStatus.DISCONNECTED }
+                awaitRefusal { server.requests.get() >= attempt && connection.status.value == ConnectionStatus.DISCONNECTED }
                 clock.runCurrent()
                 if (attempt < 6) {
                     clock.advanceTimeBy(8_000)

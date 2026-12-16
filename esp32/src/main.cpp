@@ -27,8 +27,11 @@
 #include "net/mdns_discovery.h"
 #include "net/ws_client.h"
 #include "net/radio_park_policy.h"
-#if defined(BOARD_IPS10)
+#if defined(BOARD_IPS10) || defined(BOARD_WAVESHARE_P4_86)
 #include "net/ips10_sdio_dma.h"
+#endif
+#if defined(BOARD_WAVESHARE_P4_86)
+#include <WiFi.h>
 #endif
 
 #ifdef BOARD_LED8X32
@@ -171,7 +174,7 @@ static void networkTask(void* param) {
     while (true) {
         // === Always poll serial (USB JSON from bridge) ===
         Net::serialLoop();
-#if defined(BOARD_IPS10)
+#if defined(BOARD_IPS10) || defined(BOARD_WAVESHARE_P4_86)
         Net::logSdioTxStaging();
 #endif
 #if defined(BOARD_EINK_SURFACE)
@@ -1234,6 +1237,11 @@ void setup() {
 #else
     Serial.setRxBufferSize(2048);  // Default 256 too small for large JSON messages
 #endif
+#if defined(BOARD_WAVESHARE_P4_86)
+    Serial.setPins(BOARD_UART_RX, BOARD_UART_TX);
+    WiFi.setPins(BOARD_SDIO_CLK, BOARD_SDIO_CMD, BOARD_SDIO_D0, BOARD_SDIO_D1,
+                 BOARD_SDIO_D2, BOARD_SDIO_D3, BOARD_SDIO_RST);
+#endif
     Serial.begin(115200);
 #if defined(BOARD_LED8X32)
     // Silence buzzer immediately (GPIO15 floats during boot → beep)
@@ -1255,6 +1263,9 @@ void setup() {
     // CH340 UART: no CDC wait needed
     delay(200);
     Serial.println("\n=== AgentDeck 86 Box 4\" ===");
+#elif defined(BOARD_WAVESHARE_P4_86)
+    delay(200);
+    Serial.println("\n=== AgentDeck Waveshare P4 86 Box 4\" ===");
 #elif defined(BOARD_NM_EPD_420)
     for (int i = 0; i < 30 && !Serial; i++) delay(100);
     delay(200);
@@ -1306,6 +1317,8 @@ void setup() {
         "IPS 3.5\"",
 #elif defined(BOARD_BOX_86) || defined(BOARD_86_BOX)
         "86 Box 4\"",
+#elif defined(BOARD_WAVESHARE_P4_86)
+        "Waveshare P4 86 Box 4\"",
 #elif defined(BOARD_AMOLED)
         "AMOLED Round 1.8\"",
 #else

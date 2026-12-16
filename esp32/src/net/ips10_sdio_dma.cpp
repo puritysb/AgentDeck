@@ -1,5 +1,5 @@
 #include "../../boards/board_config.h"
-#if defined(BOARD_IPS10)
+#if defined(BOARD_IPS10) || defined(BOARD_WAVESHARE_P4_86)
 #include <atomic>
 #include <cstring>
 #include <esp_attr.h>

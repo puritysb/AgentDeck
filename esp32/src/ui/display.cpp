@@ -18,7 +18,7 @@
 int16_t g_screenW = SCREEN_W;
 int16_t g_screenH = SCREEN_H;
 
-#if !defined(BOARD_AMOLED) && !defined(BOARD_IPS35) && !defined(BOARD_IPS10)
+#if !defined(BOARD_AMOLED) && !defined(BOARD_IPS35) && !defined(BOARD_IPS10) && !defined(BOARD_WAVESHARE_P4_86)
 #include <LovyanGFX.hpp>
 #endif
 
@@ -808,6 +808,54 @@ static void i2cPinCensus() {
     }
 }
 
+#elif defined(BOARD_WAVESHARE_P4_86)
+// ===== Waveshare 86 Smart Box (ESP32-P4-WIFI6-Touch-LCD-4B): ST7703/JD9365DA MIPI-DSI 720x720 + GT911 =====
+#include <Wire.h>
+#include "lcd/ws_p4_86_lcd.h"
+
+static ws_p4_86_lcd ws_tft(BOARD_PIN_RST);
+static uint8_t ws_gt911_addr = 0;
+static bool ws_bl_ready = false;
+
+static bool ws_gt911_reg(uint16_t reg, uint8_t* data, size_t len) {
+    Wire.beginTransmission(ws_gt911_addr);
+    Wire.write(reg >> 8);
+    Wire.write(reg & 0xFF);
+    if (Wire.endTransmission(false) != 0) return false;
+    if (Wire.requestFrom(ws_gt911_addr, len) != len) return false;
+    for (size_t i = 0; i < len; ++i) data[i] = Wire.read();
+    return true;
+}
+
+static bool touch_read_gt911_ws(uint16_t* x, uint16_t* y) {
+    static bool down = false;
+    static uint16_t lx = 0, ly = 0;
+    if (!ws_gt911_addr) return false;
+    uint8_t status = 0;
+    if (!ws_gt911_reg(0x814E, &status, 1)) {
+        down = false;
+        return false;
+    }
+    if (status & 0x80) {
+        uint8_t pt[8];
+        uint8_t n = status & 0x0F;
+        down = (n > 0 && n <= 5 && ws_gt911_reg(0x8150, pt, sizeof(pt)));
+        if (down) {
+            lx = pt[0] | (pt[1] << 8);
+            ly = pt[2] | (pt[3] << 8);
+            down = (lx < BOARD_NATIVE_W && ly < BOARD_NATIVE_H);
+        }
+        Wire.beginTransmission(ws_gt911_addr);
+        Wire.write(0x81);
+        Wire.write(0x4E);
+        Wire.write(0x00);
+        if (Wire.endTransmission() != 0) down = false;
+    }
+    *x = lx;
+    *y = ly;
+    return down;
+}
+
 #else
 #error "No board defined — cannot configure display"
 #endif
@@ -816,7 +864,7 @@ static void i2cPinCensus() {
 // Common LVGL integration
 // ============================================================
 
-#if !defined(BOARD_AMOLED) && !defined(BOARD_IPS35) && !defined(BOARD_IPS10)
+#if !defined(BOARD_AMOLED) && !defined(BOARD_IPS35) && !defined(BOARD_IPS10) && !defined(BOARD_WAVESHARE_P4_86)
 static LGFX tft;
 
 #if defined(BOARD_TTGO) || defined(BOARD_ESP32_C6_147)
@@ -957,6 +1005,8 @@ static void disp_flush(lv_display_t* display, const lv_area_t* area, uint8_t* px
 #if defined(IPS10_PERF_HUD)
     g_flushInnerUs += (micros() - _fs);
 #endif
+#elif defined(BOARD_WAVESHARE_P4_86)
+    ws_tft.drawBitmap(area->x1, area->y1, area->x2 + 1, area->y2 + 1, px_map);
 #else
     tft.startWrite();
     if (stride_pixels == w) {
@@ -1020,6 +1070,8 @@ static void touch_read(lv_indev_t* indev, lv_indev_data_t* data) {
                               temp_x, temp_y, x, y, (int)g_screenW, (int)g_screenH);
             }
         }
+#elif defined(BOARD_WAVESHARE_P4_86)
+    if (touch_read_gt911_ws(&x, &y)) {
 #else
     if (tft.getTouch(&x, &y)) {
 #endif
@@ -1412,6 +1464,28 @@ void displayInit() {
     g_screenW = BOARD_NATIVE_H;
     g_screenH = BOARD_NATIVE_W;
 
+#elif defined(BOARD_WAVESHARE_P4_86)
+    Serial.println("[Display] === Waveshare 86 Smart Box P4 720x720 MIPI-DSI ===");
+    ws_bl_ready = ledcAttach(BOARD_PIN_BL, 5000, 8) && ledcOutputInvert(BOARD_PIN_BL, true);
+    if (ws_bl_ready) ledcWrite(BOARD_PIN_BL, 255);
+
+    if (!ws_tft.begin()) {
+        Serial.println("[Display] Waveshare P4 86 LCD init FAILED!");
+        return;
+    }
+
+    Wire.begin(BOARD_PIN_TOUCH_SDA, BOARD_PIN_TOUCH_SCL, 400000);
+    for (uint8_t addr : {uint8_t(BOARD_TOUCH_ADDR), uint8_t(0x14)}) {
+        ws_gt911_addr = addr;
+        uint8_t prod[4] = {0};
+        if (ws_gt911_reg(0x8140, prod, sizeof(prod)) && memcmp(prod, "911", 3) == 0) break;
+        ws_gt911_addr = 0;
+    }
+    Serial.printf("[Display] Touch GT911 %s (0x%02X)\n", ws_gt911_addr ? "ready" : "not found", ws_gt911_addr);
+
+    g_screenW = BOARD_NATIVE_W;
+    g_screenH = BOARD_NATIVE_H;
+
 #else
     // LovyanGFX path (BOX_86, TTGO T-Display, etc.)
     Serial.println("[Display] Calling tft.init()...");
@@ -1549,6 +1623,8 @@ void displayInit() {
     // the two buffers plus rotated_buf at 8 lines each (60 KiB total)
     // so ESP-Hosted retains a contiguous SDIO RX pool.
     static constexpr size_t BUF_LINES = IPS10_DRAW_LINES;
+#elif defined(BOARD_WAVESHARE_P4_86)
+    static constexpr size_t BUF_LINES = 16;
 #else
     static constexpr size_t BUF_LINES = 40;
 #endif
@@ -1568,7 +1644,8 @@ void displayInit() {
     // — that was the cards-render bottleneck (f-bucket 180–360ms). Internal keeps render fast;
     // PPA still rotates it in HW (~13ms). Falls back to PSRAM only if internal can't satisfy.
     uint32_t bufCaps = MALLOC_CAP_DMA;
-#if defined(BOARD_IPS10)
+#if defined(BOARD_IPS10) || defined(BOARD_WAVESHARE_P4_86)
+    // P4 86 uses two device-lifetime 720 × 16 × 2 byte LVGL buffers.
     bufCaps |= MALLOC_CAP_INTERNAL;
 #endif
     uint16_t* buf1 = (uint16_t*)heap_caps_aligned_alloc(16, bufSize, bufCaps);
@@ -1590,10 +1667,14 @@ void displayInit() {
 #endif
     lv_display_set_buffers(disp, buf1, buf2, bufSize,
                            LV_DISPLAY_RENDER_MODE_PARTIAL);
-#if defined(BOARD_IPS10)
+#if defined(BOARD_IPS10) || defined(BOARD_WAVESHARE_P4_86)
     lv_display_set_color_format(disp, LV_COLOR_FORMAT_RGB565);
     Serial.printf("[Display] LVGL initialized %dx%d (RGB565 native)\n", g_screenW, g_screenH);
+#if defined(BOARD_IPS10)
     logHeap("ips10-draw-buffers");
+#else
+    logHeap("ws-p4-86-draw-buffers");
+#endif
 #else
     lv_display_set_color_format(disp, LV_COLOR_FORMAT_RGB565_SWAPPED);
     Serial.printf("[Display] LVGL initialized %dx%d (RGB565 swapped)\n", g_screenW, g_screenH);
@@ -1672,6 +1753,8 @@ void setBrightness(int level) {
     // full-on; level 0 → fully off. (The JD9365 driver only init'd it as a binary
     // GPIO; analogWrite re-attaches the pin to a LEDC channel on first call.)
     analogWrite(BOARD_PIN_BL, level);
+#elif defined(BOARD_WAVESHARE_P4_86)
+    if (ws_bl_ready) ledcWrite(BOARD_PIN_BL, level);
 #elif defined(BOARD_TTGO)
     // TTGO: LovyanGFX Light_PWM owns GPIO4 (single owner). s_lastBrightness lets
     // reassertPanel() re-apply duty to self-heal a stuck backlight after sleep.
