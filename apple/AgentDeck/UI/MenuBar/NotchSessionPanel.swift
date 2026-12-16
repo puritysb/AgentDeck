@@ -458,8 +458,8 @@ final class NotchSessionPanel: NSObject, ObservableObject {
     }
 
     static func animation(opening: Bool) -> Animation? {
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { return .easeInOut(duration: 0.12) }
-        return opening ? .spring(response: 0.42, dampingFraction: 0.74) : .spring(response: 0.34, dampingFraction: 0.9)
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { return .easeInOut(duration: IslandStyle.Motion.fast) }
+        return opening ? IslandStyle.Motion.open : IslandStyle.Motion.close
     }
 
     private func after(_ seconds: TimeInterval, _ action: @escaping @MainActor (NotchSessionPanel) -> Void) {
@@ -657,7 +657,7 @@ final class NotchSessionPanel: NSObject, ObservableObject {
         var updated = decisions
         updated.reconcile(current)
         if updated != decisions { decisions = updated }
-        var metrics = NotchContentMetrics(roster: current, quota: NotchQuotaSummary(state: stateHolder.state),
+        var metrics = NotchContentMetrics(roster: current, quota: NotchQuotaSummary(layoutOf: stateHolder.state),
                                           showingOlder: showingOlder)
         metrics.keyboardMode = keyboard != nil
         metrics.showsRecentWork = mode.isExpanded && page == .sessions && selectedPrompt == nil

@@ -57,7 +57,9 @@ const EXEMPT = new Set([
 
 const EXT = { swift: ['.swift'], kotlin: ['.kt'], cpp: ['.cpp', '.h'], ts: ['.ts'] };
 
-const SYSTEM_HUES = 'red|orange|yellow|green|mint|teal|cyan|blue|indigo|purple|pink|brown|gray|grey';
+// black and white count too: DESIGN.md §10 forbids pure #000 / #fff, and a system
+// black was how the Session Island's housing colour escaped this ratchet.
+const SYSTEM_HUES = 'red|orange|yellow|green|mint|teal|cyan|blue|indigo|purple|pink|brown|gray|grey|black|white';
 const PATTERNS = {
   swift: [
     /\bColor\(\s*(?:red|hex|white|\.sRGB)\s*:/g,

@@ -64,6 +64,7 @@ export const UI = {
   waterDeep: "#0A1628",
   waterMid: "#0F2744",
   waterShallow: "#163B5C",
+  hardwareBlack: "#000000",
 } as const;
 
 // Session state (product UI) — one meaning per state on every product surface.

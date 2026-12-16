@@ -87,6 +87,11 @@
   --ui-water-mid:      #0F2744;
   --ui-water-shallow:  #163B5C;
 
+  /* Camera housing — the one sanctioned pure black (DESIGN.md §5.15). The macOS
+   * Session Island is painted in the notch's own black so it reads as the
+   * hardware growing, not as a window beside it. Nothing else may use it. */
+  --ui-hardware-black: #000000;
+
   /* === Session state (product UI) — DESIGN.md §2.7 ===
    * One meaning per hue on every product surface: green is health (link up,
    * quota normal), cyan is activity (an agent working — the creature spark),

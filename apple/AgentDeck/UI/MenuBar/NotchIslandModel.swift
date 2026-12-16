@@ -449,6 +449,16 @@ struct NotchQuotaSummary: Equatable {
     let providers: [NotchQuotaProvider]
 
     init(state: DashboardState, now: Date = Date()) {
+        self.init(state: state, freshnessAt: now)
+    }
+
+    /// The same windows without their freshness footnotes, for callers that only
+    /// size the island: which windows exist never depends on the clock.
+    init(layoutOf state: DashboardState) {
+        self.init(state: state, freshnessAt: nil)
+    }
+
+    private init(state: DashboardState, freshnessAt now: Date?) {
         var providers: [NotchQuotaProvider] = []
         let isApi = state.costLimit.map { $0 > 0 } ?? false
         let claudeDimmed = state.usageStale == true
@@ -471,7 +481,7 @@ struct NotchQuotaSummary: Equatable {
             var windows: [NotchQuotaWindow] = []
             for window in [codex.primary, codex.secondary].compactMap({ $0 }) {
                 guard let percent = window.usedPercent, percent.isFinite else { continue }
-                let note = CodexUsageFreshness.footnote(window: window, capturedAt: codex.capturedAt, now: now)
+                let note = now.flatMap { CodexUsageFreshness.footnote(window: window, capturedAt: codex.capturedAt, now: $0) }
                 windows.append(NotchQuotaWindow(
                     provider: "codex-cli", label: TopologyRail.windowLabel(window.windowMinutes),
                     usedPercent: percent, resetsAt: window.resetsAt,
@@ -486,7 +496,9 @@ struct NotchQuotaSummary: Equatable {
             var windows: [NotchQuotaWindow] = []
             for window in [zai.primary, zai.secondary].compactMap({ $0 }) {
                 guard let percent = window.usedPercent, percent.isFinite else { continue }
-                let note = CodexUsageFreshness.footnote(stale: window.stale == true, capturedAt: zai.capturedAt, now: now)
+                let note = now.flatMap {
+                    CodexUsageFreshness.footnote(stale: window.stale == true, capturedAt: zai.capturedAt, now: $0)
+                }
                 windows.append(NotchQuotaWindow(
                     provider: "zai",
                     label: window.quantity == "mcp" ? NotchQuotaProvider.mcpLabel : TopologyRail.windowLabel(window.windowMinutes),

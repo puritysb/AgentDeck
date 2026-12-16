@@ -80,6 +80,7 @@ object DesignTokens {
         val waterDeep = Color(0xFF0A1628)
         val waterMid = Color(0xFF0F2744)
         val waterShallow = Color(0xFF163B5C)
+        val hardwareBlack = Color(0xFF000000)
     }
 
     // === Session state (product UI) — DESIGN.md §2.7 ===
