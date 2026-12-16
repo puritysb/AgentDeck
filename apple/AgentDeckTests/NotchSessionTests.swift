@@ -267,6 +267,19 @@ final class NotchSessionTests: XCTestCase {
         XCTAssertEqual(NotchContentMetrics(roster: nil, quota: layout).quotaWindows, 2)
     }
 
+    func testResetCountdownParsesBothStampSpellings() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let fractional = "2027-01-15T10:15:00.500Z", plain = "2027-01-15T10:15:00Z"
+        let at = try? XCTUnwrap(parseISO8601Stamp(plain)).addingTimeInterval(-(2 * 3600 + 15 * 60))
+        XCTAssertEqual(formatResetTime(plain, now: at ?? now), "2h 15m")
+        XCTAssertEqual(formatResetTime(fractional, now: at ?? now), "2h 15m")
+        XCTAssertEqual(formatResetTime(plain, now: (at ?? now).addingTimeInterval(2 * 3600 + 15 * 60 + 600)), "now",
+                       "a reset that just passed reads as now inside the grace window")
+        XCTAssertNil(formatResetTime(plain, now: (at ?? now).addingTimeInterval(3 * 86400)), "an old reset hides")
+        XCTAssertNil(formatResetTime("not a date"))
+        XCTAssertNil(formatResetTime(""))
+    }
+
     func testCompactIslandTicksSlowerThanItsFreshnessLimit() {
         XCTAssertEqual(NotchIslandView.tick(.expanded), 1, "open modes print relative times")
         XCTAssertEqual(NotchIslandView.tick(.peek), 1)

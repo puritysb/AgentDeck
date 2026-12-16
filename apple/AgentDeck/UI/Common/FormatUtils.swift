@@ -12,15 +12,10 @@ import Foundation
 ///   value is treated as stale and `nil` is returned so callers hide the chip
 ///   rather than confusing the user with a permanent "now". Mirrors the
 ///   `adjustUsagePercent` stale-window policy (`bug_usage_stale_window_zeroed`).
-func formatResetTime(_ isoString: String?, graceSeconds: Int = 3600) -> String? {
-    guard let isoString, !isoString.isEmpty else { return nil }
+func formatResetTime(_ isoString: String?, graceSeconds: Int = 3600, now: Date = Date()) -> String? {
+    guard let isoString, let date = parseISO8601Stamp(isoString) else { return nil }
 
-    let formatter = ISO8601DateFormatter()
-    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    guard let date = formatter.date(from: isoString)
-            ?? ISO8601DateFormatter().date(from: isoString) else { return nil }
-
-    let remaining = date.timeIntervalSinceNow
+    let remaining = date.timeIntervalSince(now)
     if remaining <= 0 {
         return remaining >= -Double(graceSeconds) ? "now" : nil
     }
@@ -38,6 +33,17 @@ func formatResetTime(_ isoString: String?, graceSeconds: Int = 3600) -> String? 
         return "\(max(1, minutes))m"
     }
 }
+
+/// Parse an ISO 8601 stamp with or without fractional seconds. The styles are
+/// Sendable values built once: gauges call this on every paint tick, and the
+/// former two `ISO8601DateFormatter` allocations per call were measurable there.
+func parseISO8601Stamp(_ text: String) -> Date? {
+    guard !text.isEmpty else { return nil }
+    return (try? iso8601Fractional.parse(text)) ?? (try? iso8601Plain.parse(text))
+}
+
+private let iso8601Fractional = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+private let iso8601Plain = Date.ISO8601FormatStyle()
 
 /// Format bytes to human-readable string (e.g., "4.5G", "512M")
 func formatBytes(_ bytes: Int) -> String {

@@ -378,10 +378,7 @@ struct NotchSessionRoster {
     private static func lastActivity(_ row: SessionInfo, _ attention: NotchAttention) -> Date? {
         let timeline = attention.turns[NotchIdentity.session(row.id)]?.lastActivityAt
             .map { Date(timeIntervalSince1970: $0 / 1000) }
-        let started = row.startedAt.flatMap { text in
-            (try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
-                ?? (try? Date(text, strategy: .iso8601))
-        }
+        let started = row.startedAt.flatMap(parseISO8601Stamp)
         return [timeline, started, attention.lastActive[NotchIdentity.session(row.id)]].compactMap { $0 }.max()
     }
 }
