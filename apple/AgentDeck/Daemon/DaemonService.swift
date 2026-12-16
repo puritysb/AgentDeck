@@ -249,7 +249,7 @@ final class DaemonService: ObservableObject {
     private let externalAttach: ExternalAttachDependencies
 
     struct HealthMonitorDependencies {
-        var pause: () async throws -> Void = { try await Task.sleep(for: .seconds(5)) }
+        var pause: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
         var probeHealth: (Int, Bool) async -> [String: Any]? = {
             await SessionRegistry.shared.probeDaemonHealth(port: $0, patient: $1)
         }
@@ -401,7 +401,9 @@ final class DaemonService: ObservableObject {
     }
 
     /// Start daemon in-process
-    func start() {
+    func start() { start(reclaiming: nil) }
+
+    private func start(reclaiming departedPort: Int?) {
         guard !isRunning, !isUsingExternalDaemon, !isStarting else { return }
         // Every promotion path respects the bounded incoming-daemon lease.
         if let until = yieldUntil, until > Date() {
@@ -480,7 +482,7 @@ final class DaemonService: ObservableObject {
                 errorMessage = nil
 
                 do {
-                    try await daemon.startServices { [weak self, weak daemon] in
+                    try await daemon.startServices(reclaimingPort: departedPort == Int(daemon.port)) { [weak self, weak daemon] in
                         guard let daemon else { return }
                         await self?.publishDashboardReady(daemon, generation: generation)
                     }
@@ -1210,10 +1212,14 @@ final class DaemonService: ObservableObject {
             // immediately after app launch.
             await self.refreshDeviceSummary()
             while !Task.isCancelled {
-                do { try await self.healthMonitor.pause() } catch { return }
+                // Only accelerate consecutive confirmed refusals. A stalled
+                // peer that still accepts TCP stays on the normal cadence.
+                let confirming = self.isUsingExternalDaemon && self.externalFailureCount > 0
+                do { try await self.healthMonitor.pause(.seconds(confirming ? 2 : 5)) } catch { return }
                 guard !Task.isCancelled else { return }
                 await self.checkDaemonHealth()
-                await self.refreshDeviceSummary()
+                guard !Task.isCancelled else { return }
+                if self.externalFailureCount == 0 { await self.refreshDeviceSummary() }
             }
         }
     }
@@ -1223,12 +1229,11 @@ final class DaemonService: ObservableObject {
         guard currentPort > 0 else { return }
 
         if isUsingExternalDaemon {
-            // Patient probe + 3-miss threshold: the Node daemon can stall its
+            // Patient probe + three consecutive dual-stack refusals: the Node daemon can stall its
             // single-threaded event loop past 2s under load (sync SQLite, hook
             // bursts) and a plain dev restart takes a few seconds — neither
             // should promote a rival hub. A false promotion is expensive: every
-            // hub flip flaps serial/Pixoo ownership. Worst-case failover for a
-            // genuinely dead daemon is ~30s, fine for a passive fallback.
+            // hub flip flaps serial/Pixoo ownership.
             let health = await healthMonitor.probeHealth(currentPort, true)
             guard !Task.isCancelled, isUsingExternalDaemon, Int(port) == currentPort else { return }
             let daemonAlive = (health?["mode"] as? String) == "daemon"
@@ -1267,8 +1272,7 @@ final class DaemonService: ObservableObject {
                 return
             }
 
-            externalFailureCount += 1
-            guard externalFailureCount >= 3, !isStarting else { return }
+            guard !isStarting else { return }
             // Takeover-yield window: a CLI daemon asked us to stand down and is
             // about to bind the canonical port. Don't promote back into the gap.
             if let yieldUntil, Date() < yieldUntil {
@@ -1290,12 +1294,15 @@ final class DaemonService: ObservableObject {
             let status = await healthMonitor.portStatus(currentPort)
             guard !Task.isCancelled, isUsingExternalDaemon, Int(port) == currentPort else { return }
             guard status == .notListening else {
+                externalFailureCount = 0
                 DaemonLogger.shared.throttledDebug(
                     "Daemon", key: "external-retained:\(currentPort)",
                     "External daemon on \(currentPort) missed health probes, TCP status \(status) — staying in client mode",
                     minInterval: 30)
                 return
             }
+            externalFailureCount += 1
+            guard externalFailureCount >= 3 else { return }
             DaemonLogger.shared.error("External daemon on port \(currentPort) disappeared — promoting this app to own the daemon")
             server = nil
             isRunning = false
@@ -1306,7 +1313,7 @@ final class DaemonService: ObservableObject {
             readyUrl = nil
             errorMessage = nil
             externalFailureCount = 0
-            start()
+            start(reclaiming: currentPort)
             return
         }
 

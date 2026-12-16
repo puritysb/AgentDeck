@@ -2155,14 +2155,14 @@ final class DaemonServer: InProcessDaemonRuntime {
         guard !startupStopped else { throw DaemonError.startupStopped }
     }
 
-    func startServices(onDashboardReady: (@Sendable () async -> Void)? = nil) async throws {
+    func startServices(reclaimingPort: Bool, onDashboardReady: (@Sendable () async -> Void)? = nil) async throws {
         try checkStartupActive()
         try await backgroundActivity.start {
-            try await self.startServicesHoldingActivity(onDashboardReady: onDashboardReady)
+            try await self.startServicesHoldingActivity(reclaimingPort: reclaimingPort, onDashboardReady: onDashboardReady)
         }
     }
 
-    private func startServicesHoldingActivity(onDashboardReady: (@Sendable () async -> Void)?) async throws {
+    private func startServicesHoldingActivity(reclaimingPort: Bool, onDashboardReady: (@Sendable () async -> Void)?) async throws {
         #if AGENTDECK_DOT_PREVIEW
         DotHost.shared.owned(by: dotOwnership)
         do { try DotHost.shared.resumeIfEnabled() } catch { DaemonLogger.shared.error("Dot configuration could not be loaded") }
@@ -2334,7 +2334,7 @@ final class DaemonServer: InProcessDaemonRuntime {
         // Registry writes must NOT happen before this succeeds.
         recoveryInitializing = true
         try await ListenerStartupRecovery.start(
-            port: Int(port), preferredPort: Int(preferredStartupPort),
+            port: Int(port), preferredPort: Int(preferredStartupPort), reclaimingPort: reclaimingPort,
             validate: { try self.checkStartupActive() }
         ) { timeout in
             try await self.wsServer.start(port: self.port, loopbackOnly: self.posture.loopbackOnly,

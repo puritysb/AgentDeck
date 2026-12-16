@@ -10,7 +10,7 @@ protocol InProcessDaemonRuntime: AnyObject, Sendable {
     func setShutdownHandler(_ handler: (@Sendable () -> Void)?)
     func setStandDownRequestedHandler(_ handler: (@Sendable () -> Void)?)
     func setListenerFailedHandler(_ handler: @escaping @Sendable (Error) -> Void) async
-    func startServices(onDashboardReady: (@Sendable () async -> Void)?) async throws
+    func startServices(reclaimingPort: Bool, onDashboardReady: (@Sendable () async -> Void)?) async throws
     func shutdown() async
     func reconnectGatewayAdapter()
     func refreshZaiUsage(configurationChanged: Bool) async -> Bool
@@ -79,16 +79,20 @@ enum ListenerStartupRecovery {
         }
     }
 
+    // A departed CLI can leave a half-closed TCP connection for roughly
+    // a minute. Only a confirmed promotion gets this longer window. Giving
+    // up at 30s would start a fallback hub and its 120s failed-bind guard.
+    static let promotionBudget: TimeInterval = 75
     static let retryBudget: TimeInterval = 30
     static let attemptTimeout: TimeInterval = 10
 
     static func start(
-        port: Int, preferredPort: Int,
+        port: Int, preferredPort: Int, reclaimingPort: Bool = false,
         dependencies: Dependencies = .init(),
         validate: () throws -> Void,
         bind: (TimeInterval) async throws -> Void
     ) async throws {
-        let deadline = dependencies.now() + retryBudget
+        let deadline = dependencies.now() + (reclaimingPort ? promotionBudget : retryBudget)
         var lastFailure: Error = WebSocketServerError.listenerTimedOut
         var delay: TimeInterval = 2
         while true {
@@ -124,7 +128,7 @@ enum ListenerStartupRecovery {
                 try Task.checkCancellation()
                 try validate()
                 guard latestStatus == .notListening, dependencies.now() < deadline else { throw error }
-                delay = min(delay * 2, 8)
+                delay = min(delay * 2, reclaimingPort ? 2 : 8)
             }
         }
     }
