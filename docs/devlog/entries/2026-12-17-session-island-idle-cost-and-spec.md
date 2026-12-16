@@ -23,6 +23,19 @@ the camera housing. It is now `--ui-hardware-black`, documented as the one excep
 to the ratchet raised its baseline from 572 to 733 literals in other files. That debt was already there and is now
 counted; it was not introduced here.
 
+`formatResetTime`, which prints the reset countdown under every quota window, had the same two-formatter
+allocation per call. It now shares `parseISO8601Stamp` with prebuilt styles.
+
+**Release A/B on the same desk.** Both builds were Release with development signing (the distribution
+certificate is not on this Mac): master `9bc862672` against the branch, interleaved base, PR, base, PR. Each run
+had 30 s of warm-up, then a 10 s `sample` and the process CPU-time delta over 90 s. The island went from 71 and 40
+of 2425 and 2559 main-thread samples (2.9%, 1.6%) to 0 and 2 of 2319 and 2845 (0.0%, 0.1%). A separate launch of
+the PR build afterwards showed the island on screen, so the drop is not an absent island: the static arc, the
+session count and both quota rows were drawn.
+Whole-process CPU moved from 39.7% and 38.3% to 38.4% and 37.5% of one core. That change is within the noise of
+the aquarium, which is most of the app's cost. The island is no longer a meaningful share of it. This Mac is a Mac
+Studio, so the island ran in **Always Show** mode on an external display. A built-in notch has not been checked.
+
 **Rejected: rounding the island's radii and type sizes onto the shared scales.** The radii continue the hardware's
 corners, and `NotchContentMetrics` row heights are measured against the current type sizes. The spec records them
 instead.
