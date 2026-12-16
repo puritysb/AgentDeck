@@ -244,6 +244,49 @@ final class NotchSessionTests: XCTestCase {
         XCTAssertEqual(stale.headline?.dimmed, true)
     }
 
+    func testAgedSnapshotFootnoteAndLayoutOnlySummary() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var state = DashboardState()
+        state.codexRateLimits = CodexRateLimits(
+            primary: CodexRateLimitWindow(usedPercent: 30, windowMinutes: 300, resetsAt: nil, stale: nil),
+            secondary: CodexRateLimitWindow(usedPercent: 50, windowMinutes: 10080, resetsAt: nil, stale: nil))
+        // Both stamp spellings parse with the shared, prebuilt styles.
+        for stamp in ["2027-01-15T05:00:00.250Z", "2027-01-15T05:00:00Z"] {
+            state.codexRateLimits?.capturedAt = stamp
+            let captured = try? Date(stamp, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: stamp.contains(".")))
+            let at = (captured ?? now).addingTimeInterval(3 * 3600 + 120)
+            let windows = NotchQuotaSummary(state: state, now: at).providers.first?.windows ?? []
+            XCTAssertEqual(windows.map(\.note), ["3h ago", "3h ago"], stamp)
+            XCTAssertEqual(windows.map(\.dimmed), [true, true], stamp)
+        }
+
+        // Sizing needs only which windows exist, never their age.
+        let layout = NotchQuotaSummary(layoutOf: state)
+        XCTAssertEqual(layout.providers.map { $0.windows.map(\.label) }, [["5h", "7d"]])
+        XCTAssertEqual(layout.providers.first?.windows.map(\.note), [nil, nil])
+        XCTAssertEqual(NotchContentMetrics(roster: nil, quota: layout).quotaWindows, 2)
+    }
+
+    func testResetCountdownParsesBothStampSpellings() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let fractional = "2027-01-15T10:15:00.500Z", plain = "2027-01-15T10:15:00Z"
+        let at = try? XCTUnwrap(parseISO8601Stamp(plain)).addingTimeInterval(-(2 * 3600 + 15 * 60))
+        XCTAssertEqual(formatResetTime(plain, now: at ?? now), "2h 15m")
+        XCTAssertEqual(formatResetTime(fractional, now: at ?? now), "2h 15m")
+        XCTAssertEqual(formatResetTime(plain, now: (at ?? now).addingTimeInterval(2 * 3600 + 15 * 60 + 600)), "now",
+                       "a reset that just passed reads as now inside the grace window")
+        XCTAssertNil(formatResetTime(plain, now: (at ?? now).addingTimeInterval(3 * 86400)), "an old reset hides")
+        XCTAssertNil(formatResetTime("not a date"))
+        XCTAssertNil(formatResetTime(""))
+    }
+
+    func testCompactIslandTicksSlowerThanItsFreshnessLimit() {
+        XCTAssertEqual(NotchIslandView.tick(.expanded), 1, "open modes print relative times")
+        XCTAssertEqual(NotchIslandView.tick(.peek), 1)
+        XCTAssertLessThan(NotchIslandView.tick(.compact) * 2, AttentionSessionSnapshot.maximumAge,
+                          "a stale roster still drops promptly from the compact wings")
+    }
+
     func testWingKeepsRunningAgentsAndShowsZaiFiveHourOverMCP() {
         var state = DashboardState()
         state.fiveHourPercent = 10

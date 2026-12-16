@@ -56,14 +56,17 @@ enum CodexUsageFreshness {
     /// on the weekly window and never fire, which is the hole this closes.
     static let snapshotStaleInterval: TimeInterval = ${rules.staleMs / 1000}
 
+    /// Parse styles are Sendable values built once: gauges call this on every
+    /// paint tick, and allocating two \`ISO8601DateFormatter\`s per call was the
+    /// hottest path in the macOS Session Island's per-second refresh.
+    private static let fractionalStamp = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+    private static let plainStamp = Date.ISO8601FormatStyle()
+
     /// Age of a snapshot in seconds, or nil when unknown/unparseable.
     static func snapshotAge(_ capturedAt: String?, now: Date = Date()) -> TimeInterval? {
         guard let capturedAt, !capturedAt.isEmpty else { return nil }
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        guard let date = fractional.date(from: capturedAt) ?? plain.date(from: capturedAt) else { return nil }
+        guard let date = (try? fractionalStamp.parse(capturedAt)) ?? (try? plainStamp.parse(capturedAt))
+        else { return nil }
         return max(0, now.timeIntervalSince(date))
     }
 
@@ -83,6 +86,10 @@ enum CodexUsageFreshness {
     /// Rounds DOWN so it never overstates freshness.
     static func formatSnapshotAge(_ capturedAt: String?, now: Date = Date()) -> String? {
         guard let age = snapshotAge(capturedAt, now: now) else { return nil }
+        return formatAge(age)
+    }
+
+    private static func formatAge(_ age: TimeInterval) -> String {
         let minutes = Int(age / 60)
         if minutes < 1 { return "now" }
         if minutes < 60 { return "\\(minutes)m ago" }
@@ -101,8 +108,9 @@ enum CodexUsageFreshness {
     /// \`stale\` wins over age: an ended window is a stronger statement than an old read.
     static func footnote(stale: Bool, capturedAt: String?, now: Date = Date()) -> String? {
         if stale { return "stale" }
-        guard isSnapshotAged(capturedAt, now: now) else { return nil }
-        return formatSnapshotAge(capturedAt, now: now) ?? "stale"
+        // One parse: an aged stamp is by definition parseable, so its age labels it.
+        guard let age = snapshotAge(capturedAt, now: now), age > snapshotStaleInterval else { return nil }
+        return formatAge(age)
     }
 }
 

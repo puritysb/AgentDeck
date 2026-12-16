@@ -27,6 +27,7 @@ constexpr uint32_t UiHudFaint = 0x64748B;
 constexpr uint32_t UiWaterDeep = 0x0A1628;
 constexpr uint32_t UiWaterMid = 0x0F2744;
 constexpr uint32_t UiWaterShallow = 0x163B5C;
+constexpr uint32_t UiHardwareBlack = 0x000000;
 constexpr uint32_t BrandClaudeCode = 0xC07058;
 constexpr uint32_t BrandCodex = 0x6166E0;
 constexpr uint32_t BrandOpenclaw = 0xFF4D4D;

@@ -92,6 +92,7 @@ enum DesignTokens {
         static let waterDeep    = tokenColor("#0A1628")
         static let waterMid     = tokenColor("#0F2744")
         static let waterShallow = tokenColor("#163B5C")
+        static let hardwareBlack = tokenColor("#000000")
     }
 
     // MARK: - Session state (product UI) — DESIGN.md §2.7
