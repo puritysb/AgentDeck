@@ -282,6 +282,23 @@ final class ListenerStartupRecoveryTests: XCTestCase {
     }
 
     @DaemonActor
+    func testPromotionSurvivesHalfClosedPeerWithoutStartingFallback() async throws {
+        let fixture = ListenerRecoveryFixture(failures: 31)
+        try await fixture.run(reclaimingPort: true)
+        XCTAssertTrue(fixture.bound)
+        XCTAssertEqual(fixture.now, 62)
+    }
+
+    @DaemonActor
+    func testPromotionStillStopsForAReplacementPeer() async {
+        let fixture = ListenerRecoveryFixture(failures: 100)
+        fixture.statuses = [.notListening, .listening]
+        do { try await fixture.run(reclaimingPort: true); XCTFail("expected bind failure") }
+        catch { XCTAssertEqual(error as? NWError, fixture.error) }
+        XCTAssertEqual(fixture.binds, 1)
+    }
+
+    @DaemonActor
     func testPersistentFailureStopsAtTheWholeStartupBudget() async {
         let fixture = ListenerRecoveryFixture(failures: 100)
         await assertFailure(fixture)
@@ -406,8 +423,8 @@ private final class ListenerRecoveryFixture {
 
     init(failures: Int) { self.failures = failures }
 
-    func run() async throws {
-        try await ListenerStartupRecovery.start(port: 49_150, preferredPort: preferredPort,
+    func run(reclaimingPort: Bool = false) async throws {
+        try await ListenerStartupRecovery.start(port: 49_150, preferredPort: preferredPort, reclaimingPort: reclaimingPort,
             dependencies: .init(now: { self.now }, pause: { delay in
                 self.waits.append(delay)
                 self.now += delay

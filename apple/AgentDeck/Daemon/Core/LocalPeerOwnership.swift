@@ -288,7 +288,12 @@ enum OwnerVerifiedHealth {
                     connection.send(content: Data(request.utf8), completion: .contentProcessed { [self] error in
                         if error == nil { receive() } else { finish(nil) }
                     })
-                case .failed, .cancelled: finish(nil)
+                // Network.framework can park a refused loopback connect or
+                // missing owner socket in .waiting until the patient deadline.
+                // This probe has no peer on that endpoint. Other endpoints
+                // still get their full budget and promotion checks both TCP families.
+                case .waiting(.posix(.ECONNREFUSED)), .waiting(.posix(.ENOENT)),
+                     .failed, .cancelled: finish(nil)
                 default: break
                 }
             }

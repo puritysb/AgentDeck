@@ -308,6 +308,9 @@ final class LocalDaemonStartupTests: XCTestCase {
         await fulfillment(of: [fixture.ready], timeout: 2)
         assertOwned(service, port: next.port)
         XCTAssertGreaterThanOrEqual(fixture.monitorHealthProbes, 3)
+        XCTAssertEqual(fixture.monitorDelays.filter { $0 == .seconds(2) }.count, 2)
+        let reclaimed = await next.reclaiming
+        XCTAssertTrue(reclaimed)
         XCTAssertEqual(fixture.requests.count, 2)
         let oldCounts = await old.counts
         let nextCounts = await next.counts
@@ -775,6 +778,7 @@ private final class LocalStartupFixture {
     private(set) var readyURLs: [String] = []
     private(set) var externalProbes = 0
     private(set) var externalProbePorts: [Int] = []
+    private(set) var monitorDelays: [Duration] = []
     private(set) var monitorHealthProbes = 0
     private let daemons: [StartupRuntime]
     private let delayedFactories: Set<Int>
@@ -826,7 +830,7 @@ private final class LocalStartupFixture {
             }
             factoryReturned[index].fulfill()
             return daemons[index]
-        }), healthMonitor: .init(pause: { try await Task.sleep(for: .milliseconds(10)) },
+        }), healthMonitor: .init(pause: { [self] delay in monitorDelays.append(delay); try await Task.sleep(for: .milliseconds(10)) },
             probeHealth: { [self] _, patient in
                 if patient { monitorHealthProbes += 1 }
                 return nil
@@ -919,7 +923,9 @@ private final class StartupRuntime: InProcessDaemonRuntime {
         retiredListenerFailureHandler = handler
     }
 
-    func startServices(onDashboardReady: (@Sendable () async -> Void)?) async throws {
+    private(set) var reclaiming = false
+    func startServices(reclaimingPort: Bool, onDashboardReady: (@Sendable () async -> Void)?) async throws {
+        reclaiming = reclaimingPort
         startCount += 1
         journal?.events.append("\(name):start")
         readyHandler = onDashboardReady

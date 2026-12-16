@@ -20,9 +20,12 @@ export function trackDaemonSockets(server: Server): () => void {
   });
   return () => {
     stopping = true;
-    // Stop accepts before resetting existing HTTP, SSE and upgraded sockets.
-    server.close();
+    // HTTP Server.close() destroys idle keep-alives with FIN before returning.
+    // A peer that never sends its FIN can then pin the port in FIN_WAIT_2
+    // after exit. Reset first, in the same turn. The stopping guard covers
+    // any connection event already queued when we stop accepting.
     for (const socket of sockets) reset(socket);
+    server.close();
     sockets.clear();
   };
 }

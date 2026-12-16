@@ -5,8 +5,12 @@ import { describe, it, expect } from 'vitest';
 import { trackDaemonSockets } from '../daemon-socket-drain.js';
 
 describe('daemon socket handover', () => {
-  it.each(['http', 'upgrade'] as const)('resets an open %s peer and releases the listener', async (kind) => {
+  it.each(['http', 'idle', 'upgrade'] as const)('resets an open %s peer and releases the listener', async (kind) => {
     const server = createServer((_req, res) => {
+      if (kind === 'idle') {
+        res.end('ready');
+        return;
+      }
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
       res.write('data: ready\n\n');
     });
