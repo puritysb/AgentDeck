@@ -116,6 +116,8 @@ static void sendDeviceInfoSerial() {
     resp["board"] = "86box";
     #elif defined(BOARD_IPS10)
     resp["board"] = "ips_10";
+    #elif defined(BOARD_WAVESHARE_P4_86)
+    resp["board"] = "waveshare_p4_86";
     #else
     resp["board"] = "ips_35";
     #endif

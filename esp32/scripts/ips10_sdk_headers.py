@@ -1,4 +1,4 @@
-"""Keep IPS10 Arduino headers paired with hybrid-rebuilt IDF libraries.
+"""Keep ESP32-P4 Arduino headers paired with hybrid-rebuilt IDF libraries.
 
 pioarduino 55.03.311 copies custom SDK archives/sdkconfig back into its package,
 but leaves the packaged managed-component headers untouched. Dependency
@@ -13,7 +13,7 @@ import shlex
 
 Import("env")  # noqa: F821
 
-if env["PIOENV"] == "ips10":
+if env["PIOENV"] in ("ips10", "ws_p4_86"):
     board = env.BoardConfig()
     variant = board.get("build.chip_variant", board.get("build.mcu"))
     package = env.PioPlatform().get_package_dir("framework-arduinoespressif32-libs")
@@ -31,4 +31,4 @@ if env["PIOENV"] == "ips10":
         # Put these before the SDK's response-file include flags for the core,
         # Arduino libraries and application alike, including cloned envs.
         env.Prepend(CCFLAGS=["-I" + p for p in paths])
-        print("[ips10-sdk] Using %d matching managed-component header paths" % len(paths))
+        print("[%s-sdk] Using %d matching managed-component header paths" % (env["PIOENV"], len(paths)))

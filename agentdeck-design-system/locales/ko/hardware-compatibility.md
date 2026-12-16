@@ -7,10 +7,10 @@ locale: ko
 canonical: false
 status: reader-translation
 owner: Hardware maintainers
-reviewed: 2026-08-24
-revision: 2026-08-24-ko
+reviewed: 2026-12-16
+revision: 2026-12-16-ko
 translation_of: hardware.compatibility
-source_revision: 2026-08-24
+source_revision: 2026-12-16
 source_of_truth: docs/hardware-compatibility.md
 validators: [node scripts/build-design-system-viewer.mjs --check]
 ---
@@ -37,6 +37,7 @@ AgentDeck 대시보드 표면의 호환성을 한눈에 보기 위한 독자용 
 | 86 Box 4.0          | ESP32 디스플레이     | ESP32-S3              | ST7701 IPS · 480×480           | USB serial · Wi-Fi WS |   지원    |
 | TTGO T-Display 1.14 | ESP32 디스플레이     | ESP32 classic         | ST7789 · 135×240               | USB serial · Wi-Fi WS |   지원    |
 | Waveshare LCD 1.47  | ESP32 디스플레이     | ESP32-C6              | ST7789 · 172×320               | USB serial · Wi-Fi WS |   지원    |
+| Waveshare P4 86 Box 4.0 | ESP32 디스플레이     | ESP32-P4 + C6         | ST7703 / JD9365DA · 720×720     | USB serial · Wi-Fi WS |   지원    |
 | IPS 10.1            | ESP32 디스플레이     | ESP32-P4 + C6         | JD9365 MIPI-DSI · 800×1280     | USB serial · Wi-Fi WS |   지원    |
 | T-Embed 컴패니언 노브 | ESP32 노브         | ESP32-S3              | ST7789 · 320×170 + 8-LED 링    | Wi-Fi WS · USB serial |   지원    |
 | T-Display-S3-Pro 포커스 스트립 | ESP32 스트립 | ESP32-S3           | ST7796U · 480×222 + 터치       | Wi-Fi WS · USB serial |   지원    |

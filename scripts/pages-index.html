@@ -11,7 +11,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AgentDeck — Stop Chatting. Start Steering.</title>
-<meta name="description" content="AgentDeck is a physical control surface for AI coding agents — one bridge, 29 display surfaces: Stream Deck+, e-ink readers, tablets, ESP32 displays, LED matrices, HID decks, and terminals.">
+<meta name="description" content="AgentDeck is a physical control surface for AI coding agents — one bridge, 30 display surfaces: Stream Deck+, e-ink readers, tablets, ESP32 displays, LED matrices, HID decks, and terminals.">
 <!--
   Social cards. Absolute URLs are required: og:image is fetched by crawlers that
   have no page context, so a relative path silently yields a bare link preview.
@@ -20,12 +20,12 @@
 <meta property="og:site_name" content="AgentDeck">
 <meta property="og:url" content="https://puritysb.github.io/AgentDeck/">
 <meta property="og:title" content="AgentDeck — Stop Chatting. Start Steering.">
-<meta property="og:description" content="Put your AI coding agents on a physical control surface. One local daemon renders every Claude Code, Codex, and OpenCode session live across 29 surfaces — and lets you steer them.">
+<meta property="og:description" content="Put your AI coding agents on a physical control surface. One local daemon renders every Claude Code, Codex, and OpenCode session live across 30 surfaces — and lets you steer them.">
 <meta property="og:image" content="https://puritysb.github.io/AgentDeck/media/setup-full.jpg">
 <meta property="og:image:alt" content="A desk running AgentDeck across many surfaces at once — Stream Deck+, Ulanzi D200H, tablets, e-ink panels, ESP32 displays, and LED matrices">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="AgentDeck — Stop Chatting. Start Steering.">
-<meta name="twitter:description" content="Put your AI coding agents on a physical control surface. One local daemon, 29 live display surfaces.">
+<meta name="twitter:description" content="Put your AI coding agents on a physical control surface. One local daemon, 30 live display surfaces.">
 <meta name="twitter:image" content="https://puritysb.github.io/AgentDeck/media/setup-full.jpg">
 <link rel="icon" type="image/png" href="icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -558,7 +558,7 @@ html body :target { scroll-margin-block-start: 0; }
     <h1>Stop Chatting.<br><span class="tagline">Start Steering.</span></h1>
     <p class="lede" data-i18n="hero.lede">
       AgentDeck brings coding agents onto your desk. One local hub shows which sessions are working
-      or waiting across 29 surfaces, with supported choices and approvals on connected controllers.
+      or waiting across 30 surfaces, with supported choices and approvals on connected controllers.
     </p>
     <div class="cta">
       <a class="btn btn-primary" href="#get-agentdeck" data-i18n="cta.start">Choose your setup</a>
@@ -753,7 +753,7 @@ html body :target { scroll-margin-block-start: 0; }
       </div>
     </section>
     <div class="stats">
-      <div class="stat"><div class="n">29</div><div class="l" data-i18n="stat.surfaces">display surfaces</div></div>
+      <div class="stat"><div class="n">30</div><div class="l" data-i18n="stat.surfaces">display surfaces</div></div>
       <div class="stat"><div class="n">1</div><div class="l" data-i18n="stat.agents">shared session model</div></div>
       <div class="stat"><div class="n">Local</div><div class="l" data-i18n="stat.local">hub on your computer</div></div>
     </div>
@@ -853,7 +853,7 @@ html body :target { scroll-margin-block-start: 0; }
     </a>
   </div>
 
-  <h2 data-i18n="surf.h">29 surfaces, one bridge</h2>
+  <h2 data-i18n="surf.h">30 surfaces, one bridge</h2>
   <p class="section-lede" data-i18n="surf.p">The same session state renders natively on each, and they run simultaneously — counted from the canonical compatibility matrix. Each app chip is a separately designed UI; the XTeink readers run the community CrossPoint fork.</p>
   <div class="surfaces">
     <div class="chip"><b>Stream Deck+</b><span>8 keys · 4 dials</span></div>
@@ -870,6 +870,7 @@ html body :target { scroll-margin-block-start: 0; }
     <div class="chip"><b>ESP32 IPS 3.5"</b><span>480×320</span></div>
     <div class="chip"><b>ESP32 86 Box 4"</b><span>480×480</span></div>
     <div class="chip"><b>Round AMOLED 1.8"</b><span>360×360</span></div>
+    <div class="chip"><b>Waveshare P4 86 Box 4"</b><span>720×720</span></div>
     <div class="chip"><b>ESP32 IPS 10.1"</b><span>800×1280</span></div>
     <div class="chip"><b>TTGO T-Display</b><span>135×240</span></div>
     <div class="chip"><b>Waveshare LCD 1.47"</b><span>172×320</span></div>
@@ -1026,7 +1027,7 @@ html body :target { scroll-margin-block-start: 0; }
         "voice.h": "덱에서 Claude Code에 말하기",
         "voice.p": "Mac에서 CLI 데몬을 쓸 때 PEER VOICE / inbox first가 보이면 Claude가 녹취를 동료 세션의 메시지로 받을 수 있다는 뜻입니다. 녹음 전에 이 경로를 확인할 수 있고, 전송 후에는 Claude의 수신 여부나 승인 대기, 거절 상태가 키에 표시됩니다.",
         'hero.kicker': 'AI 코딩 에이전트를 위한 피지컬 컨트롤 서피스',
-        'hero.lede': 'AgentDeck은 코딩 에이전트의 작업을 책상 위에서 확인하고 제어하게 해줍니다. 하나의 로컬 허브가 29개 서피스에 작업·응답 대기 상태를 전하고, 연결된 컨트롤러에서 지원되는 선택지와 승인 요청에 응답할 수 있습니다.',
+        'hero.lede': 'AgentDeck은 코딩 에이전트의 작업을 책상 위에서 확인하고 제어하게 해줍니다. 하나의 로컬 허브가 30개 서피스에 작업·응답 대기 상태를 전하고, 연결된 컨트롤러에서 지원되는 선택지와 승인 요청에 응답할 수 있습니다.',
         'cta.start': '내 환경에 맞게 시작하기',
         'cta.demo': '라이브 프리뷰 열기',
         'get.eyebrow': 'AgentDeck 시작하기',
@@ -1084,7 +1085,7 @@ html body :target { scroll-margin-block-start: 0; }
         'card.health.p': '최신 CI 실행 — 통과한 테스트, 시나리오 커버리지, 추세, 알려진 갭.',
         'card.src.ci': '오픈소스',
         'card.src.p': 'GitHub의 MIT 라이선스 모노레포 — 브리지, 플러그인, 펌웨어, 앱.',
-        'surf.h': '29개 서피스, 하나의 브리지',
+        'surf.h': '30개 서피스, 하나의 브리지',
         'surf.p': '동일한 세션 상태가 각 서피스에 네이티브로 렌더링되며 동시에 구동됩니다 — 개수는 정본 호환성 매트릭스 기준입니다. 앱 칩은 각각 따로 설계된 UI이고, XTeink 리더는 커뮤니티 CrossPoint 포크로 구동됩니다.',
         'policy.canonical': '개인정보 처리방침은 영어 원문이 정본입니다.'
       },
@@ -1158,7 +1159,7 @@ html body :target { scroll-margin-block-start: 0; }
         "voice.h": "デッキからClaude Codeに話す",
         "voice.p": "MacでCLIデーモンを使う場合、録音前にPEER VOICE / inbox firstと表示されれば、Claudeには文字起こしがチームメイトからのメッセージとして届くことがあります。送信後は受信、承認待ち、拒否の状態がキーに表示されます。",
         'hero.kicker': 'AIコーディングエージェントのためのフィジカルコントロールサーフェス',
-        'hero.lede': 'AgentDeckはエージェントの作業を机の上で確認・操作できます。ひとつのローカルハブが29のサーフェスに作業中・応答待ちの状態を伝え、接続したコントローラーから対応する選択肢や承認要求に応答できます。',
+        'hero.lede': 'AgentDeckはエージェントの作業を机の上で確認・操作できます。ひとつのローカルハブが30のサーフェスに作業中・応答待ちの状態を伝え、接続したコントローラーから対応する選択肢や承認要求に応答できます。',
         'cta.start': '環境に合わせて始める',
         'cta.demo': 'ライブプレビューを試す',
         'get.eyebrow': 'AgentDeckを始める',
@@ -1216,7 +1217,7 @@ html body :target { scroll-margin-block-start: 0; }
         'card.health.p': '最新の CI 実行 — 通過したテスト、シナリオカバレッジ、推移、既知のギャップ。',
         'card.src.ci': 'オープンソース',
         'card.src.p': 'GitHubのMITライセンスmonorepo — ブリッジ、プラグイン、ファームウェア、アプリ。',
-        'surf.h': '29のサーフェス、ひとつのブリッジ',
+        'surf.h': '30のサーフェス、ひとつのブリッジ',
         'surf.p': '同じセッション状態が各サーフェスにネイティブ描画され、同時に動作します — 数は正本の互換性マトリクスに基づきます。アプリのチップはそれぞれ別設計のUIで、XTeinkリーダーはコミュニティのCrossPointフォークで動きます。',
         'policy.canonical': 'プライバシーポリシーは英語原文が正本です。'
       }

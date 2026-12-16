@@ -35,6 +35,7 @@ jobs:
           - { env: ips35, board: ips_35, name: 'IPS 3.5"', display: '3.5" 480x320 AXS15231B', ota: 'yes' }
           - { env: amoled, board: round_amoled, name: 'Round AMOLED', display: '1.8" 360x360 ST77916', ota: 'yes' }
           - { env: ips10, board: ips_10, name: 'IPS 10.1"', display: '10.1" 800x1280 JD9365', ota: 'yes' }
+          - { env: ws_p4_86, board: waveshare_p4_86, name: 'Waveshare P4 86 Box 4"', display: '4" 720x720 ST7703/JD9365', ota: 'yes' }
           - { env: trmnl_75, board: trmnl_75, name: 'Seeed TRMNL 7.5"', display: '7.5" 800x480 e-ink UC8179', ota: 'yes' }
           - { env: nm_epd_420, board: nm_epd_420, name: 'RockBase NM-EPD-420', display: '4.2" 400x300 tri-color e-ink GDEY042Z98', ota: 'no' }
           - { env: lilygo_epd47, board: lilygo_epd47, name: 'LilyGo T5 ePaper S3', display: '4.7" 960x540 grayscale e-ink ED047TC2', ota: 'yes' }
@@ -236,3 +237,4 @@ jobs:
             firmware/agentdeck-*.bin
             firmware/manifest.json
             firmware/SHA256SUMS.txt
+            esp32/src/ui/lcd/WAVESHARE-NOTICES.txt

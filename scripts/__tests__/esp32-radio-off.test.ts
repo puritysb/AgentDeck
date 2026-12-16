@@ -29,6 +29,14 @@ describe('ESP32 firmware radio-off', () => {
     expect(stop).toBeLessThan(body.indexOf('WiFi.mode(WIFI_OFF);'));
   });
 
+  it('parks both P4 stations without shutting down SDIO or erasing the saved AP', () => {
+    const source = readFileSync(wifiManager, 'utf-8').replace(/\/\/.*$/gm, '');
+    const branch = source.split('void wifiSetRadioParked(bool parked)')[1].split('#else')[0];
+    expect(branch).toContain('defined(BOARD_IPS10) || defined(BOARD_WAVESHARE_P4_86)');
+    expect(branch).toMatch(/Net::mdnsStop\(\);[\s\S]*WiFi\.disconnect\(false, false, \d+\)/);
+    expect(branch).not.toContain('radioOff()');
+  });
+
   it('turns the radio off nowhere else', () => {
     const offenders: string[] = [];
     for (const file of sources(firmware)) {

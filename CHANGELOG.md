@@ -45,6 +45,8 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## Unreleased
 
+- ESP32 adds the Waveshare ESP32-P4-WIFI6-Touch-LCD-4B (4" 720×720, ESP32-P4 + C6) as a WiFi OTA board. Flash it over the bottom USB-C port; the browser flasher does not offer it yet.
+
 ## 2026-12-12 — Apple 2.4.0
 
 - Recent Work in Session Island on Mac shows tasks completed in the last
