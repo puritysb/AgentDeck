@@ -60,6 +60,7 @@ static uint16_t* baseCache = nullptr;
 static bool baseCacheDirty = true;
 #endif
 static float totalTime = 0;
+
 static HabitatSpacing::Rect occupied[15]; // 240 B reused across frames; no heap churn
 static_assert(sizeof(occupied)<=256,"Habitat occupancy stays inside a bounded static budget");
 static size_t occupiedCount=0,shellObstacle=size_t(-1);
@@ -249,6 +250,50 @@ static inline void setPixelAlpha(int x, int y, uint32_t color24, uint8_t alpha) 
     uint8_t ia = 255 - a;
     *px = rgb565((fgr * a + bgr * ia) >> 8, (fgg * a + bgg * ia) >> 8, (fgb * a + bgb * ia) >> 8);
 }
+
+#if defined(BOARD_WAVESHARE_P4_86)
+// The backdrop (cached base, rays, caustics) is stateless and writes only its own
+// rows, so a helper on the other HP core paints every second 16-row band. Bands
+// rather than halves: rays and caustics are not spread evenly over the height.
+namespace Backdrop {
+constexpr int BandRows = 16;
+static SemaphoreHandle_t start = nullptr, done = nullptr;
+static bool parallel = false;
+
+static void paint(int first) {
+    for (int y = first * BandRows; y < canvasH; y += 2 * BandRows) {
+        const int end = min(y + BandRows, int(canvasH));
+        memcpy(canvas_buf + y * canvasW, baseCache + y * canvasW, size_t(end - y) * canvasW * sizeof(uint16_t));
+        Water::renderLightRays(canvas_buf, canvasW, canvasH, totalTime, y, end);
+        Water::renderCaustics(canvas_buf, canvasW, canvasH, totalTime, y, end);
+    }
+}
+
+static void helper(void*) {
+    for (;;) {
+        xSemaphoreTake(start, portMAX_DELAY);
+        paint(1);
+        xSemaphoreGive(done);
+    }
+}
+
+static void render() {
+    static bool tried = false;
+    if (!tried) {
+        tried = true;
+        start = xSemaphoreCreateBinary();
+        done = xSemaphoreCreateBinary();
+        parallel = start && done && xTaskCreatePinnedToCore(helper, "backdrop", 4096, nullptr,
+            uxTaskPriorityGet(nullptr), nullptr, 1 - xPortGetCoreID()) == pdPASS;
+        if (!parallel) Serial.println("[Terrarium] backdrop helper unavailable; painting on one core");
+    }
+    if (parallel) xSemaphoreGive(start);
+    paint(0);
+    if (parallel) xSemaphoreTake(done, portMAX_DELAY);
+    else paint(1);
+}
+}  // namespace Backdrop
+#endif
 
 // Draw filled rectangle
 static void fillRect(int x, int y, int w, int h, uint16_t color) {
@@ -775,6 +820,15 @@ void render(float dt) {
 
 #if defined(TERRARIUM_BASE_CACHE)
     if (baseCache) {
+#if defined(BOARD_WAVESHARE_P4_86)
+        if (baseCacheDirty) {
+            Water::renderBackground(baseCache, canvasW, canvasH);
+            Terrain::render(baseCache, canvasW, canvasH);
+            baseCacheDirty = false;
+        }
+        Backdrop::render();
+        PROF(pBg);  // reported as "bg": base, rays and caustics together
+#else
         // Static base = bg + terrain, rendered ONCE then memcpy'd each frame. Light rays
         // (water band) and caustics (sand-top band) are reordered AFTER terrain here, but
         // their y-ranges are disjoint so the composite is pixel-identical to the original
@@ -790,6 +844,7 @@ void render(float dt) {
         PROF(pRay);
         Water::renderCaustics(canvas_buf, canvasW, canvasH, totalTime);
         PROF(pCau);
+#endif
     } else
 #endif
     {
@@ -1077,10 +1132,16 @@ namespace Draw {
         if (y < 0 || y >= canvasH || halfPx <= 0) return;
         const float invHalf = 1.0f / halfPx;
         const int end = min(int(canvasW), x1);
+        uint16_t* row = canvas_buf + y * canvasW;
+        const int fr = (color24 >> 16) & 0xFF, fg = (color24 >> 8) & 0xFF, fb = color24 & 0xFF;
         for (int x = max(0, x0); x < end; ++x) {
             const float d = (x - centerPx) * invHalf;
-            const float a = (1.0f - d * d) * peakAlpha;
-            if (a >= 1.0f) setPixelAlpha(x, y, color24, uint8_t(a));
+            const int a = int((1.0f - d * d) * peakAlpha);
+            if (a < 1) continue;
+            uint8_t r, g, b;
+            decodePixel(row[x], r, g, b);
+            const int ia = 255 - a;
+            row[x] = rgb565((fr * a + r * ia) >> 8, (fg * a + g * ia) >> 8, (fb * a + b * ia) >> 8);
         }
     }
     void rect(int x, int y, int w, int h, uint16_t color) { fillRect(x, y, w, h, color); }

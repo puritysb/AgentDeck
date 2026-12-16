@@ -77,7 +77,7 @@ void renderBackground(uint16_t* buf, int w, int h) {
     }
 }
 
-void renderLightRays(uint16_t* buf, int w, int h, float time) {
+void renderLightRays(uint16_t* buf, int w, int h, float time, int y0, int y1) {
     // 4-5 angled light shafts from surface, slowly swaying
     static const float rayBaseX[] = {0.18f, 0.35f, 0.55f, 0.72f, 0.88f};
     static const float rayWidth[] = {0.06f, 0.08f, 0.05f, 0.07f, 0.04f};
@@ -93,7 +93,7 @@ void renderLightRays(uint16_t* buf, int w, int h, float time) {
         float spread = rayWidth[r];
         float maxAlpha = rayAlpha[r];
 
-        for (int y = surfaceY; y < sandTop; y++) {
+        for (int y = max(surfaceY, y0); y < min(sandTop, y1); y++) {
             float progress = (float)(y - surfaceY) / rayDepth;
             // Ray widens and fades as it goes deeper
             float currentWidth = spread * (1.0f + progress * 0.8f);
@@ -109,12 +109,12 @@ void renderLightRays(uint16_t* buf, int w, int h, float time) {
     }
 }
 
-void renderCaustics(uint16_t* buf, int w, int h, float time) {
+void renderCaustics(uint16_t* buf, int w, int h, float time, int y0, int y1) {
     // Animated light patterns on sand floor
     int sandTop = (int)(h * (1.0f - Layout::SandHeightFrac));
     int causticZone = (int)(h * 0.08f);  // Top portion of sand only
 
-    for (int y = sandTop; y < sandTop + causticZone && y < h; y++) {
+    for (int y = max(sandTop, y0); y < sandTop + causticZone && y < min(h, y1); y++) {
         float progress = (float)(y - sandTop) / causticZone;
         float baseAlpha = 25.0f * (1.0f - progress);  // Fades deeper into sand
 
