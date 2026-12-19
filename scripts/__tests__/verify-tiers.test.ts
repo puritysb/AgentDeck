@@ -192,6 +192,43 @@ it('limits ESLint to tracked and new source files even with a built local SDK', 
   }
 });
 
+it('validates tracked skill link targets and local changes with core.symlinks disabled', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'skill-links-'));
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
+  const check = () => spawnSync(process.execPath, ['scripts/check-docs.mjs'], { cwd: dir, encoding: 'utf8' });
+  try {
+    git('init', '-q');
+    git('config', 'core.symlinks', 'false');
+    mkdirSync(join(dir, 'scripts'));
+    copyFileSync('scripts/check-docs.mjs', join(dir, 'scripts/check-docs.mjs'));
+    mkdirSync(join(dir, '.agents/skills/demo'), { recursive: true });
+    writeFileSync(join(dir, '.agents/skills/demo/SKILL.md'), '# Demo\n');
+    mkdirSync(join(dir, '.claude/skills'), { recursive: true });
+    const file = '.claude/skills/demo';
+    const target = '../../.agents/skills/demo';
+    const stageLink = (value: string) => {
+      writeFileSync(join(dir, file), value);
+      const oid = git('hash-object', '-w', '--no-filters', file);
+      git('update-index', '--add', '--cacheinfo', `120000,${oid},${file}`);
+    };
+    stageLink(target);
+    const valid = check();
+    expect(valid.status, valid.stderr).toBe(0);
+    rmSync(join(dir, file));
+    expect(check().stderr).toContain(`${file}: expected a tracked symlink`);
+    writeFileSync(join(dir, file), target + '-local');
+    expect(check().stderr).toContain(`${file}: expected a tracked symlink`);
+    stageLink(target + '-staged');
+    expect(check().stderr).toContain(`${file}: expected a tracked symlink`);
+    git('update-index', '--force-remove', file);
+    writeFileSync(join(dir, file), target);
+    git('add', file);
+    expect(check().stderr).toContain(`${file}: expected a tracked symlink`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 30_000);
+
 it('loads daemon policy for both the WebSocket entry point and local trust rules', () => {
   const header = readFileSync('.claude/rules/daemon-lifecycle.md', 'utf8').split('---')[1];
   const patterns = [...header.matchAll(/^\s*- "([^"]+)"/gm)].map((m) => globToRegExp(m[1]));
