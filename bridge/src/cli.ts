@@ -14,7 +14,7 @@ import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
 import { waitForDaemonSpawn } from './daemon-launcher.js';
 import { BRIDGE_WS_PORT } from './types.js';
-import { SESSION_WEIGHT_MIN, SESSION_WEIGHT_MAX, stopDeliveryLoss, judgeCoverage, ESP32_BOARDS,
+import { SESSION_WEIGHT_MIN, SESSION_WEIGHT_MAX, stopDeliveryLoss, judgeCoverage, ESP32_BOARDS, esp32HostedWarning,
   type ApmeJudgeHealthRow } from '@agentdeck/shared';
 import { ensureBleRuntime, getBleRuntimeStatus } from './python-ble-runtime.js';
 import {
@@ -2792,6 +2792,8 @@ program
       : (info?.httpPort ?? info?.port ?? findDaemonPort() ?? BRIDGE_WS_PORT);
 
     const env = opts.env || ESP32_OTA_BY_TARGET[target]?.env || target;
+    const warning = esp32HostedWarning(target) ?? esp32HostedWarning(env);
+    if (warning) log(`Warning: ${warning}`);
     if (opts.build) {
       const pio = platformioBin();
       log(`Building ${env} with ${pio}...`);
@@ -2951,6 +2953,8 @@ async function runEsp32Flash(target: string, opts: Record<string, any>): Promise
     const { listCandidatePorts, loadSerialPort } = await import('./esp32-flash-transport.js');
 
     const board = resolveFlashBoard(target);
+    const warning = esp32HostedWarning(board.id);
+    if (warning) log(`Warning: ${warning}`);
     log(`Board: ${board.name} (${board.id}) — ${board.chipFamily}, ${board.flashSize}`);
 
     // Validate the numeric options BEFORE anything else. `parseInt('abc')` is

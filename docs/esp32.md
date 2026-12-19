@@ -8,7 +8,7 @@ canonical: true
 status: stable
 owner: Firmware maintainers
 reviewed: 2026-09-23
-revision: 2026-09-23
+revision: 2026-12-19
 source_of_truth: docs/esp32.md
 validators: [bash esp32/robot/run.sh build]
 ---
@@ -96,7 +96,39 @@ The voice dock distinguishes local wake readiness from gateway availability. `Sa
 
 The native simulator's `ips10 --verify-interactions` covers closed-drawer voice states, identity-stable placement, automatic project paging, provider units and reset sentinels, pointer press/release, creature-seat navigation, project grouping (including ten peers, ten distinct projects, and unnamed projects), zero/missing/stale quota handling, priority selection, same-project session attribution, ring wrap, roster reorder/removal, empty filters, voice drawer bounds, offline state, and empty state. Run it in both default landscape and `--portrait` modes. These previews validate actual firmware widgets; they do not establish physical touch accuracy or microphone recognition quality. Speech recognition revalidation and front-camera vision remain separate work.
 
+## P4 and C6 compatibility
+
+**Check both ESP-Hosted versions before a USB or WiFi update** on the IPS 10.1″
+(`ips_10`) and Waveshare P4 86 Box (`waveshare_p4_86`). The P4 runs AgentDeck.
+The C6 has its own radio firmware. Writing a P4 image leaves the C6 unchanged.
+The AgentDeck release number, a successful USB write and the detected flash
+size tell you nothing about the C6 version.
+
+| ESP-Hosted on P4 | ESP-Hosted on C6 | Before installing |
+|---|---|---|
+| 2.x | 2.x | Confirm the exact pair with the board supplier or a known working build. |
+| 2.x | 3.x | Stop. Espressif does not support this combination. |
+| 3.x | 2.x | Espressif lists backward compatibility. Board verification is pending. |
+| 3.x | 3.x | Espressif supports this pair. Board verification is pending. |
+| Either version unknown | — | Check the P4 build record and the supplier's C6 image or serial log first. |
+
+The [Espressif MCU host table](https://github.com/espressif/esp-hosted-mcu/blob/main/docs/migration.md)
+describes protocol support. [Issue #920](https://github.com/puritysb/AgentDeck/issues/920)
+reports a boot loop on the IPS and WiFi startup failure on the Waveshare.
+If the board cannot stay online, keep its serial log and use the supplier's
+USB recovery procedure with a known working pair. Repeating WiFi OTA or
+erasing P4 settings cannot change the C6 firmware.
+
+For each board and version pair above, record the board revision, both image
+versions, cold boot, WiFi association, daemon connection, sustained operation
+and USB recovery. Check Bluetooth separately if used. Keep the current
+partition layout during verification. Bundling a C6 image or updating it
+automatically needs a separate size, power-loss and rollback test.
+
 ## Flash over USB
+
+For the IPS 10.1″ and Waveshare P4 86 Box, check [P4 and C6 compatibility](#p4-and-c6-compatibility)
+before using the CLI. The web flasher does not offer these two boards.
 
 Two paths, both writing the same file. The rest of this section is the reasoning;
 the commands are the first two blocks.
@@ -319,6 +351,8 @@ The id is the first 16 lowercase hex characters of HMAC-SHA256, keyed by the pai
 Before the id, the decision read `wifiConfigured`, which answers neither question. A parked board has its WiFi driver off, so `WiFi.SSID()` is empty and the board reported `false`. Every serial reopen, lease resume and daemon restart then re-provisioned it, which woke a radio the board's own parking policy had to put back to sleep. A board that persists a provision reported `true` from that store, so it never received changed credentials. Two consequences of the id: `agentdeck token rotate`, or a daemon adopting another token, re-provisions each board once; and changed credentials reach every board on USB that is not joined to WiFi — at once when they arrive through `POST /esp32/wifi`, otherwise on the board's next serial `device_info`.
 
 ## WiFi OTA v1
+
+For P4 displays, check [P4 and C6 compatibility](#p4-and-c6-compatibility) first.
 
 Wi-Fi firmware updates require a board connection with a configured AgentDeck
 credential. Provision a factory-reset board before its first Wi-Fi update, or

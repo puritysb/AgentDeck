@@ -8,7 +8,7 @@ canonical: true
 status: stable
 owner: Design system maintainers
 reviewed: 2026-11-02
-revision: 2026-11-02
+revision: 2026-12-19
 source_of_truth: design/RESOURCES.md
 validators: [node scripts/build-design-system-viewer.mjs --check, python3 design/verify-tokens-sync.py]
 ---
@@ -73,6 +73,9 @@ variant used by older design studies.
 embedded copies in the APME dashboard HTML, the Stream Deck PI CSS, and the
 Build Health generator's `:root` (`scripts/generate-html-report.py`).
 `python3 design/verify-tokens-sync.py` diffs all seven against `tokens.css`.
+It also checks shared `:root` declarations on the overview, Devices, site and
+gallery pages and in the web flasher. Page-local names are independent. The
+Devices page uses the smaller `--s-4` gutter at widths up to 640px.
 ESP32 has no hand binding: `esp32/src/ui/product_palette.generated.h` is
 generated from the TS mirror by `pnpm generate-session-state`, and its drift is
 gated by that generator's test instead.

@@ -123,6 +123,22 @@ again and refresh the receiver. Turn notifications back on for the new publisher
 Existing waits form a baseline and do not trigger new alerts. Local sessions
 are unchanged. If confirmation is interrupted, try **Enable sharing** again.
 
+### Reinstall acceptance on devices
+
+The recovery implementation was merged in [#902](https://github.com/puritysb/AgentDeck/pull/902).
+Keep [#862](https://github.com/puritysb/AgentDeck/issues/862) open until the
+following checks have dated results from two Macs and a receiver. Use a test
+account and disposable data for deletion. Record the build and OS versions,
+relative times and observed results without account or installation IDs.
+
+| Test | Expected result |
+|---|---|
+| Leave the first Mac publishing and request recovery from the second | An active publisher keeps ownership. A newer write cancels a pending takeover. |
+| Stop sharing, then test a separate retired installation after 24 hours without updates | Either eligible case still requires confirmation. The replacement starts with sharing off. |
+| Change the account during confirmation or deliver a delayed write | The old attempt cannot replace another account’s snapshot or a newer publication. |
+| Interrupt stop or deletion, reconnect and retry | The old installation shows the pending operation until confirmed. Deletion requires explicit intent. |
+| Enable sharing again and re-register the receiver | Existing waits stay silent. One new wait produces one alert, including after reconnect. |
+
 ## Notification compatibility
 
 The product Remote receiver subscribes to `AttentionEvent` in the private

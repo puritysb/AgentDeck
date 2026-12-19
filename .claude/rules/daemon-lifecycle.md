@@ -5,6 +5,8 @@ paths:
   - "bridge/src/cli.ts"
   - "bridge/src/auth.ts"
   - "bridge/src/http-auth-gate.ts"
+  - "bridge/src/ws-server.ts"
+  - "shared/src/local-trust.ts"
   - "bridge/src/local-peer.ts"
   - "bridge/src/pairing-*.ts"
   - "bridge/src/network-posture.ts"

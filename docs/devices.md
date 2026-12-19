@@ -8,7 +8,7 @@ canonical: true
 status: stable
 owner: Device maintainers
 reviewed: 2026-08-09
-revision: 2026-08-09
+revision: 2026-12-19
 source_of_truth: docs/devices.md
 validators: [pnpm design-system:check]
 ---
@@ -283,7 +283,7 @@ passive-only — see [appstore-feature-matrix.md](appstore-feature-matrix.md).
 ### ESP32 WiFi OTA
 
 - **Scope**: Only directly flashed AgentDeck ESP32 firmware targets with WiFi connectivity and a dual-OTA partition table. Non-AgentDeck firmware and devices we do not flash directly are excluded.
-- **Targets**: `trmnl_75`, `ulanzi_tc001`/`led8x32`, `ttgo`, `ips35`, `round_amoled`/`amoled`, `86box`/`box_86`, `ips10`/`ips_10`. Any board on a single-app (non-dual-OTA) partition layout is out of scope and rejected before upload.
+- See the [OTA board table and accepted aliases](esp32.md#wifi-ota-v1). Check [P4 and C6 compatibility](esp32.md#p4-and-c6-compatibility) before updating a P4 display. The daemon rejects single-app layouts before upload.
 - **Control path**: CLI `agentdeck esp32-ota <target> [--build|--firmware <path>]` → daemon `POST /esp32/ota` → board WiFi WebSocket.
 - **Protocol**: daemon sends `esp32_ota_begin/chunk/end/abort`; firmware returns `esp32_ota_ack/error`. Firmware reports capability in `device_info` so the daemon can reject unsupported boards before upload.
 - **Migration**: `86box` and `ips10` became OTA-capable after 2026-07-05 16MB dual-OTA partition changes. Existing devices on older NO_OTA/factory layouts need one USB full flash first; future updates can use WiFi OTA.

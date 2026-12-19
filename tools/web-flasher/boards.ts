@@ -8,6 +8,7 @@
  */
 export {
   ESP32_BOARDS as BOARDS,
+  ESP32_P4_HOSTED_WARNING,
   ESP32_BOOTLOADER_OFFSET as BOOTLOADER_OFFSET,
   esp32BoardById as boardById,
   esp32ChipFamilyOf as chipFamilyOf,

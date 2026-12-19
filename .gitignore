@@ -60,6 +60,7 @@ generated/*
 coverage/
 
 # Android signing
+android/.kotlin/
 android/signing.properties
 android/*.jks
 

@@ -180,6 +180,34 @@ function checkInstructionFiles() {
   return `AGENTS.md chain max ${widest.bytes}/${AGENTS_MD_CHAIN_BUDGET_BYTES} bytes (${AGENTS_MD_CHAIN_BUDGET_BYTES - widest.bytes} spare, ${widest.chain.join(' + ')})`;
 }
 
+// Inspect the link blob without opening its worktree path. Git compares the
+// checkout with the index even when core.symlinks=false materializes text files.
+function checkSkillLinks() {
+  const skills = new Set(markdownFiles.flatMap((file) => {
+    const match = /^\.agents\/skills\/([^/]+)\/SKILL\.md$/.exec(file);
+    return match ? [match[1]] : [];
+  }));
+  const git = (args) => execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8' });
+  const links = new Map();
+  const listed = git(['ls-files', '--stage', '--others', '--exclude-standard', '-z', '--', '.claude/skills']);
+  for (const entry of listed.split('\0').filter(Boolean)) {
+    const tab = entry.startsWith('.claude/skills/') ? -1 : entry.indexOf('\t');
+    const file = entry.slice(tab + 1);
+    const [mode, oid, stage] = tab < 0 ? [] : entry.slice(0, tab).split(' ');
+    links.set(file.slice('.claude/skills/'.length), mode === '120000' && stage === '0' ? oid : null);
+  }
+  const changed = new Set(git(['diff', '--name-only', '--no-ext-diff', '--no-renames', '-z', '--', '.claude/skills']).split('\0'));
+  for (const name of new Set([...skills, ...links.keys()])) {
+    const file = `.claude/skills/${name}`;
+    const target = `../../.agents/skills/${name}`;
+    const oid = links.get(name);
+    if (!skills.has(name) || !oid || changed.has(file) || git(['cat-file', 'blob', oid]) !== target) {
+      failures.push(`${file}: expected a tracked symlink (120000) to ${target} with a canonical SKILL.md`);
+    }
+  }
+}
+
+checkSkillLinks();
 const instructionSummary = checkInstructionFiles();
 
 if (failures.length > 0) {

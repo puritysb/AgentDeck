@@ -8,7 +8,7 @@ canonical: true
 status: stable
 owner: Design system maintainers
 reviewed: 2026-07-18
-revision: 2026-07-18
+revision: 2026-12-19
 source_of_truth: docs/design-lint-baseline.md
 validators: [node scripts/build-design-system-viewer.mjs --check, bash design/lint.sh]
 ---
@@ -17,11 +17,11 @@ validators: [node scripts/build-design-system-viewer.mjs --check, bash design/li
 
 Snapshot of the violation count for files under `lint.sh`'s scope (see [DESIGN.md](../DESIGN.md), [design/lint.sh](../design/lint.sh)). Used by CI as a regression gate — PRs that raise the count above this baseline fail.
 
-Run `bash design/lint.sh` to see the current count. Run `bash design/lint.sh --json > audit.json` for machine-readable output. Exit code = total violations (0 = clean).
+The gate includes tracked files and new, non-ignored files. Run `bash design/lint.sh` to see the current count. Run `bash design/lint.sh --json > audit.json` for machine-readable output. The exit code is the total capped at 255. Zero means clean.
 
 ## Current snapshot
 
-<!-- Updated 2026-07-18 after replacing the legacy docs hub with the token-driven design-system viewer. -->
+<!-- File totals verified 2026-12-19 with the Git-scoped lint report. -->
 
 Total: **89 violations** across **3 rules**.
 
@@ -33,11 +33,13 @@ Total: **89 violations** across **3 rules**.
 
 ## Top offenders
 
+Regenerate the per-file counts with `node scripts/check-design-lint-baseline.mjs --by-file`.
+
 | File | Total | Notes |
 |---|---|---|
 | `docs/appstore-migration-diagram.html` | 61 | Off-product flowchart with generic Tailwind palette; not a UI surface — skip-rule candidate |
-| `docs/design/Design System.html` | 23 | Legacy design guide intentionally displays raw colour swatches; the Pages viewer reads the canonical token file instead |
-| `docs/design/Design Audit.html` | 3 | Legacy design reference page |
+| `docs/design/Design System.html` | 24 | Legacy design guide intentionally displays raw colour swatches; the Pages viewer reads the canonical token file instead |
+| `docs/design/Design Audit.html` | 4 | Legacy design reference page |
 
 ## Migration policy
 

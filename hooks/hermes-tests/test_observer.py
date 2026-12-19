@@ -2,6 +2,7 @@
 import importlib.util
 import json
 import os
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 from pathlib import Path
 import tempfile
@@ -9,6 +10,13 @@ import unittest
 from unittest.mock import patch
 
 SOURCE = Path(__file__).parents[1] / 'hermes-agentdeck' / '__init__.py'
+
+def loopback_server(handler):
+    # HTTPServer binds a real loopback socket, then looks up its display name.
+    # Reverse DNS can outlast the entire test budget on an offline Mac.
+    with patch('socket.getfqdn', return_value='localhost'):
+        return ThreadingHTTPServer(('127.0.0.1', 0), handler)
+
 
 class Context:
     def __init__(self): self.hooks = {}
@@ -211,7 +219,6 @@ class ObserverTests(unittest.TestCase):
 
     def test_attention_delivery_requires_separate_receiver_capability(self):
         import threading
-        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
         received = []
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *args): pass
@@ -225,7 +232,7 @@ class ObserverTests(unittest.TestCase):
                 received.append(self.path)
                 self.server.payload = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
                 self.send_response(200); self.send_header('Content-Length', '0'); self.end_headers()
-        server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        server = loopback_server(Handler)
         server.snapshot = None
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
@@ -352,7 +359,6 @@ class ObserverTests(unittest.TestCase):
 
     def test_running_observer_follows_atomic_receiver_port_changes_without_registry(self):
         import threading
-        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
         received = []
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *args): pass
@@ -364,7 +370,7 @@ class ObserverTests(unittest.TestCase):
                 received.append((self.server.server_port, self.path))
                 self.rfile.read(int(self.headers['Content-Length']))
                 self.send_response(200); self.send_header('Content-Length', '0'); self.end_headers()
-        servers = [ThreadingHTTPServer(('127.0.0.1', 0), Handler) for _ in range(2)]
+        servers = [loopback_server(Handler) for _ in range(2)]
         workers = [threading.Thread(target=s.serve_forever, daemon=True) for s in servers]
         for worker in workers: worker.start()
         try:
@@ -415,7 +421,6 @@ class ObserverTests(unittest.TestCase):
 
     def test_real_loopback_export_requires_receiver_capability(self):
         import threading
-        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
         received = []
         supported = [False]
         class Handler(BaseHTTPRequestHandler):
@@ -426,7 +431,7 @@ class ObserverTests(unittest.TestCase):
             def do_POST(self):
                 received.append((self.path, json.loads(self.rfile.read(int(self.headers['Content-Length'])))))
                 self.send_response(200); self.send_header('Content-Length', '0'); self.end_headers()
-        server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        server = loopback_server(Handler)
         worker = threading.Thread(target=server.serve_forever, daemon=True); worker.start()
         try:
             with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, {'AGENTDECK_DATA_DIR': ''}), patch.object(self.module.Path, 'home', return_value=Path(home)):

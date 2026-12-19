@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import { countRendererColours, measure, readBaseline, regressions } from '../check-native-palette.mjs';
 
@@ -25,4 +27,11 @@ describe('native and renderer palette ratchet', () => {
     ]);
     expect(regressions({ 'a.swift': 1 }, { 'a.swift': 2 })).toEqual([]);
   });
+});
+
+it('reserves hardware black for the camera housing in the Mac app', () => {
+  const files = execFileSync('git', ['ls-files', '-z', 'apple/AgentDeck/*.swift'], { encoding: 'utf8' })
+    .split('\0').filter(Boolean);
+  const consumers = files.filter((file) => /\.hardwareBlack\b/.test(readFileSync(file, 'utf8')));
+  expect(consumers).toEqual(['apple/AgentDeck/UI/MenuBar/NotchIslandView.swift']);
 });

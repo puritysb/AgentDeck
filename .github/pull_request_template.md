@@ -8,6 +8,8 @@
 
 - [ ] Relevant automated checks pass.
 - [ ] Documentation is updated when behavior, setup, compatibility, or protocol shape changed.
+- [ ] For a changed catalog contract, I updated the canonical revision and checked affected translations. I identified any pending language updates.
+- [ ] I listed skipped or unverified checks separately from passing checks.
 - [ ] Generated mirrors were updated through their canonical generator.
 - [ ] No credentials, private logs, or unrelated generated artifacts are included.
 - [ ] Hardware-only validation still needed is called out below.

@@ -847,6 +847,39 @@ def extract_mirror_hexes(text: str) -> set[str]:
 # ─── Main ─────────────────────────────────────────────────────────────────────
 
 
+PAGE_TOKEN_SOURCES = ("scripts/pages-index.html", "docs/hardware/index.html", "docs/gallery/index.html",
+                 "docs/site/index.html", "tools/web-flasher/style.css")
+
+
+def verify_page_tokens(canonical: str) -> list[str]:
+    """Check shared declarations in public pages, ignoring page-local names."""
+    decl = re.compile(r"(--[a-z0-9-]+)\s*:\s*([^;{}]+?)\s*(?:;|$)")
+
+    def normalize(value: str) -> str:
+        # Minified copies drop spaces around commas. Preserve units and words.
+        return re.sub(r"\s*,\s*", ",", " ".join(value.split())).lower()
+
+    tokens = {name: normalize(value) for name, value in decl.findall(_strip_comments(canonical))}
+    errors = []
+    for file in PAGE_TOKEN_SOURCES:
+        path = ROOT / file
+        raw = _strip_comments(path.read_text())
+        for start, end in _real_css_regions(raw, path.suffix):
+            css = raw[start:end]
+            for left, right in _root_block_ranges(css):
+                body = css[css.index("{", left) + 1:right - 1]
+                for name, value in decl.findall(body):
+                    if name not in tokens or normalize(value) == tokens[name]:
+                        continue
+                    # Only the narrow hardware page has a smaller gutter.
+                    if (file == "docs/hardware/index.html" and name == "--container-pad"
+                            and value == tokens["--s-4"]
+                            and re.search(r"@media\s*\(max-width:\s*640px\)\s*\{\s*$", css[:left])):
+                        continue
+                    errors.append(f"{file}: {name} = {value}, expected {tokens[name]}")
+    return errors
+
+
 def main() -> int:
     if not CSS.exists():
         print(f"fatal: {CSS} not found", file=sys.stderr)
@@ -864,7 +897,10 @@ def main() -> int:
     print(f"\n\033[1mDesign Tokens Sync\033[0m  (canonical: {CSS.relative_to(ROOT)})")
     print("─" * 60)
 
-    any_drift = False
+    page_errors = verify_page_tokens(text)
+    any_drift = bool(page_errors)
+    for error in page_errors:
+        print(f"  Pages token drift: {error}")
     summary: dict[str, dict[str, int]] = {}
 
     canonical_by_name = {t.css_name: t for t in tokens}
@@ -1067,21 +1103,21 @@ def main() -> int:
 # ─── Self-test ────────────────────────────────────────────────────────────────
 
 
-def _run_subprocess() -> tuple[int, str]:
+def _run_subprocess(script: Path) -> tuple[int, str]:
     """Spawn the verifier as a subprocess and return (rc, combined_output).
     Used by the self-test so each case runs against the same code path the
     user invokes — no internal state-capture or stdout-redirection tricks.
     """
     import subprocess
     res = subprocess.run(
-        [sys.executable, str(Path(__file__).resolve())],
+        [sys.executable, str(script)],
         capture_output=True, text=True,
     )
     return res.returncode, (res.stdout or "") + (res.stderr or "")
 
 
 def self_test() -> int:
-    """Smoke test: mutate a live mirror to inject each silent-drift gap pattern,
+    """Smoke test: mutate a temporary mirror to inject each silent-drift gap pattern,
     confirm the verifier reports it (rc==1, expected substring in output),
     restore the original. Exits 0 only if every gap is caught.
 
@@ -1092,7 +1128,8 @@ def self_test() -> int:
       hex-stray       — a colour literal not derived from any CSS token
       comment-mask    — drifted live binding while a commented ghost holds the canonical
     """
-    from dataclasses import replace
+    from shutil import copyfile
+    from tempfile import TemporaryDirectory
 
     js   = MIRRORS["js"]["path"]
     ts   = MIRRORS["ts"]["path"]
@@ -1102,6 +1139,10 @@ def self_test() -> int:
 
     Case = tuple[str, Path, callable, str]
     cases: list[Case] = [
+        ("page-spacing-override",
+         ROOT / "tools/web-flasher/style.css",
+         lambda s: s.replace(":root {", ":root { --s-5: 24px;", 1),
+         "tools/web-flasher/style.css: --s-5"),
         ("var-swap",
          js,
          lambda s: s.replace("idle: Ink.s300,", "idle: Tide.s50,"),
@@ -1219,25 +1260,28 @@ def self_test() -> int:
     ]
 
     failures: list[str] = []
-    for name, path, mutate, expected in cases:
-        original = path.read_text()
-        try:
+    # Native builds and editor watchers may be reading the real bindings.
+    # Even an interrupted self-test must never expose a mutated source file.
+    with TemporaryDirectory(prefix="agentdeck-tokens-") as tmp:
+        script = Path(__file__).resolve()
+        inputs = [script, CSS, *(spec["path"] for spec in MIRRORS.values()),
+                  *(ROOT / file for file in PAGE_TOKEN_SOURCES)]
+        for source in inputs:
+            dest = Path(tmp) / source.relative_to(ROOT)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            copyfile(source, dest)
+        for name, path, mutate, expected in cases:
+            fixture = Path(tmp) / path.relative_to(ROOT)
+            original = fixture.read_text()
             mutated = mutate(original)
             if mutated == original:
                 failures.append(f"{name}: mutation produced no change (stale fixture)")
                 continue
-            path.write_text(mutated)
-            rc, output = _run_subprocess()
-            if rc == 0:
-                failures.append(f"{name}: verifier returned 0 (drift undetected)")
-                continue
-            if expected not in output:
-                failures.append(
-                    f"{name}: rc={rc} but expected substring `{expected}` "
-                    f"missing from output"
-                )
-        finally:
-            path.write_text(original)
+            fixture.write_text(mutated)
+            rc, output = _run_subprocess(Path(tmp) / script.relative_to(ROOT))
+            fixture.write_text(original)
+            if rc != 1 or expected not in output:
+                failures.append(f"{name}: expected exit 1 and {expected!r}, got exit {rc}: {output[-300:]}")
 
     print(f"\n\033[1mSelf-test\033[0m  ({len(cases)} silent-drift gap patterns)")
     print("─" * 60)

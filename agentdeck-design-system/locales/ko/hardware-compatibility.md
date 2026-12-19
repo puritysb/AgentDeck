@@ -8,9 +8,9 @@ canonical: false
 status: reader-translation
 owner: Hardware maintainers
 reviewed: 2026-12-16
-revision: 2026-12-16-ko
+revision: 2026-12-19-ko
 translation_of: hardware.compatibility
-source_revision: 2026-12-16
+source_revision: 2026-12-19
 source_of_truth: docs/hardware-compatibility.md
 validators: [node scripts/build-design-system-viewer.mjs --check]
 ---
@@ -29,6 +29,12 @@ AgentDeck 대시보드 표면의 호환성을 한눈에 보기 위한 독자용 
 | 실험 | 등록 또는 펌웨어 개발 중                 |
 
 ## 전체 표면
+
+**IPS 10.1″ 또는 Waveshare P4 86 Box를 업데이트하기 전에**
+[P4와 C6의 호환 조건](../../../docs/esp32.md#p4-and-c6-compatibility)을 확인한다.
+App Store 열은 앱의 지원 여부를 나타낸다. 두 칩은 각자 다른 펌웨어를 사용한다.
+P4의 ESP-Hosted가 2.x이면 C6의 3.x를 지원하지 않는다. 어느 한쪽의 버전이라도
+모르면 설치 전에 두 칩의 버전을 모두 확인한다.
 
 | 표면                | 종류                 | 플랫폼 / 컨트롤러     | 디스플레이                     | 전송                  | App Store |
 | ------------------- | -------------------- | --------------------- | ------------------------------ | --------------------- | :-------: |

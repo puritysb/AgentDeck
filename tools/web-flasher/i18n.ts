@@ -9,6 +9,8 @@
  * raw esptool log lines), which is quoted, not authored.
  */
 
+import { ESP32_P4_HOSTED_WARNING } from "./boards";
+
 export type Locale = "en" | "ko" | "ja";
 export const LOCALES: Locale[] = ["en", "ko", "ja"];
 export const LOCALE_KEY = "agentdeck-design-locale";
@@ -22,6 +24,9 @@ const EN = {
   "head.lede":
     "Connect a board over USB and install AgentDeck firmware from this page. No checkout, no PlatformIO, no toolchain.",
   "head.fw": "Firmware",
+  "p4.title": "Using an IPS 10.1″ or Waveshare P4 86 Box?",
+  "p4.warning": ESP32_P4_HOSTED_WARNING,
+  "p4.link": "Check P4 and C6 compatibility",
   "fw.loading": "loading…",
   "fw.none": "no firmware deployed",
 
@@ -157,6 +162,9 @@ const KO: Partial<Record<MessageKey, string>> = {
 
   "s2.h": "2 · 보드 선택",
   "s2.label": "보드",
+  "p4.title": "IPS 10.1″ 또는 Waveshare P4 86 Box를 사용하나요?",
+  "p4.warning": "설치 전에 P4와 C6의 ESP-Hosted 버전을 확인하세요. P4 호스트가 3.x 미만이면 C6의 3.x 펌웨어와 호환되지 않아 Wi-Fi 연결에 실패하거나 재부팅을 반복할 수 있어요. 버전을 모르면 보드 공급사에 먼저 확인하세요. P4 이미지를 설치해도 C6 펌웨어는 그대로예요.",
+  "p4.link": "P4와 C6 호환표 보기",
   "s2.unavailable": "이 보드는 아직 여기서 제공하지 않습니다.",
   "s2.nofirmware": "이 페이지에 배포된 펌웨어가 없어서 아직 어떤 보드도 설치할 수 없습니다.",
   "s2.alt":
@@ -261,6 +269,9 @@ const JA: Partial<Record<MessageKey, string>> = {
 
   "s2.h": "2 · ボードを選ぶ",
   "s2.label": "ボード",
+  "p4.title": "IPS 10.1″ または Waveshare P4 86 Box をお使いですか？",
+  "p4.warning": "インストール前に両方の ESP-Hosted のバージョンを確認してください。P4 ホストが 3.x 未満の場合、C6 の 3.x とは互換性がなく、Wi-Fi 接続に失敗したり再起動を繰り返したりすることがあります。不明な場合は、先にボードの販売元に確認してください。P4 の書き込みでは C6 は更新されません。",
+  "p4.link": "P4 と C6 の互換表を見る",
   "s2.unavailable": "このボードはまだここでは提供していません。",
   "s2.nofirmware": "このページにデプロイ済みファームウェアがないため、まだどのボードも書き込めません。",
   "s2.alt":

@@ -8,7 +8,7 @@ canonical: true
 status: stable
 owner: Hardware maintainers
 reviewed: 2026-12-16
-revision: 2026-12-16
+revision: 2026-12-19
 source_of_truth: docs/hardware-compatibility.md
 validators: [node scripts/build-design-system-viewer.mjs --check, bash esp32/robot/run.sh all]
 translations: [ko, ja]
@@ -42,6 +42,12 @@ Do not copy numeric specifications into domain guides. Link back to this matrix 
 | Experimental | Registration or firmware is under active development |
 
 ## Surface matrix
+
+**Before updating an IPS 10.1″ or Waveshare P4 86 Box**, check
+[P4 and C6 compatibility](esp32.md#p4-and-c6-compatibility).
+The App Store column describes app support. The two chips run separate
+firmware. An ESP-Hosted 2.x host on the P4 does not support a 3.x C6.
+If either version is unknown, confirm both before installing.
 
 | Surface | Class | Platform / controller | Display | Transport | App Store |
 |---|---|---|---|---|:---:|

@@ -4,35 +4,24 @@
 # Usage:  bash design/lint.sh           # human-readable report
 #         bash design/lint.sh --json    # machine-readable
 #
-# Exit code = total violation count (0 = clean).
+# Exit code = total violation count capped at 255 (0 = clean).
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-# Files we lint (HTML/CSS/JS/JSX). Skip vendored/build/auto-generated stuff.
-SCOPE_FILES=$(find . \
-  \( -path './node_modules' -o -path '*/node_modules' \
-     -o -path './.git' -o -path './.github' \
-     -o -path './dist' -o -path '*/dist' \
-     -o -path './coverage' \
-     -o -path './generated' \
-     -o -path './.zig-cache' -o -path './.zig-global-cache' \
-     -o -path './apple/build' -o -path './android/app/build' \
-     -o -path './apple/AgentDeck/Resources/agentdeck-runtime' \
-     -o -path './docs/design-mockups' \
-     -o -path './docs/design/tenin' \
-     -o -path './docs/design/AgentDeck Tide Bento (D1).html' \
-     -o -path './plugin/bound.serendipity.agentdeck.sdPlugin/bin' \
-     -o -path './plugin/bound.serendipity.agentdeck.sdPlugin/ui/sdpi-components.js' \
-     -o -path './plugin-ulanzi/*/libs/css/uspi.css' \
-     -o -path './plugin-ulanzi/*/libs/js' \
-     -o -path './esp32/.pio' \
-     -o -path './esp32/robot/results' \
-     -o -path './tools/creature-simulator' \
-  \) -prune -o \
-  -type f \( -name '*.html' -o -name '*.css' -o -name '*.jsx' -o -name '*.js' \) -print \
-  | grep -v -E '(^\./design/tokens\.css$|^\./design/lint\.sh$)')
+# Git selects tracked and new, non-ignored files before grep opens them.
+# Keep the same exclusions for every rule, including the marketing check.
+matches=$(mktemp) || exit 1
+records=$(mktemp) || { rm -f "$matches"; exit 1; }
+trap 'rm -f "$matches" "$records"' EXIT
+scope=('*.html' '*.css' '*.jsx' '*.js'
+  ':!.github/**' ':!**/node_modules/**' ':!**/dist/**' ':!**/coverage/**'
+  ':!**/generated/**' ':!**/.zig-cache/**' ':!**/.zig-global-cache/**'
+  ':!**/build/**' ':!**/bin/**' ':!**/agentdeck-runtime/**' ':!**/.pio/**'
+  ':!esp32/robot/results/**' ':!tools/creature-simulator/**' ':!docs/design-mockups/**'
+  ':!docs/design/tenin/**' ':!docs/design/AgentDeck Tide Bento (D1).html'
+  ':!**/sdpi-components.js' ':!plugin-ulanzi/*/libs/css/uspi.css' ':!plugin-ulanzi/*/libs/js/**')
 
 # Token-defining files are allowed to declare hex; everything else must use vars.
 # `creatures.jsx` carries inlined upstream brand SVGs (single #CFCECD belongs to
@@ -40,8 +29,7 @@ SCOPE_FILES=$(find . \
 # embedded hex is canonical and stays in the allowlist.
 # `apme-dashboard.html` ships as a single embedded HTML resource — its :root
 # block manually mirrors design/tokens.css since WKWebView can't <link> the
-# canonical file. Treat it as a token-defining file; sync drift would manifest
-# as visible regression and is caught by manual review during dashboard work.
+# canonical file. The token verifier checks this mirror directly.
 # `docs/hardware/index.html` is the published Devices catalog (GitHub Pages
 # /hardware/). It must stay a single self-contained file (no external <link>) so
 # the same file renders on Pages and from file://; its :root mirrors the warm
@@ -59,44 +47,20 @@ TOKEN_FILES='design/tokens\.css|design/tokens\.js|design/icons\.jsx|design/compo
 # (utils.js, constants.js), which are far too common to exclude repo-wide.
 VENDORED='plugin-ulanzi/[^/]*/libs/js/'
 
-JSON=0
-[[ "${1:-}" == "--json" ]] && JSON=1
-
-declare -i TOTAL=0
-declare -A COUNTS
-RECORDS=()
-
-# emit RULE FILE LINE TEXT
-emit() {
-  local rule="$1" file="$2" line="$3" text="$4"
-  COUNTS[$rule]=$(( ${COUNTS[$rule]:-0} + 1 ))
-  TOTAL=$(( TOTAL + 1 ))
-  RECORDS+=("$rule|$file|$line|$text")
-}
-
 scan() {
-  local rule="$1" pattern="$2" exclude="${3:-__never__}"
-  while IFS=: read -r file line text; do
-    [[ -z "$file" ]] && continue
+  local rule="$1" pattern="$2" exclude="${3:-__never__}" file line text
+  # -z keeps colons, tabs and non-ASCII file names intact. R6 matches bytes.
+  LC_ALL=C git grep --no-color --untracked --exclude-standard -InzE -e "$pattern" -- "${scope[@]}" >"$matches" || {
+    [[ $? == 1 ]] || exit 2
+  }
+  while IFS= read -r -d '' file && IFS= read -r -d '' line && IFS= read -r text; do
     [[ "$file" =~ $exclude ]] && continue
-    text="${text#"${text%%[![:space:]]*}"}"   # ltrim
-    emit "$rule" "$file" "$line" "${text:0:160}"
-    # LC_ALL=C makes the scan byte-oriented and therefore identical on every
-    # runner. R6's pattern is written in raw UTF-8 bytes, which a UTF-8 locale
-    # rejects outright ("grep: illegal byte sequence" — on stderr, which both
-    # this function and the CI step discard, so the rule failed in silence).
-    # Every other pattern here is ASCII, where the two locales agree.
-  done < <(LC_ALL=C grep -rnHE --include='*.html' --include='*.css' --include='*.jsx' --include='*.js' \
-            --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=.github \
-            --exclude-dir=dist --exclude-dir=coverage --exclude-dir=generated \
-            --exclude-dir=.zig-cache --exclude-dir=.zig-global-cache \
-            --exclude-dir=build --exclude-dir=design-mockups --exclude-dir=agentdeck-runtime \
-            --exclude-dir=bin --exclude-dir=.pio --exclude-dir=results \
-            --exclude-dir=creature-simulator --exclude-dir=tenin \
-            --exclude=sdpi-components.js --exclude=uspi.css --exclude='AgentDeck Tide Bento (D1).html' \
-            -- "$pattern" . 2>/dev/null)
+    if [[ "$rule" == R8_marketing_uses_ui_token && ! "$file" =~ option-.*-site|landing|index\.html ]]; then continue; fi
+    printf '%s\0%s\0%s\0%s\0' "$rule" "$file" "$line" "$text"
+  done < "$matches"
 }
 
+{
 # ── Rule R1: pure white / black ────────────────────────────────────────
 scan "R1_pure_white_black" \
   '#(fff|FFF|ffffff|FFFFFF|000|000000)([^0-9a-fA-F]|$)' \
@@ -104,7 +68,7 @@ scan "R1_pure_white_black" \
 
 # ── Rule R2: hardcoded hex outside token files ─────────────────────────
 scan "R2_hardcoded_hex" \
-  '#[0-9a-fA-F]{3,8}\b' \
+  '#[0-9a-fA-F]{3,8}([^[:alnum:]_]|$)' \
   "$TOKEN_FILES|design/icons\.jsx|$VENDORED"
 
 # ── Rule R3: forbidden typefaces ───────────────────────────────────────
@@ -119,7 +83,7 @@ scan "R4_animated_kelp_or_coral" \
 
 # ── Rule R5: non-warm shadows (pure black rgba) ────────────────────────
 scan "R5_non_warm_shadow" \
-  'box-shadow:[^;]*rgba\(\s*0\s*,\s*0\s*,\s*0\s*,' \
+  'box-shadow:[^;]*rgba\([[:space:]]*0[[:space:]]*,[[:space:]]*0[[:space:]]*,[[:space:]]*0[[:space:]]*,' \
   "$TOKEN_FILES"
 
 # ── Rule R6: emoji in product UI ───────────────────────────────────────
@@ -142,96 +106,11 @@ scan "R6_emoji_in_ui" \
   "$TOKEN_FILES"
 
 # ── Rule R7: non-token border-radius ───────────────────────────────────
-# Allowed numeric values: 0, 4, 8, 10, 12, 14, 16, 18, 999, 50%
+# Allowed numeric values: 0, 4, 8, 10, 12, 14, 16, 18, 999
 scan "R7_arbitrary_radius" \
-  'border-radius:\s*([0-9]+)(px)?' \
+  'border-radius:[[:space:]]*([0-9]+)(px)?' \
   "$TOKEN_FILES"
-# Filter R7 to only entries where the number is NOT in our set
-NEW_RECORDS=()
-for r in "${RECORDS[@]}"; do
-  IFS='|' read -r rule file line text <<<"$r"
-  if [[ "$rule" == "R7_arbitrary_radius" ]]; then
-    n=$(echo "$text" | grep -oE 'border-radius:\s*[0-9]+' | grep -oE '[0-9]+' | head -1)
-    case "$n" in
-      0|4|8|10|12|14|16|18|999) COUNTS[R7_arbitrary_radius]=$((COUNTS[R7_arbitrary_radius]-1)); TOTAL=$((TOTAL-1));;
-      *) NEW_RECORDS+=("$r");;
-    esac
-  else
-    NEW_RECORDS+=("$r")
-  fi
-done
-RECORDS=("${NEW_RECORDS[@]}")
 
-# ── Rule R8: marketing surface using product UI palette ────────────────
-# Marketing files are option-*-site.jsx, *.html landing pages. They should NOT use --ui-* tokens.
-while IFS=: read -r file line text; do
-  [[ -z "$file" ]] && continue
-  if [[ "$file" =~ option-.*-site|landing|index\.html ]]; then
-    text="${text#"${text%%[![:space:]]*}"}"
-    emit "R8_marketing_uses_ui_token" "$file" "$line" "${text:0:160}"
-  fi
-done < <(while IFS= read -r candidate; do
-    # Reuse the source scope: recursive grep traverses native builds and every
-    # pnpm dependency even though none can be a shipped marketing surface.
-    [[ "$candidate" =~ option-.*-site|landing|index\.html ]] || continue
-    grep -nHE -- '--ui-[a-z-]+' "$candidate" 2>/dev/null || true
-  done <<< "$SCOPE_FILES")
-
-# ── Output ─────────────────────────────────────────────────────────────
-if [[ $JSON -eq 1 ]]; then
-  printf '{ "total": %d, "rules": {' "$TOTAL"
-  first=1
-  for k in "${!COUNTS[@]}"; do
-    [[ $first -eq 0 ]] && printf ','
-    printf ' "%s": %d' "$k" "${COUNTS[$k]}"
-    first=0
-  done
-  printf ' }, "records": ['
-  first=1
-  for r in "${RECORDS[@]}"; do
-    IFS='|' read -r rule file line text <<<"$r"
-    text=${text//\\/\\\\}; text=${text//\"/\\\"}
-    [[ $first -eq 0 ]] && printf ','
-    printf '\n  { "rule": "%s", "file": "%s", "line": %s, "text": "%s" }' \
-      "$rule" "$file" "$line" "$text"
-    first=0
-  done
-  printf '\n] }\n'
-  exit $TOTAL
-fi
-
-# Human report
-RULE_TITLES=(
-  "R1_pure_white_black:Pure #fff or #000 — use --tide-50 / --ink-900"
-  "R2_hardcoded_hex:Hardcoded hex outside token files"
-  "R3_forbidden_font:Forbidden typeface (Inter/Roboto/Arial/Fraunces)"
-  "R4_animated_kelp_or_coral:Animating kelp/coral — only amber pulses"
-  "R5_non_warm_shadow:Non-warm shadow (rgba(0,0,0,…)) — use --sh-* tokens"
-  "R6_emoji_in_ui:Emoji in UI code — use icon set or creature marks"
-  "R7_arbitrary_radius:border-radius outside the {0,4,8,10,12,14,16,18,999} scale"
-  "R8_marketing_uses_ui_token:Marketing surface using product UI tokens (--ui-*)"
-)
-
-printf '\n\033[1mAgentDeck — Design Lint\033[0m\n'
-printf '%s\n' '────────────────────────────────────────────────────────────'
-if [[ $TOTAL -eq 0 ]]; then
-  printf '\033[32m✓ Clean.\033[0m All %d files pass.\n\n' "$(echo "$SCOPE_FILES" | wc -l | tr -d ' ')"
-  exit 0
-fi
-
-for entry in "${RULE_TITLES[@]}"; do
-  IFS=':' read -r rule title <<<"$entry"
-  count=${COUNTS[$rule]:-0}
-  [[ $count -eq 0 ]] && continue
-  printf '\n\033[33m▸ %s\033[0m  \033[2m(%d)\033[0m\n  %s\n' "$rule" "$count" "$title"
-  for r in "${RECORDS[@]}"; do
-    IFS='|' read -r rrule rfile rline rtext <<<"$r"
-    [[ "$rrule" != "$rule" ]] && continue
-    printf '    \033[2m%s:%s\033[0m  %s\n' "$rfile" "$rline" "$rtext"
-  done
-done
-
-printf '\n────────────────────────────────────────────────────────────\n'
-printf '\033[31m%d violation(s) across %d rule(s).\033[0m\n\n' \
-  "$TOTAL" "${#COUNTS[@]}"
-exit $TOTAL
+scan "R8_marketing_uses_ui_token" '--ui-[a-z-]+'
+} > "$records"
+node design/lint-report.mjs "$@" < "$records"

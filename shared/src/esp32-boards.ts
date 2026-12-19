@@ -366,6 +366,16 @@ export const ESP32_BOARD_BY_TARGET: Record<string, Esp32BoardSpec> = Object.from
   ESP32_BOARDS.flatMap((b) => [b.id, b.env, ...b.aliases].map((key) => [key, b] as const)),
 );
 
+/** The P4 image does not identify or update the separate C6 radio. */
+export const ESP32_P4_HOSTED_WARNING =
+  'Check both ESP-Hosted versions before installing. A P4 host below 3.x cannot use a C6 running 3.x. '
+  + 'Wi-Fi may fail or the board may restart repeatedly. If either version is unknown, check with the board supplier first. '
+  + 'Installing the P4 image leaves the C6 unchanged.';
+
+export function esp32HostedWarning(target: string): string | undefined {
+  return ESP32_BOARD_BY_TARGET[target]?.chipFamily === 'ESP32-P4' ? ESP32_P4_HOSTED_WARNING : undefined;
+}
+
 /**
  * Wire board ids that firmware ALREADY IN THE FIELD reports for a board whose
  * canonical id has since changed. A flashed board keeps saying what it was

@@ -147,8 +147,10 @@ final class OnboardingPresentationTests: XCTestCase {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let prefs = AppPreferences(defaults: defaults)
-        let state = AgentStateHolder()
-        let daemon = DaemonService() // XCTest guard prevents starting the hub.
+        // A standalone xctest runner may have no Xcode launch markers.
+        // Rendering onboarding must never start discovery or acquire hardware.
+        let state = AgentStateHolder(inertHost: true)
+        let daemon = DaemonService(automaticallyStart: false)
         let flow = OnboardingFlow()
         for page in ["appearance", "agents", "island", "ready", "stream-deck", "displays"] {
             if ["agents", "island", "ready"].contains(page) { flow.next() }
@@ -176,6 +178,9 @@ final class OnboardingPresentationTests: XCTestCase {
             attachment.name = "onboarding-\(page)"
             attachment.lifetime = .keepAlways
             add(attachment)
+            XCTAssertTrue(state.isInertHost)
+            XCTAssertFalse(daemon.isRunning)
+            XCTAssertFalse(daemon.isUsingExternalDaemon)
             XCTAssertFalse(prefs.hooksInstalled)
             XCTAssertFalse(prefs.codexConfigInstalled)
             XCTAssertEqual(prefs.hookInstallConsent, .unknown)

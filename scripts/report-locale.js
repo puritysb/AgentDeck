@@ -36,6 +36,8 @@
       /^(\d+) cases? skipped here: (\d+) run on another CI runner, (\d+) on no CI runner$/,
       '여기서 건너뛴 테스트 $1개: 다른 CI에서 $2개 실행, CI 미실행 $3개',
     ],
+    [/^Snapshot as of (.+)$/, '보고서 수집 시각 $1'],
+    [/^(\d+) of (\d+) planned steps reported$/, '예정된 $2단계 중 $1단계 결과 기록'],
     [/^Merge policy · checked (.*)$/, '병합 정책 · 확인일 $1'],
     [/^Latest hosted run passed ·$/, '최근 CI 실행 통과 ·'],
     [/^Latest hosted run failed ·$/, '최근 CI 실행 실패 ·'],

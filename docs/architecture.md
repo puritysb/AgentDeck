@@ -8,7 +8,7 @@ canonical: true
 status: stable
 owner: Bridge maintainers
 reviewed: 2026-08-19
-revision: 2026-10-31
+revision: 2026-12-19
 source_of_truth: docs/architecture.md
 validators: [pnpm build, pnpm test]
 ---
@@ -19,7 +19,7 @@ Core bridge architecture, adapter hierarchy, and module system. See [daemon.md](
 ## Monorepo layout
 
 - **bridge/** — Node.js server: Daemon (sole hub for all clients, mDNS, device modules) + legacy managed Session Bridge (PTY transport, hook HTTP, state machine; a long-term compatibility path, [#273](https://github.com/puritysb/AgentDeck/issues/273)). BridgeCore (shared infra), lifecycle/event adapters, terminal UI observers, WebSocket server, voice (Apple on-device Speech via the bundled helper), usage API client, auth token, SSE broadcast, TUI dashboard (`tui/`)
-- **plugin/** — Stream Deck SDK v2 plugin: actions for buttons/encoders, bridge WebSocket client
+- **plugin/** — Stream Deck plugin for buttons and encoders. [package.json](../plugin/package.json) declares the JavaScript SDK dependency. The separate [manifest](../plugin/bound.serendipity.agentdeck.sdPlugin/manifest.json) declares the host SDK level.
 - **shared/** — TypeScript types and utilities shared between bridge and plugin (protocol, states, timeline, adapter interfaces, `format-utils` time/count/bytes formatters, `timeline-summarizer` extractTopicHint/cleanLLMOutput, `deduplicateEntry` pipeline, `session-utils` stateRank/sortSessions/assignDisplayNames — 세션 정렬/번호 공통 유틸리티, 6곳에서 import)
 - **hooks/** — Claude Code CLI hook installer for `~/.claude/settings.json` (the App Store opt-in UI writes the same user-global file, user-selected), Codex lifecycle hook installer for `~/.codex/config.toml`, and OpenCode observer plugin installer for `~/.config/opencode/plugins/agentdeck.js`
 - **config/** — Default settings and prompt templates

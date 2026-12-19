@@ -15,6 +15,7 @@ import { md5 } from '../../tools/web-flasher/md5.js';
 import {
   ESP32_BOARDS,
   esp32BoardById,
+  esp32HostedWarning,
   esp32PreflightVerdict,
   type Esp32BoardSpec,
 } from '../../shared/src/esp32-boards.js';
@@ -30,6 +31,17 @@ it('renders unknown locale keys as text while preserving authored translation ma
     expect(unknown.textContent).toBe('<img src=x onerror=alert(1)>');
     expect(t('constructor' as Parameters<typeof t>[0])).toBe('constructor');
   } finally { vi.unstubAllGlobals(); }
+});
+
+it('warns for the P4 image and its aliases, never the standalone C6', () => {
+  for (const board of ESP32_BOARDS) {
+    for (const target of [board.id, board.env, ...board.aliases]) {
+      const warning = esp32HostedWarning(target);
+      if (board.chipFamily === 'ESP32-P4') expect(warning, target).toContain('C6 running 3.x');
+      else expect(warning, target).toBeUndefined();
+    }
+  }
+  expect(esp32HostedWarning('unknown')).toBeUndefined();
 });
 
 describe('md5 (browser flasher)', () => {

@@ -8,7 +8,7 @@ canonical: true
 status: stable
 owner: Bridge maintainers
 reviewed: 2026-07-22
-revision: 2026-07-22
+revision: 2026-12-19
 source_of_truth: docs/daemon.md
 validators: [pnpm test, agentdeck daemon status]
 ---
@@ -308,7 +308,8 @@ Daemon이 Gateway adapter의 `connection` 이벤트를 WS 클라이언트에 포
 
 The daemon deliberately binds `0.0.0.0` — companion apps, ESP32 boards, and pull-sync e-ink clients live on the LAN — so the security boundary is **authentication, not the bind address**:
 
-- **HTTP default-deny** (`bridge/src/http-auth-gate.ts`, mirrored in Swift `DaemonServer.httpAccessResponse` + `HTTPServer.setAccessPolicy`): a request that is neither same-machine (`isLocalConnection`) nor token-bearing (`?token=` / `Authorization: Bearer`) reaches exactly one route — a minimal `GET /health` (`{status, mode, port, sameSocketControl, daemonRelay, authRequired}`) with **no `pairingToken`, no module/device inventory, no session state**. Everything else 401s before route dispatch. The full `/health` (with `pairingToken`, for same-machine consumers) is only served to authorized requests.
+- **HTTP default-deny** (`bridge/src/http-auth-gate.ts`, mirrored in Swift `DaemonServer.httpAccessResponse` + `HTTPServer.setAccessPolicy`): a request that has neither local trust nor a token (`?token=` / `Authorization: Bearer`) reaches exactly one route — a minimal `GET /health` (`{status, mode, port, sameSocketControl, daemonRelay, authRequired}`) with **no `pairingToken`, no module/device inventory, no session state**. Everything else 401s before route dispatch. The full `/health` (with `pairingToken`, for same-machine consumers) is only served to authorized requests.
+- **Local trust requires more than an address.** On macOS and Linux the Node daemon checks the peer socket owner against its OS account. Both daemons apply the browser checks below. A client without local trust needs an admitted credential or the applicable pairing path.
 - **A web page on this machine is not a local program** (`shared/src/local-trust.ts`; the Swift evaluator `LocalTrustRules.generated.swift` is generated from it, and both suites replay `shared/local-trust-vectors.json`). A browser connects from `127.0.0.1` too, so `isLocalConnection` alone gave every page the user visited what a local program gets, in three ways. A WebSocket has no CORS, so a page could open `ws://127.0.0.1:9120`, read the state stream and send commands. A cross-origin `text/plain` POST needs no preflight, and both daemons parse any body as JSON, so a page could post hooks or `/shutdown`. DNS rebinding makes a page same-origin with the daemon, so it could read `/health` and its `pairingToken`. The rule reads the two headers a page cannot set:
   - **`Host`** must name this machine without asking the network: an IP literal, `localhost`/`*.localhost`, or this machine's own mDNS name exactly as `gethostname` reports it (`<name>.local`). This is what defeats rebinding. A bare host name does not count: macOS resolves a single label through the DNS search domains, so whoever runs the network (a rogue Wi-Fi's DHCP and DNS) can answer it and then rebind it to `127.0.0.1`. Neither does a fully qualified name, or a `.local` name guessed from a bare or fully qualified one, which another machine may hold.
   - On a WebSocket upgrade or any method other than GET/HEAD/OPTIONS, **`Origin`** must be one of three things. It may be absent (local programs send none). It may be the daemon's own origin: this machine at the port the request was addressed to (its `Host`; through a port forward such as `ssh -L 19120:127.0.0.1:9120` that is not the port the daemon listens on) or at the listening port. That is how the APME dashboard it serves keeps working, forwarded or not. Or it may be the literal `file://` that the ESP32 WebSocket library sends.
@@ -386,7 +387,7 @@ Rules SSOT is `shared/src/pairing-code.ts`; `pnpm generate-pairing-code-rules` e
 
 ### Verifying the boundary by hand
 
-**You cannot test this from the daemon's own machine.** `isLocalConnection()` trusts loopback *and every address on this host's own interfaces*, so `curl http://<my-own-LAN-IP>:9120/health` from the Mac returns the full payload — pairing token included — and that is correct behaviour, not a leak. Reading it as one is a measurement error that has already been made once (2026-08-09, while closing #145).
+**Verify LAN access from another machine.** A request from the daemon host to its own LAN address is still a local-address candidate. An eligible local program can receive the full health payload. Use another device to verify the limited unauthenticated response and check browser restrictions separately.
 
 A real check needs a second host. The cheapest one in this repo is an attached ADB device on the same Wi-Fi:
 
@@ -503,7 +504,7 @@ peer regardless of UID. See [ENTERPRISE-ROADMAP.md](ENTERPRISE-ROADMAP.md) §1.
 
 - mDNS (`_agentdeck._tcp`, daemon only), auth token (`~/.agentdeck/auth-token`), SSE (`/sse`), remote WS token validation
 - `0.0.0.0` binding for LAN access (token-gated — see LAN security model above)
-- `isLocalConnection()` recognizes localhost + machine's own IPs via `os.networkInterfaces()` — same-machine clients (macOS app, localhost) bypass token auth
+- `isLocalConnection()` recognizes localhost and the machine’s own IPs via `os.networkInterfaces()`. The [LAN security model](#lan-security-model-issue-145) defines the additional checks for local trust.
 - **Client discovery**: Local clients (TUI, CLI, session bridge) read `~/.agentdeck/daemon.json` for port (legacy App Group path is read as a fallback on macOS). The App Store Swift daemon's own `daemon.json` lives in its private sandbox container, which non-sandboxed Node processes deliberately do NOT read (TCC would hang them on a permissions dialog) — cross-implementation discovery of an App Store daemon therefore relies on the `/health` port probe: `findDaemonPortAsync()` and the daemon startup guard both sweep the 9120–9139 window. Swift paths always route through `AgentDeckPaths.swift`. Remote clients (Android, Apple iOS) use mDNS — only daemon advertises, so no preference logic needed
 - **macOS App Sandbox**: App Store 빌드는 앱 sandbox container (`~/Library/Containers/bound.serendipity.agent.deck/Data/Library/Application Support/AgentDeck/`) 로 **정상 read/write 가능** — 여기서 `daemon.json`/`sessions.json` 읽음. 차단되는 건 외부 홈 경로 (`~/.openclaw/`, `~/.codex/`, `/Library/pnpm/`) 뿐. macOS 는 실제로 mDNS 로 daemon 발견 (daemon만 광고하므로 단순)
 - **Client count for polling**: `BridgeCore.hasClients()` = WS clients + external serial connections (`setExternalClientCountProvider`). All polling guards (sessions_list, usage, API) use `hasClients()` so ESP32 serial-only connections keep data flowing

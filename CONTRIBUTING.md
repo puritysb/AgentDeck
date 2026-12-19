@@ -15,8 +15,9 @@ documentation, hardware verification, bug reports, or design feedback.
 
 ## Development setup
 
-AgentDeck is a pnpm workspace. The baseline toolchain is Node.js 22 or newer and
-pnpm 11.5 or newer.
+Use Node.js 22, 24 or 26 with pnpm 11.5 or later in the 11.x series.
+The [workspace manifest](package.json) sets the supported ranges. See
+[Node runtime support](docs/install.md#node-runtime-support) before switching Node versions.
 
 ```bash
 pnpm install
