@@ -8,7 +8,7 @@ canonical: true
 status: stable
 owner: Bridge maintainers
 reviewed: 2026-08-19
-revision: 2026-08-19
+revision: 2026-12-19
 source_of_truth: docs/protocol.md
 validators: [pnpm generate-protocol, pnpm test]
 ---
@@ -86,7 +86,7 @@ when the row count is unchanged. An empty result is shown explicitly.
 **Daemon hub architecture**
 - The daemon is the **sole hub** for all dashboard clients. Session bridges handle PTY + hooks only and do not serve external devices.
 - Daemon listens on `0.0.0.0:9120` (fallback to 9121+ if port occupied by non-daemon). `~/.agentdeck/daemon.json` records the actual port for local client discovery. Remote clients discover via mDNS (`_agentdeck._tcp`, daemon only advertises).
-- Local clients are auto-trusted; LAN clients must present the auth token (`~/.agentdeck/auth-token`). Pair via `agentdeck qr`.
+- Local addresses alone do not grant access. Both daemons check `Host` and, for WebSocket upgrades and state-changing requests, `Origin`. On macOS and Linux the Node daemon also checks that the socket belongs to its OS account. Browser requests that fail these checks need a pairing token. See the [LAN security model](daemon.md#lan-security-model-issue-145) for pairing, device approval and the limited public health response.
 - Daemon computes encoder state and relays the Stream Deck slot map. If the plugin is absent, Android falls back to the v3 default layout while staying fully controllable.
 - Voice from Android uploads WAV to `POST /voice/transcribe`; a `utility` command (volume/brightness/media/timer) is handled by the App Store Swift daemon with native CoreAudio/IOKit code (it never spawns `osascript`) and by a managed session bridge's `osascript` proxy (`bridge/src/utility-proxy.ts`). The Node CLI daemon has no `utility` handler, and no first-party client currently sends one (the Stream Deck E1 dial controls volume through the plugin's own host backends).
 
@@ -338,7 +338,7 @@ AgentDeck/
 │       ├── logger.ts             # Structured logging
 │       └── types.ts              # Bridge-local types + shared re-exports
 │
-├── plugin/                       # Stream Deck SDK v2 plugin
+├── plugin/                       # Stream Deck plugin
 │   ├── src/
 │   │   ├── plugin.ts             # SDK entry, action registration, takeover guard
 │   │   ├── bridge-client.ts      # WebSocket client (auto-reconnect)

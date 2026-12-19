@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readlinkSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -180,6 +180,35 @@ function checkInstructionFiles() {
   return `AGENTS.md chain max ${widest.bytes}/${AGENTS_MD_CHAIN_BUDGET_BYTES} bytes (${AGENTS_MD_CHAIN_BUDGET_BYTES - widest.bytes} spare, ${widest.chain.join(' + ')})`;
 }
 
+// Git may materialize symlinks as text on Windows. Check the index mode
+// and the actual target bytes, including local edits and orphaned links.
+function checkSkillLinks() {
+  const skills = new Set(markdownFiles.flatMap((file) => {
+    const match = /^\.agents\/skills\/([^/]+)\/SKILL\.md$/.exec(file);
+    return match ? [match[1]] : [];
+  }));
+  const links = new Map();
+  const listed = execFileSync('git', ['ls-files', '--stage', '--others', '--exclude-standard', '-z', '.claude/skills'], {
+    cwd: repoRoot, encoding: 'utf8',
+  });
+  for (const entry of listed.split('\0').filter(Boolean)) {
+    const [meta, file] = entry.includes('\t') ? entry.split('\t') : ['', entry];
+    links.set(file.slice('.claude/skills/'.length), meta.split(' ')[0]);
+  }
+  for (const name of new Set([...skills, ...links.keys()])) {
+    const file = `.claude/skills/${name}`;
+    const full = path.join(repoRoot, file);
+    const target = `../../.agents/skills/${name}`;
+    const stat = lstatSync(full, { throwIfNoEntry: false });
+    const actual = stat?.isSymbolicLink() ? readlinkSync(full)
+      : process.platform === 'win32' && stat?.isFile() ? readFileSync(full, 'utf8') : null;
+    if (!skills.has(name) || links.get(name) !== '120000' || actual !== target || !existsSync(path.join(repoRoot, '.agents/skills', name, 'SKILL.md'))) {
+      failures.push(`${file}: expected a tracked symlink (120000) to ${target} with a canonical SKILL.md`);
+    }
+  }
+}
+
+checkSkillLinks();
 const instructionSummary = checkInstructionFiles();
 
 if (failures.length > 0) {

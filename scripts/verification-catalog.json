@@ -1,7 +1,7 @@
 {
   "$comment": "What AgentDeck verifies, where, and what it does not. Rendered as the 'What we verify' tab of the GitHub Pages Build Health report (scripts/generate-html-report.py). Gated by scripts/__tests__/verification-catalog.test.ts: every workflow must be listed, every path must exist, and every test file must match a domain (domains are ordered; the first match wins). Edit this file in the same commit as a new gate, workflow or test area. Gate fields: `blocking` means a failure turns its workflow red; `required` means master branch protection lists the gate's check, so GitHub refuses the merge while it fails. Branch protection is a repository setting that CI cannot read, so `merge_policy.as_of` records when `required` was last checked against it.",
   "merge_policy": {
-    "as_of": "2026-11-20",
+    "as_of": "2026-12-19",
     "summary": "Master requires Product verification for applicable product suites, the ESP32 simulator, TTGO and TC001 builds, dependency audits and review, CodeQL checks and security pipeline freshness. Administrator enforcement and up-to-date branch checks are enabled."
   },
   "levels": {
@@ -28,7 +28,7 @@
       "id": "quick",
       "name": "Quick check",
       "command": "pnpm verify:quick",
-      "when": "Before every push and every pull request",
+      "when": "Before a code change is committed or pushed for review",
       "budget": "About 2–3 minutes; no native toolchain needed",
       "selects": "Every fast gate the ubuntu jobs of ci.yml and design-system.yml run: version sync, build, type check, the ESLint and design-lint ratchets, the whole Vitest suite, the daemon E2E, protocol and mirror drift, docs and Pages parity.",
       "does_not_replace": "Path-scoped CI for Android, Apple and ESP32, the Windows and macOS runtime jobs, or the pre-release check."
@@ -39,7 +39,7 @@
       "command": "pnpm verify:full",
       "when": "Before cutting any release tag",
       "budget": "20–40 minutes on a Mac with every toolchain, plus lab time",
-      "selects": "Everything in the quick check, with the coverage floor; every native suite whose toolchain this host has (Android, Apple macOS + iOS, App Store bundle, ESP32 host tests, simulator and TTGO builds); the clean npm package acceptance; and the lab gates, which a person attests with --attest. pnpm verify:full --record commits the receipt that this page shows.",
+      "selects": "Quick checks, coverage, native suites available on this host, package acceptance and manual lab checks. Use --attest for lab results. With --record, commit the receipt separately after checking its scope and omissions.",
       "does_not_replace": "The release workflows (signing, upload, store review) or hosted Windows CI; a step whose toolchain is missing is recorded as skipped, never as passed."
     }
   ],
@@ -60,7 +60,7 @@
       "tiers": ["changed", "quick", "full"],
       "run": "pnpm verify-version",
       "paths": [
-        "VERSION", "package.json", "*/package.json", "bridge/src/daemon.ts", "apple/project.yml",
+        "VERSION", "**/package.json", "bridge/src/daemon.ts", "apple/project.yml",
         "apple/AgentDeck.xcodeproj/project.pbxproj", "android/app/build.gradle.kts", "esp32/src/config.h",
         "plugin/bound.serendipity.agentdeck.sdPlugin/manifest.json",
         "plugin-ulanzi/com.ulanzi.ulanzistudio.agentdeck.ulanziPlugin/manifest.json", "scripts/verify-version-sync.mjs"
@@ -72,7 +72,7 @@
       "gate": "typecheck",
       "tiers": ["changed", "quick", "full"],
       "run": "pnpm build",
-      "paths": ["shared/**", "bridge/**", "plugin/**", "plugin-ulanzi/**", "hooks/**", "setup/**", "package.json", "pnpm-lock.yaml", "tsconfig*.json"]
+      "paths": ["shared/**", "bridge/**", "plugin/**", "plugin-ulanzi/**", "hooks/**", "setup/**", "services/**", "**/package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "**/tsconfig*.json"]
     },
     {
       "id": "typecheck",
@@ -81,7 +81,7 @@
       "tiers": ["changed", "quick", "full"],
       "run": "pnpm typecheck",
       "needs": ["build"],
-      "paths": ["shared/**", "bridge/**", "plugin/**", "plugin-ulanzi/**", "hooks/**", "setup/**", "package.json", "pnpm-lock.yaml", "tsconfig*.json"]
+      "paths": ["shared/**", "bridge/**", "plugin/**", "plugin-ulanzi/**", "hooks/**", "setup/**", "services/**", "**/package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "**/tsconfig*.json"]
     },
     {
       "id": "eslint",
@@ -89,7 +89,7 @@
       "gate": "eslint",
       "tiers": ["changed", "quick", "full"],
       "run": "node scripts/check-eslint-baseline.mjs",
-      "paths": ["**/*.ts", "**/*.js", "**/*.mjs", "eslint.config.js", "scripts/eslint-baseline.json", "pnpm-lock.yaml"]
+      "paths": ["**/*.ts", "**/*.js", "**/*.mjs", "eslint.config.js", "scripts/check-eslint-baseline.mjs", "scripts/eslint-baseline.json", "pnpm-lock.yaml"]
     },
     {
       "id": "vitest-related",
@@ -161,7 +161,7 @@
       "gate": "design-docs",
       "tiers": ["changed", "quick", "full"],
       "run": "node scripts/check-design-lint-baseline.mjs",
-      "paths": ["**/*.html", "**/*.css", "**/*.js", "**/*.jsx", "design/**", "docs/design-lint-baseline.md"]
+      "paths": ["**/*.html", "**/*.css", "**/*.js", "**/*.jsx", "design/**", "scripts/check-design-lint-baseline.mjs", "docs/design-lint-baseline.md"]
     },
     {
       "id": "docs",
@@ -169,7 +169,7 @@
       "gate": "design-docs",
       "tiers": ["changed", "quick", "full"],
       "run": "pnpm docs:check",
-      "paths": ["**/*.md", "scripts/check-docs.mjs", "docs/**"]
+      "paths": ["**/*.md", ".claude/skills/**", "scripts/check-docs.mjs", "docs/**"]
     },
     {
       "id": "design-catalog",
@@ -192,10 +192,11 @@
       "name": "Board table, GNB, spec-card and surface-count parity",
       "gate": "design-docs",
       "tiers": ["changed", "quick", "full"],
-      "run": "node scripts/generate-esp32-board-matrix.mjs --check && node scripts/sync-pages-nav.mjs --check && node scripts/sync-hardware-spec-cards.mjs --check && node scripts/check-surface-mirrors.mjs",
-      "needs": ["build"],
+      "run": "pnpm --filter @agentdeck/shared build && node scripts/generate-esp32-board-matrix.mjs --check && node scripts/sync-pages-nav.mjs --check && node scripts/sync-hardware-spec-cards.mjs --check && node scripts/check-surface-mirrors.mjs",
       "paths": [
-        "shared/src/esp32-boards.ts", "docs/**", "README.md", "tools/**", "agentdeck-design-system/**",
+        "shared/src/esp32-boards.ts", "docs/esp32.md", "docs/hardware-compatibility.md", "docs/hardware/index.html",
+        "esp32/platformio.ini", ".github/workflows/esp32-release.yml", "tools/web-flasher/index.html", "tools/web-flasher/style.css",
+        "tools/creature-simulator/index.html", "agentdeck-design-system/viewer/index.html", "agentdeck-design-system/viewer/styles.css",
         "apple/AgentDeck/Daemon/Modules/ESP32Serial.swift", "scripts/pages-*", "scripts/sync-*.mjs", "scripts/check-surface-mirrors.mjs", "scripts/generate-esp32-board-matrix.mjs"
       ]
     },
@@ -207,7 +208,9 @@
       "run": "cd android && ./gradlew :app:testDebugUnitTest",
       "report_suite": "android",
       "requires": { "jdk": 17 },
-      "paths": ["android/**"]
+      "paths": [
+        "android/**", "shared/credit-balance-vectors.json", "shared/floor-spacing-vectors.json", "shared/resident-label-vectors.json"
+      ]
     },
     {
       "id": "apple-macos",
@@ -217,7 +220,7 @@
       "run": "bash apple/scripts/verify-build.sh macOS Debug",
       "report_suite": "apple",
       "requires": { "platform": "darwin", "commands": ["xcodebuild", "xcodegen", "python3", "cargo"] },
-      "paths": ["apple/**", "generated/protocol/**", "shared/glance-raster/**", "shared/glance-frame-policy.json", "bridge/assets/fonts/**"]
+      "paths": ["apple/**", "generated/protocol/**", "shared/**", "bridge/assets/fonts/**", "bridge/src/glance-frame.ts", "scripts/generate-glance-policy.mjs"]
     },
     {
       "id": "apple-macos-release",
@@ -454,7 +457,7 @@
       "required": true,
       "command": "node scripts/security-pipeline-health.mjs",
       "proves": [
-        "Latest default-branch scans and cron executions have separate evidence. Recovery for pull request 858 requires a recent scheduled scan that failed solely on advisories and a successful audit that confirms those advisories are absent from the exact candidate."
+        "Both the latest completed scan and the scheduled scan must succeed within the freshness window. A push or manual scan cannot substitute for a failed schedule."
       ],
       "does_not_prove": [
         "Future GitHub scheduler delivery; a first schedule within startup grace remains unverified, not healthy."
@@ -483,7 +486,7 @@
         "USB vendor discovery caches unchanged candidates, bounds retries and retains its subprocess slot until close; fake children cover resisted signals and a POSIX executable fixture covers real timeout/kill recovery",
         "Node/Swift daemon policy mirror drift and common turn-boundary vectors; CLI rejects explicit Swift identity as Node readiness (native policy execution also runs on macOS)",
         "Deck settings preserve conversation targets and request correlation, reject malformed mutation values, and share generated Node/Swift bounds; picker timeout/refusal and D200H activity redraw regressions are covered",
-        "line/function/branch/statement coverage of bridge, shared, plugin and hooks stays above the floor in vitest.config.ts",
+        "Combined TypeScript coverage for bridge, shared, plugin, hooks, Dot relay and selected Ulanzi modules meets the thresholds in vitest.config.ts.",
         "generated Swift/Kotlin/C++ mirrors match their TypeScript source of truth (contract tests)",
         "CI wait command intent classification and generated Swift drift; identical command vectors execute in both TS and Swift on macOS, including strict JSON booleans, UTF-16 bounds and safe identity extraction; unsupported or ambiguous input is rejected; Hermes normalized CI evidence is allow-listed, bounded and matched by opaque invocation ID in both trackers",
         "CI compact transport requires explicit agentWaiting=true for pending phases while preserving terminal verdicts; common vectors execute in Node and Swift, plus the firmware ArduinoJson projection when its build dependency is installed",
@@ -526,7 +529,7 @@
       ],
       "does_not_prove": [
         "a real Claude/Codex process (events are posted with the documented payload shape)",
-        "LAN pairing and default-deny from another machine (every same-host address is trusted by design; the gate itself is unit-tested in http-auth-gate.test.ts)",
+        "Pairing and default-deny behavior from a separate LAN machine. Unit tests cover the HTTP gate and browser trust rules.",
         "device modules (all disabled with --local)",
         "the OpenClaw Gateway integration (its probe is off in the daemon under test); that the daemon never contacts a Gateway is observed only where one runs, which CI does not",
         "the daemon relay across two machines, through a real ssh -L forward or with a pairing token over a LAN (the relay e2e uses one host's loopback)"
@@ -801,7 +804,7 @@
       "where": "ubuntu-latest",
       "workflow": ".github/workflows/android-test.yml",
       "job": "unit-test",
-      "trigger": "PRs and pushes touching android/**",
+      "trigger": "PRs and pushes affecting Android or its shared test vectors",
       "blocking": true,
       "command": "./gradlew :app:testDebugUnitTest -ProbolectricSdkDir=$RUNNER_TEMP/robolectric",
       "report_suite": "android",
@@ -1362,7 +1365,7 @@
     },
     {
       "what": "LAN default-deny against a second machine",
-      "why": "Every address of the host itself is trusted by design, so a single CI runner cannot be a LAN peer.",
+      "why": "A local process can exercise browser restrictions and account checks. A separate machine is needed to verify a real LAN connection.",
       "instead": "The access gate is a pure function with a full truth-table test (http-auth-gate.test.ts); the E2E checks the loopback bind."
     },
     {

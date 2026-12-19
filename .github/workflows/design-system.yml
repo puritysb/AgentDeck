@@ -42,9 +42,8 @@ jobs:
       - name: Verify token mirrors are in sync
         run: python3 design/verify-tokens-sync.py
 
-      # Self-test exercises the verifier itself against five gap patterns
-      # (var-swap, group-misplace, stray-numeric, hex-stray, comment-mask).
-      # If any pattern slips through, the verifier itself has regressed.
+      # Mutate isolated copies of bindings and page tokens. Each change
+      # must trigger the intended diagnostic.
       - name: Self-test verifier gap detection
         run: python3 design/verify-tokens-sync.py --self-test
 
@@ -88,7 +87,6 @@ jobs:
       # lint.sh is baseline-aware. The current count must be ≤ the snapshot
       # recorded in docs/design-lint-baseline.md. Lower is welcome (no action);
       # higher fails the PR with a delta report.
-      # Counts tracked files only, so a built local checkout and this unbuilt
-      # runner give the same number (scripts/check-design-lint-baseline.mjs).
+      # Check tracked and new, non-ignored sources in either checkout.
       - name: Lint vs baseline
         run: node scripts/check-design-lint-baseline.mjs

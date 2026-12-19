@@ -46,9 +46,9 @@ shell composite, with its product compiler input retained at 1.90.0.
 The [November 5 runtime review](../security/reports/2026-11-05-action-runtimes.json)
 records the selected release/commit, metadata digest and scope. Existing supplied
 inputs and outputs remain supported; no trigger, permission, job, cache setting,
-release command or product version changes as part of the pin update. Gradle
-stays on the MIT-licensed 5.x line; the 6.x proprietary caching component is not
-introduced. Artifact uploads keep their existing archive defaults, names, paths
+release command or product version changed in that update. The November 5 review
+covered Gradle Actions 5.x. See the [current Android workflow](../.github/workflows/android-test.yml)
+for the active pin. Artifact uploads keep their existing archive defaults, names, paths
 and retention; download digest mismatches now fail in the upstream action.
 
 Local YAML/input checks are not hosted execution. PR checks exercise build and
@@ -313,18 +313,24 @@ first.
 
 | Item | What to do | When |
 |---|---|---|
-| resvg 2.6.2 maintenance notices (RUSTSEC-2025-0056, RUSTSEC-2026-0206, RUSTSEC-2026-0192) | Move the Rust, JS and WASM renderers to one revision. Remove the exceptions once pixel, wire and native checks pass and the lockfile scan clears these three notices. | puritysb reviews by 2026-12-21. The exceptions expire 2026-12-31. |
+| resvg 2.6.2 maintenance notices (RUSTSEC-2025-0056, RUSTSEC-2026-0206, RUSTSEC-2026-0192) | Move the Rust, JS and WASM renderers to one revision. Remove the exceptions once pixel, wire and native checks pass and the lockfile scan clears these three notices. | Reviewed 2026-12-19. Next review by puritysb on 2026-12-28. The exceptions expire 2026-12-31. |
 | Deferred majors: Bleak 3 (#691), Anthropic SDK 1.x (#696), TypeScript 7 (#697), Android Kotlin/AGP 9/serialization/Robolectric (#699, #701–#703), Rust 1.120 (#708) | Treat as normal compatibility upgrades, each with its own build and device checks. They are not security fixes. | Next maintenance pass |
 | CodeQL exception review | Re-review the recorded per-alert decisions when an authentication or trust-boundary file changes. | When those files change |
 
-On November 28, the [Rust renderer](https://github.com/linebender/resvg/releases/tag/v0.50.0)
-had reached 0.50.0. The [JS and WASM packages](https://github.com/thx/resvg-js/releases)
-still used 2.6.2 as their stable release, with 2.7.0 in prerelease. The three
-RustSec notices report unmaintained dependencies. The pinned renderer shares
-its engine revision across Rust, JS and WASM, so updating Rust alone can
-change rendered output. The December extension gives the maintainer time to
-evaluate a shared revision. Review sooner if a compatible stable release or
-a new applicable advisory appears.
+The December 19 lockfile review (`cargo tree --locked`) found
+[adler](https://rustsec.org/advisories/RUSTSEC-2025-0056.html) 1.0.2 under
+miniz_oxide, [rustybuzz](https://rustsec.org/advisories/RUSTSEC-2026-0206.html)
+0.7.0 under usvg-text-layout, and
+[ttf-parser](https://rustsec.org/advisories/RUSTSEC-2026-0192.html) 0.18.1 and
+0.19.0 through rustybuzz and fontdb. All three advisories concern maintenance.
+The [JS](https://www.npmjs.com/package/@resvg/resvg-js) and
+[WASM](https://www.npmjs.com/package/@resvg/resvg-wasm) stable packages still
+use 2.6.2. Keep the [Rust engine](../shared/glance-raster/Cargo.toml) aligned
+with those packages until a candidate passes the same pixel and wire tests.
+The [scheduled audit](https://github.com/puritysb/AgentDeck/actions/runs/50378073565)
+passed with the three existing exceptions applied. Before removing them, scan
+the candidate lockfile without those exclusions. Recheck sooner if either
+package changes or a new advisory appears.
 
 The weekly CodeQL follow-up was verified on November 13, 2026:
 [the November 10 scheduled run](https://github.com/puritysb/AgentDeck/actions/runs/42810271838)
@@ -407,9 +413,9 @@ issue for anything new.
 The first post-merge run on `9c5bd71e`
 ([42452393816](https://github.com/puritysb/AgentDeck/actions/runs/42452393816))
 completed successfully on 2026-11-08. This is execution evidence, not proof that
-every baseline finding has been individually reviewed: the 339-entry baseline
-contains 23 error-level code findings with reviewed reasons; warnings and notes
-are recorded without individual review.
+every baseline finding has been individually reviewed. The November 8 baseline
+had 339 entries. The 23 error-level code findings had reviewed reasons. Read the
+[current baseline](../security/snyk-baseline.json) for later decisions and counts.
 
 The public issue, job summary and uploaded receipt carry counts. The scanner output, detailed comparison, SARIF and dependency reports stay in the ephemeral runner. For private triage, check out the run's commit in a restricted workspace, use the CLI version, Java, pnpm and three scan commands from that revision's workflow with your authorized Snyk account, then run the same baseline comparison. Inspect `diagnostics/snyk/new-findings.json` locally. Record the scan time and CLI version: the advisory database may have changed between runs. If the counts differ, keep the original alert open pending explanation. Earlier runs used the previous publication policy.
 
@@ -570,14 +576,12 @@ stuck execution and unavailable GitHub evidence fail the checker. Receipts and
 summaries are retained for 30 days. The watchdog cannot guarantee delivery by
 GitHub's scheduler; PR/push/manual runs supply additional detection points.
 
-For PR #858, the watchdog can count a recent scheduled dependency scan of that
-PR's base as executed when the npm audit step was its only failure. The
-scheduled audit must have a complete receipt containing blocking advisories.
-The separate required npm audit must succeed for the exact PR merge commit and
-show that every advisory in the scheduled receipt has cleared under the same
-policy. The watchdog verifies both GitHub artifacts against their run, job time
-and archive digest. It records the scheduled and candidate run IDs. Push,
-schedule and manual checks retain their usual failure reporting.
+For a transient checkout or runner failure, [rerun the failed jobs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
+of the affected scheduled run. Verify all its jobs, then rerun the latest failed
+freshness check. A separate manual scan cannot replace scheduled evidence.
+For a dependency finding, review and fix the dependency and verify the next
+scheduled scan. The incident-specific exception for [PR #863](https://github.com/puritysb/AgentDeck/pull/863)
+ended with that incident. The same freshness policy applies to all PRs.
 
 Initial promotion: Kotlin CodeQL run 41628618438 and freshness run 41628618531 succeeded.
 Their exact check contexts were added to master protection with the existing

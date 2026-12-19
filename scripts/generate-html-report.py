@@ -91,11 +91,20 @@ def load_workflow_status():
     data = _load_json(WORKFLOW_STATUS_JSON, {})
     return data if isinstance(data, dict) else {}
 
+def _selection_complete(receipt):
+    scope = receipt.get("scope") or {}
+    planned = scope.get("planned")
+    return (bool(planned) and not scope.get("omitted") and scope.get("selected") == planned
+            and [s.get("id") for s in receipt.get("steps", [])] == planned)
+
+
 def load_recorded_receipt():
     """The newest committed pre-release receipt, or None."""
     if not RECEIPTS_DIR.is_dir():
         return None
-    receipts = [r for r in (_load_json(p, None) for p in sorted(RECEIPTS_DIR.glob("*.json"))) if isinstance(r, dict) and r.get("steps")]
+    candidates = (_load_json(p, None) for p in sorted(RECEIPTS_DIR.glob("*.json")))
+    receipts = [r for r in candidates if isinstance(r, dict) and r.get("tier") == "full" and r.get("steps")
+                and ("scope" not in r or _selection_complete(r))]
     return max(receipts, key=lambda r: r.get("finished_at", "")) if receipts else None
 
 def load_this_run_receipt():
@@ -429,7 +438,9 @@ def extract_package_coverage(cov_data):
             continue
         rel = filepath.replace(str(ROOT) + "/", "")
         parts = rel.split("/")
-        if len(parts) >= 2 and parts[0] in ("bridge", "plugin", "plugin-ulanzi", "shared", "hooks"):
+        if parts[:2] == ["services", "dot-relay"]:
+            pkg = "services/dot-relay"
+        elif len(parts) >= 2 and parts[0] in ("bridge", "plugin", "plugin-ulanzi", "shared", "hooks"):
             pkg = parts[0]
         else:
             pkg = "other"
@@ -1088,6 +1099,21 @@ def _matrix_cell(step, tier):
 _RECEIPT_MARK = {"pass": ("pass", "✓"), "fail": ("fail", "×"), "skip": ("off", "○"), "manual": ("off", "?")}
 _RECEIPT_VERB = {"pass": "passed", "fail": "failed", "skip": "skipped", "manual": "not attested"}
 
+def _receipt_badge(receipt):
+    steps = receipt.get("steps", [])
+    if receipt.get("result") == "fail" or any(s.get("status") == "fail" for s in steps):
+        return status_badge("fail")
+    scope = receipt.get("scope") or {}
+    planned = scope.get("planned")
+    if not planned or not receipt.get("catalog_sha256"):
+        return status_badge("off", "Scope unverified")
+    if not _selection_complete(receipt):
+        return status_badge("off", "Partial run")
+    if any(s.get("status") != "pass" for s in steps):
+        return status_badge("off", "Incomplete")
+    return status_badge("pass")
+
+
 def _render_receipt(receipt, title, empty_text):
     if not receipt:
         return (f'<article class="card receipt"><div class="card-top"><h3>{_esc(title)}</h3>{status_badge("off", "None recorded")}</div>'
@@ -1106,13 +1132,19 @@ def _render_receipt(receipt, title, empty_text):
         rows += (f'<li class="t {st}"><span class="mark">{mark}</span>'
                  f'<span class="tname">{_esc(x.get("name") or x.get("id"))}<span class="fine"> {_esc(detail)}</span></span>'
                  f'<span class="tdur">{duration_fmt(dur) if dur else ""}</span></li>')
+    scope = receipt.get("scope") or {}
+    for item in scope.get("omitted", []):
+        rows += (f'<li class="t off"><span class="mark">○</span><span class="tname">{_esc(item["id"])}'
+                 f'<span class="fine"> {_esc(item["reason"])}</span></span></li>')
+    selection = (f' · {len(steps)} of {len(scope["planned"])} planned steps reported'
+                 if "planned" in scope else ' · original step selection unavailable')
     dirty = ' · <span class="bad-text">uncommitted changes</span>' if receipt.get("dirty") else ""
     when = (receipt.get("finished_at") or "")[:16].replace("T", " ")
     sub = (f'{_esc(tier.get("name", receipt.get("tier", "")))} · commit <code>{_esc((receipt.get("commit") or "")[:7])}</code>{dirty}'
            f' · {_esc(when)} UTC · {_esc(host.get("platform", ""))}/{_esc(host.get("arch", ""))}, Node {_esc(host.get("node", ""))}')
     return f'''<article class="card receipt">
-      <div class="card-top"><h3>{_esc(title)}</h3>{status_badge("fail" if counts["fail"] else "pass")}</div>
-      <p class="sub">{sub}</p>
+      <div class="card-top"><h3>{_esc(title)}</h3>{_receipt_badge(receipt)}</div>
+      <p class="sub">{sub}{selection}</p>
       <dl class="specs">
         <div><dt>Passed</dt><dd>{counts["pass"]}</dd></div>
         <div><dt>Failed</dt><dd class="{"bad-text" if counts["fail"] else ""}">{counts["fail"]}</dd></div>
@@ -1189,6 +1221,10 @@ def _render_verify(catalog, metadata, workflow_status=None, recorded=None, commi
         tiers = sorted({t for st in steps_by_gate.get(gate["id"], []) for t in st["tiers"]}, key=list(TIER_LABEL).index)
         tier_tags = "".join(f'<span class="tag">{_esc(TIER_LABEL[t])}</span>' for t in tiers) or '<span class="quiet">hosted only</span>'
         evidence = "" if gate["id"] == "pages-report" else _hosted_line(_hosted_run(workflow_status or {}, gate), commit)
+        if wf and wf.startswith((".github/workflows/security-", ".github/workflows/snyk-", ".github/workflows/codeql")):
+            fetched = (workflow_status or {}).get("fetched_at")
+            evidence += (f'<p class="fine">Snapshot as of {_esc(fetched)}</p>' if fetched
+                         else '<p class="fine">Snapshot time unavailable</p>')
         attested = None if wf else _receipt_step(recorded, gate["id"])
         if attested:
             st = _RECEIPT_MARK.get(attested.get("status"), ("off", ""))[0]
@@ -1522,7 +1558,7 @@ def generate_html(vitest, android_suites, cov_data, scenarios, scenario_results,
     if scenario_results:
         body += f'<section>{_section_head("scenarios", "User flows", "Scenarios", "Each flow maps to specific tests by file and case name (<code>scripts/scenario-matrix.json</code>). A dash means no test at that level — listed with the known gaps.")}{_render_scenarios(scenario_results)}</section>'
     if cov_data:
-        body += f'<section>{_section_head("coverage", "Vitest --coverage", "Coverage", "Line, statement, function and branch coverage of bridge, shared, plugin and hooks. The floors are read from <code>vitest.config.ts</code> and enforced on every pull request.")}{_render_coverage(cov_total, pkg_cov)}</section>'
+        body += f'<section>{_section_head("coverage", "Vitest --coverage", "Coverage", "Combined TypeScript coverage for bridge, shared, plugin, hooks, Dot relay and selected Ulanzi modules. The floors are read from <code>vitest.config.ts</code> and enforced on every pull request.")}{_render_coverage(cov_total, pkg_cov)}</section>'
     body += f'<section>{_section_head("history", "Trend", "History", "Totals from the last runs of this page on master.")}{history_html}</section>'
 
     body += _render_qa_method(vt_file_data, bool(scenario_results))

@@ -1,31 +1,21 @@
 #!/usr/bin/env node
-/**
- * ESLint error ratchet: fail when `eslint .` reports more errors than
- * scripts/eslint-baseline.json records. Warnings are not counted.
- *
- * ESLint was configured but ran in no workflow, so its count drifted to 181
- * errors (2026-10-07), 166 of them config noise: the vendored Ulanzi browser
- * SDK linted with Node globals, plus a gitignored generated file that only some
- * checkouts have. With those excluded in eslint.config.js the real count is
- * the baseline; this keeps it from growing while the remainder is fixed.
- */
-import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+// Give ESLint literal source paths. A recursive scan also reads ignored
+// diagnostics, SDK downloads and virtual environments in a built checkout.
+import { execFileSync } from 'node:child_process';
+import { lstatSync, readFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ESLint } from 'eslint';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const baseline = JSON.parse(readFileSync(resolve(root, 'scripts/eslint-baseline.json'), 'utf8')).errors;
-const bin = resolve(root, 'node_modules/.bin', process.platform === 'win32' ? 'eslint.cmd' : 'eslint');
-const run = spawnSync(bin, ['.', '--format', 'json'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, shell: process.platform === 'win32' });
-let results;
-try {
-  results = JSON.parse(run.stdout);
-} catch {
-  console.error('check-eslint-baseline: eslint did not print JSON');
-  console.error(run.stderr || run.error?.message);
-  process.exit(1);
-}
+const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], {
+  cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
+}).split('\0').filter((file) => /\.[cm]?[jt]sx?$/.test(file)
+  && lstatSync(resolve(root, file), { throwIfNoEntry: false })?.isFile());
+if (!files.length) throw new Error('No lint sources found');
+const eslint = new ESLint({ cwd: root, globInputPaths: false, warnIgnored: false });
+const results = await eslint.lintFiles(files);
 
 const errors = results.flatMap((r) => r.messages.filter((m) => m.severity === 2).map((m) => ({ file: relative(root, r.filePath), line: m.line, rule: m.ruleId })));
 console.log(`ESLint: ${errors.length} errors (baseline ${baseline})`);

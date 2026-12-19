@@ -8,9 +8,9 @@ canonical: false
 status: reader-translation
 owner: Hardware maintainers
 reviewed: 2026-12-16
-revision: 2026-12-16-ja
+revision: 2026-12-19-ja
 translation_of: hardware.compatibility
-source_revision: 2026-12-16
+source_revision: 2026-12-19
 source_of_truth: docs/hardware-compatibility.md
 validators: [node scripts/build-design-system-viewer.mjs --check]
 ---
@@ -29,6 +29,12 @@ AgentDeck の dashboard surface を一覧する読者向け翻訳です。英語
 | 実験 | 登録または firmware を開発中                 |
 
 ## Surface 一覧
+
+**IPS 10.1″ または Waveshare P4 86 Box を更新する前に**
+[P4 と C6 の互換性](../../../docs/esp32.md#p4-and-c6-compatibility)を確認してください。
+App Store 欄はアプリの対応状況を示します。各チップは個別のファームウェアを使います。
+P4 側の ESP-Hosted が 2.x の場合、C6 側の 3.x には対応していません。
+片方でもバージョンが不明な場合は、インストール前に両方を確認してください。
 
 | Surface             | 種類           | Platform / controller | Display                        | Transport               | App Store |
 | ------------------- | -------------- | --------------------- | ------------------------------ | ----------------------- | :-------: |

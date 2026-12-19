@@ -3,16 +3,7 @@
    No hex literals live here — design/tokens.css is the only place they may. */
 
 :root {
-  --font-sans: "IBM Plex Sans", "IBM Plex Sans KR", "IBM Plex Sans JP",
-    -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", "IBM Plex Mono", ui-monospace, monospace;
-  --s-2: 8px;
-  --s-3: 12px;
-  --s-4: 16px;
-  --s-5: 24px;
-  --s-6: 32px;
-  --r-card: 14px;
-  --r-pill: 999px;
+  --r-card: var(--r-2xl);
 }
 
 /* GNB-CSS:BEGIN (generated from scripts/pages-nav.css — do not edit by hand) */
@@ -228,7 +219,7 @@ body {
 
 .mono, code, .code { font-family: var(--font-mono); }
 
-.wrap { max-width: 760px; margin: 0 auto; padding: var(--s-6) var(--s-4) 64px; }
+.wrap { max-width: 760px; margin: 0 auto; padding: var(--s-8) var(--s-4) 64px; }
 
 .kicker {
   font-family: var(--font-mono);
@@ -244,7 +235,7 @@ h2 { font-size: 16px; margin: 0 0 var(--s-3); }
 
 .lede { margin: 0 0 var(--s-3); color: var(--ink-700); }
 .fw { margin: 0; font-size: 13px; color: var(--ink-500); }
-.head { margin-bottom: var(--s-5); }
+.head { margin-bottom: var(--s-6); }
 
 .card {
   background: var(--tide-100);
@@ -286,6 +277,7 @@ select {
 .btn.ghost { color: var(--kelp-700); background: transparent; }
 
 .hint { font-size: 13px; color: var(--ink-500); margin: var(--s-2) 0 0; }
+.p4-advice { display: grid; gap: var(--s-2); margin-bottom: var(--s-4); }
 .notes { margin-top: var(--s-3); display: grid; gap: 6px; }
 .note {
   font-size: 13px;
@@ -367,5 +359,5 @@ select {
 
 select option:disabled { color: var(--ink-500); }
 
-.foot { margin-top: var(--s-6); padding-top: var(--s-4); border-top: 1px solid var(--tide-200); }
+.foot { margin-top: var(--s-8); padding-top: var(--s-4); border-top: 1px solid var(--tide-200); }
 .foot a { color: var(--kelp-700); }

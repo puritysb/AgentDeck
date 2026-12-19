@@ -8,7 +8,7 @@ canonical: true
 status: stable
 owner: Design system maintainers
 reviewed: 2026-12-17
-revision: 2026-12-17
+revision: 2026-12-19
 source_of_truth: DESIGN.md
 validators: [python3 design/verify-tokens-sync.py, bash design/lint.sh]
 ---
@@ -543,14 +543,17 @@ owns what it looks like. Source: `apple/AgentDeck/UI/MenuBar/NotchIslandView.swi
 **Surface.** `--ui-hardware-black` (`#000000`), the one sanctioned pure black in
 the product: anything lighter shows a seam against the physical housing. No
 other surface may use it. Text is `--tide-50` at four fixed strengths: 100%,
-62% secondary, 38% faint/kicker, and 6% / 11% / 8% / 14% for card, card hover,
+62% for secondary text (including kickers, times and quota labels), 38% for
+subdued icons and gauge fills, and 6% / 11% / 8% / 14% for card, card hover,
 hairline and gauge track. Once the island is wider than the housing it gains a
 1px hairline rim and an 18px drop shadow so it has an edge against a black
 wallpaper; the compact island has neither.
 
 **Colour means state, nothing else.** Session hues come from `--session-*`
 (§2.7), quota bars from the §2.8 severity ramp, agent marks from
-`design/brand/`. Finished is `--ui-ok`, failed `--ui-error`.
+`design/brand/`. An unread reply uses `--ui-ok` and the label **Replied** across the summary,
+alert and row. It says a turn ended. CI and goal status remain separate.
+Failures use `--ui-error`.
 
 **Four modes, one silhouette.** The window is sized once for the largest mode;
 the shape animates inside it and the transparent remainder passes clicks to the

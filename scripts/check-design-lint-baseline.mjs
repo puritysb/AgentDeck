@@ -1,20 +1,6 @@
 #!/usr/bin/env node
-/**
- * Design-lint ratchet: fail when `design/lint.sh` finds more violations than
- * docs/design-lint-baseline.md records.
- *
- * Only violations in TRACKED files count. The CI runner never builds before
- * linting, so it sees tracked files only; a local checkout that has run
- * `pnpm build` also holds gitignored outputs (plugin-ulanzi/.../plugin/app.js,
- * …) that the same grep picks up. Counting them made a clean branch look like a
- * regression on every built checkout (see .claude/rules/design-system.md, "The
- * lint count is only meaningful in a clean checkout"). Filtering to `git
- * ls-files` makes the local answer equal the CI answer.
- *
- * Used by .github/workflows/design-system.yml and the verification tiers
- * (scripts/verify.mjs).
- */
-import { execFileSync, spawnSync } from 'node:child_process';
+// lint.sh scopes every rule to tracked and new, non-ignored sources.
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,13 +24,19 @@ try {
   process.exit(1);
 }
 
-const tracked = new Set(execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean));
-const records = report.records ?? [];
-const counted = records.filter((r) => tracked.has(String(r.file).replace(/^\.\//, '')));
-const ignored = records.length - counted.length;
+const counted = report.records;
 const current = counted.length;
-
-console.log(`Design lint: ${current} violations in tracked files (baseline ${baseline})${ignored ? `; ${ignored} more in untracked build output, not counted` : ''}`);
+if (run.status !== Math.min(255, current) || report.total !== current) {
+  throw new Error('Inconsistent design lint exit status or record count');
+}
+console.log(`Design lint: ${current} violations in source files (baseline ${baseline})`);
+if (process.argv.includes('--by-file')) {
+  const files = new Map();
+  for (const { file } of counted) files.set(file, (files.get(file) ?? 0) + 1);
+  for (const [file, n] of [...files].sort((a, b) => b[1] - a[1])) {
+    console.log(`${n}\t${file}`);
+  }
+}
 if (current > baseline) {
   const byRule = {};
   for (const r of counted) byRule[r.rule] = (byRule[r.rule] ?? 0) + 1;

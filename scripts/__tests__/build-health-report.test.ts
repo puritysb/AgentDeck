@@ -84,10 +84,17 @@ beforeAll(() => {
       { id: 'device-deploy', gate: 'device-deploy', name: 'Device deploy', status: 'manual', attested: false, reason: 'lab gate, not attested' },
     ],
   }));
+  // A later filtered invocation cannot eclipse the last pre-release record.
+  writeFileSync(join(dir, 'receipts', '2026-10-07-filtered.json'), JSON.stringify({
+    schema: 2, tier: 'full', finished_at: '2026-10-07T00:00:00Z', result: 'partial',
+    scope: { planned: ['docs', 'vitest'], selected: ['docs'], omitted: [{ id: 'vitest', reason: '--only' }] },
+    commit: '9999999', steps: [{ id: 'docs', status: 'pass' }],
+  }));
   const metric = (covered: number, total: number) => ({ covered, total, skipped: 0, pct: Math.round((covered / total) * 1000) / 10 });
   const cov = { lines: metric(60, 100), statements: metric(59, 100), functions: metric(61, 100), branches: metric(40, 100) };
   writeFileSync(join(dir, 'coverage-summary.json'), JSON.stringify({
     total: cov, [join(ROOT, 'bridge/src/http-auth-gate.ts')]: cov,
+    [join(ROOT, 'services/dot-relay/src/main.ts')]: cov,
   }));
   execFileSync('python3', [join(ROOT, 'scripts/generate-html-report.py')], {
     env: {
@@ -299,11 +306,30 @@ describe('Build Health page — what it states', () => {
 
   it('shows the recorded pre-release receipt, with skips and unattested lab gates named as such', () => {
     expect(html).toContain('<h3>Last recorded pre-release check</h3>');
+    expect(html).toContain('>Scope unverified<');
+    expect(html).not.toContain('commit <code>9999999</code>');
+    expect(html).toContain('Snapshot as of 2026-10-06T03:00:00Z');
     expect(html).toContain('commit <code>1234567</code>');
     expect(html).toContain('attested passed — box_86 and ips_35');
     expect(html).toMatch(/<li class="t off"><span class="mark">○<\/span><span class="tname">Windows native runtime<span class="fine"> needs Windows/);
     expect(html).toMatch(/<li class="t off"><span class="mark">\?<\/span><span class="tname">Device deploy/);
     expect(html).toContain('Last pre-release check: passed · <code>1234567</code>');
+  });
+
+  it('reserves the pass badge for a complete and successful selection', () => {
+    const probe = [
+      'import runpy',
+      'badge = runpy.run_path("scripts/generate-html-report.py")["_receipt_badge"]',
+      'for status in ("pass", "fail", "skip", "manual", None):',
+      '    steps = [{"id":"a","status":status}] if status else []',
+      '    print(badge({"catalog_sha256":"fixture", "scope":{"planned":["a"],"selected":["a"]}, "steps":steps}))',
+    ].join('\n');
+    const [pass, fail, skip, manual, partial] = execFileSync('python3', ['-c', probe], { encoding: 'utf8' }).trim().split('\n');
+    expect(pass).toContain('>Pass<');
+    expect(fail).toContain('>Fail<');
+    expect(skip).toContain('Incomplete');
+    expect(manual).toContain('Incomplete');
+    expect(partial).toContain('Partial run');
   });
 
   it('lists each skipped case with the runner that executes it', () => {
@@ -351,6 +377,7 @@ describe('Build Health page — what it states', () => {
   it('quotes the coverage floor from vitest.config.ts and flags a metric under it', () => {
     const floor = /branches:\s*(\d+)/.exec(readFileSync(join(ROOT, 'vitest.config.ts'), 'utf8'))?.[1];
     expect(html).toContain(`floor ${floor}% · BELOW`);
+    expect(html).toContain('<p class="kicker">services/dot-relay</p>');
   });
 
   it('leaks no Python or JS placeholders', () => {
@@ -529,6 +556,14 @@ describe('report Korean locale', () => {
     f.change('ko');
     expect(f.nodes.at(-1)?.nodeValue).toBe(' — 1개 부분 실행');
     f.change('ja');
+    expect(f.nodes.slice(-2).map((n) => n.nodeValue)).toEqual(texts);
+  });
+
+  it('localizes the security snapshot and step counts without changing their evidence', () => {
+    const texts = ['Snapshot as of 2026-10-06T03:00:00Z', '1 of 34 planned steps reported'];
+    const f = localeFixture(false, 'ko', texts);
+    expect(f.nodes.slice(-2).map((n) => n.nodeValue)).toEqual(['보고서 수집 시각 2026-10-06T03:00:00Z', '예정된 34단계 중 1단계 결과 기록']);
+    f.change('en');
     expect(f.nodes.slice(-2).map((n) => n.nodeValue)).toEqual(texts);
   });
 

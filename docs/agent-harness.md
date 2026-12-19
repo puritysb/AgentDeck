@@ -8,7 +8,7 @@ canonical: true
 status: stable
 owner: Repository maintainers
 reviewed: 2026-11-20
-revision: 2026-11-20
+revision: 2026-12-19
 source_of_truth: docs/agent-harness.md
 validators: [pnpm design-system:check]
 ---
@@ -64,7 +64,9 @@ Notes:
 
 ### Skills are single-source
 
-Canonical skills live under **`.agents/skills/<name>/SKILL.md`** (agent-agnostic, committed to git) and nowhere else. Codex scans `.agents/skills/` natively. Claude Code scans `.claude/skills/<name>/SKILL.md`, so each `.claude/skills/<name>` is a **tracked symlink** to the canonical directory (`.claude/*` is gitignored except `rules/` and `skills/`). The flat pointer files that used to sit there were never discovered — Claude Code 2.1.x requires the `<name>/SKILL.md` shape — and were gitignored besides, so a fresh clone had no `/agentdeck-deploy` at all; a `claude -p` probe on 2026-09-10 confirmed all five symlinked skills are listed. When a procedure changes, edit only the `.agents/skills/` copy. Current skills:
+Canonical skills live under **`.agents/skills/<name>/SKILL.md`** (agent-agnostic, committed to git) and nowhere else. Codex scans `.agents/skills/` natively. Claude Code scans `.claude/skills/<name>/SKILL.md`, so each `.claude/skills/<name>` is a **tracked symlink** to the canonical directory (`.claude/*` is gitignored except `rules/` and `skills/`). The flat pointer files that used to sit there were never discovered — Claude Code 2.1.x requires the `<name>/SKILL.md` shape — and were gitignored besides, so a fresh clone had no `/agentdeck-deploy` at all; a `claude -p` probe on 2026-09-10 confirmed all five symlinked skills are listed. When a procedure changes, edit only the `.agents/skills/` copy. `pnpm docs:check` compares each skill with its Claude link, checks the Git symlink mode and verifies the relative target. Stage a new skill and its link together.
+
+Current skills:
 
 - `agentdeck-deploy` — build/install/launch across Android, Apple, ESP32, Stream Deck, daemon
 - `sdc-diagnose` — Stream Deck/PTY sync, cursor, hook-ingestion, and state-machine diagnostics

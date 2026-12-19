@@ -8,7 +8,7 @@ canonical: true
 status: stable
 owner: Quality maintainers
 reviewed: 2026-10-31
-revision: 2026-10-31
+revision: 2026-12-19
 source_of_truth: docs/testing.md
 validators: [pnpm test, pnpm verify:quick]
 ---
@@ -32,11 +32,24 @@ Three local tiers run the same steps at three depths. The steps, their tiers, th
 
 | Tier | Command | When | What it runs |
 |---|---|---|---|
-| Changed-area | `pnpm verify:changed` | While iterating; before pushing a focused fix | Steps whose `paths` match a file changed since the merge base with `origin/master` (committed, staged, unstaged, untracked). Vitest runs `vitest related` on changed sources plus tests that name a changed non-code file. A change to a `package.json`, the lockfile, a tsconfig or a Vitest config runs the whole suite. Android, Apple and ESP32 suites run when their trees change and the toolchain is present. |
-| Quick | `pnpm verify:quick` | Before every push or PR, about 2–3 minutes | The ubuntu PR gates: version sync, build, type check, ESLint and design-lint ratchets, the whole Vitest suite, daemon E2E, protocol and preview-mirror drift, tokens, docs, catalog, devlog and Pages parity. |
+| Changed-area | `pnpm verify:changed` | While iterating and for documentation-only commits | Steps whose `paths` match a file changed since the merge base with `origin/master` (committed, staged, unstaged, untracked). Vitest runs `vitest related` on changed sources plus tests that name a changed non-code file. A change to a `package.json`, the lockfile, a tsconfig or a Vitest config runs the whole suite. Android, Apple and ESP32 suites run when their trees change and the toolchain is present. |
+| Quick | `pnpm verify:quick` | Before committing or pushing code, about 2–3 minutes | The ubuntu PR gates: version sync, build, type check, ESLint and design-lint ratchets, the whole Vitest suite, daemon E2E, protocol and preview-mirror drift, tokens, docs, catalog, devlog and Pages parity. |
 | Pre-release | `pnpm verify:full` | Before any release tag | Quick plus the coverage floor, every native suite this host can run (Android, macOS XCTest, iOS build, App Store bundle, ESP32 host tests, simulator and TTGO builds), the clean npm package acceptance, and the lab gates (ESP32 Robot, device deploy, Swift Codex live acceptance), which a person attests. |
 
-Every run prints a summary and writes a receipt to `coverage/verify/<tier>.json`. A step is `pass`, `fail`, `skip` with its reason (missing toolchain, wrong platform, an opt-in such as the macOS E2E), or `manual` for an unattested lab gate. A skip never counts as a pass. Useful flags:
+Use the [verification scope](../AGENTS.md#verification-scope) for the minimum checks by change type.
+
+| Stage | What to run |
+|---|---|
+| Before committing or pushing documentation only | `pnpm verify:changed` and validate changed skills. Executable templates and schemas count as code. |
+| Before committing or pushing code | `pnpm verify:quick` and the affected native suites from `pnpm verify:changed`. |
+| Hosted PR checks | CI selects native consumers from the same catalog as local checks. Branch protection and release workflows still apply. |
+| Release or deployment | `pnpm verify:full --record` plus the target workflow and its device checks. |
+
+Every run prints a summary. A run with results for every planned step writes `coverage/verify/<tier>.json`. When any planned step is omitted, the receipt goes to `coverage/verify/<tier>-partial.json` so the last complete selection remains available. A step is `pass`, `fail`, `skip` with its reason (missing toolchain, wrong platform, an opt-in such as the macOS E2E), or `manual` for an unattested lab gate. A skip never counts as a pass.
+
+Receipts include the catalog SHA-256, planned and selected step IDs, and reasons for any missing results. A failed check takes precedence. A filtered or interrupted run is partial. A complete selection with skipped or pending checks is incomplete. The process still exits successfully when the selected checks have no failures. Build Health labels old records with no selection evidence as scope unverified.
+
+Useful flags
 
 ```bash
 node scripts/verify.mjs --list                      # every tier and step
@@ -46,7 +59,7 @@ pnpm verify:quick -- --only vitest,e2e --allow-keychain   # run the macOS-opt-in
 pnpm verify:full -- --attest esp32-robot=pass:"box_86, ips_35" --record
 ```
 
-`--record` (pre-release tier only, clean tree) also writes `verification/receipts/<date>-<sha>.json`. Commit that file: the published Test Report shows the newest one as "Last recorded pre-release check", including which steps were skipped on that host and which lab gates were attested or left unattested. `--report` (on by default for `verify:full`) renders the Build Health page locally to `coverage/test-report/index.html` from only this run's results.
+`--record` (pre-release tier only, clean tree) also writes `verification/receipts/<date>-<sha>.json`. A filtered selection cannot replace the release record. Commit the file separately. The published Test Report shows the newest one as "Last recorded pre-release check", including which steps were skipped on that host and which lab gates were attested or left unattested. `--report` (on by default for `verify:full`) renders the Build Health page locally to `coverage/test-report/index.html` from only this run's results.
 
 The tiers do not replace CI. The hosted jobs still run on every PR, including the two no Mac or Linux host can reproduce locally: `windows-native-runtime` (Node 22/24/26) and `macos-native-parity`.
 
@@ -279,6 +292,15 @@ cd android && JAVA_HOME=$(brew --prefix openjdk@17)/libexec/openjdk.jdk/Contents
 
 ### Apple (XCTest)
 
+Use [the native build runner](#apple-dot-build-isolation) for hosted tests.
+For a macOS view that needs no devices, inject `AgentStateHolder(inertHost: true)`
+and `DaemonService(automaticallyStart: false)`. A temporary home isolates
+files but leaves USB devices accessible. A standalone runner may omit Xcode’s
+test markers. Set `XCTestBundlePath` to the test bundle, isolate the home and
+data directory, and deny access to physical serial ports for that run.
+Report standalone results separately from the hosted test outcome.
+See the [onboarding incident](devlog/entries/2026-12-19-xctest-serial-isolation.md).
+
 ```
 apple/AgentDeckTests/
   ProtocolTests.swift          # BridgeEventParser parsing
@@ -303,16 +325,17 @@ The `no-hw` build suite is intentionally local-only validation before flashing. 
 
 ### Thresholds
 
-Coverage thresholds are configured in `vitest.config.ts` and enforced in CI. They sit about three points under measured coverage (2026-09-28: lines 59.6%, functions 60.0%, branches 55.3%, statements 58.6%), so a change that deletes tests or lands a large untested module fails. The previous floor (17/15/14/16) was ~40 points below reality and could not catch a regression. Raise them as coverage improves; do not lower them to land a change. The Pages report reads the numbers from the config rather than quoting them.
+CI enforces the global thresholds in [vitest.config.ts](../vitest.config.ts). Build Health reads them from that file.
+Use [recent successful runs with the same coverage scope](devlog/entries/2026-12-19-coverage-floor.md)
+to review the margin. Raise the thresholds as coverage improves. Do not lower them to land a change.
 
 ### Coverage Scope
 
-Coverage is generated only for the Vitest-managed TypeScript packages:
-
-- `bridge/src/**/*.ts`
-- `shared/src/**/*.ts`
-- `plugin/src/**/*.ts`
-- `hooks/src/**/*.ts`
+Vitest measures TypeScript under `bridge/src`, `shared/src`, `plugin/src`, `hooks/src`,
+and `services/dot-relay/src`, plus the individual Ulanzi modules listed in the
+[coverage configuration](../vitest.config.ts). The global thresholds apply to their combined totals.
+The setup package, scripts and the remaining Ulanzi sources can have passing tests
+without contributing to this percentage. Native suites report their own results.
 
 Excluded from the Vitest coverage job:
 

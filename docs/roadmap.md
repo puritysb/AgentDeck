@@ -8,25 +8,18 @@ Where AgentDeck is going. Shipped history lives in
 The current focus is dashboard clarity, natural aquarium motion, useful
 collaboration summaries, and personalized agent evaluation.
 
-### Apple remote observation — implementation preparation
+### Apple remote observation
 
-**2026-11-01: Stage A development transport implemented; single-route iPhone/Watch delivery verified; resilience work pending.**
-The selected first experiment uses CloudKit private storage and query-subscription
-alerts, with the running Mac app as publisher and iPhone as reader. Apple Watch
-receives eligible forwarded iPhone notifications; a development-only Watch reader
-(not shipped) reads the same summary. This avoids operating an AgentDeck relay before the value of
-away-from-desk attention has been established.
+Remote monitoring and the Apple Watch reader shipped with Apple 2.2.0.
+The [feature matrix](appstore-feature-matrix.md) tracks availability, and
+the [acceptance matrix](apple-remote-observation.md) records dated tests.
 
-- [x] A: Prove Mac → CloudKit → iPhone cellular → Watch delivery using a test event.
-- [ ] B: Connect real response-wait transitions, summary counts and one trustworthy quota source.
-- [ ] C: Verify offline history, retries, duplicate prevention, account changes and disable/delete.
-- [ ] D: Measure normal/delayed alerts and assess added value over a standalone usage gauge.
-- [ ] E, after acceptance: one iPhone widget. A development Watch reader with complications was built early at the PM's request (2026-11-14); physical Watch acceptance is pending.
-
-The [implementation design and acceptance matrix](apple-remote-observation.md)
-own the detailed gates. [Preview copy](marketing/apple-remote-observation.md)
-must remain labeled planned until delivery is verified. This is not a release
-date, a cloud availability promise, or a change to current LAN operation.
+- Verify [publisher recovery after reinstall](apple-remote-observation.md#recover-sharing-after-a-reinstall)
+  on two Macs and a receiver. Track the remaining device checks in
+  [#862](https://github.com/puritysb/AgentDeck/issues/862).
+- Measure delayed and duplicate notifications with account changes, offline
+  receivers and interrupted deletion. Check Watch delivery on the physical device.
+- Revisit the iPhone widget after offline and notification acceptance.
 
 ## 1. Apps and distribution
 

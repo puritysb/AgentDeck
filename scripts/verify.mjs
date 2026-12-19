@@ -12,19 +12,22 @@
  * tiers"). A step whose toolchain or platform is missing is SKIPPED with the
  * reason and never counted as passing; a lab step is MANUAL until --attest.
  *
- * Every run writes a receipt to coverage/verify/<tier>.json. `--record` (pre-release
+ * Receipts live in coverage/verify/. A selection with omitted checks uses
+ * <tier>-partial.json and preserves <tier>.json. `--record` (pre-release
  * tier, clean tree) also writes verification/receipts/<date>-<sha>.json, the file
  * the published report shows as the last pre-release check.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { arch, platform } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const CATALOG = JSON.parse(readFileSync(join(ROOT, 'scripts/verification-catalog.json'), 'utf8'));
+const catalogSource = readFileSync(join(ROOT, 'scripts/verification-catalog.json'));
+const CATALOG = JSON.parse(catalogSource.toString('utf8'));
+const catalogSha256 = createHash('sha256').update(catalogSource).digest('hex');
 const REPORT_DIR = join(ROOT, 'coverage/test-report');
 const RECEIPT_DIR = join(ROOT, 'coverage/verify');
 const RECORD_DIR = join(ROOT, 'verification/receipts');
@@ -42,7 +45,7 @@ const USAGE = `Usage: node scripts/verify.mjs --tier changed|quick|full [options
   --allow-keychain    run steps that are opt-in on macOS (the daemon E2E reads the login Keychain)
   --attest <id>=<pass|fail|skip>[:note]   record a lab step's outcome (repeatable)
   --report            render the Build Health page from this run (coverage/test-report/index.html)
-  --record            pre-release tier only: also write verification/receipts/<date>-<sha>.json
+  --record            unfiltered pre-release tier only: write verification/receipts/<date>-<sha>.json
   --allow-dirty       let --record run with uncommitted changes (the receipt says so)`;
 
 function parseArgs(argv) {
@@ -136,12 +139,14 @@ function duration(ms) {
 // ---------------------------------------------------------------- selection
 
 function changedFiles(base) {
-  const lines = [
-    git(['diff', '--name-only', `${base}...HEAD`]),
-    git(['diff', '--name-only', '--cached']),
-    git(['ls-files', '--others', '--modified', '--exclude-standard']),
-  ].join('\n');
-  return [...new Set(lines.split('\n').map((l) => l.trim()).filter(Boolean))].sort();
+  // A rename also affects the consumers of the old path. Never treat an
+  // unreadable diff as an empty one, or split a quoted/non-ASCII filename.
+  const paths = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' }).split('\0');
+  return [...new Set([
+    ...paths(['diff', '--no-renames', '--name-only', '-z', `${base}...HEAD`]),
+    ...paths(['diff', '--no-renames', '--name-only', '--cached', '-z']),
+    ...paths(['ls-files', '--others', '--modified', '--exclude-standard', '-z']),
+  ].filter(Boolean))].sort();
 }
 
 function resolveBase(explicit) {
@@ -157,7 +162,7 @@ function resolveBase(explicit) {
   die('no origin/master or master to compare against; pass --base <ref>');
 }
 
-function stepTouched(step, files) {
+export function stepTouched(step, files) {
   if (!step.paths) return true;
   const res = step.paths.map(globToRegExp);
   return files.some((f) => res.some((re) => re.test(f)));
@@ -181,14 +186,16 @@ function unmet(step, opts) {
 
 // ---------------------------------------------------------------- builtins
 
-const ESCALATE_TO_WHOLE_SUITE = /^(?:[^/]+\/)?(?:package\.json|tsconfig[^/]*\.json)$|^(?:pnpm-lock\.yaml|pnpm-workspace\.yaml|vitest\.config\.ts|vitest\.e2e\.config\.ts)$/;
+const ESCALATE_TO_WHOLE_SUITE = /^(?:[^/]+\/)*(?:package\.json|tsconfig[^/]*\.json)$|^(?:pnpm-lock\.yaml|pnpm-workspace\.yaml|vitest\.config\.ts|vitest\.e2e\.config\.ts)$/;
 const CODE = /\.(?:[cm]?[jt]sx?)$/;
 // Basenames too generic to say which test reads them.
 const GENERIC = new Set(['README.md', 'index.ts', 'index.js', 'index.html', 'types.ts', 'package.json', 'config.h', 'main.cpp']);
 
 let testFileCache = null;
-function trackedTestFiles() {
-  testFileCache ??= git(['ls-files', '*.test.ts']).split('\n').filter((f) => f && !f.startsWith('android/') && !f.startsWith('apple/') && !f.startsWith('tests/e2e/'));
+function availableTestFiles() {
+  testFileCache ??= execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z', '*.test.ts'],
+    { cwd: ROOT, encoding: 'utf8' }).split('\0').filter((f) => f && !/^(?:android|apple|tests\/e2e)\//.test(f)
+      && lstatSync(join(ROOT, f), { throwIfNoEntry: false })?.isFile());
   return testFileCache;
 }
 
@@ -202,7 +209,10 @@ export function vitestRelatedPlan(files, readTest = (f) => readFileSync(join(ROO
   // A test that reads a changed vector, fixture, doc or generated mirror at
   // runtime is invisible to the import graph; find it by the file's name.
   const data = present.filter((f) => !CODE.test(f)).map((f) => basename(f)).filter((b) => b.length >= 6 && !GENERIC.has(b));
-  const readers = data.length ? trackedTestFiles().filter((t) => { const src = readTest(t); return data.some((b) => src.includes(b)); }) : [];
+  // The Node wrapper runs unittest discovery by directory. Neither its
+  // import graph nor a basename search can identify the Python suite.
+  if (files.some((f) => /^hooks\/hermes-(?:tests|agentdeck)\//.test(f))) data.push('hermes-tests');
+  const readers = data.length ? availableTestFiles().filter((t) => { const src = readTest(t); return data.some((b) => src.includes(b)); }) : [];
   const targets = [...new Set([...code, ...readers])];
   if (!targets.length) return null;
   return { args: ['vitest', 'related', '--run', '--passWithNoTests', ...targets], why: `${code.length} changed source file(s), ${readers.length} test(s) that read a changed file` };
@@ -244,8 +254,12 @@ function runStep(step, ctx) {
     const plan = vitestRelatedPlan(ctx.files);
     if (!plan) return { status: 'skip', reason: 'no change Vitest can see' };
     console.log(paint('2', `  ${plan.why}`));
-    const cmd = withReporter(`npx ${plan.args.map((a) => (/^[\w./@:=-]+$/.test(a) ? a : JSON.stringify(a))).join(' ')}`, 'vitest');
-    const r = shell(cmd, env);
+    // Paths come from the change set. Pass them as literal argv entries,
+    // including names with quotes, spaces and shell metacharacters.
+    const r = spawnSync(process.execPath, [
+      join(ROOT, 'node_modules/vitest/vitest.mjs'), ...plan.args.slice(1),
+      '--reporter=default', '--reporter=json', '--outputFile=coverage/test-report/vitest.json',
+    ], { cwd: ROOT, stdio: 'inherit', env });
     return r.status === 0 ? { status: 'pass', note: plan.why } : { status: 'fail', reason: `exit ${r.status ?? r.signal}`, note: plan.why };
   }
 
@@ -305,6 +319,16 @@ function renderReport(receipt, results, receiptPath) {
   if (r.status !== 0) console.error(paint('31', 'verify: the Build Health page could not be generated'));
 }
 
+// Scope describes which checks were selected. A missing toolchain or a
+// pending lab check has an explicit step result, distinct from an omission.
+export function executionScope(planned, selected, results, skipped) {
+  const ran = new Set(results.map((r) => r.id));
+  const omitted = planned.filter((id) => !ran.has(id)).map((id) => ({
+    id, reason: selected.includes(id) ? 'stopped early' : skipped.has(id) ? '--skip' : '--only',
+  }));
+  return { planned, selected, omitted };
+}
+
 // ---------------------------------------------------------------- main
 
 function main() {
@@ -338,14 +362,16 @@ function main() {
     base = resolveBase(opts.base);
     files = changedFiles(base.sha);
     const touched = new Set(steps.filter((s) => stepTouched(s, files)).map((s) => s.id));
-    // A selected step's prerequisites run too (pages-parity reads the built shared package).
+    // Include a selected step's prerequisites.
     for (const s of steps) if (touched.has(s.id)) for (const n of s.needs ?? []) touched.add(n);
     for (const s of steps) if (!touched.has(s.id)) notAffected.push(s.id);
     steps = steps.filter((s) => touched.has(s.id));
   }
+  const planned = steps.map((s) => s.id);
   if (opts.only) steps = steps.filter((s) => opts.only.has(s.id));
   steps = steps.filter((s) => !opts.skip.has(s.id));
 
+  if (opts.record && steps.length !== planned.length) die('--record requires every full-tier step. Run a selection without --record.');
   const commit = git(['rev-parse', 'HEAD'], 'unknown');
   console.log(`${paint('1', tier.name)} · ${commit.slice(0, 7)}${dirty ? ' (uncommitted changes)' : ''}`);
   if (base) console.log(paint('2', `  ${files.length} file(s) changed since ${base.ref} = ${base.sha.slice(0, 7)}`));
@@ -387,8 +413,13 @@ function main() {
 
   const failed = results.filter((r) => r.status === 'fail');
   const manual = results.filter((r) => r.status === 'manual');
+  const scope = executionScope(planned, steps.map((s) => s.id), results, opts.skip);
+  const result = failed.length ? 'fail' : scope.omitted.length ? 'partial'
+    : results.some((r) => r.status !== 'pass') ? 'incomplete' : 'pass';
   const receipt = {
-    schema: 1,
+    schema: 2,
+    catalog_sha256: catalogSha256,
+    scope,
     tier: tier.id,
     started_at: new Date(started).toISOString(),
     finished_at: new Date().toISOString(),
@@ -398,22 +429,27 @@ function main() {
     dirty,
     ...(base ? { base: base.sha, changed_files: files.length, not_affected: notAffected } : {}),
     host: { platform: platform(), arch: arch(), node: process.version },
-    result: failed.length ? 'fail' : 'pass',
+    result,
     steps: results.map(({ report_suite, ...r }) => r),
   };
   mkdirSync(RECEIPT_DIR, { recursive: true });
-  const receiptPath = join(RECEIPT_DIR, `${tier.id}.json`);
+  const receiptPath = join(RECEIPT_DIR, `${tier.id}${scope.omitted.length ? '-partial' : ''}.json`);
   writeFileSync(receiptPath, `${JSON.stringify(receipt, null, 2)}\n`);
 
-  console.log(`\n${paint('1', `${tier.name}: ${failed.length ? 'FAILED' : 'passed'}`)} in ${duration(receipt.duration_ms)}`);
+  console.log(`\n${paint('1', `${tier.name}: ${result.toUpperCase()}`)} in ${duration(receipt.duration_ms)}`);
   for (const r of results) {
     console.log(`  ${MARK[r.status]} ${r.id.padEnd(17)} ${r.duration_ms !== undefined ? duration(r.duration_ms).padStart(9) : ''.padStart(9)}  ${paint('2', r.reason ?? r.note ?? '')}`);
   }
   if (notAffected.length) console.log(paint('2', `  Not affected by this change: ${notAffected.join(', ')}`));
+  for (const { id, reason } of scope.omitted) console.log(paint('2', `  Omitted: ${id} (${reason})`));
   if (manual.length) console.log(paint('36', `  Lab gates not attested: ${manual.map((r) => r.id).join(', ')}. See pnpm verify:full --list.`));
   console.log(paint('2', `  Receipt: ${receiptPath.replace(`${ROOT}/`, '')}`));
 
   if (opts.report) renderReport(receipt, results, receiptPath);
+  if (opts.record && scope.omitted.length) {
+    console.error('verify: incomplete step selection, no pre-release record written');
+    return 1;
+  }
   if (opts.record) {
     mkdirSync(RECORD_DIR, { recursive: true });
     const recorded = join(RECORD_DIR, `${receipt.finished_at.slice(0, 10)}-${commit.slice(0, 7)}.json`);

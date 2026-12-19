@@ -20,7 +20,9 @@ enum IslandStyle {
     static let working = DesignTokens.Session.working
     static let awaiting = DesignTokens.Session.awaiting
     static let idle = DesignTokens.Session.idle
-    static let done = DesignTokens.UI.ok
+    static let replied = DesignTokens.UI.ok
+    // An unread turn can still have a pending check or an unmet goal.
+    static let replyLabel = "Replied"
 
     static func color(_ state: AgentConnectionState?) -> Color {
         guard let state else { return DesignTokens.Session.offline }
@@ -32,7 +34,7 @@ enum IslandStyle {
         Text(text.uppercased())
             .font(.system(size: 9.5, weight: .bold, design: .monospaced))
             .kerning(9.5 * DesignTokens.Tracking.badge)
-            .foregroundStyle(faint)
+            .foregroundStyle(subtext)
     }
 
     /// Island motion, DESIGN.md §5.15. Durations come from the shared motion
@@ -241,7 +243,7 @@ struct NotchIsland: View {
         var parts: [String] = []
         if let roster {
             if roster.failed > 0 { parts.append("\(roster.failed) failed") }
-            parts.append("\(roster.waiting) waiting, \(roster.finished) finished, \(roster.working) working")
+            parts.append("\(roster.waiting) waiting, \(roster.finished) \(IslandStyle.replyLabel.lowercased()), \(roster.working) working")
         } else {
             parts.append("Sessions unavailable")
         }
@@ -367,7 +369,7 @@ private struct NotchLeftWing: View {
                     // of the most urgent group says more than a clipped row.
                     let (value, color) = roster.waiting > 0 ? (roster.waiting, IslandStyle.awaiting)
                         : roster.failed > 0 ? (roster.failed, DesignTokens.UI.error)
-                        : roster.finished > 0 ? (roster.finished, IslandStyle.done)
+                        : roster.finished > 0 ? (roster.finished, IslandStyle.replied)
                         : roster.working > 0 ? (roster.working, IslandStyle.working) : (roster.rows.count, IslandStyle.subtext)
                     Text("\(value)")
                         .font(.system(size: 12, weight: .bold))
@@ -380,7 +382,7 @@ private struct NotchLeftWing: View {
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(roster.waiting > 0 ? IslandStyle.awaiting
                             : roster.failed > 0 ? DesignTokens.UI.error
-                            : roster.finished > 0 ? IslandStyle.done : IslandStyle.subtext)
+                            : roster.finished > 0 ? IslandStyle.replied : IslandStyle.subtext)
                         .lineLimit(1)
                         .layoutPriority(1)
                         .transition(.opacity.combined(with: .move(edge: .leading)))
@@ -402,7 +404,7 @@ private struct NotchLeftWing: View {
     private func headline(_ roster: NotchSessionRoster) -> String {
         if roster.waiting > 0 { return roster.waiting == 1 ? "Needs you" : "\(roster.waiting) need you" }
         if roster.failed > 0 { return "\(roster.failed) failed" }
-        if roster.finished > 0 { return "\(roster.finished) done" }
+        if roster.finished > 0 { return "\(roster.finished) \(IslandStyle.replyLabel.lowercased())" }
         if roster.working > 0 { return "\(roster.working) working" }
         return roster.rows.count == 1 ? "Idle" : "\(roster.rows.count) idle"
     }
@@ -441,10 +443,10 @@ private struct NotchRightWing: View {
         let tightVertical = providers.count > 1 && menuBarHeight <= 26
         Group {
             if !wide, let roster, roster.waiting > 0, roster.finished > 0 {
-                Label("\(roster.finished)", systemImage: "checkmark")
+                Label("\(roster.finished)", systemImage: "bubble.left.fill")
                     .font(.system(size: 11, weight: .semibold))
                     .monospacedDigit()
-                    .foregroundStyle(IslandStyle.done)
+                    .foregroundStyle(IslandStyle.replied)
             } else if !providers.isEmpty {
                 VStack(alignment: .trailing, spacing: tightVertical ? 0.5 : 2) {
                     ForEach(providers) { provider in
@@ -508,7 +510,7 @@ private struct NotchQuotaLine: View {
             if showBar && wide {
                 Text(window.label)
                     .font(.system(size: tightVertical ? 8 : 8.5, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(IslandStyle.faint)
+                    .foregroundStyle(IslandStyle.subtext)
                     .frame(width: 20, alignment: .leading)
             }
             if showBar {
@@ -529,7 +531,7 @@ private struct NotchPercent: View {
         Text("\(Int(window.usedPercent.rounded()))%")
             .font(.system(size: size, weight: .bold))
             .monospacedDigit()
-            .foregroundStyle(window.dimmed ? IslandStyle.faint : UsageSeverity.color(window.usedPercent))
+            .foregroundStyle(window.dimmed ? IslandStyle.subtext : UsageSeverity.color(window.usedPercent))
             .contentTransition(.numericText(value: window.usedPercent))
             .lineLimit(1)
             .fixedSize()
@@ -596,7 +598,7 @@ private struct NotchSessionDots: View {
                 Text("+\(roster.rows.count - limit)")
                     .font(.system(size: 9, weight: .bold))
                     .monospacedDigit()
-                    .foregroundStyle(IslandStyle.faint)
+                    .foregroundStyle(IslandStyle.subtext)
                     .fixedSize()
             }
         }
@@ -605,7 +607,7 @@ private struct NotchSessionDots: View {
 
     @ViewBuilder
     private func dot(_ state: AgentConnectionState?, finished: Bool, failed: Bool) -> some View {
-        let color = failed ? DesignTokens.UI.error : finished ? IslandStyle.done : IslandStyle.color(state)
+        let color = failed ? DesignTokens.UI.error : finished ? IslandStyle.replied : IslandStyle.color(state)
         if state?.isAwaiting == true, !reduceMotion {
             TimelineView(.animation(minimumInterval: 1 / 30)) { context in
                 Capsule().fill(color).opacity(IslandStyle.Motion.pulseOpacity(at: context.date)).frame(width: 5, height: 5)
@@ -655,9 +657,9 @@ private struct NotchPeekRow: View {
                     Text(roster.distinctTitle(lead))
                         .font(.system(size: 12, weight: .semibold))
                         .lineLimit(1)
-                    Text(roster.isFailed(lead) ? "Failed" : roster.isFinished(lead) ? "Done" : state?.sessionWords.label ?? "Offline")
+                    Text(roster.isFailed(lead) ? "Failed" : roster.isFinished(lead) ? IslandStyle.replyLabel : state?.sessionWords.label ?? "Offline")
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(roster.isFailed(lead) ? DesignTokens.UI.error : roster.isFinished(lead) ? IslandStyle.done : IslandStyle.color(state))
+                        .foregroundStyle(roster.isFailed(lead) ? DesignTokens.UI.error : roster.isFinished(lead) ? IslandStyle.replied : IslandStyle.color(state))
                         .lineLimit(1)
                         .fixedSize()
                 }
@@ -665,7 +667,7 @@ private struct NotchPeekRow: View {
             } else {
                 Text(roster == nil ? "Waiting for the session list" : "No live sessions")
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(IslandStyle.faint)
+                    .foregroundStyle(IslandStyle.subtext)
             }
             Spacer(minLength: 4)
             if let window = quota.headline {
@@ -679,7 +681,7 @@ private struct NotchPeekRow: View {
                     }
                 }
                 .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(IslandStyle.faint)
+                .foregroundStyle(IslandStyle.subtext)
                 .lineLimit(1)
             }
             Image(systemName: "chevron.down")
@@ -704,7 +706,7 @@ private struct NotchAlertCard: View {
                             size: 30, reduceMotion: reduceMotion)
                 .overlay(alignment: .bottomTrailing) {
                     if !needsYou {
-                        Image(systemName: failed ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
+                        Image(systemName: failed ? "exclamationmark.circle.fill" : "bubble.left.circle.fill")
                             .font(.system(size: 11, weight: .bold))
                             .symbolRenderingMode(.palette)
                             .foregroundStyle(IslandStyle.surface, resultColor)
@@ -722,7 +724,7 @@ private struct NotchAlertCard: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 6)
-            Text(needsYou ? (alert.state?.sessionWords.short ?? "RESPOND") : failed ? "FAILED" : "DONE")
+            Text(needsYou ? (alert.state?.sessionWords.short ?? "RESPOND") : failed ? "FAILED" : IslandStyle.replyLabel.uppercased())
                 .font(.system(size: 10, weight: .bold))
                 .kerning(0.4)
                 .foregroundStyle(needsYou ? IslandStyle.awaiting : resultColor)
@@ -1137,7 +1139,7 @@ private struct NotchExpandedBody: View {
         HStack(spacing: 8) {
             if roster.waiting > 0 { count(roster.waiting, "waiting", IslandStyle.awaiting) }
             if roster.failed > 0 { count(roster.failed, "failed", DesignTokens.UI.error) }
-            if roster.finished > 0 { count(roster.finished, "done", IslandStyle.done) }
+            if roster.finished > 0 { count(roster.finished, IslandStyle.replyLabel.lowercased(), IslandStyle.replied) }
             if roster.working > 0 { count(roster.working, "working", IslandStyle.working) }
             if roster.idle > 0 { count(roster.idle, "idle", IslandStyle.idle) }
         }
@@ -1217,7 +1219,7 @@ private struct NotchExpandedBody: View {
                 Text(roster == nil ? "Waiting for a current session list" : "No live sessions")
                     .font(.system(size: 11.5, weight: .medium))
             }
-            .foregroundStyle(IslandStyle.faint)
+            .foregroundStyle(IslandStyle.subtext)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
@@ -1295,19 +1297,19 @@ private struct NotchQuotaCard: View {
                     HStack(spacing: 4) {
                         Text(window.label)
                             .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(IslandStyle.faint)
+                            .foregroundStyle(IslandStyle.subtext)
                         Spacer(minLength: 2)
                         Text("\(Int(window.usedPercent.rounded()))%")
                             .font(.system(size: 11, weight: .semibold))
                             .monospacedDigit()
-                            .foregroundStyle(window.dimmed ? IslandStyle.faint : UsageSeverity.color(window.usedPercent))
+                            .foregroundStyle(window.dimmed ? IslandStyle.subtext : UsageSeverity.color(window.usedPercent))
                             .contentTransition(.numericText(value: window.usedPercent))
                     }
                     NotchQuotaBar(window: window)
                     if let note = window.note ?? (window.dimmed ? nil : formatResetTime(window.resetsAt).map { "resets in \($0)" }) {
                         Text(note)
                             .font(.system(size: 9))
-                            .foregroundStyle(IslandStyle.faint)
+                            .foregroundStyle(IslandStyle.subtext)
                             .lineLimit(1)
                     }
                 }
@@ -1338,7 +1340,7 @@ private struct NotchSessionRow: View {
         let state = NotchSessionRoster.state(session)
         let finished = roster.isFinished(session)
         let failed = roster.isFailed(session)
-        let chip = failed ? DesignTokens.UI.error : finished ? IslandStyle.done : IslandStyle.color(state)
+        let chip = failed ? DesignTokens.UI.error : finished ? IslandStyle.replied : IslandStyle.color(state)
         let linked = destinationTitle.flatMap { $0 } != nil
         Button(action: { if linked { open() } }) {
             HStack(spacing: 10) {
@@ -1348,7 +1350,7 @@ private struct NotchSessionRow: View {
                         Text(roster.distinctTitle(session))
                             .font(.system(size: 12.5, weight: .semibold))
                             .lineLimit(1)
-                        Text(failed ? "FAILED" : finished ? "REPLIED" : state?.sessionWords.short ?? "OFFLINE")
+                        Text(failed ? "FAILED" : finished ? IslandStyle.replyLabel.uppercased() : state?.sessionWords.short ?? "OFFLINE")
                             .font(.system(size: 8.5, weight: .bold))
                             .kerning(0.4)
                             .foregroundStyle(chip)
@@ -1360,14 +1362,14 @@ private struct NotchSessionRow: View {
                             Text(age)
                                 .font(.system(size: 10))
                                 .monospacedDigit()
-                                .foregroundStyle(IslandStyle.faint)
+                                .foregroundStyle(IslandStyle.subtext)
                                 .fixedSize()
                                 .accessibilityLabel("Last active \(age)")
                         } else if let progress = roster.lastProgress(session) {
                             Text(progress.age)
                                 .font(.system(size: 10))
                                 .monospacedDigit()
-                                .foregroundStyle(IslandStyle.faint)
+                                .foregroundStyle(IslandStyle.subtext)
                                 .fixedSize()
                                 .help("\(progress.source) · \(progress.age)")
                                 .accessibilityLabel("\(progress.source) · \(progress.age)")

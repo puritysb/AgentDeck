@@ -31,12 +31,16 @@ The Node bridge/tooling supports the maintained, prebuild-verified even lines **
 | **Microphone + Speech Recognition** | For voice | Grant on first use (macOS Settings → Privacy). No sox, whisper, or model download — Apple SFSpeech on-device |
 | **Chrome or Edge, desktop** | For browser flashing only | Nothing to install: [puritysb.github.io/AgentDeck/flash/](https://puritysb.github.io/AgentDeck/flash/) writes ESP32 firmware over Web Serial. Safari, Firefox, and every mobile browser do not implement Web Serial — use `agentdeck esp32 flash <board>` there |
 
-> **Putting firmware on an ESP32 board needs none of the above.** Open
+> **For boards supported by the web flasher**, open
 > [puritysb.github.io/AgentDeck/flash/](https://puritysb.github.io/AgentDeck/flash/)
 > in desktop Chrome or Edge — no checkout, no PlatformIO, no toolchain. From a
 > terminal, `agentdeck esp32 flash <board>` does the same thing and additionally
 > stands the daemon down and verifies the board booted. See
-> [docs/esp32.md § Flash over USB](esp32.md#flash-over-usb).
+> [Flash over USB](esp32.md#flash-over-usb).
+>
+> Use the CLI to flash an **IPS 10.1″ or Waveshare P4 86 Box** over USB.
+> Before updating, check [the ESP-Hosted versions on both the P4 and C6](esp32.md#p4-and-c6-compatibility).
+> Updating the P4 leaves the C6 radio firmware unchanged.
 
 ---
 
