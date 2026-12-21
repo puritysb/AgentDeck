@@ -188,8 +188,8 @@ importers:
         specifier: ^3.0.6
         version: 3.0.6
       '@elgato/utils':
-        specifier: ^0.4.5
-        version: 0.4.5
+        specifier: ^0.7.1
+        version: 0.7.1
       ws:
         specifier: ^8.23.0
         version: 8.23.0
@@ -351,11 +351,11 @@ packages:
     resolution: {integrity: sha512-lWUDqS6KT4Kq/6O8e1YOqWF8uUp+62tPhQVmZ/LRRHJgpItHgHpLwtN1owDsizkrWHQMvKrb4m/5s4ID+shaxQ==}
     engines: {node: '>=20.5.1'}
 
-  '@elgato/utils@0.4.5':
-    resolution: {integrity: sha512-kBoqM8LEhhVLv7lNftYqaecNna3T/L85QQWU56yR1iFCvqlyyD22WmBljRcQkw5ZNvib55Br3cnrsxX3ajp+dQ==}
-
   '@elgato/utils@0.7.0':
     resolution: {integrity: sha512-+bHi6mVPfj7cWDBjbARgDLNl4wcM1YAnAYN2mulC3XN9XUjPc7sfZU+hpuPX4CPj8WWo7QE7TIXKPROTXjUQEA==}
+
+  '@elgato/utils@0.7.1':
+    resolution: {integrity: sha512-18fz7p4N94Kd0bJqzxV8EhmNIxFvEAzRmkCzluuuXisxkomHkK/9Oc/23UXIp3PGn2WPADiLNqE2x+Tb7Qec4Q==}
 
   '@emnapi/runtime@1.11.3':
     resolution: {integrity: sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA==}
@@ -3229,11 +3229,11 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@elgato/utils@0.4.5':
+  '@elgato/utils@0.7.0':
     dependencies:
       zod: 4.6.6
 
-  '@elgato/utils@0.7.0':
+  '@elgato/utils@0.7.1':
     dependencies:
       zod: 4.6.6
 
