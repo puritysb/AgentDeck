@@ -252,9 +252,9 @@ static inline void setPixelAlpha(int x, int y, uint32_t color24, uint8_t alpha) 
 }
 
 #if defined(BOARD_WAVESHARE_P4_86)
-// The backdrop (cached base, rays, caustics) is stateless and writes only its own
+// The backdrop (cached gradients and rays) is stateless and writes only its own
 // rows, so a helper on the other HP core paints every second 16-row band. Bands
-// rather than halves: rays and caustics are not spread evenly over the height.
+// rather than halves: rays are not spread evenly over the height.
 namespace Backdrop {
 constexpr int BandRows = 16;
 static SemaphoreHandle_t start = nullptr, done = nullptr;
@@ -265,7 +265,6 @@ static void paint(int first) {
         const int end = min(y + BandRows, int(canvasH));
         memcpy(canvas_buf + y * canvasW, baseCache + y * canvasW, size_t(end - y) * canvasW * sizeof(uint16_t));
         Water::renderLightRays(canvas_buf, canvasW, canvasH, totalTime, y, end);
-        Water::renderCaustics(canvas_buf, canvasW, canvasH, totalTime, y, end);
     }
 }
 
@@ -821,11 +820,17 @@ void render(float dt) {
 #if defined(BOARD_WAVESHARE_P4_86)
         if (baseCacheDirty) {
             Water::renderBackground(baseCache, canvasW, canvasH);
-            Terrain::render(baseCache, canvasW, canvasH);
+            Terrain::renderSand(baseCache, canvasW, canvasH);
             baseCacheDirty = false;
         }
         Backdrop::render();
-        PROF(pBg);  // reported as "bg": base, rays and caustics together
+        PROF(pBg);  // gradient copies and rays
+        // Draw::pixelA targets the live canvas. Rocks overlap the moving
+        // rays, so paint them after both workers have finished and before caustics.
+        Terrain::renderDetails(canvasW, canvasH);
+        PROF(pTer);
+        Water::renderCaustics(canvas_buf, canvasW, canvasH, totalTime);
+        PROF(pCau);
 #else
         // Static base = bg + terrain, rendered ONCE then memcpy'd each frame. Light rays
         // (water band) and caustics (sand-top band) are reordered AFTER terrain here, but
