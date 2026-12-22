@@ -35,6 +35,7 @@ from matrix_sync_common import (  # noqa: E402
     RECONNECT_MAX_SEC,
     ReconnectBackoff,
     StatusReporter,
+    read_matrix_frame,
     fetch_display_state,
     bridge_reachable,
     resolve_display_brightness as _resolve_display_brightness_common,
@@ -189,12 +190,13 @@ async def push_micro_frame(client, url, brightness, gamma, sat, contrast, last_k
     downscale). The key mixes the source hash with `brightness` so a host display
     sleep/wake (brightness change, same source frame) still forces a re-push.
     """
-    frame_data = urllib.request.urlopen(
+    with urllib.request.urlopen(
         f"{url.rstrip('/')}/pixoo/frame?size=11&layout=micro", timeout=3.0
-    ).read()
+    ) as response:
+        frame_data = read_matrix_frame(response)
     key = f"{hashlib.sha256(frame_data).hexdigest()}|{brightness}"
     if force or key != last_key:
-        img = PilImage.open(io.BytesIO(frame_data))
+        img = PilImage.open(io.BytesIO(frame_data), formats=("BMP",))
         payload = encode_image_bright(img, brightness, gamma, sat, contrast)
         await write_packet(client, build_static_image_packet(payload))
         print(f"Frame sent ({key[:8]} @ {brightness}%)")
