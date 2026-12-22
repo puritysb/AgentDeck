@@ -11,7 +11,7 @@ overrides:
   brace-expansion@5: 5.0.12
   tar@7: 7.5.21
   moment@2: 2.31.0
-  '@elgato/utils>zod': 4.6.6
+  '@elgato/utils>zod': 4.6.7
   '@anthropic-ai/sdk>zod': 4.6.6
   '@modelcontextprotocol/sdk>zod': 4.6.6
   '@modelcontextprotocol/sdk>@hono/node-server': 2.1.6
@@ -3154,6 +3154,9 @@ packages:
   zod@4.6.6:
     resolution: {integrity: sha512-4UmzQUF5fxvfcYHlbjBmejU+w+hbDnWFx4aS8kBx7nPBHcO2SqPbpAG8snbdg+Xse4pRefR98hgjFgIMCI/UhA==}
 
+  zod@4.6.7:
+    resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
+
 snapshots:
 
   '@anthropic-ai/sdk@0.111.0(zod@4.6.6)':
@@ -3231,11 +3234,11 @@ snapshots:
 
   '@elgato/utils@0.7.0':
     dependencies:
-      zod: 4.6.6
+      zod: 4.6.7
 
   '@elgato/utils@0.7.1':
     dependencies:
-      zod: 4.6.6
+      zod: 4.6.7
 
   '@emnapi/runtime@1.11.3':
     dependencies:
@@ -5778,3 +5781,5 @@ snapshots:
       zod: 4.6.6
 
   zod@4.6.6: {}
+
+  zod@4.6.7: {}

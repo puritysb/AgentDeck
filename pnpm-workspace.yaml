@@ -40,7 +40,7 @@ overrides:
   brace-expansion@5: 5.0.12
   tar@7: 7.5.21
   moment@2: 2.31.0
-  '@elgato/utils>zod': 4.6.6
+  '@elgato/utils>zod': 4.6.7
   '@anthropic-ai/sdk>zod': 4.6.6
   '@modelcontextprotocol/sdk>zod': 4.6.6
   # Test-only MCP client graph: patched Hono server and middleware advisories.
