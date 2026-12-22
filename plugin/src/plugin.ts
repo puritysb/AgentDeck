@@ -55,7 +55,6 @@ import {
 } from './actions/launcher-dial.js';
 import {
   UtilityDialAction,
-  initUtilityDial,
   updateUtilityDialState,
 } from './actions/utility-dial.js';
 import {
@@ -162,7 +161,6 @@ async function locateSelectedSession(): Promise<void> {
 // ---- Initialize action modules ----
 initOptionDial(connMgr);
 initLauncherDial();
-initUtilityDial();
 initUsageDial(connMgr);
 
 // ---- Initialize v4 utility mode callbacks ----

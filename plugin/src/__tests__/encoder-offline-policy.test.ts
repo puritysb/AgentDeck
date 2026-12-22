@@ -10,11 +10,8 @@
  *
  * The behavioral half of the fix — that each dial renders this banner IFF the
  * daemon WS is actually down (`isDaemonConnected() === false`) rather than on a
- * transient session-level DISCONNECTED — lives in the dial refresh functions
- * (utility/option/iterm/voice-dial). Those action modules carry Stream Deck
- * `@action` class decorators that the vitest transform does not evaluate, so
- * they are exercised via build + manual hardware verification rather than here,
- * matching the existing suite (which tests pure renderers, not action modules).
+ * transient session-level DISCONNECTED — lives in the dial refresh functions.
+ * This test covers only the SVG rendering.
  */
 import { describe, it, expect } from 'vitest';
 import { renderOfflineTouchStrip } from '../renderers/session-slot-renderer.js';
