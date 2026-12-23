@@ -2,6 +2,7 @@
 #include "renderer.h"
 #include "../widgets/hud_bar.h"
 #include "draw.h"
+#include "mask_blit.h"
 #include "creature_glyphs_generated.h"
 #include "water.h"
 #include "terrain.h"
@@ -131,23 +132,10 @@ static inline uint16_t swap16(uint16_t v) {
     return (v >> 8) | (v << 8);
 }
 
-static inline uint16_t rgb565(uint8_t r, uint8_t g, uint8_t b) {
-    uint16_t c = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
-    // Arduino_GFX: canvas is RGB565, LVGL converts to SWAPPED during compositing
-    return c;
-}
-
 static bool isCodexAgentType(const char* agentType) {
     return agentType &&
            (strcmp(agentType, "codex-cli") == 0 ||
             strcmp(agentType, "codex-app") == 0);
-}
-
-// Decode a pixel back to R/G/B (handles swap)
-static inline void decodePixel(uint16_t px, uint8_t& r, uint8_t& g, uint8_t& b) {
-    r = ((px >> 11) & 0x1F) << 3;
-    g = ((px >> 5) & 0x3F) << 2;
-    b = (px & 0x1F) << 3;
 }
 
 #if defined(BOARD_TTGO)
@@ -315,59 +303,12 @@ static void fillCircle(int cx, int cy, int r, uint32_t color24, uint8_t alpha) {
     }
 }
 
-// Scales an 8-bit coverage mask into a destination box with bilinear sampling and
-// blends it over the canvas. 16.16 fixed point, clipped once per call: creature
-// silhouettes are the largest animated area, and per-pixel float math with bounds
-// checks cost ~18 ms a frame on the P4 86. rowColor(py) gives each row's tint.
-template <typename RowColor>
-static inline void blitAlphaMask(const uint8_t* mask, int maskW, int maskH,
-                                 int x0, int y0, int dstW, int dstH,
-                                 uint8_t alpha, RowColor rowColor) {
-    if (!mask || dstW <= 0 || dstH <= 0 || alpha == 0) return;
-    const int32_t stepX = int32_t((int64_t(maskW) << 16) / dstW);
-    const int32_t stepY = int32_t((int64_t(maskH) << 16) / dstH);
-    // Destination pixel centres mapped back into mask space.
-    const int32_t originX = stepX / 2 - 0x8000, originY = stepY / 2 - 0x8000;
-    const int firstX = max(0, -x0), endX = min(dstW, int(canvasW) - x0);
-    const int firstY = max(0, -y0), endY = min(dstH, int(canvasH) - y0);
-    for (int py = firstY; py < endY; ++py) {
-        const int32_t sy = originY + py * stepY;
-        const int y1 = sy >> 16;
-        const int wy = (sy >> 8) & 0xFF;
-        const uint8_t* top = mask + constrain(y1, 0, maskH - 1) * maskW;
-        const uint8_t* bot = mask + constrain(y1 + 1, 0, maskH - 1) * maskW;
-        const uint32_t color24 = rowColor(py);
-        const int fr = (color24 >> 16) & 0xFF, fg = (color24 >> 8) & 0xFF, fb = color24 & 0xFF;
-        const uint16_t solid = rgb565(fr, fg, fb);
-        uint16_t* row = canvas_buf + (y0 + py) * canvasW + x0;
-        int32_t sx = originX + firstX * stepX;
-        for (int px = firstX; px < endX; ++px, sx += stepX) {
-            const int x1 = sx >> 16;
-            const int wx = (sx >> 8) & 0xFF;
-            const int xa = x1 < 0 ? 0 : (x1 >= maskW ? maskW - 1 : x1);
-            const int xb = x1 + 1 < 0 ? 0 : (x1 + 1 >= maskW ? maskW - 1 : x1 + 1);
-            const int a00 = top[xa], a10 = top[xb], a01 = bot[xa], a11 = bot[xb];
-            if (!(a00 | a10 | a01 | a11)) continue;  // most of a silhouette's box is empty
-            const int upper = (a00 << 8) + (a10 - a00) * wx;
-            const int lower = (a01 << 8) + (a11 - a01) * wx;
-            const int cov = ((upper << 8) + (lower - upper) * wy + 0x8000) >> 16;
-            const int a = (cov * alpha) / 255;
-            if (a == 0) continue;
-            if (a >= 250) { row[px] = solid; continue; }
-            uint8_t r, g, bl;
-            decodePixel(row[px], r, g, bl);
-            const int ia = 255 - a;
-            row[px] = rgb565((fr * a + r * ia) >> 8, (fg * a + g * ia) >> 8, (fb * a + bl * ia) >> 8);
-        }
-    }
-}
-
 // Tints a coverage mask (e.g. a rasterized creature silhouette) with color24,
 // modulated by a global alpha.
 static void fillAlphaMask(const uint8_t* mask, int maskW, int maskH,
                           int x0, int y0, int dstW, int dstH,
                           uint32_t color24, uint8_t alpha) {
-    blitAlphaMask(mask, maskW, maskH, x0, y0, dstW, dstH, alpha,
+    blitAlphaMask(canvas_buf, canvasW, canvasH, mask, maskW, maskH, x0, y0, dstW, dstH, alpha,
                   [color24](int) { return color24; });
 }
 
@@ -376,7 +317,7 @@ static void fillAlphaMask(const uint8_t* mask, int maskW, int maskH,
 static void fillAlphaMaskGradient(const uint8_t* mask, int maskW, int maskH,
                                   int x0, int y0, int dstW, int dstH,
                                   uint32_t colorTop, uint32_t colorBottom, uint8_t alpha) {
-    blitAlphaMask(mask, maskW, maskH, x0, y0, dstW, dstH, alpha,
+    blitAlphaMask(canvas_buf, canvasW, canvasH, mask, maskW, maskH, x0, y0, dstW, dstH, alpha,
                   [=](int py) { return lerpColor(colorTop, colorBottom, (py + 0.5f) / dstH); });
 }
 
