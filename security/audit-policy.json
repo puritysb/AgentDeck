@@ -1,3 +1,14 @@
 {
-  "exceptions": []
+  "exceptions": [],
+  "pythonExceptions": [
+    {
+      "advisory": "GHSA-rr9w-vmjp-9cg9",
+      "package": "pillow",
+      "version": "13.0.0",
+      "owner": "puritysb",
+      "reason": "No fixed release exists. The crash needs ImageMath integer division or modulo; neither the BLE workers nor idotmatrix 0.0.9 uses ImageMath. Upgrade Pillow and remove this entry when a fix ships.",
+      "tracking": "docs/security-scanning.md, Maintenance follow-ups: Pillow 13.0.0 ImageMath crash",
+      "expires": "2027-01-15"
+    }
+  ]
 }
