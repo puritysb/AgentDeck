@@ -8,7 +8,11 @@ plugins {
 
 android {
     namespace = "dev.agentdeck"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     signingConfigs {
         create("release") {
