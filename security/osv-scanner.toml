@@ -6,11 +6,6 @@
 # Remove after a synchronized migration passes parity and OSV no longer reports
 # these advisories on the resolved lockfile. See docs/security-scanning.md.
 [[IgnoredVulns]]
-id = "RUSTSEC-2025-0056"
-ignoreUntil = 2026-12-31
-reason = "adler unmaintained; pinned resvg renderer dependency. Owner puritysb; docs/security-scanning.md#remaining-findings"
-
-[[IgnoredVulns]]
 id = "RUSTSEC-2026-0206"
 ignoreUntil = 2026-12-31
 reason = "rustybuzz unmaintained; synchronized renderer migration required. Owner puritysb; docs/security-scanning.md#remaining-findings"

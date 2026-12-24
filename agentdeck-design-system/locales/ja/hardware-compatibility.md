@@ -8,9 +8,9 @@ canonical: false
 status: reader-translation
 owner: Hardware maintainers
 reviewed: 2026-12-16
-revision: 2026-12-19-ja
+revision: 2026-12-23-ja
 translation_of: hardware.compatibility
-source_revision: 2026-12-19
+source_revision: 2026-12-23
 source_of_truth: docs/hardware-compatibility.md
 validators: [node scripts/build-design-system-viewer.mjs --check]
 ---
@@ -75,6 +75,7 @@ P4 側の ESP-Hosted が 2.x の場合、C6 側の 3.x には対応していま�
 - D200H は Ulanzi Studio plugin のみ対応し、direct-HID は廃止済みです。
 - Stream Deck family には Elgato アプリが必要です。
 - TC001 の「一部」は sandbox 制約ではなく、Swift `led8x32` の実機検証待ちです。
+- Android のビルドには JDK 17 と SDK 37.1 を使います。`minSdk` は 29、`targetSdk` は 36 です。
 - Android の same-LAN mDNS は利用できますが、`adb reverse` は CLI が必要です。
 - SSE の full streaming と heartbeat は Node bridge のみで、Swift daemon は最初の `connected` event のみ送信します。
 - ESP32 は USB port 名で推測せず、`device_info_request` で識別します。

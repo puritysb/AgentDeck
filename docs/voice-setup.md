@@ -114,7 +114,7 @@ After sending through the inbox, read the same key for delivery status.
 |---|---|
 | received by Claude | The session confirmed the message |
 | receipt pending | Written, but no confirmation yet. AgentDeck never retries through the terminal on its own |
-| approve in Claude | Claude is holding it until you approve it in that session |
+| approve in Claude | Claude is holding it. Approve it in that session, or change the setting there that holds peer messages |
 | Claude refused | Claude declined the message |
 | approval declined / approval expired | The approval was declined, or it timed out |
 | message dropped | Claude discarded the message |
@@ -124,9 +124,13 @@ Acceptance scope ([#675](https://github.com/puritysb/AgentDeck/issues/675),
 November 8, 2026): physical D200X testing confirmed `received by Claude` for
 Ghostty and cmux, with the intended recipient and no duplicate terminal input.
 Held/refused behavior has isolated real-Claude protocol and automated rendering
-coverage. Physical display of held/refused, approval/decline/exit transitions,
-dropped and receipt-pending remains unverified and is an optional follow-up,
-not a condition for issue completion. See the [release closeout](../RELEASING.md#claude-inbox-acceptance-closeout-2026-11-08).
+coverage. Physical display of held/refused, approval/decline/exit transitions
+and dropped remains unverified and is an optional follow-up, not a condition for
+issue completion. See the [release closeout](../RELEASING.md#claude-inbox-acceptance-closeout-2026-11-08).
+
+Known problem up to 2.4.1: on macOS, held and refused messages show `receipt pending`.
+With Claude Code 2.1.357, messages that arrived show it too. Only the status is wrong;
+Claude still receives, holds or refuses the message itself. The next release fixes both.
 
 To use the terminal path for Claude anyway, set `voice.claudeDelivery: "terminal"`.
 Protocol details are in [daemon.md § Claude inbox dictation](daemon.md#claude-inbox-dictation).

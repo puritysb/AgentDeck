@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync, rmSync } from 'node:fs';
 import { realpathSync, readFileSync, renameSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -36,8 +36,41 @@ describe('local deployment checkout ownership', () => {
   it('refuses tracked edits without changing another session’s file', () => {
     const f = fixture();
     writeFileSync(join(f.root, 'source.txt'), 'in progress');
-    expect(() => validateCheckout(f.root, f.sha)).toThrow('Tracked changes');
+    expect(() => validateCheckout(f.root, f.sha)).toThrow('Tracked changes belong to another session: source.txt');
     expect(f.git('diff')).toContain('in progress');
+  });
+  it('ignores a rewritten scheme it never builds, and still refuses its own', () => {
+    const f = fixture();
+    const schemes = 'apple/AgentDeck.xcodeproj/xcshareddata/xcschemes';
+    mkdirSync(join(f.root, schemes), { recursive: true });
+    for (const name of ['AgentDeck_watchOS', 'AgentDeck_macOS']) writeFileSync(join(f.root, schemes, `${name}.xcscheme`), 'generated');
+    f.git('add', 'apple');
+    const sha = f.commit('schemes');
+    f.git('update-ref', 'refs/remotes/origin/master', sha);
+
+    writeFileSync(join(f.root, schemes, 'AgentDeck_watchOS.xcscheme'), 'saved by Xcode');
+    expect(validateCheckout(f.root, sha)).toBe(sha);
+    expect(readFileSync(join(f.root, schemes, 'AgentDeck_watchOS.xcscheme'), 'utf8')).toBe('saved by Xcode');
+
+    writeFileSync(join(f.root, schemes, 'AgentDeck_macOS.xcscheme'), 'saved by Xcode');
+    expect(() => validateCheckout(f.root, sha)).toThrow(/session: apple\/.*AgentDeck_macOS\.xcscheme$/);
+  });
+  it('reports the check on stdout only when it ran and passed', () => {
+    const f = fixture();
+    // The workflow runs a copy from its temp directory, which may be a symlink.
+    const directory = mkdtempSync(join(tmpdir(), 'agentdeck-deploy-check-'));
+    const copy = join(directory, 'deploy-check.mjs');
+    writeFileSync(copy, readFileSync('scripts/deploy-local-main.mjs'));
+    try {
+      const check = () => spawnSync(process.execPath, [copy, '--check-changes'],
+        { cwd: f.root, encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: 'true' } });
+      expect(check().stdout.trim()).toBe('unchanged');
+      writeFileSync(join(f.root, 'source.txt'), 'in progress');
+      const refused = check();
+      expect(refused.status).toBe(1);
+      expect(refused.stdout).toBe('');
+      expect(refused.stderr).toContain('::error::Tracked changes belong to another session: source.txt');
+    } finally { rmSync(directory, { recursive: true }); }
   });
   it('refuses a task branch or a local-only commit', () => {
     const f = fixture();

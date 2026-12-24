@@ -3,16 +3,33 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, openSync, closeSync, readFileSync, readdirSync, writeFileSync,
   renameSync, rmSync, realpathSync, statSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { join, relative } from 'node:path';
 import { homedir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 
 const git = (root, ...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', timeout: 30_000 }).trim();
 
+const BUILT_SCHEME = 'AgentDeck_macOS';
+
+/** Every other shared scheme is no input to this deployment, and Xcode rewrites
+ *  them on its own: Xcode 27.3 re-saved the watch scheme on 2026-12-23, which
+ *  blocked the next deployment until someone noticed. */
+const isUnbuiltScheme = path => {
+  const scheme = /^apple\/AgentDeck\.xcodeproj\/xcshareddata\/xcschemes\/([^/]+)\.xcscheme$/.exec(path)?.[1];
+  return scheme !== undefined && scheme !== BUILT_SCHEME;
+};
+
+/** Refuse to touch another session's work, and name it. */
+export function requireNoTrackedChanges(root) {
+  const changed = git(root, 'diff', '--name-only', '--no-renames', '-z', 'HEAD').split('\0').filter(Boolean);
+  const blocking = changed.filter(path => !isUnbuiltScheme(path));
+  if (blocking.length) throw new Error(`Tracked changes belong to another session: ${blocking.join(', ')}`);
+}
+
 export function validateCheckout(root, expectedSha) {
   if (git(root, 'rev-parse', '--show-toplevel') !== realpathSync(root)) throw new Error('Use the repository root');
   if (git(root, 'branch', '--show-current') !== 'master') throw new Error('Deployment requires master');
-  if (git(root, 'status', '--porcelain', '--untracked-files=no')) throw new Error('Tracked changes belong to another session');
+  requireNoTrackedChanges(root);
   const sha = git(root, 'rev-parse', 'HEAD');
   if (sha !== git(root, 'rev-parse', 'origin/master')) throw new Error('Checkout differs from origin/master');
   // A queued event may be older than the newest main commit; never downgrade.
@@ -187,7 +204,7 @@ async function deploy() {
     run('tests', 'pnpm', ['test']);
     run('native', process.execPath, ['bridge/dist/cli.js', 'diag', 'native']);
     run('macos-build', 'xcodebuild', ['build', '-project', 'apple/AgentDeck.xcodeproj',
-      '-scheme', 'AgentDeck_macOS', '-destination', 'platform=macOS,arch=arm64',
+      '-scheme', BUILT_SCHEME, '-destination', 'platform=macOS,arch=arm64',
       '-derivedDataPath', 'apple/DerivedData', '-quiet']);
     // Recheck after lengthy builds before changing installed/running artifacts.
     if (validateCheckout(root, process.env.GITHUB_SHA) !== sha) throw new Error('Main changed during the build');
@@ -271,6 +288,13 @@ async function deploy() {
   } finally { rmSync(lock, { recursive: true }); }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  deploy().catch(error => { console.error(error.message); process.exitCode = 1; });
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+  const run = process.argv[2] === '--check-changes'
+    ? async () => { requireNoTrackedChanges(process.cwd()); console.log('unchanged'); }
+    : deploy;
+  run().catch(error => {
+    // The annotation puts the reason on the run page; exit 1 alone hid it.
+    console.error(`${process.env.GITHUB_ACTIONS ? '::error::' : ''}${error.message}`);
+    process.exitCode = 1;
+  });
 }
