@@ -116,6 +116,17 @@ uint32_t minFreeBytes() {
 #endif
 }
 
+uint32_t heapTotalBytes(uint32_t caps) {
+    const size_t all = heap_caps_get_total_size(caps);
+#if INTERNAL_RESERVE_POOL
+    if (counted(caps)) {
+        const size_t pool = capacityBytes();
+        return all > pool ? all - pool : 0;
+    }
+#endif
+    return all;
+}
+
 uint32_t heapFreeBytes(uint32_t caps) {
     const size_t all = heap_caps_get_free_size(caps);
 #if INTERNAL_RESERVE_POOL

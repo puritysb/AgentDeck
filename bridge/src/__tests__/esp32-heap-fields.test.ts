@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { WebSocket } from 'ws';
 import { __resetWifiEsp32OtaState, __wifiOtaTestApi } from '../daemon-server.js';
@@ -15,6 +16,21 @@ const HEAP_FIELDS = [
   'freeHeapKb', 'minFreeHeapKb', 'largestFreeBlockKb',
   'allocFailures', 'allocFailLastBytes', 'allocFailLastCaps',
   'internalReserveKb', 'internalReserveFreeKb', 'internalReserveMinKb',
+  'heapIntTotalKb',
+  'heapIntFreeKb',
+  'heapIntMinKb',
+  'heapIntLargestKb',
+  'heapDmaFreeKb',
+  'heapDmaMinKb',
+  'heapDmaLargestKb',
+  'heapPsramTotalKb',
+  'heapPsramFreeKb',
+  'heapPsramMinKb',
+  'heapPsramLargestKb',
+  'allocFailInternal',
+  'allocFailDma',
+  'allocFailPsram',
+  'allocFailPlain',
 ] as const;
 
 const report = {
@@ -23,6 +39,10 @@ const report = {
   freeHeapKb: 41, minFreeHeapKb: 0, largestFreeBlockKb: 21,
   allocFailures: 2, allocFailLastBytes: 1664, allocFailLastCaps: 2052,
   internalReserveKb: 15, internalReserveFreeKb: 12, internalReserveMinKb: 9,
+  heapIntTotalKb: 470, heapIntFreeKb: 79, heapIntMinKb: 23, heapIntLargestKb: 15,
+  heapDmaFreeKb: 70, heapDmaMinKb: 20, heapDmaLargestKb: 14,
+  heapPsramTotalKb: 32768, heapPsramFreeKb: 24000, heapPsramMinKb: 23000, heapPsramLargestKb: 20000,
+  allocFailInternal: 3, allocFailDma: 2, allocFailPsram: 0, allocFailPlain: 1,
 };
 
 function serialConn(): SerialConnection {
@@ -56,6 +76,13 @@ describe('ESP32 heap fields reach both device registries', () => {
       expect(wifi[field], `wifi ${field}`).toBe(report[field]);
       expect(serial[field], `serial ${field}`).toBe(report[field]);
     }
+  });
+
+  it('passes through every census name the firmware sends', () => {
+    const firmware = readFileSync(new URL('../../../esp32/src/net/protocol.cpp', import.meta.url), 'utf-8');
+    const sent = [...firmware.matchAll(/resp\["((?:heap|allocFail)\w+)"\]/g)].map((m) => m[1]);
+    expect(sent).toContain('heapIntFreeKb');
+    expect(HEAP_FIELDS).toEqual(expect.arrayContaining(sent));
   });
 
   it('keeps an explicit zero failure count, which absent firmware cannot send', () => {
