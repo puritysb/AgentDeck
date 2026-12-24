@@ -627,6 +627,7 @@ static bool touch_read_cst816s(uint16_t* x, uint16_t* y) {
 #include "../audio/speaker_playback.h"   // claim I2S DMA before the LVGL buffer
 #include "../audio/mic_capture.h"
 #include "driver/ppa.h"            // ESP32-P4 2D Pixel-Processing Accelerator (HW rotate)
+#include "ppa_rotation.h"
 #include "esp_heap_caps.h"
 #include "esp_private/esp_cache_private.h"  // same alignment query as the PPA driver
 #include "esp_memory_utils.h"      // esp_ptr_internal() — verify LVGL buffer is internal SRAM
@@ -638,6 +639,10 @@ static uint16_t* rotated_buf = nullptr;
 static ppa_client_handle_t ppaClient = nullptr;   // null → fall back to CPU transpose
 static size_t rotBufSizeG = 0;
 static bool ppaRotationFailed = false;
+static SemaphoreHandle_t ppaDone = nullptr;       // given when a rotation finishes
+// A rotation or panel copy takes well under a millisecond. After this long it
+// will not finish any more, and the UI task has to go on without it.
+static constexpr uint32_t IPS10_DMA_WAIT_MS = 1000;
 // One device-lifetime PPA target, sized to the largest LVGL flush slice below:
 // 1280 × 8 × RGB565 = 20,480 bytes per buffer. Three device-lifetime buffers
 // stay in fast internal SRAM. The 16-line setup left only ~49 KiB after the
@@ -896,6 +901,14 @@ lv_font_t font_kr_20;
 lv_font_t font_kr_16;
 #endif
 
+#if defined(BOARD_IPS10)
+static bool IRAM_ATTR onPpaDone(ppa_client_handle_t, ppa_event_data_t*, void*) {
+    BaseType_t woken = pdFALSE;
+    xSemaphoreGiveFromISR(ppaDone, &woken);
+    return woken == pdTRUE;
+}
+#endif
+
 static size_t rgb565StrideBytes(uint32_t width) {
     return ((width * sizeof(uint16_t)) + 31u) & ~31u;
 }
@@ -943,8 +956,10 @@ static void disp_flush(lv_display_t* display, const lv_area_t* area, uint8_t* px
 #if defined(IPS10_PERF_HUD)
     uint32_t _fs = micros();
 #endif
+    // The panel copies the previous block out of rotated_buf in the background.
+    jc_tft->waitDrawDone(IPS10_DMA_WAIT_MS);
     bool rotated = false;
-    if (rotated_buf && ppaClient && !ppaRotationFailed) {
+    if (rotated_buf && ppaClient && !ppaRotationFailed && !PpaRotation::mayStall(w, h)) {
         // HARDWARE rotation: PPA does the 90° CCW transpose of the w×h flush block into
         // rotated_buf via 2D-DMA — no per-pixel CPU work. Mapping verified equal to the CPU
         // transpose: dst(i,j)=src(j,w-1-i), which is exactly a 90° CCW rotation. Pixels are
@@ -963,19 +978,22 @@ static void disp_flush(lv_display_t* display, const lv_area_t* area, uint8_t* px
         op.out.srm_cm = PPA_SRM_COLOR_MODE_RGB565;
         op.rotation_angle = PPA_SRM_ROTATION_ANGLE_90;   // 90° CCW
         op.scale_x = 1.0f; op.scale_y = 1.0f;
-        op.mode = PPA_TRANS_MODE_BLOCKING;
-        if (ppa_do_scale_rotate_mirror(ppaClient, &op) == ESP_OK) {
+        // Not PPA_TRANS_MODE_BLOCKING: the driver would wait without a limit.
+        op.mode = PPA_TRANS_MODE_NON_BLOCKING;
+        if (ppa_do_scale_rotate_mirror(ppaClient, &op) == ESP_OK &&
+            xSemaphoreTake(ppaDone, pdMS_TO_TICKS(IPS10_DMA_WAIT_MS)) == pdTRUE) {
             rotated = true;
         } else {
             // Do not drop this frame or flood the UART on every later flush.
             // Keep the device-lifetime client, but use CPU rotation from now on.
             ppaRotationFailed = true;
-            Serial.println("[Display] PPA rotation failed — using CPU transpose");
+            Serial.printf("[Display] PPA rotation failed at %lux%lu — using CPU transpose\n",
+                          (unsigned long)w, (unsigned long)h);
         }
     }
     if (rotated_buf && !rotated) {
         uint16_t* src = (uint16_t*)px_map;
-        // CPU tiled transpose fallback (when PPA is unavailable).
+        // CPU tiled transpose (PPA unavailable, or this size could stall it).
         const uint32_t T = 32;
         for (uint32_t rb = 0; rb < h; rb += T) {
             uint32_t rEnd = rb + T < h ? rb + T : h;
@@ -1427,7 +1445,12 @@ void displayInit() {
         pc.oper_type = PPA_OPERATION_SRM;
         pc.max_pending_trans_num = 1;
         pc.data_burst_length = PPA_DATA_BURST_LENGTH_128;
-        if (ppa_register_client(&pc, &ppaClient) != ESP_OK) {
+        static StaticSemaphore_t doneStorage;
+        ppaDone = xSemaphoreCreateBinaryStatic(&doneStorage);
+        ppa_event_callbacks_t callbacks = {};
+        callbacks.on_trans_done = onPpaDone;
+        if (ppa_register_client(&pc, &ppaClient) != ESP_OK ||
+            ppa_client_register_event_callbacks(ppaClient, &callbacks) != ESP_OK) {
             ppaClient = nullptr;
             Serial.println("[Display] PPA register failed — using CPU transpose");
         } else {
