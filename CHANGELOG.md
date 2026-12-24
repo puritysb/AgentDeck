@@ -45,11 +45,13 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## Unreleased
 
-- The Node daemon no longer shuts a local program out of a whole connection because
-  one check of its account ran out of time. On macOS it checks once more right away,
-  and on macOS and Windows the next request gets a new check. Without that proof a
-  program still needs the pairing token, and the daemon's log now says when a check
-  had no answer.
+- The Node daemon on macOS no longer refuses local programs while a disk is slow to
+  answer. To see which account a connection belongs to, it runs `lsof`, and that first
+  waited for every mounted volume, up to 18 seconds for a hard disk. It now leaves the
+  volumes alone.
+- When that check still gets no answer, the daemon no longer refuses the program for the
+  whole connection, on Windows too. It checks again and says so in its log. Without that
+  proof a program still needs the pairing token.
 - Stream Deck reads the system volume only while a volume dial is visible.
   Profiles without one no longer run a volume check every two seconds (#926).
 - Dictation to Claude Code now shows whether Claude received, held or refused the

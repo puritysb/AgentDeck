@@ -50,6 +50,12 @@ describe('a local ownership lookup without an answer', () => {
       expect(logged).toEqual([]);
     });
 
+    it('leaves the mounted volumes alone, so a slow disk cannot hold it up', async () => {
+      lsof.mockImplementation(ownedBy(uid));
+      await peer.isCurrentUserTCPPeer(connection());
+      expect(lsof.mock.calls[0][1]).toEqual(expect.arrayContaining(['-b', '-w']));
+    });
+
     it('refuses without proof, says so once, and asks again for the next request', async () => {
       const socket = connection();
       lsof.mockImplementation(timeLimit);

@@ -104,8 +104,10 @@ async function lsofOwner(peer: Endpoint, target: Endpoint): Promise<Lookup> {
   if (activeLsof >= MAX_CONCURRENT_LSOF) return undefined;
   activeLsof += 1;
   try {
+    // Without -b, lsof first calls stat() on every mounted volume, and one slow disk
+    // holds up the answer. A connection needs none of that. -w drops its warnings.
     const { stdout } = await execFileAsync('/usr/sbin/lsof', [
-      '-nP', '-a', '-iTCP:' + peer.port, '-sTCP:ESTABLISHED', '-F0pun',
+      '-b', '-w', '-nP', '-a', '-iTCP:' + peer.port, '-sTCP:ESTABLISHED', '-F0pun',
     ], { timeout: LSOF_TIMEOUT_MS, maxBuffer: 32 * 1024 });
     return lsofSocketOwner(stdout, peer, target);
   } catch (error) {
@@ -123,8 +125,8 @@ async function lookup(peer: Endpoint, target: Endpoint): Promise<Lookup> {
       return pid == null ? pid : { pid };
     }
     if (process.platform === 'darwin') {
-      // It usually takes 0.1 s, but now and then it runs into the limit. One slow
-      // lookup must not cost this account its access, so ask once more.
+      // It usually takes 0.1 s. One slow lookup must not cost this account its
+      // access, so ask once more.
       const first = await lsofOwner(peer, target);
       return first === undefined ? await lsofOwner(peer, target) : first;
     }
