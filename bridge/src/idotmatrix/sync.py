@@ -25,6 +25,7 @@ from matrix_sync_common import (  # noqa: E402
     RECONNECT_MAX_SEC,
     ReconnectBackoff,
     StatusReporter,
+    read_matrix_frame,
     fetch_display_state as _fetch_display_state_sync,
     bridge_reachable as _bridge_reachable_sync,
     resolve_display_brightness as _resolve_display_brightness_common,
@@ -46,7 +47,7 @@ async def fetch_frame(url: str) -> bytes:
     loop = asyncio.get_running_loop()
     def _fetch():
         with urllib.request.urlopen(endpoint, timeout=3.0) as response:
-            return response.read()
+            return read_matrix_frame(response)
             
     return await loop.run_in_executor(None, _fetch)
 
@@ -334,7 +335,7 @@ async def run_sync(address: str, url: str, brightness: int = 100, boost: float =
             
             # 4. Pillow Image Enhancement (Brightness & Contrast Boost)
             # Load 32x32 BMP data
-            img = PilImage.open(io.BytesIO(frame_data))
+            img = PilImage.open(io.BytesIO(frame_data), formats=("BMP",))
             if img.size != (32, 32):
                 try:
                     resample = PilImage.Resampling.BOX

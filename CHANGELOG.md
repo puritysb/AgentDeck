@@ -43,6 +43,14 @@ file's own rule forbids reconstructing its notes. The commit above is the
 record. `npm 1.0.16` (`37c674b8`) is a different case and needs nothing — it was
 bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
+## Unreleased
+
+- Stream Deck reads the system volume only while a volume dial is visible.
+  Profiles without one no longer run a volume check every two seconds (#926).
+- Dictation to Claude Code now shows whether Claude received, held or refused the
+  message. On macOS, held and refused messages stayed at `receipt pending`. With
+  recent Claude Code versions, received messages did too (#675).
+
 ## 2026-12-16 — ESP32 2.4.1
 
 - Use the Waveshare ESP32-P4-WIFI6-Touch-LCD-4B as a 720×720 display.

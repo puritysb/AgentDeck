@@ -317,17 +317,21 @@ first.
 
 | Item | What to do | When |
 |---|---|---|
-| resvg 2.6.2 maintenance notices (RUSTSEC-2025-0056, RUSTSEC-2026-0206, RUSTSEC-2026-0192) | Move the Rust, JS and WASM renderers to one revision. Remove the exceptions once pixel, wire and native checks pass and the lockfile scan clears these three notices. | Reviewed 2026-12-19. Next review by puritysb on 2026-12-28. The exceptions expire 2026-12-31. |
+| resvg 2.6.2 maintenance notices (RUSTSEC-2026-0206, RUSTSEC-2026-0192) | Move the Rust, JS and WASM renderers to one revision. Remove the exceptions once pixel, wire and native checks pass and the lockfile scan clears these two notices. | Reviewed 2026-12-19. Next review by puritysb on 2026-12-28. The exceptions expire 2026-12-31. |
 | Pillow 13.0.0 ImageMath crash ([GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9)) | Upgrade Pillow and remove the Python exception once a fixed release exists. AgentDeck and `idotmatrix` 0.0.9 do not use ImageMath. | Reviewed 2026-12-24. The gate blocks again on 2027-01-15 (UTC). |
 | Deferred majors: Bleak 3 (#691), Anthropic SDK 1.x (#696), TypeScript 7 (#697), Android Kotlin/AGP 9/serialization/Robolectric (#699, #701–#703), Rust 1.120 (#708) | Treat as normal compatibility upgrades, each with its own build and device checks. They are not security fixes. | Next maintenance pass |
 | CodeQL exception review | Re-review the recorded per-alert decisions when an authentication or trust-boundary file changes. | When those files change |
 
 The December 19 lockfile review (`cargo tree --locked`) found
-[adler](https://rustsec.org/advisories/RUSTSEC-2025-0056.html) 1.0.2 under
-miniz_oxide, [rustybuzz](https://rustsec.org/advisories/RUSTSEC-2026-0206.html)
+[rustybuzz](https://rustsec.org/advisories/RUSTSEC-2026-0206.html)
 0.7.0 under usvg-text-layout, and
 [ttf-parser](https://rustsec.org/advisories/RUSTSEC-2026-0192.html) 0.18.1 and
-0.19.0 through rustybuzz and fontdb. All three advisories concern maintenance.
+0.19.0 through rustybuzz and fontdb. Both advisories concern maintenance.
+It also found [adler](https://rustsec.org/advisories/RUSTSEC-2025-0056.html).
+On December 24 a lockfile-only update of png and flate2 replaced it with adler2.
+The renderer revision stayed the same and the exact-byte parity test passed, so
+that exception is gone. resvg 0.51 no longer uses the other two crates, but no
+JS or WASM package ships that engine yet.
 The [JS](https://www.npmjs.com/package/@resvg/resvg-js) and
 [WASM](https://www.npmjs.com/package/@resvg/resvg-wasm) stable packages still
 use 2.6.2. Keep the [Rust engine](../shared/glance-raster/Cargo.toml) aligned

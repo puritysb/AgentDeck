@@ -10,7 +10,7 @@ import type { VoiceDeliveryStatus } from '@agentdeck/shared';
 
 export type InboxStatus = VoiceDeliveryStatus;
 export interface InboxResult { ok: boolean; written: boolean; via: 'claude-inbox'; status: InboxStatus; reason: string }
-interface Target { pid: number; path: string; transcript: string; sessionId: string }
+interface Target { pid: number; path: string; advertised: string; transcript: string; sessionId: string }
 interface Pending { target: Target; result?: InboxResult; settle: (result: InboxResult) => void; update?: (result: InboxResult) => void; poll?: ReturnType<typeof setInterval>; expiry?: ReturnType<typeof setTimeout> }
 const uuid = /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i;
 const result = (status: InboxStatus, written = true): InboxResult => ({
@@ -48,6 +48,13 @@ function privateSocket(path: string): string | undefined {
   } catch { return; }
 }
 
+/** A closing session removes its socket before it reports held messages as
+ * expired, so the path it names may no longer resolve. */
+function isTarget(path: string, target: Target): boolean {
+  if (path === target.advertised || path === target.path) return true;
+  try { return realpathSync(path) === target.path; } catch { return false; }
+}
+
 class TranscriptReceipt {
   private offset: number;
   private tail = '';
@@ -67,7 +74,13 @@ class TranscriptReceipt {
       const lines = (this.tail + bytes.subarray(0, count).toString('utf8')).split('\n');
       this.tail = lines.pop() ?? ''; if (this.tail.length > 256 * 1024) this.tail = '';
       return lines.some(line => {
-        try { const row = JSON.parse(line); return row.type === 'user' && row.uuid === this.id && row.sessionId === this.target.sessionId && row.isMeta === true && row.isSidechain !== true; }
+        try {
+          const row = JSON.parse(line);
+          // Claude 2.1.319 also used our id as the row's own uuid. 2.1.357 mints
+          // that one, and keeps ours only as the id of the peer message.
+          const ours = row.uuid === this.id || (row.origin?.kind === 'peer' && row.origin.msg_id === this.id);
+          return ours && row.type === 'user' && row.sessionId === this.target.sessionId && row.isMeta === true && row.isSidechain !== true;
+        }
         catch { return false; }
       });
     } catch { return false; }
@@ -88,9 +101,9 @@ export class ClaudeInbox {
     if (typeof sessionId !== 'string' || !uuid.test(sessionId) || !Number.isInteger(pid) || pid <= 1) return;
     if (ended) { if (this.targets.get(sessionId)?.pid === pid) this.targets.delete(sessionId); return; }
     if (typeof path !== 'string' || typeof transcript !== 'string' || !isAbsolute(transcript) || transcript.length > 4096 || basename(transcript) !== sessionId + '.jsonl') return;
-    const canonical = privateSocket(path); if (!canonical) return;
+    const advertised = temporaryInboxPath(path), canonical = privateSocket(path); if (!advertised || !canonical) return;
     if (this.targets.size >= 256 && !this.targets.has(sessionId)) this.targets.delete(this.targets.keys().next().value!);
-    this.targets.set(sessionId, {pid,path:canonical,transcript,sessionId});
+    this.targets.set(sessionId, {pid,path:canonical,advertised,transcript,sessionId});
   }
 
   hasTarget(sessionId: string, pid: number | undefined): boolean {
@@ -119,7 +132,7 @@ export class ClaudeInbox {
           try {
             const value = JSON.parse(line), pending = this.pending.get(value.orig_msg_id);
             if (!pending || value.type !== 'control' || value.action !== 'peer_message_status' || typeof value.from !== 'string' || !value.from.startsWith('uds:')) continue;
-            if (realpathSync(value.from.slice(4)) !== pending.target.path) continue;
+            if (!isTarget(value.from.slice(4), pending.target)) continue;
             const status = value.status === 'expired' && value.status_detail === 'refused' ? 'refused' : value.status;
             if (['held','denied','expired','delivered','refused','dropped'].includes(status)) this.receipt(value.orig_msg_id, result(status));
           } catch { /* malformed/uncorrelated receipts prove nothing */ }
@@ -165,7 +178,11 @@ export class ClaudeInbox {
     let settle!: (value: InboxResult) => void;
     const confirmed = new Promise<InboxResult>(done => { settle=done; });
     const pending: Pending = {target,settle,update}; this.pending.set(id,pending);
-    const frame = JSON.stringify({type:'user',session_id:sessionId,uuid:id,msg_id:id,from:`uds:${reply}`,message:{role:'user',content:`AgentDeck dictated peer message:\n${text.trim()}`}}) + '\n';
+    // Claude answers only a sender in its own socket folder and compares the two
+    // as text. `/tmp/…` and `/private/tmp/…` are one folder on macOS, but not to
+    // that check, so name the reply socket the way this session named its own.
+    const from = `uds:${join(dirname(target.advertised), basename(reply))}`;
+    const frame = JSON.stringify({type:'user',session_id:sessionId,uuid:id,msg_id:id,from,message:{role:'user',content:`AgentDeck dictated peer message:\n${text.trim()}`}}) + '\n';
     let written = false;
     const sent = await new Promise<boolean>(resolve => {
       const socket = createConnection({path:target.path}); let done=false;

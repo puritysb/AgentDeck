@@ -26,10 +26,14 @@ jobs:
           set -euo pipefail
           export PATH="/opt/homebrew/bin:$HOME/Library/pnpm:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
           cd "${AGENTDECK_MAIN_CHECKOUT:?Runner must configure its main checkout}"
-          test "$(git branch --show-current)" = master
-          test -z "$(git status --porcelain --untracked-files=no)"
+          test "$(git branch --show-current)" = master || { echo '::error::The main checkout is not on master'; exit 1; }
           git fetch origin master
           git merge-base --is-ancestor "$GITHUB_SHA" origin/master
+          # Check before moving HEAD, with the incoming rule: this checkout still
+          # has the previous commit's script. Requiring the word fails closed if
+          # the script ever exits without running the check.
+          git show origin/master:scripts/deploy-local-main.mjs > "$RUNNER_TEMP/deploy-local-main.mjs"
+          test "$(node "$RUNNER_TEMP/deploy-local-main.mjs" --check-changes)" = unchanged
           git merge --ff-only --quiet origin/master
       - name: Build, verify and deploy to this Mac
         shell: bash

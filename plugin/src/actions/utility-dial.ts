@@ -4,7 +4,8 @@
  * Rotate adjusts system output volume (osascript on macOS, a PowerShell
  * CoreAudio coprocess on Windows — see `../system/`); press toggles mute. The
  * LCD shows the current level and mirrors changes made elsewhere on the system
- * via a 2s poll. When the platform backend reports volume unsupported (e.g.
+ * via one shared 2s poll while at least one volume dial is on the deck.
+ * When the platform backend reports volume unsupported (e.g.
  * Windows with Add-Type blocked), the dial renders an N/A face and stops
  * polling instead of failing silently every 2s.
  *
@@ -82,30 +83,11 @@ async function syncFromSystem(): Promise<void> {
   }
 }
 
-function startPolling(): void {
-  stopPolling();
-  pollTimer = setInterval(() => { void syncFromSystem(); }, POLL_INTERVAL);
-}
-
 function stopPolling(): void {
   if (pollTimer) {
     clearInterval(pollTimer);
     pollTimer = null;
   }
-}
-
-
-export function initUtilityDial(): void {
-  dinfo('VolumeDial', 'initUtilityDial');
-  void isVolumeSupported().then((supported) => {
-    volumeSupported = supported;
-    if (!supported) {
-      refreshUtilityDials();
-      return;
-    }
-    void syncFromSystem().then(() => refreshUtilityDials());
-    startPolling();
-  });
 }
 
 export function updateUtilityDialState(_state: State): void {
@@ -177,9 +159,13 @@ export class UtilityDialAction extends SingletonAction {
       encoderRegistry.utilityIds.push(ev.action.id);
     }
     if (volumeSupported === null) volumeSupported = await isVolumeSupported();
-    if (volumeSupported) {
+    if (!encoderRegistry.utilityIds.includes(ev.action.id)) return;
+    if (volumeSupported && !pollTimer) {
+      // Arm before awaiting the first read so disappearance or a backend
+      // failure can cancel the timer even while that read is in flight.
+      pollTimer = setInterval(() => { void syncFromSystem(); }, POLL_INTERVAL);
       await syncFromSystem();
-      startPolling();
+      if (!encoderRegistry.utilityIds.includes(ev.action.id)) return;
     }
     if (dimActionIfNeeded(ev.action, 'Encoder')) return;
     refreshUtilityDials();

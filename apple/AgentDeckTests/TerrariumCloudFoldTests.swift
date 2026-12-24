@@ -1597,22 +1597,32 @@ final class JarBuddyBudgetTests: XCTestCase {
         return Sample(microsPerFrame: time / Double(frames) * 1e6, allocationsPerFrame: count.map { Double($0) / Double(frames) })
     }
 
-    private func measureDraw(tasks: Int, frames: Int = 40) throws -> Double {
-        let renderer = TerrariumRenderer()
-        renderer.animateHermes = false
-        let state = Self.tank(tasks: tasks)
-        for _ in 0..<120 { renderer.update(dt: 1.0 / 60, state: state) }
-        func frame() throws {
-            renderer.update(dt: 1.0 / 60, state: state)
-            let image = ImageRenderer(content: Canvas { context, size in renderer.draw(context: &context, size: size) }.frame(width: 1200, height: 750))
-            _ = try XCTUnwrap(image.cgImage)
+    /// Milliseconds to draw one frame of the tank with no tasks and of the crowded
+    /// one. They take turns, and each keeps its fastest frame: other work on the
+    /// machine only ever adds time. On a hosted runner one frame takes 3 to 22 ms,
+    /// so averages compared how busy the runner was, not what the buddies cost.
+    private func measureDraw(tasks: Int, frames: Int = 45) throws -> (baseline: Double, crowded: Double) {
+        let tanks = [0, tasks].map { count in
+            let renderer = TerrariumRenderer()
+            renderer.animateHermes = false
+            let state = Self.tank(tasks: count)
+            for _ in 0..<120 { renderer.update(dt: 1.0 / 60, state: state) }
+            return (renderer: renderer, state: state)
         }
-        for _ in 0..<5 { try frame() }
-        var total = 0.0
-        for _ in 0..<frames { var failure: Error?; total += seconds { do { try frame() } catch { failure = error } }; if let failure { throw failure } }
-        return total / Double(frames) * 1e3
+        var fastest = [Double.infinity, Double.infinity]
+        for _ in 0..<frames {
+            for (index, tank) in tanks.enumerated() {
+                var image: CGImage?
+                let time = seconds {
+                    tank.renderer.update(dt: 1.0 / 60, state: tank.state)
+                    image = ImageRenderer(content: Canvas { context, size in tank.renderer.draw(context: &context, size: size) }.frame(width: 1200, height: 750)).cgImage
+                }
+                _ = try XCTUnwrap(image)
+                fastest[index] = min(fastest[index], time * 1e3)
+            }
+        }
+        return (fastest[0], fastest[1])
     }
-
 
     func testCrowdedTankBuddyWorkStaysWithinFrameBudget() throws {
         // Brood maths alone, the per-frame work every renderer repeats:
@@ -1647,17 +1657,18 @@ final class JarBuddyBudgetTests: XCTestCase {
         }
 
         let baseline = measureUpdate(tasks: 0), crowded = measureUpdate(tasks: 20)
-        let baseDraw = try measureDraw(tasks: 0), crowdedDraw = try measureDraw(tasks: 20)
-        let report = String(format: "2D update: %.1f µs/frame baseline, %.1f µs crowded (+%.1f); allocations/frame %@ → %@. 2D draw 1200×750: %.2f ms baseline, %.2f ms crowded (+%.2f).",
+        let draw = try measureDraw(tasks: 20)
+        let report = String(format: "2D update: %.1f µs/frame baseline, %.1f µs crowded (+%.1f); allocations/frame %@ → %@. 2D draw 1200×750, fastest frame: %.2f ms baseline, %.2f ms crowded (+%.2f).",
                             baseline.microsPerFrame, crowded.microsPerFrame, crowded.microsPerFrame - baseline.microsPerFrame,
                             baseline.allocationsPerFrame.map { String(format: "%.2f", $0) } ?? "n/a",
                             crowded.allocationsPerFrame.map { String(format: "%.2f", $0) } ?? "n/a",
-                            baseDraw, crowdedDraw, crowdedDraw - baseDraw)
+                            draw.baseline, draw.crowded, draw.crowded - draw.baseline)
         print("[jar-buddy-budget] " + report)
         add(XCTAttachment(string: report))
         // Measured on an M-series Mac (2026-10-12): optimized +10 µs update,
         // +0.8 ms draw, zero extra allocations; Debug +63 µs, +0.8 ms, ~310
-        // extra allocations from -Onone iteration. Budgets leave CI headroom.
+        // extra allocations from -Onone iteration. Budgets leave CI headroom:
+        // on a hosted runner the Debug draw costs about +1 ms (2026-12-24).
         XCTAssertLessThan(crowded.microsPerFrame - baseline.microsPerFrame, optimized ? 120 : 600, report)
         if let a = baseline.allocationsPerFrame, let b = crowded.allocationsPerFrame {
             #if DEBUG
@@ -1667,7 +1678,7 @@ final class JarBuddyBudgetTests: XCTestCase {
             #endif
         }
         // Drawing 36 jars, 108 pearls and their bubbles stays a small share of a 60 fps frame.
-        XCTAssertLessThan(crowdedDraw - baseDraw, 6, report)
+        XCTAssertLessThan(draw.crowded - draw.baseline, 6, report)
     }
 
     func testCrowdedNativeSceneBuddyWorkStaysWithinFrameBudget() async throws {
