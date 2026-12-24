@@ -206,7 +206,7 @@ export const ESP32_BOARDS: Esp32BoardSpec[] = [
     notes: [
       'ESP32-P4: the bootloader lives at 0x2000, not 0x0.',
       'Use the bottom USB-C port (UART0 bridge) for flashing and serial logs; the top USB-C port is P4 native USB OTG.',
-      'pioarduino 55.03.311 ships ESP-Hosted 2.12.11; boards whose C6 coprocessor was updated to 3.1.0 report host/slave version mismatch on Wi-Fi init unless C6 runs matching 2.x firmware.',
+      'Builds use ESP-Hosted 2.x on the P4 (2.13.1 in release 2.4.1). Some boards ship with a C6 on 3.1.0, which this host does not support.',
     ],
   },
   {
