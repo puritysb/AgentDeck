@@ -59,6 +59,10 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 - A long press on the aquarium opens Settings on touch boards. The press used to go
   to the picture, which ignores touch. The IPS 10.1" has no Settings screen. Thanks
   to @andre68723 (#923).
+- IPS 10.1" no longer waits without a limit when it turns the picture in hardware.
+  A driver bug in ESP-IDF 5.5.5 can leave some sizes unfinished, and the screen
+  would stop until a restart. The processor now turns those sizes, and any other
+  that takes longer than a second (#920).
 
 ## 2026-12-16 — ESP32 2.4.1
 

@@ -32,6 +32,14 @@
 static const char *TAG = "example";
 esp_lcd_panel_handle_t panel_handle = NULL;
 esp_lcd_panel_io_handle_t io_handle = NULL;
+static SemaphoreHandle_t s_drawDone = NULL;   // available while no copy is running
+
+static bool IRAM_ATTR onColorTransDone(esp_lcd_panel_handle_t, esp_lcd_dpi_panel_event_data_t *, void *)
+{
+    BaseType_t woken = pdFALSE;
+    xSemaphoreGiveFromISR(s_drawDone, &woken);
+    return woken == pdTRUE;
+}
 
 jd9365_lcd::jd9365_lcd(int8_t lcd_rst)
 {
@@ -107,6 +115,13 @@ void jd9365_lcd::begin()
     ESP_ERROR_CHECK(esp_lcd_panel_init(panel_handle));
     ESP_ERROR_CHECK(esp_lcd_panel_mirror(panel_handle,true,true));
 
+    static StaticSemaphore_t drawDoneStorage;
+    s_drawDone = xSemaphoreCreateBinaryStatic(&drawDoneStorage);
+    xSemaphoreGive(s_drawDone);
+    esp_lcd_dpi_panel_event_callbacks_t callbacks = {};
+    callbacks.on_color_trans_done = onColorTransDone;
+    ESP_ERROR_CHECK(esp_lcd_dpi_panel_register_event_callbacks(panel_handle, &callbacks, NULL));
+
     // 打开背光
     example_bsp_set_lcd_backlight(EXAMPLE_LCD_BK_LIGHT_ON_LEVEL);
 }
@@ -123,7 +138,17 @@ void jd9365_lcd::draw16bitbergbbitmap(uint16_t x, uint16_t y, uint16_t w, uint16
     uint16_t x_end = w + x;
     uint16_t y_end = h + y;
 
-    esp_lcd_panel_draw_bitmap(panel_handle, x_start, y_start, x_end, y_end, color_data);
+    xSemaphoreTake(s_drawDone, 0);
+    if (esp_lcd_panel_draw_bitmap(panel_handle, x_start, y_start, x_end, y_end, color_data) != ESP_OK) {
+        xSemaphoreGive(s_drawDone);   // the copy never started
+    }
+}
+
+bool jd9365_lcd::waitDrawDone(uint32_t timeout_ms)
+{
+    if (xSemaphoreTake(s_drawDone, pdMS_TO_TICKS(timeout_ms)) != pdTRUE) return false;
+    xSemaphoreGive(s_drawDone);
+    return true;
 }
 
 void jd9365_lcd::fillScreen(uint16_t color)
