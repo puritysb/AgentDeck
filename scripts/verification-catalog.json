@@ -457,7 +457,7 @@
       "required": true,
       "command": "node scripts/security-pipeline-health.mjs",
       "proves": [
-        "Both the latest completed scan and the scheduled scan must succeed within the freshness window. A push or manual scan cannot substitute for a failed schedule."
+        "Both the latest completed scan and the scheduled scan must succeed within the freshness window. A push or manual scan cannot substitute for a failed schedule. On a pull request, a scan that ran in time and failed only in a dependency audit that is also required there is a warning."
       ],
       "does_not_prove": [
         "Future GitHub scheduler delivery; a first schedule within startup grace remains unverified, not healthy."

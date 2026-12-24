@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { workflowHealth } from '../security-pipeline-health.mjs';
+import { REQUIRED_PR_AUDITS, workflowHealth } from '../security-pipeline-health.mjs';
 
 const now = Date.parse('2026-11-03T10:00:00Z');
 const date = (hoursAgo: number) => new Date(now - hoursAgo * 3_600_000).toISOString();
@@ -39,5 +40,41 @@ describe('security pipeline freshness', () => {
     expect(workflowHealth(workflow, [push, scheduled], [scheduled], now).status).toBe('failed');
     const retry = { ...scheduled, conclusion: 'success', run_attempt: 2 };
     expect(workflowHealth(workflow, [push, retry], [retry], now).status).toBe('healthy');
+  });
+
+  describe('a scan that ran and reported a finding, seen from a pull request', () => {
+    const passed = ['AgentDeck token detection', 'Dependency audit', 'Rust dependency audit'].map(name => ({ name, conclusion: 'success' }));
+    const scan = (...jobs: { name: string; conclusion: string | null }[]) => ({ ...success, conclusion: 'failure', jobs });
+    const python = { name: 'Python dependency audit', conclusion: 'failure' };
+    const health = (run: ReturnType<typeof scan>) => workflowHealth(workflow, [run], [run], now).status;
+
+    it('leaves the decision to the audit that runs on the pull request', () => {
+      expect(health(scan(...passed, python))).toBe('finding');
+      // The scheduled run still carries the finding after a later push scan passed.
+      expect(workflowHealth(workflow, [success], [scan(...passed, python)], now).status).toBe('finding');
+    });
+    it('still fails outside a pull request, where no job list is attached', () => {
+      const run = { ...success, conclusion: 'failure' };
+      expect(workflowHealth(workflow, [run], [run], now).status).toBe('failed');
+    });
+    it('still fails when anything without a required pull request check went wrong', () => {
+      expect(health(scan(python, { name: 'AgentDeck token detection', conclusion: 'failure' }))).toBe('failed');
+      expect(health(scan(python, { name: 'Android runtime dependency audit', conclusion: 'failure' }))).toBe('failed');
+    });
+    it('still fails when an audit did not finish, or the failure is unexplained', () => {
+      for (const conclusion of ['cancelled', 'timed_out', 'skipped', null]) expect(health(scan(...passed, { ...python, conclusion }))).toBe('failed');
+      expect(health(scan(...passed))).toBe('failed');
+      expect(health(scan())).toBe('failed');
+    });
+    it('still fails when that scan is overdue', () => {
+      const old = { ...scan(...passed, python), updated_at: date(27) };
+      expect(workflowHealth(workflow, [success], [old], now).status).toBe('failed');
+      expect(workflowHealth(workflow, [old], [success], now).status).toBe('failed');
+    });
+    it('names only jobs that the scan workflow really runs on pull requests', () => {
+      const source = readFileSync('.github/workflows/security-scan.yml', 'utf8');
+      expect(source).toMatch(/^ {2}pull_request:/m);
+      for (const name of REQUIRED_PR_AUDITS) expect(source).toContain(`    name: ${name}\n`);
+    });
   });
 });

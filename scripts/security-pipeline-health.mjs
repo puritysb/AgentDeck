@@ -7,6 +7,22 @@ export const SECURITY_FRESHNESS = {
   'codeql.yml': { hours: 24 * 8, name: 'CodeQL' },
 };
 
+/** Scan jobs that run again on every PR as required checks, on the PR's own code. */
+export const REQUIRED_PR_AUDITS = ['Dependency audit', 'Python dependency audit', 'Rust dependency audit'];
+
+/**
+ * Did a completed scan fail only because one of those audits did? Then the
+ * pipeline is alive, and a PR's own audit already decides whether that PR may
+ * merge. Counting it here as well would also block the PR that fixes it, because
+ * the scheduled scan cannot pass until the fix is on master.
+ * `jobs` is attached for pull requests only, so everywhere else this is false.
+ */
+function auditFindingOnly(run) {
+  const unsuccessful = (run.jobs ?? []).filter(job => job.conclusion !== 'success');
+  return run.conclusion === 'failure' && unsuccessful.length > 0
+    && unsuccessful.every(job => job.conclusion === 'failure' && REQUIRED_PR_AUDITS.includes(job.name));
+}
+
 function latestCompleted(runs, currentRunId) {
   return runs.find(r => r.id !== currentRunId && r.status === 'completed' && r.conclusion !== 'cancelled');
 }
@@ -28,7 +44,8 @@ export function workflowHealth(workflow, runs, scheduled, now = Date.now(), curr
   const latest = prior[0];
   const completed = latestCompleted(prior, currentRunId);
   const limit = policy.hours * 3_600_000;
-  if (!completed || completed.conclusion !== 'success') fail('No successful latest completed scan');
+  const ranProperly = run => run.conclusion === 'success' || auditFindingOnly(run);
+  if (!completed || !ranProperly(completed)) fail('No successful latest completed scan');
   else if (age(completed.updated_at) > limit) fail('Latest scan is overdue');
   if (latest && latest.status !== 'completed') {
     // GitHub retains created_at from the first run when starting a new attempt.
@@ -42,8 +59,12 @@ export function workflowHealth(workflow, runs, scheduled, now = Date.now(), curr
       if (status !== 'failed') status = 'unverified';
       messages.push('First scheduled execution is unverified during the bounded startup window');
     }
-  } else if (lastScheduled.conclusion !== 'success' || age(lastScheduled.updated_at) > limit) {
+  } else if (!ranProperly(lastScheduled) || age(lastScheduled.updated_at) > limit) {
     fail('Scheduled execution failed or is overdue');
+  }
+  if (status !== 'failed' && [completed, lastScheduled].some(run => run && auditFindingOnly(run))) {
+    status = 'finding';
+    messages.push('The scan on the default branch reports a dependency finding. The same audit on this pull request decides');
   }
   return { name: policy.name, status, messages, latest: completed?.html_url ?? null,
     lastScheduled: lastScheduled?.html_url ?? null, maximumAgeHours: policy.hours };
@@ -72,6 +93,14 @@ export async function main() {
     ]);
     if (!Array.isArray(runs.workflow_runs) || !Array.isArray(scheduled.workflow_runs)) throw new Error('Incomplete run inventory');
     const runId = Number(process.env.GITHUB_RUN_ID ?? 0);
+    if (process.env.GITHUB_EVENT_NAME === 'pull_request') {
+      const failed = [runs, scheduled].map(list => latestCompleted(list.workflow_runs, runId)).filter(run => run?.conclusion === 'failure');
+      await Promise.all(failed.map(async (run) => {
+        const { jobs, total_count: total } = await get(`actions/runs/${run.id}/jobs?filter=latest&per_page=100`);
+        if (!Array.isArray(jobs) || jobs.length !== total) throw new Error('Incomplete job inventory');
+        run.jobs = jobs;
+      }));
+    }
     return workflowHealth(workflow, runs.workflow_runs, scheduled.workflow_runs, Date.now(), runId);
   }));
   const directory = resolve(process.argv[2] ?? 'diagnostics/security-health');

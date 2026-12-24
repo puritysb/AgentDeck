@@ -588,6 +588,15 @@ For a dependency finding, review and fix the dependency and verify the next
 scheduled scan. The incident-specific exception for [PR #863](https://github.com/puritysb/AgentDeck/pull/863)
 ended with that incident. The same freshness policy applies to all PRs.
 
+On a pull request, a scan that ran in time and failed only in `Dependency audit`,
+`Python dependency audit` or `Rust dependency audit` is reported as `finding`, a
+warning rather than a failure. Those three audits are required checks on the pull
+request itself, so an unfixed finding still blocks the merge there. Without this,
+the fix could not merge either: the scheduled scan passes only once the fix is on
+master. Keep the three required. A failure in any other scan job, an unfinished
+audit, and a missing or overdue scan still fail on pull requests, and every
+finding still fails the push, hourly and manual runs.
+
 Initial promotion: Kotlin CodeQL run 41628618438 and freshness run 41628618531 succeeded.
 Their exact check contexts were added to master protection with the existing
 eleven checks preserved (13 total), strict up-to-date checks and administrator
