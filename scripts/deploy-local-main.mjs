@@ -202,7 +202,7 @@ async function deploy() {
     run('build', 'pnpm', ['build']);
     run('typecheck', 'pnpm', ['typecheck']);
     // Leave CPU for loopback health probes while Swift fixtures compile on the shared Mac.
-    run('tests', 'pnpm', ['test', '--maxWorkers=4']);
+    run('tests', 'pnpm', ['test', '--maxWorkers=4'], 600_000, { ...process.env, AGENTDECK_REQUIRE_NATIVE_TLS: '1' });
     run('native', process.execPath, ['bridge/dist/cli.js', 'diag', 'native']);
     run('macos-build', 'xcodebuild', ['build', '-project', 'apple/AgentDeck.xcodeproj',
       '-scheme', BUILT_SCHEME, '-destination', 'platform=macOS,arch=arm64',

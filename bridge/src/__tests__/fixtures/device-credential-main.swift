@@ -3,7 +3,18 @@ struct DaemonLogger: Sendable { static let shared = DaemonLogger(); func error(_
 
 @main
 struct DeviceCredentialFixture {
-    static func main() async throws { try await run() }
+    static func main() async throws {
+        if CommandLine.arguments.dropFirst().elementsEqual(["bootstrap-status"]) {
+            // A detached runner may have no Mach bootstrap namespace. Security
+            // cannot reach trustd there, even with local anchors and no network.
+            var port: mach_port_t = 0
+            let result = task_get_special_port(mach_task_self_, TASK_BOOTSTRAP_PORT, &port)
+            guard result == KERN_SUCCESS else { throw DeviceTLSFailure.message("Bootstrap probe failed (\(result))") }
+            print(port == 0 || port == mach_port_t.max ? "unavailable" : "present")
+            return
+        }
+        try await run()
+    }
     @DaemonActor static func run() async throws {
         if CommandLine.arguments.count > 2 {
             let store = DeviceCredentialStore(directory: URL(fileURLWithPath: CommandLine.arguments[2]))

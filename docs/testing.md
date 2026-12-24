@@ -26,6 +26,16 @@ The root `pnpm test` command runs only the Vitest suite configured in the reposi
 
 **What each gate proves — and does not prove — is catalogued in [`scripts/verification-catalog.json`](../scripts/verification-catalog.json)** and published on the GitHub Pages report's "What we verify" tab. The catalog also assigns every test file to a domain (ordered glob patterns, first match wins). `scripts/__tests__/verification-catalog.test.ts` fails when a workflow is missing from it, a path it names is gone, or a test file matches no domain, so the public page cannot silently drift from the repository. The per-file lists below are illustrative; the catalog is the complete map.
 
+## Swift device TLS on macOS
+
+The Swift listener uses macOS trust services even with a local certificate
+and network fetching disabled. An isolated process can have a null or dead
+Mach bootstrap port. In that case local Vitest reports the listener test as
+skipped. Run it from a macOS login session with
+`AGENTDECK_REQUIRE_NATIVE_TLS=1 pnpm exec vitest run bridge/src/__tests__/device-tls-server.test.ts`.
+CI, full verification and local deployment require the listener on macOS.
+An unreadable probe, a rejected certificate or a TLS failure fails the test.
+
 ## Verification tiers
 
 Three local tiers run the same steps at three depths. The steps, their tiers, the paths that select them and the toolchain each needs are defined once, in the `tiers` and `steps` of [`scripts/verification-catalog.json`](../scripts/verification-catalog.json). `scripts/verify.mjs` runs them, and the Pages report renders the same list as its "Verification tiers" matrix.
