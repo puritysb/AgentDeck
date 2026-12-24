@@ -1260,7 +1260,7 @@
       "command": "osv-scanner scan source --config security/osv-scanner.toml --lockfile shared/glance-raster/Cargo.lock",
       "evidence": ["scripts/github_release_download.py", "scripts/__tests__/github-release-download.test.py"],
       "proves": [
-        "Cargo.lock is queried by checksum-pinned OSV Scanner without running build scripts; three dated maintenance-only exceptions are visible in policy."
+        "Cargo.lock is queried by checksum-pinned OSV Scanner without running build scripts; dated maintenance-only exceptions are visible in policy."
       ],
       "does_not_prove": [
         "A full firmware/native dependency inventory or C++ vulnerability analysis; unmaintained crates are tracked separately from confirmed vulnerabilities."
