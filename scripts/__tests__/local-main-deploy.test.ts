@@ -58,7 +58,8 @@ describe('local deployment checkout ownership', () => {
   it('reports the check on stdout only when it ran and passed', () => {
     const f = fixture();
     // The workflow runs a copy from its temp directory, which may be a symlink.
-    const copy = join(tmpdir(), `deploy-check-${process.pid}.mjs`);
+    const directory = mkdtempSync(join(tmpdir(), 'agentdeck-deploy-check-'));
+    const copy = join(directory, 'deploy-check.mjs');
     writeFileSync(copy, readFileSync('scripts/deploy-local-main.mjs'));
     try {
       const check = () => spawnSync(process.execPath, [copy, '--check-changes'],
@@ -69,7 +70,7 @@ describe('local deployment checkout ownership', () => {
       expect(refused.status).toBe(1);
       expect(refused.stdout).toBe('');
       expect(refused.stderr).toContain('::error::Tracked changes belong to another session: source.txt');
-    } finally { rmSync(copy); }
+    } finally { rmSync(directory, { recursive: true }); }
   });
   it('refuses a task branch or a local-only commit', () => {
     const f = fixture();
