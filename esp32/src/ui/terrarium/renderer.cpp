@@ -2,6 +2,7 @@
 #include "renderer.h"
 #include "../widgets/hud_bar.h"
 #include "draw.h"
+#include "mask_blit.h"
 #include "creature_glyphs_generated.h"
 #include "water.h"
 #include "terrain.h"
@@ -46,7 +47,13 @@ static std::unique_ptr<DotRenderCache> dotCache;
 #define dotText (dotCache->text)
 static lv_draw_buf_t draw_buf;
 static uint16_t* canvas_buf = nullptr;
-#if defined(BOARD_IPS10)
+// Boards with PSRAM to spare and a canvas large enough that repainting the static
+// layers dominates the frame (P4 86: 94 of 290 ms) keep them pre-rendered.
+#if defined(BOARD_IPS10) || defined(BOARD_WAVESHARE_P4_86)
+#define TERRARIUM_BASE_CACHE 1
+#endif
+
+#if defined(TERRARIUM_BASE_CACHE)
 // Cached static base = water-gradient background + sand/rocks terrain. These two passes are
 // static (no animation) yet the most expensive per frame (~456K px combined). Render once →
 // memcpy every frame instead of recomputing. See render() for the reorder rationale.
@@ -54,6 +61,7 @@ static uint16_t* baseCache = nullptr;
 static bool baseCacheDirty = true;
 #endif
 static float totalTime = 0;
+
 static HabitatSpacing::Rect occupied[15]; // 240 B reused across frames; no heap churn
 static_assert(sizeof(occupied)<=256,"Habitat occupancy stays inside a bounded static budget");
 static size_t occupiedCount=0,shellObstacle=size_t(-1);
@@ -105,15 +113,18 @@ static_assert(sinTable.v[SIN_TABLE_SIZE / 4] > 0.9999999f && sinTable.v[SIN_TABL
               "the compile-time sine table must peak at a quarter turn");
 }  // namespace
 
+// Float only: M_PI is a double, and the FPUs here are single precision, so a single
+// stray M_PI turns every call into software arithmetic (measured on the P4: the
+// caustics pass spent ~2000 cycles per sample).
 float fastSin(float rad) {
-    float norm = fmodf(rad, 2.0f * M_PI);
-    if (norm < 0) norm += 2.0f * M_PI;
-    int idx = (int)(norm / (2.0f * M_PI) * SIN_TABLE_SIZE) % SIN_TABLE_SIZE;
+    float turns = rad * 0.15915494309f;  // 1 / (2 pi)
+    turns -= floorf(turns);
+    int idx = (int)(turns * SIN_TABLE_SIZE) % SIN_TABLE_SIZE;
     return sinTable.v[idx];
 }
 
 float fastCos(float rad) {
-    return fastSin(rad + M_PI / 2.0f);
+    return fastSin(rad + 1.57079632679f);
 }
 
 // RGB565 byte-swap for SWAPPED format (big-endian)
@@ -121,23 +132,10 @@ static inline uint16_t swap16(uint16_t v) {
     return (v >> 8) | (v << 8);
 }
 
-static inline uint16_t rgb565(uint8_t r, uint8_t g, uint8_t b) {
-    uint16_t c = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
-    // Arduino_GFX: canvas is RGB565, LVGL converts to SWAPPED during compositing
-    return c;
-}
-
 static bool isCodexAgentType(const char* agentType) {
     return agentType &&
            (strcmp(agentType, "codex-cli") == 0 ||
             strcmp(agentType, "codex-app") == 0);
-}
-
-// Decode a pixel back to R/G/B (handles swap)
-static inline void decodePixel(uint16_t px, uint8_t& r, uint8_t& g, uint8_t& b) {
-    r = ((px >> 11) & 0x1F) << 3;
-    g = ((px >> 5) & 0x3F) << 2;
-    b = (px & 0x1F) << 3;
 }
 
 #if defined(BOARD_TTGO)
@@ -241,6 +239,49 @@ static inline void setPixelAlpha(int x, int y, uint32_t color24, uint8_t alpha) 
     *px = rgb565((fgr * a + bgr * ia) >> 8, (fgg * a + bgg * ia) >> 8, (fgb * a + bgb * ia) >> 8);
 }
 
+#if defined(BOARD_WAVESHARE_P4_86)
+// The backdrop (cached gradients and rays) is stateless and writes only its own
+// rows, so a helper on the other HP core paints every second 16-row band. Bands
+// rather than halves: rays are not spread evenly over the height.
+namespace Backdrop {
+constexpr int BandRows = 16;
+static SemaphoreHandle_t start = nullptr, done = nullptr;
+static bool parallel = false;
+
+static void paint(int first) {
+    for (int y = first * BandRows; y < canvasH; y += 2 * BandRows) {
+        const int end = min(y + BandRows, int(canvasH));
+        memcpy(canvas_buf + y * canvasW, baseCache + y * canvasW, size_t(end - y) * canvasW * sizeof(uint16_t));
+        Water::renderLightRays(canvas_buf, canvasW, canvasH, totalTime, y, end);
+    }
+}
+
+static void helper(void*) {
+    for (;;) {
+        xSemaphoreTake(start, portMAX_DELAY);
+        paint(1);
+        xSemaphoreGive(done);
+    }
+}
+
+static void render() {
+    static bool tried = false;
+    if (!tried) {
+        tried = true;
+        start = xSemaphoreCreateBinary();
+        done = xSemaphoreCreateBinary();
+        parallel = start && done && xTaskCreatePinnedToCore(helper, "backdrop", 4096, nullptr,
+            uxTaskPriorityGet(nullptr), nullptr, 1 - xPortGetCoreID()) == pdPASS;
+        if (!parallel) Serial.println("[Terrarium] backdrop helper unavailable; painting on one core");
+    }
+    if (parallel) xSemaphoreGive(start);
+    paint(0);
+    if (parallel) xSemaphoreTake(done, portMAX_DELAY);
+    else paint(1);
+}
+}  // namespace Backdrop
+#endif
+
 // Draw filled rectangle
 static void fillRect(int x, int y, int w, int h, uint16_t color) {
     for (int j = y; j < y + h; j++) {
@@ -252,81 +293,32 @@ static void fillRect(int x, int y, int w, int h, uint16_t color) {
 
 // Draw filled circle
 static void fillCircle(int cx, int cy, int r, uint32_t color24, uint8_t alpha) {
-    int r2 = r * r;
+    if (r < 0) return;
+    const int r2 = r * r;
     for (int dy = -r; dy <= r; dy++) {
-        for (int dx = -r; dx <= r; dx++) {
-            if (dx * dx + dy * dy <= r2) {
-                setPixelAlpha(cx + dx, cy + dy, color24, alpha);
-            }
+        const int half = int(sqrtf(float(r2 - dy * dy)));
+        for (int dx = -half; dx <= half; dx++) {
+            setPixelAlpha(cx + dx, cy + dy, color24, alpha);
         }
     }
 }
 
-// Draw an 8-bit alpha coverage mask (e.g. a rasterized creature silhouette) scaled
-// into a destination box, tinted with color24 and modulated by a global alpha.
-// Bilinear sampling so the single high-res master downsizes/upsizes smoothly.
+// Tints a coverage mask (e.g. a rasterized creature silhouette) with color24,
+// modulated by a global alpha.
 static void fillAlphaMask(const uint8_t* mask, int maskW, int maskH,
                           int x0, int y0, int dstW, int dstH,
                           uint32_t color24, uint8_t alpha) {
-    if (!mask || dstW <= 0 || dstH <= 0 || alpha == 0) return;
-    const float fx = (float)maskW / dstW;
-    const float fy = (float)maskH / dstH;
-    for (int py = 0; py < dstH; py++) {
-        // Map dst pixel center back into mask space, then clamp for bilinear taps.
-        float sy = (py + 0.5f) * fy - 0.5f;
-        int y1 = (int)floorf(sy);
-        float wy = sy - y1;
-        int ya = y1 < 0 ? 0 : (y1 >= maskH ? maskH - 1 : y1);
-        int yb = (y1 + 1) < 0 ? 0 : ((y1 + 1) >= maskH ? maskH - 1 : y1 + 1);
-        for (int px = 0; px < dstW; px++) {
-            float sx = (px + 0.5f) * fx - 0.5f;
-            int x1 = (int)floorf(sx);
-            float wx = sx - x1;
-            int xa = x1 < 0 ? 0 : (x1 >= maskW ? maskW - 1 : x1);
-            int xb = (x1 + 1) < 0 ? 0 : ((x1 + 1) >= maskW ? maskW - 1 : x1 + 1);
-            float a00 = mask[ya * maskW + xa], a10 = mask[ya * maskW + xb];
-            float a01 = mask[yb * maskW + xa], a11 = mask[yb * maskW + xb];
-            float top = a00 + (a10 - a00) * wx;
-            float bot = a01 + (a11 - a01) * wx;
-            int cov = (int)(top + (bot - top) * wy + 0.5f);
-            if (cov <= 0) continue;
-            uint8_t a = (uint8_t)((cov * alpha) / 255);
-            if (a) setPixelAlpha(x0 + px, y0 + py, color24, a);
-        }
-    }
+    blitAlphaMask(canvas_buf, canvasW, canvasH, mask, maskW, maskH, x0, y0, dstW, dstH, alpha,
+                  [color24](int) { return color24; });
 }
 
 // Alpha-mask draw with a vertical color gradient (top → bottom), e.g. the crayfish
-// shell shading. Same bilinear coverage sampling as fillAlphaMask.
+// shell shading.
 static void fillAlphaMaskGradient(const uint8_t* mask, int maskW, int maskH,
                                   int x0, int y0, int dstW, int dstH,
                                   uint32_t colorTop, uint32_t colorBottom, uint8_t alpha) {
-    if (!mask || dstW <= 0 || dstH <= 0 || alpha == 0) return;
-    const float fx = (float)maskW / dstW;
-    const float fy = (float)maskH / dstH;
-    for (int py = 0; py < dstH; py++) {
-        uint32_t rowColor = lerpColor(colorTop, colorBottom, (py + 0.5f) / dstH);
-        float sy = (py + 0.5f) * fy - 0.5f;
-        int y1 = (int)floorf(sy);
-        float wy = sy - y1;
-        int ya = y1 < 0 ? 0 : (y1 >= maskH ? maskH - 1 : y1);
-        int yb = (y1 + 1) < 0 ? 0 : ((y1 + 1) >= maskH ? maskH - 1 : y1 + 1);
-        for (int px = 0; px < dstW; px++) {
-            float sx = (px + 0.5f) * fx - 0.5f;
-            int x1 = (int)floorf(sx);
-            float wx = sx - x1;
-            int xa = x1 < 0 ? 0 : (x1 >= maskW ? maskW - 1 : x1);
-            int xb = (x1 + 1) < 0 ? 0 : ((x1 + 1) >= maskW ? maskW - 1 : x1 + 1);
-            float a00 = mask[ya * maskW + xa], a10 = mask[ya * maskW + xb];
-            float a01 = mask[yb * maskW + xa], a11 = mask[yb * maskW + xb];
-            float top = a00 + (a10 - a00) * wx;
-            float bot = a01 + (a11 - a01) * wx;
-            int cov = (int)(top + (bot - top) * wy + 0.5f);
-            if (cov <= 0) continue;
-            uint8_t a = (uint8_t)((cov * alpha) / 255);
-            if (a) setPixelAlpha(x0 + px, y0 + py, rowColor, a);
-        }
-    }
+    blitAlphaMask(canvas_buf, canvasW, canvasH, mask, maskW, maskH, x0, y0, dstW, dstH, alpha,
+                  [=](int py) { return lerpColor(colorTop, colorBottom, (py + 0.5f) / dstH); });
 }
 
 // Draw line (Bresenham)
@@ -410,7 +402,7 @@ void init(lv_obj_t* parent) {
     }
 #endif
 
-#if defined(BOARD_IPS10)
+#if defined(TERRARIUM_BASE_CACHE)
     // Static-base cache (bg + terrain). Same geometry as the live canvas.
     if (!baseCache) {
         baseCache = (uint16_t*)ps_malloc((size_t)canvasW * canvasH * sizeof(uint16_t));
@@ -764,8 +756,23 @@ void render(float dt) {
 #define PROF(acc) do{}while(0)
 #endif
 
-#if defined(BOARD_IPS10)
+#if defined(TERRARIUM_BASE_CACHE)
     if (baseCache) {
+#if defined(BOARD_WAVESHARE_P4_86)
+        if (baseCacheDirty) {
+            Water::renderBackground(baseCache, canvasW, canvasH);
+            Terrain::renderSand(baseCache, canvasW, canvasH);
+            baseCacheDirty = false;
+        }
+        Backdrop::render();
+        PROF(pBg);  // gradient copies and rays
+        // Draw::pixelA targets the live canvas. Rocks overlap the moving
+        // rays, so paint them after both workers have finished and before caustics.
+        Terrain::renderDetails(canvasW, canvasH);
+        PROF(pTer);
+        Water::renderCaustics(canvas_buf, canvasW, canvasH, totalTime);
+        PROF(pCau);
+#else
         // Static base = bg + terrain, rendered ONCE then memcpy'd each frame. Light rays
         // (water band) and caustics (sand-top band) are reordered AFTER terrain here, but
         // their y-ranges are disjoint so the composite is pixel-identical to the original
@@ -781,6 +788,7 @@ void render(float dt) {
         PROF(pRay);
         Water::renderCaustics(canvas_buf, canvasW, canvasH, totalTime);
         PROF(pCau);
+#endif
     } else
 #endif
     {
@@ -1064,6 +1072,22 @@ lv_obj_t* Terrarium_getCanvas() {
 namespace Draw {
     void pixel(int x, int y, uint16_t color) { setPixel(x, y, color); }
     void pixelA(int x, int y, uint32_t color24, uint8_t alpha) { setPixelAlpha(x, y, color24, alpha); }
+    void glowRow(int y, int x0, int x1, float centerPx, float halfPx, float peakAlpha, uint32_t color24) {
+        if (y < 0 || y >= canvasH || halfPx <= 0) return;
+        const float invHalf = 1.0f / halfPx;
+        const int end = min(int(canvasW), x1);
+        uint16_t* row = canvas_buf + y * canvasW;
+        const int fr = (color24 >> 16) & 0xFF, fg = (color24 >> 8) & 0xFF, fb = color24 & 0xFF;
+        for (int x = max(0, x0); x < end; ++x) {
+            const float d = (x - centerPx) * invHalf;
+            const int a = int((1.0f - d * d) * peakAlpha);
+            if (a < 1) continue;
+            uint8_t r, g, b;
+            decodePixel(row[x], r, g, b);
+            const int ia = 255 - a;
+            row[x] = rgb565((fr * a + r * ia) >> 8, (fg * a + g * ia) >> 8, (fb * a + b * ia) >> 8);
+        }
+    }
     void rect(int x, int y, int w, int h, uint16_t color) { fillRect(x, y, w, h, color); }
     void circle(int cx, int cy, int r, uint32_t color24, uint8_t alpha) { fillCircle(cx, cy, r, color24, alpha); }
     void line(int x0, int y0, int x1, int y1, uint32_t color24, uint8_t alpha) { drawLine(x0, y0, x1, y1, color24, alpha); }

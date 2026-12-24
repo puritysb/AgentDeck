@@ -10,6 +10,14 @@
 #include <nvs.h>
 #include "config.h"
 
+// ESP32-P4 boards reach Wi-Fi through an ESP32-C6 running ESP-Hosted.
+#if defined(BOARD_IPS10) || defined(BOARD_WAVESHARE_P4_86)
+#define AGENTDECK_HOSTED_RADIO 1
+#include <esp_netif_net_stack.h>
+#include <lwip/netif.h>
+#include "sta_netif_guard.h"
+#endif
+
 static WiFiManager wm;
 static char ipBuf[16] = {0};
 static bool portalActive = false;
@@ -149,13 +157,59 @@ static void radioOff() {
     WiFi.mode(WIFI_OFF);
 }
 
-namespace Net {
+#if defined(AGENTDECK_HOSTED_RADIO)
+namespace {
+// The radio side of net/sta_netif_guard.h.
+struct HostedStation {
+    static bool added() {
+        const auto* n = static_cast<const struct netif*>(esp_netif_get_netif_impl(WiFi.STA.netif()));
+        return n != nullptr && n->input != nullptr;
+    }
+    // Arduino sets this bit from its own STA_START handler, which runs after IDF's.
+    static bool startHandled() { return WiFi.STA.started(); }
+    static bool finishStart() {
+        uint8_t mac[6];
+        if (esp_wifi_get_mac(WIFI_IF_STA, mac) != ESP_OK) return false;
+        esp_netif_t* sta = WiFi.STA.netif();
+        esp_netif_set_mac(sta, mac);
+        esp_netif_action_start(sta, WIFI_EVENT, WIFI_EVENT_STA_START, nullptr);
+        return true;
+    }
+    static void sleep(uint32_t ms) { delay(ms); }
+};
+}  // namespace
+#endif
 
-void wifiInit() {
-    WiFi.mode(WIFI_STA);
+// Turn the radio on as a station. False only on the ESP32-P4 boards, when their
+// C6 did not bring it up: joining anyway crashes the board (#920).
+static bool startStation() {
+    bool on = WiFi.mode(WIFI_STA);
+#if defined(AGENTDECK_HOSTED_RADIO)
+    if (!on) on = WiFi.mode(WIFI_STA);  // one lost reply does not mean a dead C6
+#endif
     // Disable modem power-save: with PS on, classic ESP32 WiFi stalls periodically
     // (TCP connect timeouts, resets, WS drops within seconds of connecting).
     WiFi.setSleep(false);
+#if defined(AGENTDECK_HOSTED_RADIO)
+    HostedStation station;
+    if (!on || !StaNetif::ready(station)) {
+        Serial.println("[WiFi] The C6 radio did not start. Wi-Fi stays off; USB still works. "
+                       "Check the ESP-Hosted versions (docs/esp32.md)");
+        return false;
+    }
+#else
+    (void)on;
+#endif
+    return true;
+}
+
+namespace Net {
+
+void wifiInit() {
+    if (!startStation()) {
+        portalActive = false;
+        return;
+    }
 
     // Non-blocking portal mode: if no saved credentials, starts AP
     // but returns immediately so serial can still work
@@ -325,8 +379,7 @@ void wifiSetRadioParked(bool parked) {
     } else {
         radioParked = false;
 #if !defined(BOARD_IPS10)
-        WiFi.mode(WIFI_STA);
-        WiFi.setSleep(false);
+        if (!startStation()) return;
         // SNTP retries on its own once the association lands. A board that
         // booted parked has never started it, and WebSocket usage frames carry
         // ISO reset times that only render against a synced clock.
@@ -356,13 +409,10 @@ void wifiSetRadioParked(bool parked) {
 #else
         // ESP-Hosted does not reliably reconnect from WIFI_OFF with a bare
         // WiFi.reconnect(). Normally the IPS10 transport remained initialized
-        // while parked; WiFi.mode(WIFI_STA) in wifiConnectWith() is then a
-        // harmless no-op. It also covers the cold boot path where no saved
-        // credentials caused wifiInit() to turn the transport fully off.
-        if (WiFi.getMode() == WIFI_OFF) {
-            WiFi.mode(WIFI_STA);
-            WiFi.setSleep(false);
-        }
+        // while parked; startStation() is then a harmless no-op. It also covers
+        // the cold boot path where no saved credentials caused wifiInit() to
+        // turn the transport fully off.
+        if (!startStation()) return;
         char savedSsid[IPS10_SSID_MAX] = {0};
         char savedPassword[IPS10_PASSWORD_MAX] = {0};
         if (loadIps10ProvisionedWifi(savedSsid, sizeof(savedSsid), savedPassword, sizeof(savedPassword))) {
@@ -397,8 +447,7 @@ bool wifiConnectWith(const char* ssid, const char* password, const char* credId,
     // IPS10 may have turned the hosted C6 radio fully off when no saved creds
     // existed at boot. Re-enter STA mode explicitly before a daemon provision.
     radioParked = false;
-    WiFi.mode(WIFI_STA);
-    WiFi.setSleep(false);
+    if (!startStation()) return false;
 
     // Disconnect from current network (if any)
     WiFi.disconnect(false);

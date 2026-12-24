@@ -800,6 +800,7 @@ static void uiTask(void* param) {
 
     // Long press on aquarium → settings
     lv_obj_add_event_cb(lv_obj_get_child(scrAquarium, 0), onLongPress, LV_EVENT_LONG_PRESSED, NULL);
+    lv_obj_add_event_cb(scrAquarium, onLongPress, LV_EVENT_LONG_PRESSED, NULL);
 
     // Swipe on settings → back
     lv_obj_add_event_cb(scrSettings, settingsGesture, LV_EVENT_GESTURE, NULL);
@@ -916,6 +917,7 @@ static void uiTask(void* param) {
             scrAquarium = Screens::aquariumCreate();
             Screens::permissionCreate(scrAquarium);
             lv_obj_add_event_cb(lv_obj_get_child(scrAquarium, 0), onLongPress, LV_EVENT_LONG_PRESSED, NULL);
+            lv_obj_add_event_cb(scrAquarium, onLongPress, LV_EVENT_LONG_PRESSED, NULL);
             scrSettings = Screens::settingsCreate();
             lv_obj_add_event_cb(scrSettings, settingsGesture, LV_EVENT_GESTURE, NULL);
 

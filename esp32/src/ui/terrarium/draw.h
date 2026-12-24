@@ -27,6 +27,10 @@ void pixel(int x, int y, uint16_t color);
 /** Set a pixel with 24-bit color and alpha blend. */
 void pixelA(int x, int y, uint32_t color24, uint8_t alpha);
 
+/** One row of a soft vertical beam: alpha falls off quadratically from centerPx to
+ *  zero at halfPx. Kept inside the renderer so the blend inlines into the loop. */
+void glowRow(int y, int x0, int x1, float centerPx, float halfPx, float peakAlpha, uint32_t color24);
+
 /** Filled rectangle (RGB565). */
 void rect(int x, int y, int w, int h, uint16_t color);
 

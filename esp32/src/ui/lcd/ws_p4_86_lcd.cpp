@@ -17,6 +17,13 @@
 
 static const char* TAG = "ws_p4_86_lcd";
 static esp_lcd_panel_handle_t s_panel = nullptr;
+static void (*s_done)(void*) = nullptr;
+static void* s_doneCtx = nullptr;
+
+static bool onColorTransDone(esp_lcd_panel_handle_t, esp_lcd_dpi_panel_event_data_t*, void*) {
+    if (s_done) s_done(s_doneCtx);
+    return false;
+}
 
 ws_p4_86_lcd::ws_p4_86_lcd(int8_t lcd_rst) : _rst(lcd_rst) {}
 
@@ -104,7 +111,7 @@ bool ws_p4_86_lcd::begin() {
             .vsync_front_porch = jd ? 12u : 20u,
         },
         .flags = {
-            .use_dma2d = false,
+            .use_dma2d = true,
         },
     };
     if (esp_lcd_new_panel_dpi(dsi, &dpi_cfg, &s_panel) != ESP_OK) {
@@ -119,14 +126,23 @@ bool ws_p4_86_lcd::begin() {
         ESP_LOGE(TAG, "esp_lcd_panel_init failed");
         return false;
     }
+    esp_lcd_dpi_panel_event_callbacks_t callbacks = {};
+    callbacks.on_color_trans_done = onColorTransDone;
+    if (esp_lcd_dpi_panel_register_event_callbacks(s_panel, &callbacks, nullptr) != ESP_OK) {
+        ESP_LOGE(TAG, "esp_lcd_dpi_panel_register_event_callbacks failed");
+        return false;
+    }
     cleanup.active = false;
     logHeap("ws-p4-86-panel");
     return true;
 }
 
-void ws_p4_86_lcd::drawBitmap(int x1, int y1, int x2, int y2, const void* color_data) {
-    if (s_panel) {
-        esp_lcd_panel_draw_bitmap(s_panel, x1, y1, x2, y2, color_data);
-    }
+bool ws_p4_86_lcd::drawBitmap(int x1, int y1, int x2, int y2, const void* color_data) {
+    return s_panel && esp_lcd_panel_draw_bitmap(s_panel, x1, y1, x2, y2, color_data) == ESP_OK;
+}
+
+void ws_p4_86_lcd::onDrawDone(void (*done)(void*), void* ctx) {
+    s_doneCtx = ctx;
+    s_done = done;
 }
 #endif

@@ -31,6 +31,11 @@ void init() {
 }
 
 void render(uint16_t* buf, int w, int h) {
+    renderSand(buf, w, h);
+    renderDetails(w, h);
+}
+
+void renderSand(uint16_t* buf, int w, int h) {
     int sandTop = (int)(h * (1.0f - Layout::SandHeightFrac));
     int sandH = h - sandTop;
 
@@ -64,7 +69,11 @@ void render(uint16_t* buf, int w, int h) {
             row[x] = toRGB565((rd << 16) | (gd << 8) | bd);
         }
     }
+}
 
+void renderDetails(int w, int h) {
+    int sandTop = (int)(h * (1.0f - Layout::SandHeightFrac));
+    int sandH = h - sandTop;
     // Sand ripples (subtle sine lines)
     static const float rippleX[] = {0.03f, 0.15f, 0.28f, 0.42f, 0.55f, 0.68f,
                                      0.08f, 0.22f, 0.35f, 0.50f, 0.62f, 0.78f};

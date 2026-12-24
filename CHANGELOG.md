@@ -50,6 +50,15 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 - Dictation to Claude Code now shows whether Claude received, held or refused the
   message. On macOS, held and refused messages stayed at `receipt pending`. With
   recent Claude Code versions, received messages did too (#675).
+- IPS 10.1" and Waveshare P4 86 join a network only after their C6 radio has
+  started. Joining too early restarted an IPS 10.1" over and over when its C6 ran
+  ESP-Hosted 3.x. If the radio stays silent, Wi-Fi stays off and USB keeps
+  working. ESP-Hosted 3.x on the C6 is still not supported (#920).
+- The aquarium on the Waveshare P4 86 draws 9.9 frames a second, up from 3. Thanks
+  to @andre68723 (#922).
+- A long press on the aquarium opens Settings on touch boards. The press used to go
+  to the picture, which ignores touch. The IPS 10.1" has no Settings screen. Thanks
+  to @andre68723 (#923).
 
 ## 2026-12-16 — ESP32 2.4.1
 
