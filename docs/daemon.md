@@ -850,7 +850,8 @@ terminal fallback.
 
 This is a **peer message**, subject to Claude's own inbound controls, not typed user
 input or permission approval. `delivered` requires a correlated receiver receipt or
-the same UUID in the recipient's actual persisted peer-input row. The sender reports
+our message ID in the recipient's persisted peer-input row, either as the row's UUID
+or, when Claude assigns its own, as `origin.msg_id`. The sender reports
 held, refused, denied, expired and dropped separately. A write without confirmation
 is submitted/receipt-pending, and never causes an automatic terminal retry. Later
 receipts update the matching VOICE status; a new capture supersedes older updates.
@@ -867,6 +868,11 @@ server and OS-enforced denial of external network, real profiles and the real da
 The production module confirmed accepted input by UUID and received distinct hold
 and refusal notifications. These receipts establish local protocol behavior, not an
 installed production daemon or Marketplace delivery.
+
+Claude answers only a sender in its own socket folder and compares the two paths as
+text. The reply address therefore keeps the spelling the session advertised, such as
+`/tmp/…` rather than `/private/tmp/…`. Accepted, held and refused messages were
+confirmed this way with Claude Code 2.1.319 and 2.1.357 on December 24, 2026.
 
 ## Explicit local cold recovery
 

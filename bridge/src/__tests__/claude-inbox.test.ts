@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createConnection, createServer, type Server, type Socket } from 'node:net';
-import { mkdtempSync, chmodSync, appendFileSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, chmodSync, appendFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { ClaudeInbox, temporaryInboxPath } from '../claude-inbox.js';
 let dir: string, server: Server | undefined, inbox: ClaudeInbox | undefined;
@@ -42,6 +42,34 @@ describe.skipIf(process.platform === 'win32')('Claude local inbox delivery', () 
       appendFileSync(path,JSON.stringify({type:'user',uuid:frame.uuid,sessionId:target.sid,isMeta:true,isSidechain:false})+'\n');
     });
     expect(await inbox!.deliver(target.sid,process.pid,'dictation')).toMatchObject({ok:true,written:true,status:'delivered'});
+  });
+  it('confirms a recipient that gives the row its own uuid and keeps ours as the peer message id', async () => {
+    const target=await setup((frame,path) => {
+      const row={type:'user',uuid:randomUUID(),sessionId:target.sid,isMeta:true,isSidechain:false,origin:{kind:'peer',from:frame.from,msg_id:frame.msg_id}};
+      if (frame.message.content.endsWith('someone else')) {
+        for (const other of [{origin:{...row.origin,msg_id:randomUUID()}},{origin:{...row.origin,kind:'channel'}},{isSidechain:true},{sessionId:randomUUID()}]) appendFileSync(path,JSON.stringify({...row,...other})+'\n');
+      } else appendFileSync(path,JSON.stringify(row)+'\n');
+    });
+    expect(await inbox!.deliver(target.sid,process.pid,'dictation')).toMatchObject({ok:true,status:'delivered'});
+    expect(await inbox!.deliver(target.sid,process.pid,'for someone else')).toMatchObject({ok:false,status:'submitted'});
+  });
+  it('names its reply socket the way the session named its own, which Claude compares as text', async () => {
+    const target=await setup(() => {}), real=join(dir,'real'), alias=join(dir,'alias');
+    mkdirSync(real,{mode:0o700});symlinkSync(real,alias);
+    // Same folder, two spellings: what /tmp and /private/tmp are on macOS.
+    const advertised=join(alias,'recipient.sock');
+    const recipient=createServer(socket => {
+      clients.add(socket);socket.on('close',() => clients.delete(socket));socket.on('error',() => {});
+      socket.once('data',bytes => {
+        const frame=JSON.parse(bytes.toString());
+        if (dirname(frame.from.slice(4)) === dirname(advertised)) receipt(frame,advertised,'held');
+      });
+    });
+    try {
+      await new Promise<void>(resolve => recipient.listen(advertised,resolve));chmodSync(advertised,0o600);
+      inbox!.note(target.sid,process.pid,advertised,target.transcript);
+      expect(await inbox!.deliver(target.sid,process.pid,'dictation')).toMatchObject({ok:false,written:true,status:'held'});
+    } finally { for (const client of clients) client.destroy(); await new Promise<void>(resolve => recipient.close(() => resolve())); }
   });
   it('reports hold and a later correlated release without approving anything or retrying', async () => {
     let sent: any;const updated=vi.fn();
