@@ -5,17 +5,17 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  fast-uri@3: 3.1.9
-  brace-expansion@1: 1.1.21
-  brace-expansion@2: 2.1.7
-  brace-expansion@5: 5.0.12
-  tar@7: 7.5.21
-  moment@2: 2.31.0
+  fast-uri@3: ^3.1.9
+  brace-expansion@1: ^1.1.21
+  brace-expansion@2: ^2.1.7
+  brace-expansion@5: ^5.0.12
+  tar@7: ^7.5.21
+  moment@2: ^2.31.0
   '@elgato/utils>zod': 4.6.7
   '@anthropic-ai/sdk>zod': 4.6.6
   '@modelcontextprotocol/sdk>zod': 4.6.6
-  '@modelcontextprotocol/sdk>@hono/node-server': 2.1.6
-  '@modelcontextprotocol/sdk>hono': 4.13.16
+  '@modelcontextprotocol/sdk>@hono/node-server': ^2.1.6
+  '@modelcontextprotocol/sdk>hono': ^4.13.27
   zod-to-json-schema>zod: 4.6.6
   stream-json@3: 3.8.0
   cross-spawn@>=7.0.0 <7.1.1: 7.1.1
@@ -2118,8 +2118,8 @@ packages:
     resolution: {integrity: sha512-T2UbfbBEF32wiepXIsMlTW9+dDYC6wMh/t/vYA4tuOMKqWz/n3vr1NFSxQiyP+zk2mXsoMA/i/7qV6LKut1t1A==}
     engines: {node: '>= 0.4'}
 
-  hono@4.13.16:
-    resolution: {integrity: sha512-AOLOEhvrV+iH92xXCnFr/5+3KjPKcI3xP63XJtX5spAnkznPdHijlIsUTpi7/9EhWqrTCekw5c5zh1K+YsVw7A==}
+  hono@4.13.27:
+    resolution: {integrity: sha512-5C6wX4P3eIpQpE7bLNu5ED904q9OrKPP4DkXBlu/PAW20332ttTi/bbZF9j5PC60g7jkSxe6BOzkB6XLciq2mQ==}
     engines: {node: '>=16.9.0'}
 
   hookified@1.15.1:
@@ -3356,9 +3356,9 @@ snapshots:
 
   '@glideapps/ts-necessities@2.4.0': {}
 
-  '@hono/node-server@2.1.6(hono@4.13.16)':
+  '@hono/node-server@2.1.6(hono@4.13.27)':
     dependencies:
-      hono: 4.13.16
+      hono: 4.13.27
 
   '@humanfs/core@0.19.2':
     dependencies:
@@ -3637,7 +3637,7 @@ snapshots:
 
   '@modelcontextprotocol/sdk@1.32.3(zod@4.6.6)':
     dependencies:
-      '@hono/node-server': 2.1.6(hono@4.13.16)
+      '@hono/node-server': 2.1.6(hono@4.13.27)
       ajv: 8.20.0
       ajv-formats: 3.0.1(ajv@8.20.0)
       content-type: 1.0.5
@@ -3647,7 +3647,7 @@ snapshots:
       eventsource-parser: 3.1.1
       express: 5.3.0
       express-rate-limit: 8.7.6(express@5.3.0)
-      hono: 4.13.16
+      hono: 4.13.27
       jose: 6.2.12
       json-schema-typed: 8.0.2
       pkce-challenge: 5.0.2
@@ -4756,7 +4756,7 @@ snapshots:
     dependencies:
       function-bind: 1.1.2
 
-  hono@4.13.16: {}
+  hono@4.13.27: {}
 
   hookified@1.15.1: {}
 
