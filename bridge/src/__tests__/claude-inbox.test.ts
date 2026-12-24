@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createConnection, createServer, type Server, type Socket } from 'node:net';
-import { mkdirSync, mkdtempSync, chmodSync, appendFileSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, chmodSync, appendFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -79,6 +79,18 @@ describe.skipIf(process.platform === 'win32')('Claude local inbox delivery', () 
     await new Promise(resolve => setTimeout(resolve,30));expect(updated).not.toHaveBeenCalled();
     receipt(sent,target.path,'delivered');
     await vi.waitFor(() => expect(updated).toHaveBeenCalledWith(expect.objectContaining({ok:true,status:'delivered'})));
+  });
+  it('reports a held message as expired after the closing session has removed its socket', async () => {
+    let sent: any;const updated=vi.fn();
+    const target=await setup(frame => {sent=frame;receipt(frame,target.path,'held');});
+    expect(await inbox!.deliver(target.sid,process.pid,'dictation',updated)).toMatchObject({status:'held'});
+    for (const client of clients) client.destroy();
+    await new Promise<void>(resolve => server!.close(() => resolve()));
+    expect(existsSync(target.path)).toBe(false);
+    receipt(sent,join(dir,'other.sock'),'expired');
+    await new Promise(resolve => setTimeout(resolve,30));expect(updated).not.toHaveBeenCalled();
+    receipt(sent,target.path,'expired');
+    await vi.waitFor(() => expect(updated).toHaveBeenCalledWith(expect.objectContaining({ok:false,status:'expired'})));
   });
   it('distinguishes explicit refusal and never treats it as permission to use a terminal', async () => {
     const target=await setup(frame => receipt(frame,target.path,'expired',{status_detail:'refused'}));

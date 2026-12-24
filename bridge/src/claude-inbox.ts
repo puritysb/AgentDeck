@@ -10,7 +10,7 @@ import type { VoiceDeliveryStatus } from '@agentdeck/shared';
 
 export type InboxStatus = VoiceDeliveryStatus;
 export interface InboxResult { ok: boolean; written: boolean; via: 'claude-inbox'; status: InboxStatus; reason: string }
-interface Target { pid: number; path: string; replyDir: string; transcript: string; sessionId: string }
+interface Target { pid: number; path: string; advertised: string; transcript: string; sessionId: string }
 interface Pending { target: Target; result?: InboxResult; settle: (result: InboxResult) => void; update?: (result: InboxResult) => void; poll?: ReturnType<typeof setInterval>; expiry?: ReturnType<typeof setTimeout> }
 const uuid = /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i;
 const result = (status: InboxStatus, written = true): InboxResult => ({
@@ -46,6 +46,13 @@ function privateSocket(path: string): string | undefined {
       return canonical;
     }
   } catch { return; }
+}
+
+/** A closing session removes its socket before it reports held messages as
+ * expired, so the path it names may no longer resolve. */
+function isTarget(path: string, target: Target): boolean {
+  if (path === target.advertised || path === target.path) return true;
+  try { return realpathSync(path) === target.path; } catch { return false; }
 }
 
 class TranscriptReceipt {
@@ -96,7 +103,7 @@ export class ClaudeInbox {
     if (typeof path !== 'string' || typeof transcript !== 'string' || !isAbsolute(transcript) || transcript.length > 4096 || basename(transcript) !== sessionId + '.jsonl') return;
     const advertised = temporaryInboxPath(path), canonical = privateSocket(path); if (!advertised || !canonical) return;
     if (this.targets.size >= 256 && !this.targets.has(sessionId)) this.targets.delete(this.targets.keys().next().value!);
-    this.targets.set(sessionId, {pid,path:canonical,replyDir:dirname(advertised),transcript,sessionId});
+    this.targets.set(sessionId, {pid,path:canonical,advertised,transcript,sessionId});
   }
 
   hasTarget(sessionId: string, pid: number | undefined): boolean {
@@ -125,7 +132,7 @@ export class ClaudeInbox {
           try {
             const value = JSON.parse(line), pending = this.pending.get(value.orig_msg_id);
             if (!pending || value.type !== 'control' || value.action !== 'peer_message_status' || typeof value.from !== 'string' || !value.from.startsWith('uds:')) continue;
-            if (realpathSync(value.from.slice(4)) !== pending.target.path) continue;
+            if (!isTarget(value.from.slice(4), pending.target)) continue;
             const status = value.status === 'expired' && value.status_detail === 'refused' ? 'refused' : value.status;
             if (['held','denied','expired','delivered','refused','dropped'].includes(status)) this.receipt(value.orig_msg_id, result(status));
           } catch { /* malformed/uncorrelated receipts prove nothing */ }
@@ -174,7 +181,7 @@ export class ClaudeInbox {
     // Claude answers only a sender in its own socket folder and compares the two
     // as text. `/tmp/…` and `/private/tmp/…` are one folder on macOS, but not to
     // that check, so name the reply socket the way this session named its own.
-    const from = `uds:${join(target.replyDir, basename(reply))}`;
+    const from = `uds:${join(dirname(target.advertised), basename(reply))}`;
     const frame = JSON.stringify({type:'user',session_id:sessionId,uuid:id,msg_id:id,from,message:{role:'user',content:`AgentDeck dictated peer message:\n${text.trim()}`}}) + '\n';
     let written = false;
     const sent = await new Promise<boolean>(resolve => {

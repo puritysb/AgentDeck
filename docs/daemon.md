@@ -871,8 +871,10 @@ installed production daemon or Marketplace delivery.
 
 Claude answers only a sender in its own socket folder and compares the two paths as
 text. The reply address therefore keeps the spelling the session advertised, such as
-`/tmp/…` rather than `/private/tmp/…`. Accepted, held and refused messages were
-confirmed this way with Claude Code 2.1.319 and 2.1.357 on December 24, 2026.
+`/tmp/…` rather than `/private/tmp/…`. A closing session removes its socket before it
+reports held messages as expired, so that last status does not require the file to
+exist. Accepted, held, refused and expired messages were confirmed this way with Claude
+Code 2.1.319 and 2.1.357 on December 24, 2026.
 
 ## Explicit local cold recovery
 
