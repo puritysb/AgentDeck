@@ -122,7 +122,9 @@ let worker: ChildProcessWithoutNullStreams | undefined;
 let ready: Promise<boolean> | undefined;
 let sequence = 0;
 let retryAfter = 0;
-const pending = new Map<number, (pid: number | null) => void>();
+/** null: not this account. undefined: no answer, which proves nothing. */
+type Answer = number | null | undefined;
+const pending = new Map<number, (pid: Answer) => void>();
 
 export function warmWindowsPeerOwner(): Promise<boolean> {
   if (process.platform !== 'win32') return Promise.resolve(false);
@@ -148,7 +150,7 @@ export function warmWindowsPeerOwner(): Promise<boolean> {
       worker = undefined;
       ready = undefined;
       retryAfter = Date.now() + 5000;
-      for (const callback of pending.values()) callback(null);
+      for (const callback of pending.values()) callback(undefined);
     };
     child.on('error', finish);
     child.once('close', finish);
@@ -170,20 +172,20 @@ export function warmWindowsPeerOwner(): Promise<boolean> {
   return ready;
 }
 
-export async function windowsTCPPeerOwner(peer: Endpoint, server: Endpoint): Promise<number | null> {
-  if (pending.size >= 32 || !await warmWindowsPeerOwner() || !worker || pending.size >= 32) return null;
+export async function windowsTCPPeerOwner(peer: Endpoint, server: Endpoint): Promise<Answer> {
+  if (pending.size >= 32 || !await warmWindowsPeerOwner() || !worker || pending.size >= 32) return undefined;
   const child = worker;
   const id = ++sequence;
   return new Promise(resolve => {
-    const timeout = setTimeout(() => finish(null), 1000);
-    function finish(pid: number | null) {
+    const timeout = setTimeout(() => finish(undefined), 1000);
+    function finish(pid: Answer) {
       clearTimeout(timeout);
       pending.delete(id);
       resolve(pid);
     }
     pending.set(id, finish);
     child.stdin.write(`${id} ${peer.address} ${peer.port} ${server.address} ${server.port}\n`, error => {
-      if (error) finish(null);
+      if (error) finish(undefined);
     });
   });
 }
