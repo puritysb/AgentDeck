@@ -50,6 +50,10 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 - Dictation to Claude Code now shows whether Claude received, held or refused the
   message. On macOS, held and refused messages stayed at `receipt pending`. With
   recent Claude Code versions, received messages did too (#675).
+- IPS 10.1" and Waveshare P4 86 join a network only after their C6 radio has
+  started. Joining too early restarted an IPS 10.1" over and over when its C6 ran
+  ESP-Hosted 3.x. If the radio stays silent, Wi-Fi stays off and USB keeps
+  working. ESP-Hosted 3.x on the C6 is still not supported (#920).
 
 ## 2026-12-16 — ESP32 2.4.1
 

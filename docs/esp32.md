@@ -116,8 +116,9 @@ The [Espressif MCU host table](https://github.com/espressif/esp-hosted-mcu/blob/
 describes protocol support. [Issue #920](https://github.com/puritysb/AgentDeck/issues/920)
 reports a boot loop on the IPS and WiFi startup failure on the Waveshare.
 Firmware newer than 2.4.1 is meant to leave WiFi off and keep running over USB
-when the C6 does not answer. That does not make the pair supported, and it has
-not been confirmed on a board with a 3.x C6 yet.
+when the C6 does not answer. That does not make the pair supported. One `ips_10`
+with a 3.1.0 C6 stayed up and joined WiFi in three boots, but a C6 that does not
+answer has only been covered by the host test.
 If the board cannot stay online, keep its serial log and use the supplier's
 USB recovery procedure with a known working pair. Repeating WiFi OTA or
 erasing P4 settings cannot change the C6 firmware.
