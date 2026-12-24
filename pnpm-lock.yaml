@@ -11,7 +11,7 @@ overrides:
   brace-expansion@5: 5.0.12
   tar@7: 7.5.21
   moment@2: 2.31.0
-  '@elgato/utils>zod': 4.6.6
+  '@elgato/utils>zod': 4.6.7
   '@anthropic-ai/sdk>zod': 4.6.6
   '@modelcontextprotocol/sdk>zod': 4.6.6
   '@modelcontextprotocol/sdk>@hono/node-server': 2.1.6
@@ -188,8 +188,8 @@ importers:
         specifier: ^3.0.6
         version: 3.0.6
       '@elgato/utils':
-        specifier: ^0.4.5
-        version: 0.4.5
+        specifier: ^0.7.1
+        version: 0.7.1
       ws:
         specifier: ^8.23.0
         version: 8.23.0
@@ -351,11 +351,11 @@ packages:
     resolution: {integrity: sha512-lWUDqS6KT4Kq/6O8e1YOqWF8uUp+62tPhQVmZ/LRRHJgpItHgHpLwtN1owDsizkrWHQMvKrb4m/5s4ID+shaxQ==}
     engines: {node: '>=20.5.1'}
 
-  '@elgato/utils@0.4.5':
-    resolution: {integrity: sha512-kBoqM8LEhhVLv7lNftYqaecNna3T/L85QQWU56yR1iFCvqlyyD22WmBljRcQkw5ZNvib55Br3cnrsxX3ajp+dQ==}
-
   '@elgato/utils@0.7.0':
     resolution: {integrity: sha512-+bHi6mVPfj7cWDBjbARgDLNl4wcM1YAnAYN2mulC3XN9XUjPc7sfZU+hpuPX4CPj8WWo7QE7TIXKPROTXjUQEA==}
+
+  '@elgato/utils@0.7.1':
+    resolution: {integrity: sha512-18fz7p4N94Kd0bJqzxV8EhmNIxFvEAzRmkCzluuuXisxkomHkK/9Oc/23UXIp3PGn2WPADiLNqE2x+Tb7Qec4Q==}
 
   '@emnapi/runtime@1.11.3':
     resolution: {integrity: sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA==}
@@ -3154,6 +3154,9 @@ packages:
   zod@4.6.6:
     resolution: {integrity: sha512-4UmzQUF5fxvfcYHlbjBmejU+w+hbDnWFx4aS8kBx7nPBHcO2SqPbpAG8snbdg+Xse4pRefR98hgjFgIMCI/UhA==}
 
+  zod@4.6.7:
+    resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
+
 snapshots:
 
   '@anthropic-ai/sdk@0.111.0(zod@4.6.6)':
@@ -3229,13 +3232,13 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@elgato/utils@0.4.5':
-    dependencies:
-      zod: 4.6.6
-
   '@elgato/utils@0.7.0':
     dependencies:
-      zod: 4.6.6
+      zod: 4.6.7
+
+  '@elgato/utils@0.7.1':
+    dependencies:
+      zod: 4.6.7
 
   '@emnapi/runtime@1.11.3':
     dependencies:
@@ -5777,3 +5780,5 @@ snapshots:
       zod: 4.6.6
 
   zod@4.6.6: {}
+
+  zod@4.6.7: {}

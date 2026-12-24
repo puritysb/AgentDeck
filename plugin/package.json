@@ -12,7 +12,7 @@
   "dependencies": {
     "@agentdeck/shared": "workspace:*",
     "@elgato/streamdeck": "^3.0.6",
-    "@elgato/utils": "^0.4.5",
+    "@elgato/utils": "^0.7.1",
     "ws": "^8.23.0"
   },
   "devDependencies": {
