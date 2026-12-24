@@ -575,7 +575,7 @@
   "Resolved BLE and Robot requirements are queried by pip-audit. An unreviewed finding, an expired exception, or a resolution or audit failure fails the job.": "BLE·Robot 요구 사항을 해석해 pip-audit로 검사합니다. 검토되지 않은 취약점, 만료된 예외, 버전 해석이나 검사 실행 실패는 작업을 실패시킵니다.",
   "The packages installed in an existing user BLE environment; OS-specific dependencies outside the Linux resolver.": "기존 사용자 BLE 환경의 설치 버전과 Linux 해석에 포함되지 않은 운영체제별 패키지는 확인하지 않습니다.",
   "Rust dependency audit": "Rust 의존성 검사",
-  "Cargo.lock is queried by checksum-pinned OSV Scanner without running build scripts; three dated maintenance-only exceptions are visible in policy.": "체크섬으로 고정한 OSV Scanner가 빌드 스크립트를 실행하지 않고 Cargo.lock을 검사합니다. 유지보수 경고 예외에는 기한이 있습니다.",
+  "Cargo.lock is queried by checksum-pinned OSV Scanner without running build scripts; dated maintenance-only exceptions are visible in policy.": "체크섬으로 고정한 OSV Scanner가 빌드 스크립트를 실행하지 않고 Cargo.lock을 검사합니다. 유지보수 경고 예외에는 기한이 있습니다.",
   "A full firmware/native dependency inventory or C++ vulnerability analysis; unmaintained crates are tracked separately from confirmed vulnerabilities.": "전체 펌웨어·네이티브 의존성 목록이나 C++ 취약점 분석을 증명하지 않습니다. 유지보수가 중단된 패키지는 확인된 취약점과 별도로 추적합니다.",
   "New dependency review": "새 의존성 변경 검토",
   "PR dependency changes are compared by GitHub dependency review; newly introduced high/critical advisories fail.": "GitHub가 PR의 의존성 변화를 비교합니다. 새로 들어오는 High·Critical 경고는 실패합니다.",

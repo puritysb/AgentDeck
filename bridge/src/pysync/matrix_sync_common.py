@@ -10,6 +10,7 @@ so this module must stay dependency-free beyond the stdlib.
 """
 
 import json
+import struct
 import sys
 import urllib.request
 
@@ -34,6 +35,21 @@ BRIDGE_GONE_EXIT_SEC = 30.0
 # panel that comes back is found within one capped pause plus one scan.
 RECONNECT_BASE_SEC = 3.0
 RECONNECT_MAX_SEC = 30.0
+
+
+def read_matrix_frame(response) -> bytes:
+    """Accept only the uncompressed 24-bit BMPs emitted by the two daemons."""
+    # The Swift daemon can return the full 64x64 frame even for a smaller panel.
+    limit = 54 + 64 * 64 * 3
+    data = response.read(limit + 1)
+    if len(data) < 54 or len(data) > limit or data[:2] != b"BM":
+        raise ValueError("Expected a bounded matrix BMP")
+    offset, header, width, height, planes, bits, compression = struct.unpack_from("<IIiiHHI", data, 10)
+    if ((offset, header, planes, bits, compression) != (54, 40, 1, 24, 0)
+            or width not in (11, 32, 64) or height != width
+            or len(data) != 54 + ((width * 3 + 3) & ~3) * height):
+        raise ValueError("Unexpected matrix BMP layout")
+    return data
 
 
 class ReconnectBackoff:

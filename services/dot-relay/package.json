@@ -19,7 +19,7 @@
     "@agentdeck/shared": "workspace:*"
   },
   "devDependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@types/node": "^26.6.12",
     "typescript": "^6.0.3"
   }

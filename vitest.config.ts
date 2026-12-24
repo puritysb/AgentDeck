@@ -1,6 +1,9 @@
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
+  // Lower Stream Deck's @action decorators so Node can load the mocked SDK
+  // in lifecycle tests. The plugin build uses its own TypeScript compiler.
+  oxc: { decorator: { legacy: true } },
   test: {
     setupFiles: ['./vitest.setup.ts'],
     include: [
