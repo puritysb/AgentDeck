@@ -113,15 +113,14 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
       - name: Audit resolved Python requirements
         run: |
           python3 -m venv "$RUNNER_TEMP/audit"
           "$RUNNER_TEMP/audit/bin/pip" install pip-audit==2.10.1
-          mkdir -p diagnostics/python-audit
-          status=0
-          "$RUNNER_TEMP/audit/bin/pip-audit" -r bridge/python/requirements-ble.txt -f json -o diagnostics/python-audit/ble.json || status=1
-          "$RUNNER_TEMP/audit/bin/pip-audit" -r esp32/robot/requirements.txt -f json -o diagnostics/python-audit/robot.json || status=1
-          exit "$status"
+          node scripts/python-audit.mjs "$RUNNER_TEMP/audit/bin/pip-audit"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

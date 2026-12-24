@@ -572,7 +572,7 @@
   "All and production pnpm lockfile scopes are queried against the current registry; unreviewed high/critical advisories and expired exact-version exceptions fail; raw results and hashes are retained.": "전체·운영 pnpm 잠금 파일을 현재 데이터베이스와 대조합니다. 검토되지 않은 High·Critical 경고와 만료된 정확한 버전 예외는 실패하며 원본 결과와 해시를 보존합니다.",
   "Reachability or absence of unknown vulnerabilities; native firmware dependencies; medium/low advisories do not fail this gate.": "실행 경로의 도달 가능성, 알려지지 않은 취약점의 부재, 펌웨어 의존성을 증명하지 않습니다. Moderate·Low 경고는 이 검사를 실패시키지 않습니다.",
   "Python dependency audit": "Python 의존성 검사",
-  "Resolved BLE and Robot requirements are queried by pip-audit. Resolution or audit failure fails the job.": "BLE·Robot 요구 사항을 해석해 pip-audit로 검사합니다. 버전 해석이나 검사 실행 실패는 작업을 실패시킵니다.",
+  "Resolved BLE and Robot requirements are queried by pip-audit. An unreviewed finding, an expired exception, or a resolution or audit failure fails the job.": "BLE·Robot 요구 사항을 해석해 pip-audit로 검사합니다. 검토되지 않은 취약점, 만료된 예외, 버전 해석이나 검사 실행 실패는 작업을 실패시킵니다.",
   "The packages installed in an existing user BLE environment; OS-specific dependencies outside the Linux resolver.": "기존 사용자 BLE 환경의 설치 버전과 Linux 해석에 포함되지 않은 운영체제별 패키지는 확인하지 않습니다.",
   "Rust dependency audit": "Rust 의존성 검사",
   "Cargo.lock is queried by checksum-pinned OSV Scanner without running build scripts; three dated maintenance-only exceptions are visible in policy.": "체크섬으로 고정한 OSV Scanner가 빌드 스크립트를 실행하지 않고 Cargo.lock을 검사합니다. 유지보수 경고 예외에는 기한이 있습니다.",
