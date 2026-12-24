@@ -7,5 +7,6 @@
   "932": "Python audit and temporary advisory exception",
   "933": "Security pipeline status reporting",
   "934": "Maintenance integration. Product changes tracked under the constituent PRs.",
-  "937": "Rust dependency notice review dates"
+  "937": "Rust dependency notice review dates",
+  "942": "Release tracking, CI selection and isolated test fixtures"
 }
