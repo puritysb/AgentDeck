@@ -8,7 +8,7 @@ complements [the reporting policy](../SECURITY.md) and [testing](testing.md). Fo
 | Check | Trigger | Failure policy | Evidence |
 |---|---|---|---|
 | `pnpm security:audit` | PR, master push, daily, manual | Unreviewed high/critical npm advisory, expired exception, registry/schema/execution error | Raw all/production JSON, lockfile and policy hashes, receipt, job summary; 30-day artifact |
-| pip-audit 2.10.1 | PR, master push, daily, manual | Any finding or resolution/execution error | Resolved BLE and Robot JSON; 30-day artifact |
+| pip-audit 2.10.1 | PR, master push, daily, manual | Any finding without a reviewed exception, expired exception, skipped package or resolution/execution error | Resolved BLE and Robot JSON, policy hash, receipt, job summary; 30-day artifact |
 | OSV Scanner 2.7.0 | PR, master push, daily, manual | Any non-excepted Rust finding or execution error | Cargo.lock JSON; 30-day artifact |
 | Android runtime OSV audit | PR, master push, daily, manual | Any Maven advisory match, unresolved graph/artifact, malformed/incomplete response, failed positive control or timeout | Debug/release resolved inventory, source hashes, complete per-query pages, control and coverage limits; 30-day artifact |
 | Dependency review | PR | Newly introduced high/critical advisory | PR check |
@@ -70,8 +70,9 @@ and raw workflow receipts in Actions artifacts. Do not commit secrets or private
 vulnerability reports.
 
 For Python use a disposable virtual environment, install `pip-audit==2.10.1`, and
-run `pip-audit -r bridge/python/requirements-ble.txt` and
-`pip-audit -r esp32/robot/requirements.txt`. These resolve the current requirements,
+run `node scripts/python-audit.mjs <venv>/bin/pip-audit`. It audits
+`bridge/python/requirements-ble.txt` and `esp32/robot/requirements.txt` and applies
+the reviewed Python exceptions. These resolve the current requirements,
 not the packages already installed in a user's BLE environment. On the audited
 Mac, Python's `ensurepip` crashed; the successful equivalent used
 `uv pip compile --python-version 3.12 --no-build` followed by
@@ -229,7 +230,10 @@ Any accepted high/critical npm risk needs an exact GHSA/package/version/severity
 and expiry. The report keeps the finding visible. Expiry fails even without a
 lockfile change. Critical findings require immediate investigation; high findings
 need prompt triage and a bounded remediation decision. Moderate/low findings stay
-in the receipt and the maintenance backlog. Do not suppress a whole package or
+in the receipt and the maintenance backlog. Python findings block at every
+severity, because pip-audit reports none. A Python exception uses the policy's
+`pythonExceptions` list and needs the exact GHSA, package and version, with the same
+owner, reason, tracking reference and expiry. Do not suppress a whole package or
 trust `audit --fix` across incompatible major versions. New PR findings also pass
 through dependency review; exceptions here do not waive that separate check.
 
@@ -314,6 +318,7 @@ first.
 | Item | What to do | When |
 |---|---|---|
 | resvg 2.6.2 maintenance notices (RUSTSEC-2025-0056, RUSTSEC-2026-0206, RUSTSEC-2026-0192) | Move the Rust, JS and WASM renderers to one revision. Remove the exceptions once pixel, wire and native checks pass and the lockfile scan clears these three notices. | Reviewed 2026-12-19. Next review by puritysb on 2026-12-28. The exceptions expire 2026-12-31. |
+| Pillow 13.0.0 ImageMath crash ([GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9)) | Upgrade Pillow and remove the Python exception once a fixed release exists. AgentDeck and `idotmatrix` 0.0.9 do not use ImageMath. | Reviewed 2026-12-24. The gate blocks again on 2027-01-15 (UTC). |
 | Deferred majors: Bleak 3 (#691), Anthropic SDK 1.x (#696), TypeScript 7 (#697), Android Kotlin/AGP 9/serialization/Robolectric (#699, #701–#703), Rust 1.120 (#708) | Treat as normal compatibility upgrades, each with its own build and device checks. They are not security fixes. | Next maintenance pass |
 | CodeQL exception review | Re-review the recorded per-alert decisions when an authentication or trust-boundary file changes. | When those files change |
 
