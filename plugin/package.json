@@ -16,7 +16,7 @@
     "ws": "^8.23.0"
   },
   "devDependencies": {
-    "@rollup/plugin-commonjs": "^29.1.1",
+    "@rollup/plugin-commonjs": "^29.1.2",
     "@rollup/plugin-node-resolve": "^16.0.3",
     "@rollup/plugin-replace": "^6.1.0",
     "@rollup/plugin-typescript": "^12.4.0",
