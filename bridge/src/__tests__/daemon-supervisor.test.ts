@@ -155,9 +155,9 @@ describe('unit posture — read from what the installers write', () => {
   });
 
   it('reads the posture back out of the real scheduled-task XML (bare argv)', () => {
-    expect(parseSupervisorPosture('schtasks', buildScheduledTaskXml({ extraArgs: ['--local', '--loopback'] })))
+    expect(parseSupervisorPosture('schtasks', buildScheduledTaskXml({ user: 'fixture', extraArgs: ['--local', '--loopback'] })))
       .toEqual(['--local', '--loopback']);
-    expect(parseSupervisorPosture('schtasks', buildScheduledTaskXml())).toEqual([]);
+    expect(parseSupervisorPosture('schtasks', buildScheduledTaskXml({ user: 'fixture' }))).toEqual([]);
   });
 
   it('a longer flag that merely starts with the same letters is not a match', () => {

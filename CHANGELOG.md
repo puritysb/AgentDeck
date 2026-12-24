@@ -10,20 +10,13 @@ See [RELEASING.md](RELEASING.md#choosing-a-version) for classification and recei
 **This file is the source of every GitHub Release body.** `scripts/release-notes.mjs`
 looks up a delivery tag here and renders the release page from what it finds;
 `pnpm verify-release-version` refuses a tag with no entry. So a heading has to
-name its channel: the channels no longer share a patch number — npm is at
-1.0.21 while Apple is at 1.0.7 — and a bare `## 1.0.7` is ambiguous the moment a
-second channel reaches it. Write `## <YYYY-MM-DD> — <Channel> <version>`, and
-list every channel in the heading when one round is cut across several.
+name its channel. Use one heading per target, even when several ship together.
+Keep pending changes under the matching channel in `## Unreleased`. Include a
+PR number on each bullet and credit the contributor. Move only the selected
+bullets into a dated section at cut time. See [release tracking](RELEASING.md#track-changes-by-channel).
 
 Entries below `## 2026-08-07 — npm 1.0.8` predate that rule and are kept as
 written, under the shared numbering of the time. They are not looked up by tag.
-
-Work that has landed but not shipped goes under `## Unreleased`, which no tag can
-match (the lookup needs a channel label and a version in the heading) and which
-the release cut renames to the real heading. It exists because the alternative
-that kept happening is worse: entries written only at cut time meant the round
-that shipped Kiro observation across five channels announced it nowhere, and the
-1.2.1 cut had to reconstruct #282–#289 from a commit log first.
 
 ### Known gaps
 
@@ -45,24 +38,44 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## Unreleased
 
+### Apple
+
+- On Mac, Session Island uses less CPU while idle (PR #918).
+- Session Island aligns the reply indicator with its supporting text (PR #921).
+- The built-in daemon can reclaim its port while connections from the CLI
+  are still closing (PR #919).
+
+### Stream Deck
+
 - Stream Deck reads the system volume only while a volume dial is visible.
-  Profiles without one no longer run a volume check every two seconds (#926).
+  Profiles without one no longer run a volume check every two seconds (#926, PR #928).
+
+### npm
+
+- Closing the CLI daemon releases idle connections sooner so the Mac app can take over (PR #919).
+- The CLI warns about P4 and C6 compatibility before firmware updates (PR #921).
+- BLE display workers accept only daemon BMP frames (PR #927).
 - Dictation to Claude Code now shows whether Claude received, held or refused the
   message. On macOS, held and refused messages stayed at `receipt pending`. With
-  recent Claude Code versions, received messages did too (#675).
+  recent Claude Code versions, received messages did too (#675, PR #936).
+
+### ESP32
+
 - IPS 10.1" and Waveshare P4 86 join a network only after their C6 radio has
   started. Joining too early restarted an IPS 10.1" over and over when its C6 ran
   ESP-Hosted 3.x. If the radio stays silent, Wi-Fi stays off and USB keeps
-  working. ESP-Hosted 3.x on the C6 is still not supported (#920).
+  working. ESP-Hosted 3.x on the C6 is still not supported (#920, PR #938).
 - The aquarium on the Waveshare P4 86 draws 9.9 frames a second, up from 3. Thanks
-  to @andre68723 (#922).
+  to @andre68723 (PR #922).
 - A long press on the aquarium opens Settings on touch boards. The press used to go
   to the picture, which ignores touch. The IPS 10.1" has no Settings screen. Thanks
-  to @andre68723 (#923).
+  to @andre68723 (PR #923).
 - IPS 10.1" no longer waits without a limit when it turns the picture in hardware.
   A driver bug in ESP-IDF 5.5.5 can leave some sizes unfinished, and the screen
   would stop until a restart. The processor now turns those sizes, and any other
-  that takes longer than a second (#920).
+  that takes longer than a second (#920, PR #940).
+
+<!-- release tracking boundary -->
 
 ## 2026-12-16 — ESP32 2.4.1
 

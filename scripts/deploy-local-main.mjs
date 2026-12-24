@@ -201,7 +201,8 @@ async function deploy() {
     run('install', 'pnpm', ['install', '--frozen-lockfile']);
     run('build', 'pnpm', ['build']);
     run('typecheck', 'pnpm', ['typecheck']);
-    run('tests', 'pnpm', ['test']);
+    // Leave CPU for loopback health probes while Swift fixtures compile on the shared Mac.
+    run('tests', 'pnpm', ['test', '--maxWorkers=4']);
     run('native', process.execPath, ['bridge/dist/cli.js', 'diag', 'native']);
     run('macos-build', 'xcodebuild', ['build', '-project', 'apple/AgentDeck.xcodeproj',
       '-scheme', BUILT_SCHEME, '-destination', 'platform=macOS,arch=arm64',

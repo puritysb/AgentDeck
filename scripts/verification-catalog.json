@@ -39,7 +39,7 @@
       "command": "pnpm verify:full",
       "when": "Before cutting any release tag",
       "budget": "20–40 minutes on a Mac with every toolchain, plus lab time",
-      "selects": "Quick checks, coverage, native suites available on this host, package acceptance and manual lab checks. Use --attest for lab results. With --record, commit the receipt separately after checking its scope and omissions.",
+      "selects": "Quick checks, release PR review, coverage, native suites available on this host, package acceptance and manual lab checks. Use --attest for lab results. With --record, commit the receipt separately after checking its scope and omissions.",
       "does_not_replace": "The release workflows (signing, upload, store review) or hosted Windows CI; a step whose toolchain is missing is recorded as skipped, never as passed."
     }
   ],
@@ -60,11 +60,18 @@
       "tiers": ["changed", "quick", "full"],
       "run": "pnpm verify-version",
       "paths": [
-        "VERSION", "**/package.json", "bridge/src/daemon.ts", "apple/project.yml",
+        "VERSION", "CHANGELOG.md", "scripts/release-review.json", "scripts/release-status.mjs", "scripts/release-notes.mjs", "scripts/release-version.mjs", "**/package.json", "bridge/src/daemon.ts", "apple/project.yml",
         "apple/AgentDeck.xcodeproj/project.pbxproj", "android/app/build.gradle.kts", "esp32/src/config.h",
         "plugin/bound.serendipity.agentdeck.sdPlugin/manifest.json",
         "plugin-ulanzi/com.ulanzi.ulanzistudio.agentdeck.ulanziPlugin/manifest.json", "scripts/verify-version-sync.mjs"
       ]
+    },
+    {
+      "id": "release-review",
+      "name": "Classify merged PRs for release notes",
+      "gate": "typecheck",
+      "tiers": ["full"],
+      "run": "pnpm release:status --strict"
     },
     {
       "id": "build",
@@ -433,7 +440,7 @@
       "id": "vobot-python",
       "name": "Vobot pairing, TLS policy and attention",
       "where": "ubuntu-latest and local CPython",
-      "trigger": "Every pull request and push to master; local changed, quick and full verification",
+      "trigger": "Vobot inputs or CI selection changes, plus local changed, quick and full verification",
       "level": ["unit", "integration"],
       "workflow": ".github/workflows/ci.yml",
       "job": "vobot-python",
@@ -649,7 +656,7 @@
       "command": "pnpm verify-version && pnpm build && pnpm typecheck && pnpm generate-protocol (no diff) && check-preview-mirror-sync.mjs",
       "proves": [
         "every workspace package compiles under strict TypeScript",
-        "target versions agree with the repository compatibility major",
+        "target versions agree with the repository compatibility major and ordered channel notes. Pending changes carry PR references. Git history review is advisory on master.",
         "generated protocol types (Swift, Kotlin, JSON Schema) are committed in sync with shared/src/protocol.ts",
         "every hand-maintained preview mirror still pins the current blob of the renderer it copies (SYNC-HASH)"
       ],
@@ -682,7 +689,7 @@
       "where": "windows-latest",
       "workflow": ".github/workflows/ci.yml",
       "job": "windows-native-runtime",
-      "trigger": "Every PR and push to master",
+      "trigger": "PRs and master pushes except known editorial-only changes",
       "blocking": true,
       "command": "node bridge/dist/cli.js diag native --json && vitest run <the files below> && the daemon relay unit + two-daemon e2e",
       "files": [
@@ -721,10 +728,10 @@
       "id": "macos-native-parity",
       "name": "macOS-only Vitest cases (Swift parity, launchd, native helpers)",
       "level": ["contract", "integration"],
-      "where": "macos-26",
+      "where": "macos-26-intel",
       "workflow": ".github/workflows/ci.yml",
       "job": "macos-native-parity",
-      "trigger": "Every PR and push to master",
+      "trigger": "PRs and master pushes except known editorial-only changes",
       "blocking": true,
       "command": "vitest run <the files below> --maxWorkers=1",
       "files": [

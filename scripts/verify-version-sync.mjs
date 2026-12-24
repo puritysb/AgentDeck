@@ -3,6 +3,8 @@
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import { checkSources } from './release-status.mjs';
+import { readTargetVersion, releaseTargets } from './release-version.mjs';
 import { areVersionsCompatible, compatibilityMajor, parseNumericVersion } from './version-policy.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -109,6 +111,13 @@ if (xcodeVersions.length === 0 || xcodeVersions.some((version) => version !== ap
 // the committed zips against it — so profile version correctness is enforced
 // there. Here we only assert the plugin manifest's Profiles[] DeviceType map
 // (above); running the generator's --check keeps the zips honest.
+
+try {
+  const versions = Object.fromEntries(releaseTargets.map(id => [id, readTargetVersion(root, id)]));
+  checkSources(read('CHANGELOG.md'), versions, JSON.parse(read('scripts/release-review.json')));
+} catch (error) {
+  failures.push(error.message);
+}
 
 if (failures.length > 0) {
   console.error(`Compatibility/version drift (VERSION=${productVersion}):`);

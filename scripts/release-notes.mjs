@@ -40,7 +40,7 @@ export function parseTag(tag) {
     throw new Error(`not a delivery tag: ${tag} (expected <channel>-v<X.Y.Z>)`);
   }
   const [, channel, version] = match;
-  const label = CHANNELS[channel];
+  const label = Object.hasOwn(CHANNELS, channel) && CHANNELS[channel];
   if (!label) {
     throw new Error(`unknown channel "${channel}" — known: ${Object.keys(CHANNELS).join(', ')}`);
   }
@@ -73,7 +73,7 @@ export function findEntry(markdown, { version, label }) {
 
   let end = lines.length;
   for (let i = start + 1; i < lines.length; i += 1) {
-    if (/^##\s/.test(lines[i])) {
+    if (/^##\s/.test(lines[i]) || lines[i] === '<!-- release tracking boundary -->') {
       end = i;
       break;
     }
