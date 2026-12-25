@@ -39,7 +39,6 @@ vi.mock('node:os', async (importOriginal) => {
   return {
     ...actual,
     default: actual,
-    userInfo: () => ({ username: 'fixture-account' }),
     networkInterfaces: () => osMocks.interfaces,
   };
 });
