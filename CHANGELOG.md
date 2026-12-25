@@ -52,6 +52,9 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ### npm
 
+- On macOS, the Node daemon skips mounted volume checks when identifying a local
+  connection and allows more time on a busy Mac. Open files on a slow disk can
+  still delay the check (PR #948). Thanks to @puritysb.
 - The Node daemon no longer shuts a local program out of a whole connection because
   one check of its account ran out of time. On macOS it checks once more right away,
   and on macOS and Windows the next request gets a new check. Without that proof a

@@ -21,6 +21,8 @@ const ownedBy = (account: number) => async () => ({ stdout: `p55\0u${account}\0\
 const fails = (how: object) => async () => { throw Object.assign(new Error('Command failed'), how); };
 const timeLimit = fails({ killed: true, signal: 'SIGTERM', code: null });
 const noMatch = fails({ killed: false, signal: null, code: 1 });
+// What Node returns when its time limit runs late, after lsof has already answered.
+const lostOutput = async () => ({ stdout: '' });
 
 describe('a local ownership lookup without an answer', () => {
   let logged: string[];
@@ -43,11 +45,20 @@ describe('a local ownership lookup without an answer', () => {
   describe.skipIf(!process.getuid)('on macOS', () => {
     beforeEach(() => { on('darwin'); });
 
-    it('asks once more before it refuses this account', async () => {
-      lsof.mockImplementationOnce(timeLimit).mockImplementationOnce(ownedBy(uid));
+    it.each([
+      ['runs out of time', timeLimit],
+      ['loses its output', lostOutput],
+    ])('asks once more when a lookup %s', async (_what, first) => {
+      lsof.mockImplementationOnce(first).mockImplementationOnce(ownedBy(uid));
       expect(await peer.isCurrentUserTCPPeer(connection())).toBe(true);
       expect(lsof).toHaveBeenCalledTimes(2);
       expect(logged).toEqual([]);
+    });
+
+    it('leaves the mounted volumes alone, so a slow disk cannot hold it up', async () => {
+      lsof.mockImplementation(ownedBy(uid));
+      await peer.isCurrentUserTCPPeer(connection());
+      expect(lsof.mock.calls[0][1]).toEqual(expect.arrayContaining(['-b', '-w']));
     });
 
     it('refuses without proof, says so once, and asks again for the next request', async () => {
