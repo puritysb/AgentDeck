@@ -10,39 +10,17 @@ Provides board configurations, firmware size limits, and paths.
 import os
 import platform
 
+import yaml
+
 # --- Paths ---
 PROJECT_DIR = os.path.normpath(os.path.join(os.path.dirname(__file__), '..', '..'))
 BUILD_DIR = os.path.join(PROJECT_DIR, '.pio', 'build')
 
 # --- Board configurations ---
-BOARDS = {
-    'box_86': {
-        'name': '86 Box 4" 480x480',
-        'env': 'box_86',
-        'min_firmware_bytes': 1_000_000,    # ~1MB minimum
-        'max_firmware_bytes': 3_500_000,    # ~3.5MB maximum
-    },
-    'ips_35': {
-        'name': 'IPS 3.5" 480x320',
-        'env': 'ips_35',
-        'min_firmware_bytes': 1_000_000,
-        'max_firmware_bytes': 3_500_000,
-    },
-    'round_amoled': {
-        'name': 'Round AMOLED 1.8" 360x360',
-        'env': 'round_amoled',
-        'min_firmware_bytes': 1_000_000,
-        'max_firmware_bytes': 3_500_000,
-    },
-    'ulanzi_tc001': {
-        'name': 'Ulanzi TC001 8x32 LED Matrix',
-        'env': 'ulanzi_tc001',
-        'min_firmware_bytes': 500_000,      # ~500KB minimum (no LVGL, FastLED only)
-        'max_firmware_bytes': 2_000_000,    # ~2MB maximum (ESP32 classic, 8MB flash)
-    },
-}
-
-ALL_BOARD_ENVS = ['box_86', 'ips_35', 'round_amoled', 'ulanzi_tc001']
+with open(os.path.join(os.path.dirname(__file__), 'device_inventory.yaml')) as inventory:
+    BOARDS = yaml.safe_load(inventory)['devices']
+ALL_BOARD_ENVS = [b['env'] for b in BOARDS.values() if 'min_firmware_bytes' in b]
+BOARDS['boot_test_qspi'] = {'env': BOARDS['round_amoled']['boot_test_env']}
 
 # --- Serial settings ---
 SERIAL_BAUDRATE = 115200

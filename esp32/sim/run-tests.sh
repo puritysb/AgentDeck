@@ -8,7 +8,9 @@ cd "$(dirname "$0")"
 CXX=${CXX:-c++}
 mkdir -p .pio/test
 fail=0
-for t in tests/*_test.cpp; do
+# ../test also contains Arduino setup/loop sketches. Only run host mains.
+for t in tests/*_test.cpp ../test/*_test.cpp; do
+  case "$t" in ../test/main_*) continue ;; esac
   name=$(basename "$t" .cpp)
   "$CXX" -std=c++17 -I ../src -I .. -I shims -o ".pio/test/$name" "$t"
   if ".pio/test/$name"; then echo "  ok   $name"; else echo "  FAIL $name"; fail=1; fi

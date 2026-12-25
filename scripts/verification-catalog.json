@@ -496,7 +496,7 @@
         "Combined TypeScript coverage for bridge, shared, plugin, hooks, Dot relay and selected Ulanzi modules meets the thresholds in vitest.config.ts.",
         "generated Swift/Kotlin/C++ mirrors match their TypeScript source of truth (contract tests)",
         "CI wait command intent classification and generated Swift drift; identical command vectors execute in both TS and Swift on macOS, including strict JSON booleans, UTF-16 bounds and safe identity extraction; unsupported or ambiguous input is rejected; Hermes normalized CI evidence is allow-listed, bounded and matched by opaque invocation ID in both trackers",
-        "CI compact transport requires explicit agentWaiting=true for pending phases while preserving terminal verdicts; common vectors execute in Node and Swift, plus the firmware ArduinoJson projection when its build dependency is installed",
+        "CI compact transport requires explicit agentWaiting=true for pending phases while preserving terminal verdicts; common vectors execute in Node and Swift, with firmware projection checked separately in esp32-ttgo",
         "README/overview 1.8.0 supplement references resolve to real assets, user-controlled captioned video, and Pages assembly paths; WebVTT cues are nonempty and ordered",
         "Node test module home lookups and default auth data use temporary fixtures; explicit legacy-token tests verify migration with synthetic credentials"
       ],
@@ -777,7 +777,7 @@
       ],
       "does_not_prove": [
         "how the Swift app uses those mirrors (that is apple-test.yml)",
-        "the ESP32 ArduinoJson projection case, which needs the board's PlatformIO libdeps and stays skipped"
+        "the ESP32 ArduinoJson projection case, which runs with TTGO headers in esp32-ttgo"
       ]
     },
     {
@@ -892,12 +892,12 @@
       "where": "ubuntu-latest",
       "workflow": ".github/workflows/esp32-sim.yml",
       "job": "compile",
-      "trigger": "PRs and master pushes touching esp32/**",
+      "trigger": "PRs and master pushes touching esp32/**, shared/ci-wait-projection-vectors.json or the ESP32 compile/release workflows",
       "blocking": true,
       "required": true,
-      "command": "bash esp32/sim/run-tests.sh",
-      "evidence": ["esp32/sim/run-tests.sh", "esp32/sim/tests/creature_glyph_selection_test.cpp", "esp32/sim/tests/ci_companion_ttgo_test.cpp", "esp32/sim/tests/eink_refresh_policy_test.cpp", "esp32/sim/tests/matrix_reading_test.cpp", "esp32/sim/tests/companion_interaction_test.cpp", "esp32/sim/tests/mdns_policy_test.cpp", "esp32/sim/tests/ws_auth_recovery_test.cpp", "esp32/sim/tests/wifi_bridge_binding_test.cpp"],
-      "proves": ["firmware policy headers execute on the host, including strict unknown-agent glyph refusal and source feature selection; mDNS board hostnames use the full factory MAC and endpoint selection preserves a known choice or refuses ambiguity", "e-ink paint policies: EPD47 masked differential bands and strip residue, the NM paint gate, the host clock behind \"as of\", and serial-primary radio parking from the radio's real state", "HTTP 401 and explicit WebSocket auth-close classification retain a pairing-required fence until trusted provisioning; normal closes, silence and policy 403 never invent token failure"],
+      "command": "bash esp32/sim/run-tests.sh; cd esp32/robot && python -m unittest test_serial && python -m robot --dryrun tests/",
+      "evidence": ["esp32/sim/run-tests.sh", "esp32/robot/test_serial.py", "esp32/test/voice_endpoint_test.cpp", "esp32/test/collaboration_layout_test.cpp", "esp32/test/pcm_write_test.cpp", "esp32/test/sdio_dma_stage_test.cpp", "esp32/sim/tests/creature_glyph_selection_test.cpp", "esp32/sim/tests/ci_companion_ttgo_test.cpp", "esp32/sim/tests/eink_refresh_policy_test.cpp", "esp32/sim/tests/matrix_reading_test.cpp", "esp32/sim/tests/companion_interaction_test.cpp", "esp32/sim/tests/mdns_policy_test.cpp", "esp32/sim/tests/ws_auth_recovery_test.cpp", "esp32/sim/tests/wifi_bridge_binding_test.cpp"],
+      "proves": ["Robot keyword resolution and mocked serial measurements, collaboration geometry, voice endpoint, PCM writes and SDIO staging", "firmware policy headers execute on the host, including strict unknown-agent glyph refusal and source feature selection; mDNS board hostnames use the full factory MAC and endpoint selection preserves a known choice or refuses ambiguity", "e-ink paint policies: EPD47 masked differential bands and strip residue, the NM paint gate, the host clock behind \"as of\", and serial-primary radio parking from the radio's real state", "HTTP 401 and explicit WebSocket auth-close classification retain a pairing-required fence until trusted provisioning; normal closes, silence and policy 403 never invent token failure"],
       "does_not_prove": ["pixel output, physical firmware memory pressure, or an installed board update"]
     },
     {
@@ -907,7 +907,7 @@
       "where": "ubuntu-latest",
       "workflow": ".github/workflows/esp32-sim.yml",
       "job": "compile",
-      "trigger": "PRs and master pushes touching esp32/**",
+      "trigger": "PRs and master pushes touching esp32/**, shared/ci-wait-projection-vectors.json or the ESP32 compile/release workflows",
       "blocking": true,
       "required": true,
       "command": "pio run (every esp32/sim env); bash esp32/sim/check-surfaces.sh",
@@ -917,16 +917,16 @@
     {
       "id": "esp32-ttgo",
       "name": "ESP32 TTGO target firmware build",
-      "level": ["compile"],
+      "level": ["compile", "contract"],
       "where": "ubuntu-latest",
       "workflow": ".github/workflows/esp32-sim.yml",
       "job": "ttgo",
-      "trigger": "PRs and master pushes touching esp32/** or the ESP32 compile/release workflows",
+      "trigger": "PRs and master pushes touching esp32/**, shared/ci-wait-projection-vectors.json or the ESP32 compile/release workflows",
       "blocking": true,
       "required": true,
-      "command": "pio run -e ttgo",
-      "evidence": ["esp32/platformio.ini", "esp32/scripts/webserver_security.py", "scripts/__tests__/esp32-webserver-security.test.ts"],
-      "proves": ["a fresh dependency install compiles and links TTGO on the release Xtensa toolchain without static DRAM overflow"],
+      "command": "pio run -e ttgo; compile and run esp32/test/ci_wait_projection.cpp with TTGO ArduinoJson headers",
+      "evidence": ["esp32/test/ci_wait_projection.cpp", "shared/ci-wait-projection-vectors.json", "esp32/platformio.ini", "esp32/scripts/webserver_security.py", "scripts/__tests__/esp32-webserver-security.test.ts"],
+      "proves": ["firmware JSON projection matches the shared CI wait vectors", "a fresh dependency install compiles and links TTGO on the release Xtensa toolchain without static DRAM overflow"],
       "does_not_prove": ["runtime heap headroom, firmware boot, rendering, flashing, or other board targets"]
     },
     {
@@ -938,7 +938,7 @@
       "where": "ubuntu-latest",
       "workflow": ".github/workflows/esp32-sim.yml",
       "job": "legacy",
-      "trigger": "PRs and master pushes touching esp32/** or the ESP32 compile/release workflows",
+      "trigger": "PRs and master pushes touching esp32/**, shared/ci-wait-projection-vectors.json or the ESP32 compile/release workflows",
       "blocking": true,
       "required": true,
       "command": "pio run -e led8x32",
@@ -997,11 +997,11 @@
       "workflow": null,
       "trigger": "Manually before an ESP32 firmware release",
       "blocking": false,
-      "command": "bash esp32/robot/run.sh hw|protocol|perf",
+      "command": "bash esp32/robot/run.sh hw|protocol|perf or bash esp32/robot/run.sh flash <board>",
       "report_suite": "robot",
       "evidence": ["esp32/robot/run.sh"],
       "proves": [
-        "the firmware flashes, boots, parses the serial JSON protocol and meets heap/latency budgets on real boards"
+        "explicit flash runs check the merged image boot and heap. Hardware runs check serial responses and latency. Missing boot measurements are reported as skips"
       ],
       "does_not_prove": ["anything in GitHub CI — no hosted runner has the boards, so this page shows it as not run"]
     },

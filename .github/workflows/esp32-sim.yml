@@ -81,11 +81,11 @@ jobs:
             exit 0
           fi
           changed=$(git diff --name-only "$base" HEAD)
-          if grep -qE '^(esp32/|\.github/workflows/esp32-(sim|release)\.yml$)' <<<"$changed"; then
+          if grep -qE '^(esp32/|shared/ci-wait-projection-vectors\.json$|\.github/workflows/esp32-(sim|release)\.yml$)' <<<"$changed"; then
             echo 'run=true' >> "$GITHUB_OUTPUT"
           else
             echo 'run=false' >> "$GITHUB_OUTPUT"
-            echo 'No `esp32/**` change here — nothing to compile.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'No ESP32 build inputs changed — nothing to compile.' >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Cache PlatformIO (sim)
@@ -102,6 +102,14 @@ jobs:
       - name: Install PlatformIO
         if: steps.scope.outputs.run == 'true'
         run: pip install platformio
+
+      - name: Check Robot scenarios and serial assertions without hardware
+        if: steps.scope.outputs.run == 'true'
+        working-directory: esp32/robot
+        run: |
+          python -m pip install -r requirements.txt
+          python -m unittest test_serial
+          python -m robot --dryrun --outputdir "$RUNNER_TEMP/robot" tests/
 
       - name: Compile every sim env
         if: steps.scope.outputs.run == 'true'
@@ -141,6 +149,11 @@ jobs:
       - name: Compile and link TTGO firmware
         working-directory: esp32
         run: pio run -e ttgo
+      - name: Check firmware CI status projection with the TTGO ArduinoJson headers
+        run: |
+          c++ -std=c++17 -iquote . -I esp32/.pio/libdeps/ttgo/ArduinoJson/src \
+            esp32/test/ci_wait_projection.cpp -o "$RUNNER_TEMP/ci-projection"
+          "$RUNNER_TEMP/ci-projection" shared/ci-wait-projection-vectors.json
       - name: Verify compiled SDK hardening objects
         run: python esp32/scripts/webserver_security.py esp32/.pio/build/ttgo
       - name: Preserve SDK hardening receipts
