@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // has no directory record. Keep the real hashing and TXT construction.
 vi.mock('node:os', async original => {
   const actual = await original<typeof import('node:os')>();
-  const userInfo = () => ({ username: 'fixture-account' });
+  const userInfo = vi.fn(() => ({ username: 'fixture-account' }));
   return { ...actual, userInfo, default: { ...actual, userInfo } };
 });
 
@@ -48,6 +48,19 @@ describe('mDNS service hostname', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('keeps advertising without an account hint when the UID has no directory entry', () => {
+    vi.mocked(os.userInfo).mockImplementationOnce(() => { throw new Error('getpwuid ENOENT'); });
+    const cleanup = advertiseBridge(9120, 'AgentDeck', 'daemon');
+    try {
+      const { name, txt } = bonjourMocks.publish.mock.calls[0][0];
+      expect(txt).not.toHaveProperty('user');
+      expect(name).toBe(['AgentDeck', txt.host, '9120'].filter(Boolean).join('-'));
+      expect(txt).not.toHaveProperty('token');
+    } finally {
+      cleanup();
+    }
   });
 
   it('never publishes A/AAAA records under the macOS system hostname', () => {
