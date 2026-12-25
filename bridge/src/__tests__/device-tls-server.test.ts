@@ -135,7 +135,7 @@ describe('isolated TLS device listener', () => {
       port=priorPort;await manager.stop();
       http.closeAllConnections();await new Promise<void>(resolve=>http.close(()=>resolve()));
     }
-  });
+  }, 30_000); // Several sequential owner checks and TLS handshakes, each request stays bounded.
 });
 
 function listenerMode(bootstrap: string, env: NodeJS.ProcessEnv) {

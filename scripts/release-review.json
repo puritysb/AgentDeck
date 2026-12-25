@@ -9,5 +9,6 @@
   "934": "Maintenance integration. Product changes tracked under the constituent PRs.",
   "937": "Rust dependency notice review dates",
   "942": "Release tracking, CI selection and isolated test fixtures",
-  "949": "Bridge and native regression tests and iOS simulator verification"
+  "949": "Bridge and native regression tests and iOS simulator verification",
+  "951": "Test inventory, native fixture timing, ESP32 host coverage and hardware test selection"
 }

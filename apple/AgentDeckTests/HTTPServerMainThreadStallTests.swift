@@ -43,7 +43,7 @@ final class HTTPServerMainThreadStallTests: XCTestCase {
         }
         XCTAssertEqual(ready.wait(timeout: .now() + 10), .success, "HTTPServer did not finish starting")
         if let error = startFailure.value {
-            throw XCTSkip("port \(port) unavailable on this machine: \(error)")
+            throw error
         }
         defer { Task { await server.stop() } }
 

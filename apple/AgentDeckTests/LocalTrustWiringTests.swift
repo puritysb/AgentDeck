@@ -6,6 +6,7 @@
 // WebSocket handshake's Origin check, used to leave the whole suite green.
 
 import Foundation
+import Network
 import XCTest
 @testable import AgentDeck
 
@@ -128,7 +129,7 @@ final class WebSocketUpgradeTrustTests: XCTestCase {
             do {
                 try await server.start(port: port, loopbackOnly: true)
                 return (server, port)
-            } catch {
+            } catch NWError.posix(.EADDRINUSE) {
                 continue
             }
         }

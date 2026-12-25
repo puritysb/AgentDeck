@@ -153,11 +153,7 @@ final class ClaudePermissionRequestTests: XCTestCase {
             HTTPRequestContext.peerClose?.onClose { answeredClosed.add() }
             return .text("ok")
         }
-        do {
-            try await server.start(port: port)
-        } catch {
-            throw XCTSkip("port \(port) unavailable on this machine: \(error)")
-        }
+        try await server.start(port: port)
         defer { Task { await server.stop() } }
         try? await Task.sleep(nanoseconds: 200_000_000)
 

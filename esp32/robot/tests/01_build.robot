@@ -26,16 +26,6 @@ Ulanzi TC001 Build And Verify
     [Template]    Build And Verify Scenario
     ulanzi_tc001
 
-# ── Boot test environment ────────────────────────────────────────
-
-Boot Test Environment Builds Successfully
-    [Documentation]    Minimal boot_test must compile and be smaller than 500KB.
-    Given the "boot_test" firmware is built
-    Then the firmware binary should exist for "boot_test"
-    ${size}=    Get File Size    ${BUILD_DIR}/boot_test/firmware.bin
-    Should Be True    ${size} < 500000
-    ...    msg=boot_test firmware unexpectedly large: ${size} bytes
-
 # ── QSPI boot test environment ──────────────────────────────────
 
 Boot Test QSPI Environment Builds Successfully

@@ -58,8 +58,15 @@ private final class Memory: @unchecked Sendable {
             await http.get("/health") { _ in .json(["status":"ok","mode":"daemon","daemonRelay":true,"authRequired":true]) }
             if mode == "generation" {
                 await http.get("/slow-secret") { _ in
+                    // Exercise an in-flight reply across rotation even on a loaded runner.
+                    let generation = AuthManager.shared.credentialGeneration
                     emit(["event": "slow-started"])
-                    try? await Task.sleep(for: .milliseconds(500))
+                    let deadline = ContinuousClock.now.advanced(by: .seconds(6))
+                    while AuthManager.shared.credentialGeneration == generation {
+                        guard ContinuousClock.now < deadline else { return .json(["error": "rotation timeout"], status: 504) }
+                        try? await Task.sleep(for: .milliseconds(10))
+                    }
+                    emit(["event": "slow-released"])
                     return .json(["token": AuthManager.shared.token])
                 }
                 await http.post("/advance") { _ in

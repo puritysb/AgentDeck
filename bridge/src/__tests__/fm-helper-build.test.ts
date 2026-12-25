@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { execFileSync, spawnSync } from 'child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'fs';
+import { mkdtempSync, readFileSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
@@ -19,7 +19,6 @@ const bridgeRoot = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 const plistPath = join(bridgeRoot, 'fm-helper', 'Info.plist');
 const sourcePath = join(bridgeRoot, 'fm-helper', 'AgentDeckFMHelper.swift');
 const scriptPath = join(bridgeRoot, 'scripts', 'build-fm-helper.mjs');
-const binaryPath = join(bridgeRoot, 'assets', 'fm-helper', 'agentdeck-fm-helper');
 
 const REQUIRED_KEYS = [
   'NSMicrophoneUsageDescription',
@@ -51,16 +50,6 @@ function codeOnly(source: string): string {
 function codesignReport(path: string): string {
   const result = spawnSync('/usr/bin/codesign', ['-dv', path], { encoding: 'utf8' });
   return `${result.stdout ?? ''}${result.stderr ?? ''}`;
-}
-
-function toolchainAvailable(): boolean {
-  if (process.platform !== 'darwin') return false;
-  try {
-    execFileSync('/usr/bin/xcrun', ['--find', 'swiftc'], { stdio: 'ignore', timeout: 10_000 });
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 describe('fm-helper build invariants', () => {
@@ -117,19 +106,9 @@ describe('fm-helper build invariants', () => {
     expect(source).toContain('"responsibility_spawnattrs_setdisclaim"');
   });
 
-  // Only meaningful where a dev build has run (`pnpm --filter @agentdeck/bridge
-  // build:fm-helper`); the binary is not tracked or packaged — the npm install
-  // compiles on demand — so its absence is not a failure.
-  it.skipIf(!existsSync(binaryPath))('ships a binary carrying the usage strings', () => {
-    const bytes = readFileSync(binaryPath);
-    for (const key of REQUIRED_KEYS) {
-      expect(bytes.includes(key), `${key} not embedded in the built helper`).toBe(true);
-    }
-  });
-
   // The assertions above read intent off the script; this one reads the outcome
   // off a real build, which is what TCC actually inspects.
-  it.skipIf(!toolchainAvailable())('produces a signed binary macOS can prompt for', () => {
+  it.runIf(process.platform === 'darwin')('produces a signed binary macOS can prompt for', () => {
     const dir = mkdtempSync(join(tmpdir(), 'fm-helper-build-'));
     const out = join(dir, 'agentdeck-fm-helper');
     try {
@@ -141,6 +120,7 @@ describe('fm-helper build invariants', () => {
       for (const key of REQUIRED_KEYS) {
         expect(bytes.includes(key), `${key} not linked into the built helper`).toBe(true);
       }
+      execFileSync('/usr/bin/codesign', ['--verify', '--strict', out], { timeout: 10_000 });
       const signature = codesignReport(out);
       expect(signature).toContain(`Identifier=${plistValue(plist, 'CFBundleIdentifier')}`);
       expect(signature).toMatch(/Info\.plist entries=[1-9]/);

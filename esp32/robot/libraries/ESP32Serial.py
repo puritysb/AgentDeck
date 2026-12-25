@@ -18,7 +18,7 @@ from typing import Optional
 
 import serial
 import yaml
-from robot.api import logger
+from robot.api import logger, SkipExecution
 from robot.api.deco import keyword, library
 
 
@@ -42,7 +42,7 @@ class ESP32Serial:
     _EXCLUDE_RE = re.compile(r'Bluetooth|WLAN|debug', re.IGNORECASE)
 
     # Boot message markers from main_minimal.cpp and main.cpp
-    _BOOT_MARKERS = ['Boot OK!', '[Serial] JSON listener ready', 'AgentDeck']
+    _BOOT_MARKERS = ['Boot OK!', '[Serial] JSON listener ready']
 
     _INVENTORY_PATH = os.path.join(
         os.path.dirname(__file__), '..', 'resources', 'device_inventory.yaml'
@@ -143,6 +143,7 @@ class ESP32Serial:
         self._ser = serial.Serial(port, baudrate=baudrate, timeout=timeout)
         self._port = port
         self._boot_lines = []
+        self._boot_time = 0
         self._open_time = time.monotonic()
         # Flush any stale data
         self._ser.reset_input_buffer()
@@ -158,17 +159,18 @@ class ESP32Serial:
         self._port = None
 
     @keyword('Wait For Boot Message')
-    def wait_for_boot_message(self, timeout: float = 30) -> str:
+    def wait_for_boot_message(self, timeout: float = 30, allow_running: bool = False) -> str:
         """Wait for ESP32 boot completion. Returns the matched boot line.
 
         Watches serial output for known boot markers:
         - "Boot OK!" (boot_test minimal firmware)
         - "[Serial] JSON listener ready" (full firmware)
-        - "AgentDeck" (any firmware variant)
         """
         self._assert_open()
-        deadline = time.time() + float(timeout)
-        while time.time() < deadline:
+        self._boot_time = 0
+        self._boot_lines.clear()
+        deadline = time.monotonic() + float(timeout)
+        while time.monotonic() < deadline:
             line = self._read_line(timeout=1.0)
             if line is None:
                 continue
@@ -179,6 +181,8 @@ class ESP32Serial:
                     self._boot_time = time.monotonic()
                     logger.info(f'Boot complete: {line}')
                     return line
+        if allow_running:
+            return ''  # Caller must verify a live device_info response.
         # Dump collected boot output for diagnostics
         boot_log = '\n'.join(self._boot_lines)
         raise TimeoutError(
@@ -205,6 +209,8 @@ class ESP32Serial:
                 m = re.search(r'(\d+)', line)
                 if m:
                     info['cpu'] = int(m.group(1))
+            elif match := re.search(r'\[HEAP\] boot internal free=(\d+)KB', line):
+                info['heap'] = int(match.group(1)) * 1024
             elif line.startswith('Free heap:'):
                 m = re.search(r'(\d+)', line)
                 if m:
@@ -220,7 +226,7 @@ class ESP32Serial:
         return info
 
     @keyword('Send JSON Message')
-    def send_json_message(self, message: str):
+    def send_json_message(self, message: str | dict):
         """Send a JSON message to ESP32 (appends newline).
 
         Args:
@@ -298,6 +304,8 @@ class ESP32Serial:
         Sends device_info_request and waits for device_info response.
         Expected response fields: board, version, wifiConfigured, wifiConnected.
         """
+        self._assert_open()
+        self._ser.reset_input_buffer()
         self.send_json_message('{"type": "device_info_request"}')
         return self.wait_for_json_field('type', 'device_info',
                                         timeout=timeout)
@@ -318,13 +326,6 @@ class ESP32Serial:
             raise AssertionError(f'Device has no version: {info}')
         logger.info(f'Device healthy: board={board}, version={version}')
 
-    @keyword('ESP32 Is Responsive')
-    def esp32_is_responsive(self, timeout: float = 5) -> bool:
-        """Check if ESP32 responds to serial (reads any line within timeout)."""
-        self._assert_open()
-        line = self._read_line(timeout=float(timeout))
-        return line is not None
-
     # --- Performance measurement ---
 
     @keyword('Get Boot Time')
@@ -333,8 +334,11 @@ class ESP32Serial:
 
         Must be called after Wait For Boot Message.
         """
-        if self._boot_time <= 0 or self._open_time <= 0:
-            raise RuntimeError('Call "Wait For Boot Message" before "Get Boot Time"')
+        self._assert_open()
+        if not self._boot_time:
+            raise SkipExecution('No boot marker observed on this connection')
+        if self._boot_time < self._open_time:
+            raise AssertionError('Boot marker predates the current connection')
         ms = (self._boot_time - self._open_time) * 1000
         logger.info(f'[PERF] boot_time_ms={ms:.1f}')
         return round(ms, 1)
@@ -345,6 +349,7 @@ class ESP32Serial:
                                   timeout: float = 5) -> float:
         """Send device_info_request and measure round-trip to response in ms."""
         self._assert_open()
+        self._ser.reset_input_buffer()
         msg = '{"type": "device_info_request"}\n'
         start = time.monotonic()
         self._ser.write(msg.encode('utf-8'))

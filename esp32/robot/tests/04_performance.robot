@@ -99,7 +99,6 @@ Response Latency Scenario
     [Documentation]    Measure device_info request→response round-trip.
     [Arguments]    ${board}
     Given the ESP32 device "${board}" is connected and booted
-    When I send a device info request
     Then the serial response latency should be under "500" ms
 
 Burst Throughput Scenario
@@ -112,6 +111,7 @@ Burst Throughput Scenario
 Firmware Metrics Scenario
     [Documentation]    Record firmware size and boot heap for comparison.
     [Arguments]    ${board}
+    Select Board    ${board}
     Given the "${board}" firmware is built if not exists
     And the ESP32 device "${board}" is connected and booted
     Then the firmware size for "${board}" should be recorded
