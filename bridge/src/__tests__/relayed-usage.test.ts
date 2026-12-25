@@ -371,13 +371,14 @@ describe('resolveRelayedUsageEvent — z.ai provider block', () => {
     expect(relayed.subscriptions).toHaveLength(3);
   });
 
-  it('keeps the identity return when there is no z.ai block to attach', () => {
-    const relayed = { type: 'usage_update', fiveHourPercent: 63, codexRateLimits: stamped('2026-08-23T00:00:00Z') };
+  it('preserves a session subscription snapshot when the daemon has no z.ai data', () => {
+    const relayed = { type: 'usage_update', fiveHourPercent: 63,
+      subscriptions: [{ name: 'Claude' }, { name: 'GLM Coding Plan · Pro' }] };
     const out = resolveRelayedUsageEvent({
-      relayed,
-      ownCodexRateLimits: stamped('2026-08-23T00:00:00Z'),
+      relayed, ownCodexRateLimits: null, ownZaiRateLimits: null,
       buildOwnUsage: () => { throw new Error('must not build'); },
     });
-    expect(out).toBe(relayed as unknown as UsageEvent);
+    expect(out).toBe(relayed);
+    expect(out.subscriptions).toEqual([{ name: 'Claude' }, { name: 'GLM Coding Plan · Pro' }]);
   });
 });
