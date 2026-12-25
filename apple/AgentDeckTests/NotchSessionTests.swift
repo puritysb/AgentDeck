@@ -1027,6 +1027,66 @@ final class NotchSessionTests: XCTestCase {
         }
     }
 
+    func testCompactCountsCombineAppAndTerminalAndKeepPriority() throws {
+        let now = Date()
+        let sessions = [
+            SessionInfo(id: "1", port: 0, projectName: "P", agentType: "codex-app", state: "idle"),
+            SessionInfo(id: "2", port: 0, projectName: "P", agentType: "claude-code", state: "processing"),
+            SessionInfo(id: "3", port: 0, projectName: "P", agentType: "codex-cli", state: "awaiting_option"),
+            SessionInfo(id: "4", port: 0, projectName: "P", agentType: "claude-code", alive: false),
+        ]
+        let snapshot = AttentionSessionSnapshot(endpoint: "localhost", sessions: sessions, receivedAt: now)
+        let groups = try XCTUnwrap(NotchSessionRoster(snapshot: snapshot, at: now)).agentGroups
+        XCTAssertEqual(groups.map(\.label), ["Codex", "Claude"])
+        XCTAssertEqual(groups.map(\.count), [2, 1])
+        XCTAssertEqual(groups.first?.lead.id, "3")
+    }
+
+    @MainActor
+    func testCompactPairKeepsCountsOutsideTheOverlappingMarks() throws {
+        let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let geometry = NotchIslandGeometry(virtualOn: screen, menuBarHeight: 24)
+        let rows = (0..<12).map {
+            SessionInfo(id: "a\($0)", port: 0, projectName: "P", agentType: "claude-code", state: "processing")
+        } + [SessionInfo(id: "b", port: 0, projectName: "P", agentType: "codex-app", state: "processing")]
+        let bitmap = try renderIsland(geometry, mode: .compact, sessions: rows)
+        let middle = bitmap.pixelsHigh / 2
+        let marks = 16..<60
+        assertQuotaIcons(in: bitmap, x: marks, y: 0..<bitmap.pixelsHigh)
+        for half in [0..<middle, middle..<bitmap.pixelsHigh] {
+            XCTAssertGreaterThan(islandPixels(bitmap, x: 64..<92, y: half) {
+                $0.greenComponent > 0.5 && $0.blueComponent > 0.5
+            }, 8, "Each working agent retains its own count")
+        }
+    }
+
+    @MainActor
+    func testCompactIslandFitsFourAgentsAndFullQuota() throws {
+        let screen = CGRect(x: 0, y: 0, width: 2560, height: 1440)
+        let geometry = try physicalIsland(on: screen, wingWidth: 76)
+        let bitmap = try renderIsland(geometry, mode: .compact, sessions: [
+            SessionInfo(id: "a", port: 0, projectName: "P", agentType: "claude-code", state: "processing"),
+            SessionInfo(id: "b", port: 0, projectName: "P", agentType: "codex-app", state: "processing"),
+            SessionInfo(id: "c", port: 0, projectName: "P", agentType: "openclaw", state: "idle"),
+            SessionInfo(id: "d", port: 0, projectName: "P", agentType: "antigravity", state: "idle"),
+        ], claudeUsage: 100)
+        XCTAssertEqual(geometry.wingWidth, 48)
+        let wing = Int(geometry.wingWidth * 2)
+        let y = 0..<(bitmap.pixelsHigh / 2)
+        XCTAssertGreaterThan(islandPixels(bitmap, x: (bitmap.pixelsWide - 66)..<bitmap.pixelsWide, y: y) {
+            $0.redComponent > 0.7 && $0.redComponent - $0.greenComponent > 0.25
+        }, 20, "The full quota percentage must stay visible beside the icon")
+        XCTAssertGreaterThan(islandPixels(bitmap, x: (wing / 2)..<wing, y: y.upperBound..<bitmap.pixelsHigh) {
+            $0.redComponent > 0.25 && abs($0.redComponent - $0.blueComponent) < 0.12
+        }, 10, "The fourth agent should fit in the second row")
+        XCTAssertGreaterThan(islandPixels(bitmap, x: 0..<wing, y: y) {
+            $0.redComponent > 0.52 && $0.redComponent - $0.blueComponent > 0.20
+        }, 10)
+        XCTAssertGreaterThan(islandPixels(bitmap, x: 0..<wing, y: y) {
+            $0.blueComponent > 0.50 && $0.blueComponent - max($0.redComponent, $0.greenComponent) > 0.20
+        }, 10)
+    }
+
     @MainActor
     func testNarrowPhysicalCompactIslandKeepsBothQuotaIconsIntact() throws {
         let screen = CGRect(x: 0, y: 0, width: 2560, height: 1440)
@@ -1034,7 +1094,7 @@ final class NotchSessionTests: XCTestCase {
         let regular = try renderIsland(physicalIsland(on: screen, wingWidth: 76), mode: .compact)
         let narrowIcons = assertQuotaIcons(in: narrow, x: (narrow.pixelsWide - 80)..<narrow.pixelsWide,
                                           y: 0..<narrow.pixelsHigh)
-        let regularIcons = assertQuotaIcons(in: regular, x: (regular.pixelsWide - 152)..<regular.pixelsWide,
+        let regularIcons = assertQuotaIcons(in: regular, x: (regular.pixelsWide - 96)..<regular.pixelsWide,
                                            y: 0..<regular.pixelsHigh)
         XCTAssertGreaterThanOrEqual(narrowIcons.claude, regularIcons.claude * 9 / 10)
         XCTAssertGreaterThanOrEqual(narrowIcons.codex, regularIcons.codex * 9 / 10)
@@ -1048,9 +1108,10 @@ final class NotchSessionTests: XCTestCase {
 
     @MainActor
     private func renderIsland(_ geometry: NotchIslandGeometry, mode: NotchMode,
-                              leadTitle: String = "Release review") throws -> NSBitmapImageRep {
+                              leadTitle: String = "Release review", sessions: [SessionInfo]? = nil,
+                              claudeUsage: Double = 42) throws -> NSBitmapImageRep {
         let now = Date()
-        let snapshot = AttentionSessionSnapshot(endpoint: "127.0.0.1:9120", sessions: [
+        let snapshot = AttentionSessionSnapshot(endpoint: "127.0.0.1:9120", sessions: sessions ?? [
             SessionInfo(id: "ag", port: 0, projectName: leadTitle, agentType: "antigravity", state: "processing"),
             SessionInfo(id: "oc", port: 0, projectName: "OpenClaw", agentType: "openclaw", state: "idle"),
             SessionInfo(id: "cx", port: 0, projectName: "Workspace", agentType: "codex-cli", state: "idle"),
@@ -1059,7 +1120,7 @@ final class NotchSessionTests: XCTestCase {
 
         var dash = DashboardState()
         dash.fiveHourPercent = 2
-        dash.sevenDayPercent = 42
+        dash.sevenDayPercent = claudeUsage
         dash.sevenDayResetsAt = ISO8601DateFormatter().string(from: now.addingTimeInterval(2 * 86400 + 11 * 3600))
         dash.codexRateLimits = CodexRateLimits(
             primary: CodexRateLimitWindow(usedPercent: 29, windowMinutes: 10080, resetsAt: nil, stale: nil),

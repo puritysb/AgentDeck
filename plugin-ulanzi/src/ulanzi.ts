@@ -36,6 +36,8 @@ export interface UlanziApi {
   setGifDataIcon(context: string, base64Gif: string, text?: string): void;
   setStateIcon(context: string, state: number, text?: string): void;
   setPathIcon(context: string, path: string, text?: string): void;
+  onSendToPlugin(fn: (m: UlanziMessage) => void): UlanziApi;
+  sendToPropertyInspector(settings: unknown, context: string): void;
   onDidReceiveGlobalSettings(fn: (m: UlanziMessage) => void): UlanziApi;
   getGlobalSettings(): void;
   setGlobalSettings(settings: unknown): void;

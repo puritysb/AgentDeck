@@ -459,6 +459,7 @@ static void handleSessionsList(JsonObject& obj) {
     lockState();
     g_state.dataReceived = true;
     readDot(obj["dot"]);
+    g_state.dotPanel = obj["dotPanel"].is<bool>() && obj["dotPanel"].as<bool>();
 
     JsonArray sessions = obj["sessions"].as<JsonArray>();
     // Cap 10 — keep in sync with sessions[10] (agent_state.h) and
@@ -1457,6 +1458,35 @@ static void sendDeviceInfo() {
             resp["allocFailLastCaps"] = HeapTelemetry::lastFailedCaps();
         }
     }
+#if defined(AGENTDECK_HEAP_CENSUS)
+    // Heap census, all in KB (protocol.ts DeviceInfoMessage). Free, low-water
+    // and total figures are counters. A largest-block query walks every block
+    // with the heap locked and interrupts off, so none is added here: DMA reuses
+    // the figure above, and INTERNAL and PSRAM are left to [HeapMap]. The
+    // INTERNAL one took up to 1052 us on a Waveshare P4 86.
+    {
+        constexpr uint32_t kInt = MALLOC_CAP_INTERNAL;
+        constexpr uint32_t kDma = MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA;
+        resp["heapIntTotalKb"] = InternalReserve::heapTotalBytes(kInt) / 1024;
+        resp["heapIntFreeKb"] = InternalReserve::heapFreeBytes(kInt) / 1024;
+        resp["heapIntMinKb"] = InternalReserve::heapMinFreeBytes(kInt) / 1024;
+        resp["heapDmaFreeKb"] = InternalReserve::heapFreeBytes(kDma) / 1024;
+        resp["heapDmaMinKb"] = InternalReserve::heapMinFreeBytes(kDma) / 1024;
+        resp["heapDmaLargestKb"] = resp["largestFreeBlockKb"].as<uint32_t>();
+        // No PSRAM low-water mark: initArduino() adds PSRAM to the heap after
+        // startup, and ESP-IDF gives such a heap a minimum of 0 for good.
+        const size_t psramTotal = heap_caps_get_total_size(MALLOC_CAP_SPIRAM);
+        if (psramTotal > 0) {
+            resp["heapPsramTotalKb"] = psramTotal / 1024;
+            resp["heapPsramFreeKb"] = heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024;
+        }
+        // allocFailures split by what was asked for (util/heap_telemetry.h).
+        resp["allocFailInternal"] = HeapTelemetry::failuresInternal();
+        resp["allocFailDma"] = HeapTelemetry::failuresDma();
+        resp["allocFailPsram"] = HeapTelemetry::failuresPsram();
+        resp["allocFailPlain"] = HeapTelemetry::failuresPlain();
+    }
+#endif
     // The internal pool malloc() cannot take (util/internal_reserve.h), on a
     // board whose firmware asks for one. Absent: none asked for. 0: asked for
     // and not carved (no PSRAM found at boot). Otherwise its size, what is free

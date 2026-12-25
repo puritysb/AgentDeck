@@ -1,3 +1,4 @@
+import { invokePanel } from '@agentdeck/shared/dot-panel-mac';
 /**
  * E4 — Launcher dial (Stream Deck+).
  *
@@ -49,8 +50,17 @@ let settings: LauncherSettings = {};
 let index = 0;
 let currentLayout = '';
 
+let panelEnabled = false;
+export function setLauncherPanel(enabled: boolean) {
+  panelEnabled = enabled;
+  index = 0;
+  refreshLauncherDials();
+}
+
 function entries() {
-  return buildEntries(settings);
+  const list = buildEntries(settings);
+  if (panelEnabled) list.push({ agent: 'dot', label: 'Dot', target: 'panel' });
+  return list;
 }
 
 export function initLauncherDial(): void {
@@ -74,7 +84,7 @@ function ensurePixmapLayout(): void {
 
 export function refreshLauncherDials(): void {
   if (isDisplayDimmed()) return;
-  if (!isDaemonConnected()) {
+  if (!isDaemonConnected() && !panelEnabled) {
     ensurePixmapLayout();
     const canvasFeedback = { canvas: svgToDataUrl(renderOfflineTouchStrip(3)) };
     for (const id of encoderRegistry.launcherIds) {
@@ -128,7 +138,7 @@ export class LauncherDialAction extends SingletonAction {
   }
 
   override async onDialRotate(ev: DialRotateEvent): Promise<void> {
-    if (!isDaemonConnected()) return;
+    if (!isDaemonConnected() && !panelEnabled) return;
 
     const list = entries();
     if (list.length === 0) return;
@@ -139,7 +149,7 @@ export class LauncherDialAction extends SingletonAction {
   }
 
   override async onDialDown(ev: DialDownEvent): Promise<void> {
-    if (!isDaemonConnected()) {
+    if (!isDaemonConnected() && !panelEnabled) {
       void openAgentDeckAppOrGitHub().catch(() => {});
       return;
     }
@@ -150,7 +160,11 @@ export class LauncherDialAction extends SingletonAction {
 
     try {
       dlog('Launcher', `launch ${entry.agent}: ${entry.target}`);
-      await runTarget(entry.target);
+      if (entry.agent === 'dot') {
+        if (!await invokePanel('open')) throw new Error('Panel unavailable');
+      } else {
+        await runTarget(entry.target);
+      }
     } catch (err) {
       // A missing app or an unreachable URL must not be a silent no-op.
       dwarn('Launcher', `press failed: ${err}`);

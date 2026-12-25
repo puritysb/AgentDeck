@@ -1,3 +1,5 @@
+import { connectorKeys, renderAgentKey, type AgentKey } from './agent-connector.js';
+import { deckDot, panelActive, type PanelMode, type PanelBadge } from './dot-panel.js';
 import { buildVoicePreset } from './voice-ptt.js';
 import { OPENCODE_PERMISSION_CHOICES } from './opencode-question.js';
 import { hasControllerInput, hasControllerAnswer } from './device-controller.js';
@@ -714,6 +716,7 @@ function buildUsageTiles(state: DashState, budget: number = USAGE_PREFERRED_POS.
 
 /** A press resolves to a daemon command and/or a local view change. */
 export type DeckAction =
+  | { kind: 'open-panel'; agent?: AgentKey }
   | { kind: 'open'; sessionId: string }   // enter detail (+ focus_session)
   | { kind: 'locate' }
   | { kind: 'open-gateway' }
@@ -731,6 +734,9 @@ export type DeckAction =
 export interface SessionDeckCell { svg: string; action: DeckAction; }
 
 export interface DeckView {
+  agentKeys?: readonly AgentKey[];
+  panelMode?: PanelMode;
+  panelBadge?: PanelBadge;
   mode: 'list' | 'detail';
   openSessionId?: string;
   canReveal?: boolean;
@@ -971,6 +977,13 @@ export function buildSessionDeck(stateEvt: any, view: DeckView, positions: strin
       }),
       action: { kind: 'launch' },
     }));
+    if (view.panelMode && panelActive(view.panelMode)) {
+      out.set(slots[0], { svg: renderDotDeckSlot(deckDot(view.panelMode)!, Date.now(), true, view.panelBadge), action: { kind: 'open-panel' } });
+    }
+    const first = view.panelMode === 'launcher' ? 1 : 0;
+    connectorKeys(view.agentKeys ?? [], slots.length - first, 0).forEach((agent, i) => {
+      out.set(slots[i + first], { svg: renderAgentKey(agent), action: { kind: 'open-panel', agent } });
+    });
     return out;
   }
 
@@ -1023,12 +1036,23 @@ function buildList(
   // whole roster, not one page, so siblings on different pages differ too.
   const labels = sessionDeckLabels(sessions);
 
-  const dotKeys = dotDeckReservedKeys(state.dot, slots.length, sessions.length);
+  // The standalone preview can still render historical snapshots. Deck hosts always specify a local mode.
+  const mode = view.panelMode;
+  const dot = mode === undefined ? state.dot : deckDot(mode);
+  const dotKeys = dotDeckReservedKeys(dot, slots.length, sessions.length);
   if (dotKeys) {
-    out.set(slots[0], { svg: renderDotDeckSlot(state.dot!), action: null });
+    const launcher = mode === 'launcher';
+    out.set(slots[0], { svg: renderDotDeckSlot(dot!, Date.now(), launcher, view.panelBadge), action: launcher ? { kind: 'open-panel' } : null });
     slots = slots.slice(1);
     if (!slots.length) return out;
   }
+
+  const agents = connectorKeys(view.agentKeys ?? [], slots.length, sessions.length);
+  agents.forEach((agent, i) => {
+    out.set(slots[i], { svg: renderAgentKey(agent), action: { kind: 'open-panel', agent } });
+  });
+  slots = slots.slice(agents.length);
+  if (!slots.length) return out;
 
   // Pin the bottom-row usage strip to the global quota gauges (opt-in,
   // water-tank style). On the D200H the strip sits just left of the native clock
@@ -1049,7 +1073,7 @@ function buildList(
     // overflow there is no spare by construction.
     const stripTiles = buildUsageTiles(state, undefined, view.claudeWeeklyMode, view.zaiPairMode);
     // Dot must leave room for both a session and NEXT when the roster overflows.
-    const sessionFloor = dotKeys && sessions.length > 1 ? 2 : 1;
+    const sessionFloor = (dotKeys || agents.length) && sessions.length > 1 ? 2 : 1;
     const maxReserve = Math.max(0, slots.length - sessionFloor);
     const preferred = sortPositions(USAGE_PREFERRED_POS.filter((p) => slots.includes(p)));
     const stripCount = Math.min(stripTiles.length, USAGE_PREFERRED_POS.length, maxReserve);

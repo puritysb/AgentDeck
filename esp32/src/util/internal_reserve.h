@@ -53,6 +53,8 @@ uint32_t minFreeBytes();
 // untouched 16 KB would read as headroom the regular heap does not have.
 // Library code still counts it: arduinoWebSockets reads ESP.getFreeHeap()
 // before packing a frame (the 2026-10-18 internal-reserve devlog).
+// Size the heap manages for these caps (what static data left of RAM), pool left out.
+uint32_t heapTotalBytes(uint32_t caps);
 uint32_t heapFreeBytes(uint32_t caps);
 uint32_t heapMinFreeBytes(uint32_t caps);
 uint32_t heapLargestFreeBlock(uint32_t caps);

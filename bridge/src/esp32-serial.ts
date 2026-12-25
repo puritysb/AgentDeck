@@ -1,3 +1,5 @@
+import { invokePanel, loadPanel, panelSupported } from '@agentdeck/shared/dot-panel-mac';
+import { panelActive } from '@agentdeck/shared';
 import { ESP32_USB_VENDOR_IDS } from '@agentdeck/shared';
 export { ESP32_USB_VENDOR_IDS } from '@agentdeck/shared';
 import { backgroundCount } from '@agentdeck/shared';
@@ -226,6 +228,22 @@ export interface SerialConnection {
     internalReserveKb?: number;
     internalReserveFreeKb?: number;
     internalReserveMinKb?: number;
+    /** Heap census (protocol.ts DeviceInfoMessage). */
+    heapIntTotalKb?: number;
+    heapIntFreeKb?: number;
+    heapIntMinKb?: number;
+    heapIntLargestKb?: number;
+    heapDmaFreeKb?: number;
+    heapDmaMinKb?: number;
+    heapDmaLargestKb?: number;
+    heapPsramTotalKb?: number;
+    heapPsramFreeKb?: number;
+    heapPsramMinKb?: number;
+    heapPsramLargestKb?: number;
+    allocFailInternal?: number;
+    allocFailDma?: number;
+    allocFailPsram?: number;
+    allocFailPlain?: number;
     otaSupported?: boolean;
     otaSlotCount?: number;
     otaSlotSize?: number;
@@ -464,6 +482,12 @@ export function stableCardRoster(sessions: any[], cap: number, nowMs = Date.now(
   return picked.sort((a, b) => String(a?.id ?? '').localeCompare(String(b?.id ?? '')));
 }
 
+function usbPanelEnabled() {
+  if (!panelSupported) return false;
+  const config = loadPanel();
+  return panelActive(config.mode) && config.usb;
+}
+
 export function prepareForSerial(event: BridgeEvent, _conn?: Pick<SerialConnection, 'deviceInfo'>, sessionCap = SERIAL_SESSIONS_CAP): BridgeEvent {
   const e = event as any;
 
@@ -604,6 +628,7 @@ export function prepareForSerial(event: BridgeEvent, _conn?: Pick<SerialConnecti
     const selected = isIps10 ? stableCardRoster(raw, sessionCap) : roundRobinByAgentType(raw, sessionCap);
     const prepared = {
       type: 'sessions_list',
+      ...(isIps10 ? { dotPanel: usbPanelEnabled() } : {}),
       sessions: selected.map((s: any) => ({
         id: limitString(s.id, 31),
         projectName: limitString(s.projectName, 39),
@@ -1160,6 +1185,21 @@ export function handleSerialLine(conn: SerialConnection, line: string): void {
           internalReserveKb: msg.internalReserveKb,
           internalReserveFreeKb: msg.internalReserveFreeKb,
           internalReserveMinKb: msg.internalReserveMinKb,
+          heapIntTotalKb: msg.heapIntTotalKb,
+          heapIntFreeKb: msg.heapIntFreeKb,
+          heapIntMinKb: msg.heapIntMinKb,
+          heapIntLargestKb: msg.heapIntLargestKb,
+          heapDmaFreeKb: msg.heapDmaFreeKb,
+          heapDmaMinKb: msg.heapDmaMinKb,
+          heapDmaLargestKb: msg.heapDmaLargestKb,
+          heapPsramTotalKb: msg.heapPsramTotalKb,
+          heapPsramFreeKb: msg.heapPsramFreeKb,
+          heapPsramMinKb: msg.heapPsramMinKb,
+          heapPsramLargestKb: msg.heapPsramLargestKb,
+          allocFailInternal: msg.allocFailInternal,
+          allocFailDma: msg.allocFailDma,
+          allocFailPsram: msg.allocFailPsram,
+          allocFailPlain: msg.allocFailPlain,
           otaSupported: msg.otaSupported,
           otaSlotCount: msg.otaSlotCount,
           otaSlotSize: msg.otaSlotSize,
@@ -1197,6 +1237,11 @@ export function handleSerialLine(conn: SerialConnection, line: string): void {
         if (conn.deviceInfo.board) {
           lastKnownDeviceInfoByPort.set(conn.port, withoutCredId(conn.deviceInfo));
           persistDeviceInfoCache();
+        }
+      } else if ((msg.type as string) === 'open_dot_panel') {
+        // Deliberately outside the WS/relay command router. No caller-supplied keys or context.
+        if (conn.deviceInfoFresh && conn.deviceInfo?.board === 'ips_10' && usbPanelEnabled()) {
+          void invokePanel('usb').then(ok => { if (!ok) debug('ESP32', 'Dot panel unavailable'); });
         }
       } else if (msg.type === 'voice_begin' || msg.type === 'voice_end' ||
                  msg.type === 'audio_chunk' || msg.type === 'voice_abort' ||

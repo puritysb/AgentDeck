@@ -265,9 +265,23 @@ function parseIoregBool(output: string, key: string): boolean | undefined {
   return /^(yes|true|1)$/i.test(match[1]);
 }
 
-export function parseIoregPresence(output: string): { screenLocked?: boolean; sessionInactive?: boolean } {
-  let screenLocked = parseIoregBool(output, 'CGSSessionScreenIsLocked');
-  const onConsole = parseIoregBool(output, 'CGSSessionOnConsoleKey');
+export function parseIoregPresence(output: string, uid = process.getuid?.()): { screenLocked?: boolean; sessionInactive?: boolean } {
+  // loginwindow and fast user switching can leave multiple dictionaries.
+  // Never apply another user's lock or presence to the daemon owner.
+  const users = /"IOConsoleUsers"\s*=\s*\((.*)\)/.exec(output);
+  const records = users?.[1].match(/\{(?:[^{}"]|"(?:\\.|[^"\\])*")*\}/g) ?? [];
+  let current = output;
+  if (records.length) {
+    const userId = (row: string) => /"k?CGSSessionUserIDKey"\s*=\s*(\d+)/.exec(row)?.[1];
+    const mine = records.filter(row => uid !== undefined && userId(row) === String(uid));
+    if (mine.length) {
+      current = mine.find(row => parseIoregBool(row, 'CGSSessionOnConsoleKey') === true) ?? mine[0];
+    } else if (uid !== undefined && records.every(row => userId(row) !== undefined)) {
+      return { sessionInactive: true };
+    } else if (records.length > 1) return {};
+  } else if (/"IOConsoleUsers"\s*=/.test(output)) return {};
+  let screenLocked = parseIoregBool(current, 'CGSSessionScreenIsLocked');
+  const onConsole = parseIoregBool(current, 'CGSSessionOnConsoleKey');
   // macOS REMOVES the ScreenIsLocked key on unlock rather than flipping it to
   // No. If we can see the console-users dict at all, an absent lock key means
   // UNLOCKED — returning undefined here latched screenLocked=true forever

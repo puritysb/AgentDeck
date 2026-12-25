@@ -1,3 +1,7 @@
+import { agentBinding, renderAgentKey, type AgentKey } from '@agentdeck/shared';
+import { invokeAgent } from '@agentdeck/shared/agent-connector-mac';
+import { deckDot, panelActive, PanelPress, renderDotDeckSlot, type PanelMode, type PanelBadge } from '@agentdeck/shared';
+import { invokePanel } from '@agentdeck/shared/dot-panel-mac';
 import { isClaudeWeeklyMode, isZaiPairMode } from '@agentdeck/shared';
 /**
  * SessionSlotButton — v4 dynamic session-per-button action.
@@ -33,6 +37,36 @@ import { deviceTypeFromUnknown, familyForDeviceType } from '../device-profile.js
 // ---- Module state ----
 
 const manager = new SessionSlotManager();
+const panelPress = new PanelPress();
+let panelMode: PanelMode = 'off';
+
+let panelBadge: PanelBadge = 'OPEN';
+export function setAgentKeys(keys: AgentKey[]) {
+  manager.updateConnectors(keys);
+  refreshAll();
+}
+export function setPanelMode(mode: PanelMode, badge: PanelBadge = 'OPEN') {
+  panelBadge = badge;
+  panelMode = mode;
+  manager.updateDot(deckDot(mode));
+  refreshAll();
+}
+
+export function openPanelMenu() {
+  return invokePanel('menu', manager.sessions);
+}
+
+function panelSlot(slot: number, layout: DeckLayout) {
+  return panelActive(panelMode) && manager.getSlotConfig(slot, layout).type === 'dot';
+}
+
+function offlineSvg(slot: number, layout: DeckLayout) {
+  const agent = manager.getSlotConfig(slot, layout).agent;
+  if (agent) return renderAgentKey(agent);
+  return panelSlot(slot, layout)
+    ? renderDotDeckSlot(deckDot(panelMode)!, Date.now(), true, panelBadge)
+    : renderDisconnectedSlot(getDisconnectedSlotConfig(slot, layout));
+}
 
 /** Action instance ID → physical slot + physical device layout */
 const slotMap = new Map<string, { slot: number; layout: DeckLayout }>();
@@ -83,8 +117,7 @@ export function initSessionSlots(
   }, 1000).unref();
 }
 
-export function updateSessionSlotSessions(sessions: SessionInfo[], dot?: import('@agentdeck/shared').DotDeckSnapshot | null): void {
-  manager.updateDot(dot);
+export function updateSessionSlotSessions(sessions: SessionInfo[]): void {
   manager.updateSessions(sessions);
   refreshAll();
 }
@@ -156,7 +189,7 @@ export function setDaemonConnected(connected: boolean): void {
   if (!connected) {
     daemonStale = false;
     // Clear sessions on daemon disconnect
-    manager.updateDot(null);
+    manager.updateDot(deckDot(panelMode));
     manager.updateSessions([]);
     if (manager.view === 'detail') {
       manager.exitDetailView();
@@ -248,7 +281,7 @@ function refreshAll(): void {
       if (entry == null) continue;
       const act = streamDeck.actions.getActionById(id);
       if (!act?.isKey()) continue;
-      void act.setImage(svgToDataUrl(renderDisconnectedSlot(getDisconnectedSlotConfig(entry.slot, entry.layout)))).catch(() => {});
+      void act.setImage(svgToDataUrl(offlineSvg(entry.slot, entry.layout))).catch(() => {});
     }
     stopAnimation();
     return;
@@ -289,6 +322,7 @@ function stableSessionPhaseFrames(session: SessionInfo): number {
 }
 
 function renderSlotSvg(config: SessionSlotConfig, _slot: number, layout?: DeckLayout): string {
+  if (config.agent) return renderAgentKey(config.agent);
   // The per-session animation phase is this action's bookkeeping; the drawing
   // itself is the pure renderSlotConfig, shared with the marketplace generator.
   if (config.type === 'session' && config.session) {
@@ -306,6 +340,9 @@ function renderSlotSvg(config: SessionSlotConfig, _slot: number, layout?: DeckLa
     } else {
       processingStartFrame.delete(sess.id);
     }
+  }
+  if (config.type === 'dot' && panelActive(panelMode)) {
+    return renderDotDeckSlot(config.dot!, Date.now(), true, panelBadge);
   }
   return renderSlotConfig(config, {
     animFrame,
@@ -348,7 +385,7 @@ export class SessionSlotButtonAction extends SingletonAction {
     // Render appropriate state
     if (dimActionIfNeeded(ev.action, 'Keypad')) return;
     if (!daemonConnected) {
-      await ev.action.setImage(svgToDataUrl(renderDisconnectedSlot(getDisconnectedSlotConfig(slot, layout))));
+      await ev.action.setImage(svgToDataUrl(offlineSvg(slot, layout)));
     } else {
       const config = manager.getSlotConfig(slot, layout);
       await ev.action.setImage(svgToDataUrl(renderSlotSvg(config, slot, layout)));
@@ -360,6 +397,11 @@ export class SessionSlotButtonAction extends SingletonAction {
     if (entry == null) return;
     const { slot, layout } = entry;
 
+    const agent = manager.getSlotConfig(slot, layout).agent;
+    if (agent || panelSlot(slot, layout)) {
+      panelPress.begin(ev.action.id, agent?.badge ?? panelBadge, Date.now(), agentBinding(agent));
+      return;
+    }
     if (!daemonConnected) {
       dlog('SesSlot', 'keyDown: launching AgentDeck app or GitHub');
       void openAgentDeckAppOrGitHub().catch(() => {});
@@ -425,6 +467,16 @@ export class SessionSlotButtonAction extends SingletonAction {
   }
 
   override async onKeyUp(ev: KeyUpEvent): Promise<void> {
+    if (panelPress.pending(ev.action.id)) {
+      const entry = slotMap.get(ev.action.id);
+      const key = entry && manager.getSlotConfig(entry.slot, entry.layout).agent;
+      const action = panelPress.release(ev.action.id, Date.now(), agentBinding(key));
+      if (action && entry && (key || panelSlot(entry.slot, entry.layout)) &&
+          !await invokeAgent({ host: 'streamdeck', key, action, sessions: manager.sessions })) {
+        await ev.action.showAlert();
+      }
+      return;
+    }
     const result = voicePttHold.release(ev.action.id);
     if (!result) return;
     dlog('SesSlot', `keyUp: voice ${result.action}`);
@@ -432,6 +484,7 @@ export class SessionSlotButtonAction extends SingletonAction {
   }
 
   override onWillDisappear(ev: WillDisappearEvent): void {
+    panelPress.cancel(ev.action.id);
     const result = voicePttHold.disappear(ev.action.id);
     if (result) {
       onSlotAction?.(result as ReturnType<typeof manager.handleSlotPress>);

@@ -1,3 +1,4 @@
+import { invokePanel, loadPanel, panelCheck, savePanel } from '@agentdeck/shared/dot-panel-mac';
 import { DOT_LOCAL_MCP } from '@agentdeck/shared';
 import type { Command } from 'commander';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -8,7 +9,28 @@ import { importDotAppearance, saveDotAppearance } from './dot-appearance.js';
 import { readDotConfiguration } from './dot-host.js';
 
 export function registerDotCommands(program: Command) {
-  const dot = program.command('dot').description('Operate the opt-in local or HTTPS MCP host');
+  const dot = program.command('dot').description('Configure the Mac launcher or manage the separate private host');
+  dot.command('panel [mode]').description('Show settings or set off or launcher for local Mac decks')
+    .option('--shortcut <key>', 'cmd-period or F13', 'cmd-period')
+    .option('--appshots', 'Enable window sharing after configuring F14 in ChatGPT')
+    .option('--usb', 'Accept panel taps from a USB IPS10 (requires F13)')
+    .action((mode, options) => {
+      if (!mode && (options.appshots || options.usb || options.shortcut !== 'cmd-period')) {
+        dot.error('Specify a panel mode when changing shortcuts.');
+      }
+      try {
+        const value = mode ? savePanel({
+          mode, shortcut: options.shortcut, appshots: !!options.appshots, usb: !!options.usb,
+        }) : loadPanel();
+        console.log(JSON.stringify(value));
+      } catch (error) {
+        dot.error(error instanceof Error ? error.message : 'Could not save panel settings.');
+      }
+    });
+  dot.command('panel-check').description('Check Mac input permission and ChatGPT process without posting a key')
+    .action(async () => { const result = await panelCheck(); console.log(result); if (result !== 'ready') process.exitCode = 1; });
+  dot.command('open').description('Open the primary dot using the configured shortcut')
+    .action(async () => { if (!await invokePanel('open')) dot.error('Check panel mode, ChatGPT and Accessibility'); });
   dot.command('init-local').description('Create loopback MCP configuration without replacing existing settings').action(() => {
     const directory = getDataDir(); mkdirSync(directory, { recursive: true, mode: 0o700 });
     writeFileSync(join(directory, 'dot-host.json'), JSON.stringify({ enabled: true, mode: 'local',

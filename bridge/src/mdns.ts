@@ -1,12 +1,12 @@
 import Bonjour from 'bonjour-service';
 import { randomUUID } from 'node:crypto';
-import { hostname, networkInterfaces, userInfo } from 'node:os';
+import { hostname, networkInterfaces } from 'node:os';
+import { currentMdnsUserTag } from './mdns-user.js';
 import type { AgentType } from './types.js';
 import { debug, log } from './logger.js';
 import {
   getLanIp,
   buildMdnsInstanceName,
-  mdnsUserTag,
   sanitizeMdnsLabel,
   MDNS_TXT_SCHEMA_VERSION,
 } from '@agentdeck/shared';
@@ -200,10 +200,7 @@ export function advertiseBridge(
       // rename, it republishes every 5s forever. Host + user + port are the
       // three ways two daemons on one segment legitimately differ.
       const shortHostname = sanitizeMdnsLabel(hostname());
-      const userTag = mdnsUserTag(
-        typeof process.getuid === 'function' ? process.getuid() : 0,
-        userInfo().username,
-      );
+      const userTag = currentMdnsUserTag();
       const txt: Record<string, string> = {
         project: projectName,
         agent: agentType,
@@ -216,8 +213,8 @@ export function advertiseBridge(
         // dialling it. `user` is a hash, never the account name — multicast is
         // readable by everyone on the segment.
         host: shortHostname,
-        user: userTag,
       };
+      if (userTag) txt.user = userTag;
       if (lanIp) txt.ip = lanIp;
 
       const service = instance.publish({

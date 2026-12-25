@@ -181,6 +181,9 @@ static void networkTask(void* param) {
         Eink::logRefreshCompletions();
 #endif
         HeapTelemetry::logIfChanged();
+#if defined(AGENTDECK_HEAP_CENSUS)
+        HeapTelemetry::logBreakdownOnSchedule();
+#endif
 
         // === WiFi portal (non-blocking, processes captive portal if active) ===
         Net::wifiLoop();
@@ -806,6 +809,10 @@ static void uiTask(void* param) {
     lv_obj_add_event_cb(scrSettings, settingsGesture, LV_EVENT_GESTURE, NULL);
 
     logHeap("ui-ready");
+#if defined(AGENTDECK_HEAP_CENSUS)
+    // Where internal RAM went once display and UI exist.
+    HeapTelemetry::logBreakdown("ui-ready");
+#endif
     Serial.println("[UI] Screens created, entering main loop");
 
     uint32_t lastFrameMs = millis();

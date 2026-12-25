@@ -142,3 +142,21 @@ it('repaints a scoped peer receipt even when capture stays idle and clears it on
   expect(deckViewSignature({},{...view,voiceDeliveryStatus:store.voiceDeliveryStatus},[])).not.toBe(before);
   store.setConnected(false);expect(store.voiceDeliveryStatus).toBeUndefined();
 });
+
+it('repaints both offline and connected Dot keys when local task progress changes', () => {
+  const positions = ['0_0', '1_0', '2_0'];
+  for (const daemonConnected of [true, false]) {
+    const ev = { daemonConnected };
+    const signatures = new Set<string>();
+    for (const panelBadge of ['RUN', 'TEST', 'OPENING', 'WAIT', 'DONE', 'BLOCKED', 'UNKNOWN'] as const) {
+      const view = { mode: 'list', panelMode: 'launcher', panelBadge } as const;
+      signatures.add(deckViewSignature(ev, view, positions));
+      const cell = buildSessionDeck(ev, view, positions).get('0_0');
+      expect(cell?.svg).toContain('>' + panelBadge + '<');
+      if (panelBadge === 'DONE') expect(cell?.svg).toContain('Tap to chat');
+      if (panelBadge === 'RUN') expect(cell?.svg).toContain('Hold to chat');
+      expect(cell?.action).toEqual({kind: 'open-panel'});
+    }
+    expect(signatures.size).toBe(7);
+  }
+});

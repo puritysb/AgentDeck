@@ -86,6 +86,17 @@
        rebuilt when focus returns, which resets any state the click had set. -->
   <p class="ad-step-note" id="tutorialHint" data-localize="tutorialOpened">Opens in a separate window, which may appear behind the Ulanzi Studio window.</p>
 
+  <div id="dotPanel" hidden>
+    <div class="uspi-heading">Mac menu bar · Dot</div>
+    <p class="ad-step-x">Enable Show in menu bar in ChatGPT. Match Open your dot below. Applies to all decks on this Mac. A conflicting shortcut may affect the front app. Allow Accessibility for Ulanzi Studio.</p>
+    <label>Shortcut <select id="dotMode"><option value="off">Off</option><option value="cmd-period">⌘ .</option><option value="F13">F13</option></select></label>
+    <p><label>Tap <select id="dotQuick"><option value="">Open only</option><option value="test">Run calculation test</option><option value="task">Send saved task</option></select></label></p>
+    <p><input id="dotTask" type="text" maxlength="500" placeholder="Task for your primary dot" hidden></p>
+    <p>Tap RUN to send the saved task. Hold RUN for 0.6 s or tap DONE to open the chat without sending. DONE lasts 3 seconds. Leave Dot open for the reply. Tasks are saved locally in plain text. Avoid secrets.</p>
+    <label><input type="checkbox" id="dotShots"> Appshots via F14</label>
+    <button type="button" id="dotSave">Save</button> <button type="button" id="dotTry">More actions</button> <span id="dotNote" role="status"></span>
+  </div>
+
   <div class="uspi-heading" data-localize="setupHeading">Setup in 3 steps</div>
 
   <!-- Step 1 — run the daemon ------------------------------------------->

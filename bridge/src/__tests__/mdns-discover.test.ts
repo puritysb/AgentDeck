@@ -18,11 +18,13 @@ const h = vi.hoisted(() => {
 
 vi.mock('node:os', async original => ({
   ...await original<typeof import('node:os')>(),
-  userInfo: () => ({ username: 'fixture-account' }),
+  userInfo: vi.fn(() => ({ username: 'fixture-account' })),
 }));
 vi.mock('bonjour-service', () => ({ default: h.MockBonjour }));
 vi.mock('../session-registry.js', () => ({ probeHealthAt: h.probeHealthAt }));
 
+import { userInfo } from 'node:os';
+import { mdnsUserTag } from '@agentdeck/shared';
 import { discoverDaemons } from '../mdns-discover.js';
 
 const probeHealthAt = h.probeHealthAt;
@@ -35,6 +37,17 @@ beforeEach(() => {
 });
 
 describe('discoverDaemons', () => {
+  it('gives no same-account preference to a UID-only tag when the account lookup fails', async () => {
+    vi.mocked(userInfo).mockImplementationOnce(() => { throw new Error('getpwuid ENOENT'); });
+    const uidOnly = mdnsUserTag(process.getuid?.() ?? 0);
+    h.state.services = [
+      { addresses: ['192.0.2.1'], port: 9120, txt: { user: 'abcd' } },
+      { addresses: ['192.0.2.2'], port: 9120, txt: { user: uidOnly } },
+    ];
+    probeHealthAt.mockResolvedValue({ mode: 'daemon', sameSocketControl: true });
+    expect((await discoverDaemons({ timeoutMs: 10 })).map(d => d.host)).toEqual(['192.0.2.1', '192.0.2.2']);
+  });
+
   it('returns a reachable daemon, preferring the /health pairingToken over TXT', async () => {
     h.state.services = [
       { addresses: ['192.168.1.42'], port: 9120, txt: { port: '9120', token: 'txt-token', project: 'Main' } },

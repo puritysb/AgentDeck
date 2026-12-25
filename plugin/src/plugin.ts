@@ -1,3 +1,6 @@
+import { runFromInspector, checkAgents, observeConnectors, saveConnectors, loadConnectors } from '@agentdeck/shared/agent-connector-mac';
+import { loadPanel, observePanel, panelSupported, savePanel } from '@agentdeck/shared/dot-panel-mac';
+import { panelActive } from '@agentdeck/shared';
 import { randomUUID } from 'node:crypto';
 import { canRevealSession, revealSession } from './system/reveal-session.js';
 import { hasControllerAnswer, hasControllerInput } from '@agentdeck/shared';
@@ -33,7 +36,7 @@ import {
   restoreUsageDialPreferences, usageDialPreferences, onUsageDialSelectionChanged,
 } from './utility-modes/usage.js';
 import { setEncoderDaemonConnected } from './encoder-registry.js';
-import { dlog, dinfo } from './log.js';
+import { dlog, dinfo, dwarn } from './log.js';
 import { deviceTypeFromUnknown, familyForDeviceType } from './device-profile.js';
 
 // Encoder actions
@@ -51,7 +54,7 @@ import {
 import {
   LauncherDialAction,
   initLauncherDial,
-  updateLauncherDialState,
+  updateLauncherDialState, setLauncherPanel,
 } from './actions/launcher-dial.js';
 import {
   UtilityDialAction,
@@ -65,7 +68,7 @@ import {
 } from './actions/iterm-dial.js';
 import {
   SessionSlotButtonAction,
-  initSessionSlots,
+  initSessionSlots, setAgentKeys, setPanelMode, openPanelMenu,
   updateSessionSlotSessions,
   updateDetailViewState,
   exitDetailView,
@@ -302,9 +305,18 @@ initSessionSlots((result) => {
 // cheap even though most of the time nothing is listening. The mapping from
 // snapshot to wire payload lives in connection-status-pi.ts — this is just
 // the plumbing that calls it.
+observeConnectors(setAgentKeys);
+observePanel('streamdeck', (value, badge) => {
+  setPanelMode(value.mode, badge);
+  setLauncherPanel(panelActive(value.mode));
+});
+
 function pushConnectionStatusToPi(): void {
   void streamDeck.ui
-    .sendToPropertyInspector(buildConnectionStatusPayload(connMgr.getConnectionSnapshot()))
+    .sendToPropertyInspector({
+      ...buildConnectionStatusPayload(connMgr.getConnectionSnapshot()),
+      ...(panelSupported ? { panel: { ...loadPanel() }, connectors: loadConnectors() } : {}),
+    })
     .catch(() => {});
 }
 
@@ -312,6 +324,29 @@ streamDeck.ui.onDidAppear(() => pushConnectionStatusToPi());
 
 streamDeck.ui.onSendToPlugin((ev) => {
   const payload = ev.payload;
+  if (panelSupported && payload && typeof payload === 'object' && 'event' in payload && payload.event === 'tryPanel') {
+    void openPanelMenu();
+    return;
+  }
+  if (panelSupported && payload && typeof payload === 'object' && 'event' in payload && payload.event === 'setPanel' && 'panel' in payload) {
+    try { savePanel(payload.panel); } catch { dwarn('Plugin', 'Panel settings could not be saved'); }
+    pushConnectionStatusToPi();
+    return;
+  }
+  if (panelSupported && payload && typeof payload === 'object' && 'event' in payload && payload.event === 'setConnectors' && 'connectors' in payload) {
+    try { saveConnectors(payload.connectors); } catch { dwarn('Plugin', 'Agent settings could not be saved'); }
+    pushConnectionStatusToPi();
+    return;
+  }
+  if (panelSupported && payload && typeof payload === 'object' && 'event' in payload && payload.event === 'runSavedAgent' && 'id' in payload && 'displayed' in payload) {
+    void runFromInspector('streamdeck', payload.id, payload.displayed).then(status =>
+      streamDeck.ui.sendToPropertyInspector({ event: 'agentStatus', status })).catch(() => {});
+    return;
+  }
+  if (panelSupported && payload && typeof payload === 'object' && 'event' in payload && payload.event === 'checkAgents') {
+    void checkAgents().then(status => streamDeck.ui.sendToPropertyInspector({ event: 'agentStatus', status })).catch(() => {});
+    return;
+  }
   if (isRetryNowMessage(payload)) {
     dinfo('Plugin', 'PI: retryNow()');
     connMgr.retryNow();
@@ -419,7 +454,7 @@ connMgr.on('prompt_decision_result', (ev: import('@agentdeck/shared').PromptDeci
 
 connMgr.on('sessions_list', (ev: import('@agentdeck/shared').SessionsListEvent) => {
   dlog('Plugin', `sessions_list: ${ev.sessions.length} sessions`);
-  updateSessionSlotSessions(ev.sessions, ev.dot);
+  updateSessionSlotSessions(ev.sessions);
   // Provider "last heavy use" signal for the auto usage dial (#349): the wire
   // carries no per-row activity stamp, so the honest proxy is PROCESSING
   // counts first, then the newest session-start per provider.

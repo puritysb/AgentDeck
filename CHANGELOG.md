@@ -40,6 +40,8 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ### Apple
 
+- On Mac, the compact Session Island groups sessions by agent and shows how many sessions each agent has.
+  Thanks to @puritysb (PR #952).
 - On Mac, Session Island uses less CPU while idle (PR #918).
 - Session Island aligns the reply indicator with its supporting text (PR #921).
 - The built-in daemon can reclaim its port while connections from the CLI
@@ -47,11 +49,17 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ### Stream Deck
 
+- On Mac, an optional Dot key opens the panel or runs a saved task. The launcher dial can also open the panel.
+  Thanks to @puritysb (PR #952).
 - Stream Deck reads the system volume only while a volume dial is visible.
   Profiles without one no longer run a volume check every two seconds (#926, PR #928).
 
 ### npm
 
+- Local discovery keeps working when the operating system cannot look up the current account. On Mac, the daemon checks which user is active and can open the Dot panel for an opted-in USB IPS10.
+  Thanks to @puritysb (PR #952).
+- The Node daemon exposes P4 heap and allocation diagnostics from serial and Wi-Fi boards in `/devices`.
+  Part of #939 (PR #950). Thanks to @andre68723.
 - On macOS, the Node daemon skips mounted volume checks when identifying a local
   connection and allows more time on a busy Mac. Open files on a slow disk can
   still delay the check (PR #948). Thanks to @puritysb.
@@ -69,6 +77,10 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ### ESP32
 
+- A USB-connected IPS10 can request the Dot panel when the Mac user enables the shortcut.
+  Thanks to @puritysb (PR #952).
+- P4 boards report heap use and failed allocations in `device_info` and log stack headroom by task ID.
+  Part of #939 (PR #950). Thanks to @andre68723.
 - IPS 10.1" and Waveshare P4 86 join a network only after their C6 radio has
   started. Joining too early restarted an IPS 10.1" over and over when its C6 ran
   ESP-Hosted 3.x. If the radio stays silent, Wi-Fi stays off and USB keeps
@@ -82,6 +94,11 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
   A driver bug in ESP-IDF 5.5.5 can leave some sizes unfinished, and the screen
   would stop until a restart. The processor now turns those sizes, and any other
   that takes longer than a second (#920, PR #940).
+
+### Ulanzi
+
+- On Mac, an optional LCD key opens the Dot panel or runs a saved task.
+  Thanks to @puritysb (PR #952).
 
 <!-- release tracking boundary -->
 

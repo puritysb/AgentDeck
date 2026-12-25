@@ -31,6 +31,14 @@
       "types": "./dist/protocol.d.ts",
       "import": "./dist/protocol.js"
     },
+    "./agent-connector-mac": {
+      "types": "./dist/agent-connector-mac.d.ts",
+      "import": "./dist/agent-connector-mac.js"
+    },
+    "./dot-panel-mac": {
+      "types": "./dist/dot-panel-mac.d.ts",
+      "import": "./dist/dot-panel-mac.js"
+    },
     "./reveal-session": {
       "types": "./dist/reveal-session.d.ts",
       "import": "./dist/reveal-session.js"
