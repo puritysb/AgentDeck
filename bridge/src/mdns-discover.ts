@@ -10,8 +10,7 @@
  * local-only flow never imports this module.
  */
 import Bonjour from 'bonjour-service';
-import { userInfo } from 'node:os';
-import { mdnsUserTag } from '@agentdeck/shared';
+import { currentMdnsUserTag } from './mdns-user.js';
 import { debug } from './logger.js';
 import { probeHealthAt } from './session-registry.js';
 
@@ -30,14 +29,6 @@ export interface DiscoveredDaemon {
   sameSocketControl?: boolean;
 }
 
-/** This process's own mDNS user tag — the value its daemon would advertise. */
-function selfUserTag(): string {
-  return mdnsUserTag(
-    typeof process.getuid === 'function' ? process.getuid() : 0,
-    userInfo().username,
-  );
-}
-
 /**
  * Selection rank, lowest first. Callers take the head of the discovered list,
  * so "first seen" WAS the entire identity filter — and on an office subnet the
@@ -48,7 +39,7 @@ export function daemonSelectionRank(
   d: DiscoveredDaemon,
   opts: { hostHint?: string; selfTag?: string },
 ): number {
-  const selfTag = opts.selfTag ?? selfUserTag();
+  const selfTag = opts.selfTag ?? currentMdnsUserTag();
   if (opts.hostHint && d.host === opts.hostHint) return 0; // explicitly named
   if (d.userTag && d.userTag === selfTag) return 1;        // ours
   if (d.userTag) return 2;                                 // identified, someone else's
@@ -67,7 +58,7 @@ export function sortDiscoveredDaemons(
   daemons: DiscoveredDaemon[],
   opts: { hostHint?: string; selfTag?: string } = {},
 ): DiscoveredDaemon[] {
-  const selfTag = opts.selfTag ?? selfUserTag();
+  const selfTag = opts.selfTag ?? currentMdnsUserTag();
   return [...daemons].sort((a, b) => {
     const ra = daemonSelectionRank(a, { ...opts, selfTag });
     const rb = daemonSelectionRank(b, { ...opts, selfTag });
@@ -166,7 +157,7 @@ export async function discoverDaemons(opts?: { timeoutMs?: number; hostHint?: st
   // A preference, never a filter: attaching to another user's daemon across
   // machines is a legitimate thing to ask for (it is what `--daemon-host`
   // exists for), so a daemon is only ever demoted here, never dropped.
-  const selfTag = selfUserTag();
+  const selfTag = currentMdnsUserTag();
   const ordered = sortDiscoveredDaemons(confirmed, { hostHint: opts?.hostHint, selfTag });
   if (ordered.length > 1 && daemonSelectionRank(ordered[0], { selfTag }) >= 2) {
     debug('mDNS', `discover: no daemon of this user found; head is ${ordered[0].host}:${ordered[0].port}`);

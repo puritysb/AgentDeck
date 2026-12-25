@@ -13,6 +13,11 @@ import {
   getDaemonNodeTarget,
   installWindowsTask,
 } from '../windows-service.js';
+import { userInfo } from 'os';
+vi.mock('os', async original => {
+  const actual = await original<typeof import('os')>();
+  return { ...actual, userInfo: vi.fn(actual.userInfo) };
+});
 import { isAbsolute } from 'path';
 import { existsSync, readFileSync } from 'node:fs';
 const command = vi.hoisted(() => vi.fn());
@@ -27,6 +32,13 @@ afterEach(() => vi.unstubAllEnvs());
 
 describe('scheduled task registration', () => {
   afterEach(() => command.mockReset());
+  it('does not invoke schtasks when the account cannot be resolved', () => {
+    vi.stubEnv('USERNAME', undefined);
+    vi.mocked(userInfo).mockImplementationOnce(() => { throw new Error('account lookup failed'); });
+    expect(() => installWindowsTask()).toThrow('account lookup failed');
+    expect(command).not.toHaveBeenCalled();
+  });
+
   it('passes a private UTF-16 XML file as one argument and cleans it afterwards', () => {
     let path = '';
     command.mockImplementation((file, args, options) => {
@@ -36,6 +48,10 @@ describe('scheduled task registration', () => {
       const xml = readFileSync(path);
       expect([...xml.subarray(0, 2)]).toEqual([0xff, 0xfe]);
       expect(xml.toString('utf16le')).toContain('<Task');
+      expect(xml.toString('utf16le').match(/<UserId>.*?<\/UserId>/g)).toEqual([
+        '<UserId>FIXTURE\\fixture-account</UserId>',
+        '<UserId>FIXTURE\\fixture-account</UserId>',
+      ]);
       expect(options).toMatchObject({ windowsHide: true, timeout: 15_000 });
       return Buffer.alloc(0);
     });
