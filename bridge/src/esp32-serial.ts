@@ -226,6 +226,22 @@ export interface SerialConnection {
     internalReserveKb?: number;
     internalReserveFreeKb?: number;
     internalReserveMinKb?: number;
+    /** Heap census (protocol.ts DeviceInfoMessage). */
+    heapIntTotalKb?: number;
+    heapIntFreeKb?: number;
+    heapIntMinKb?: number;
+    heapIntLargestKb?: number;
+    heapDmaFreeKb?: number;
+    heapDmaMinKb?: number;
+    heapDmaLargestKb?: number;
+    heapPsramTotalKb?: number;
+    heapPsramFreeKb?: number;
+    heapPsramMinKb?: number;
+    heapPsramLargestKb?: number;
+    allocFailInternal?: number;
+    allocFailDma?: number;
+    allocFailPsram?: number;
+    allocFailPlain?: number;
     otaSupported?: boolean;
     otaSlotCount?: number;
     otaSlotSize?: number;
@@ -1160,6 +1176,21 @@ export function handleSerialLine(conn: SerialConnection, line: string): void {
           internalReserveKb: msg.internalReserveKb,
           internalReserveFreeKb: msg.internalReserveFreeKb,
           internalReserveMinKb: msg.internalReserveMinKb,
+          heapIntTotalKb: msg.heapIntTotalKb,
+          heapIntFreeKb: msg.heapIntFreeKb,
+          heapIntMinKb: msg.heapIntMinKb,
+          heapIntLargestKb: msg.heapIntLargestKb,
+          heapDmaFreeKb: msg.heapDmaFreeKb,
+          heapDmaMinKb: msg.heapDmaMinKb,
+          heapDmaLargestKb: msg.heapDmaLargestKb,
+          heapPsramTotalKb: msg.heapPsramTotalKb,
+          heapPsramFreeKb: msg.heapPsramFreeKb,
+          heapPsramMinKb: msg.heapPsramMinKb,
+          heapPsramLargestKb: msg.heapPsramLargestKb,
+          allocFailInternal: msg.allocFailInternal,
+          allocFailDma: msg.allocFailDma,
+          allocFailPsram: msg.allocFailPsram,
+          allocFailPlain: msg.allocFailPlain,
           otaSupported: msg.otaSupported,
           otaSlotCount: msg.otaSlotCount,
           otaSlotSize: msg.otaSlotSize,

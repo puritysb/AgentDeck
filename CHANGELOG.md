@@ -52,6 +52,8 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ### npm
 
+- The Node daemon exposes P4 heap and allocation diagnostics from serial and Wi-Fi boards in `/devices`.
+  Part of #939 (PR #950). Thanks to @andre68723.
 - On macOS, the Node daemon skips mounted volume checks when identifying a local
   connection and allows more time on a busy Mac. Open files on a slow disk can
   still delay the check (PR #948). Thanks to @puritysb.
@@ -69,6 +71,8 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ### ESP32
 
+- P4 boards report heap use and failed allocations in `device_info` and log stack headroom by task ID.
+  Part of #939 (PR #950). Thanks to @andre68723.
 - IPS 10.1" and Waveshare P4 86 join a network only after their C6 radio has
   started. Joining too early restarted an IPS 10.1" over and over when its C6 ran
   ESP-Hosted 3.x. If the radio stays silent, Wi-Fi stays off and USB keeps

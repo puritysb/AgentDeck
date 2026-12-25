@@ -413,6 +413,21 @@ interface WifiEsp32Device {
   internalReserveKb?: number;
   internalReserveFreeKb?: number;
   internalReserveMinKb?: number;
+  heapIntTotalKb?: number;
+  heapIntFreeKb?: number;
+  heapIntMinKb?: number;
+  heapIntLargestKb?: number;
+  heapDmaFreeKb?: number;
+  heapDmaMinKb?: number;
+  heapDmaLargestKb?: number;
+  heapPsramTotalKb?: number;
+  heapPsramFreeKb?: number;
+  heapPsramMinKb?: number;
+  heapPsramLargestKb?: number;
+  allocFailInternal?: number;
+  allocFailDma?: number;
+  allocFailPsram?: number;
+  allocFailPlain?: number;
   otaSupported?: boolean;
   otaSlotCount?: number;
   otaSlotSize?: number;
@@ -869,6 +884,21 @@ function registerWifiEsp32(d: Record<string, unknown>, ws: WebSocket): void {
     internalReserveKb: typeof d.internalReserveKb === 'number' ? d.internalReserveKb : undefined,
     internalReserveFreeKb: typeof d.internalReserveFreeKb === 'number' ? d.internalReserveFreeKb : undefined,
     internalReserveMinKb: typeof d.internalReserveMinKb === 'number' ? d.internalReserveMinKb : undefined,
+    heapIntTotalKb: typeof d.heapIntTotalKb === 'number' ? d.heapIntTotalKb : undefined,
+    heapIntFreeKb: typeof d.heapIntFreeKb === 'number' ? d.heapIntFreeKb : undefined,
+    heapIntMinKb: typeof d.heapIntMinKb === 'number' ? d.heapIntMinKb : undefined,
+    heapIntLargestKb: typeof d.heapIntLargestKb === 'number' ? d.heapIntLargestKb : undefined,
+    heapDmaFreeKb: typeof d.heapDmaFreeKb === 'number' ? d.heapDmaFreeKb : undefined,
+    heapDmaMinKb: typeof d.heapDmaMinKb === 'number' ? d.heapDmaMinKb : undefined,
+    heapDmaLargestKb: typeof d.heapDmaLargestKb === 'number' ? d.heapDmaLargestKb : undefined,
+    heapPsramTotalKb: typeof d.heapPsramTotalKb === 'number' ? d.heapPsramTotalKb : undefined,
+    heapPsramFreeKb: typeof d.heapPsramFreeKb === 'number' ? d.heapPsramFreeKb : undefined,
+    heapPsramMinKb: typeof d.heapPsramMinKb === 'number' ? d.heapPsramMinKb : undefined,
+    heapPsramLargestKb: typeof d.heapPsramLargestKb === 'number' ? d.heapPsramLargestKb : undefined,
+    allocFailInternal: typeof d.allocFailInternal === 'number' ? d.allocFailInternal : undefined,
+    allocFailDma: typeof d.allocFailDma === 'number' ? d.allocFailDma : undefined,
+    allocFailPsram: typeof d.allocFailPsram === 'number' ? d.allocFailPsram : undefined,
+    allocFailPlain: typeof d.allocFailPlain === 'number' ? d.allocFailPlain : undefined,
     otaSupported: typeof d.otaSupported === 'boolean' ? d.otaSupported : undefined,
     otaSlotCount: typeof d.otaSlotCount === 'number' ? d.otaSlotCount : undefined,
     otaSlotSize: typeof d.otaSlotSize === 'number' ? d.otaSlotSize : undefined,
