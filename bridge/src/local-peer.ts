@@ -16,7 +16,10 @@ export { swiftOwnerSocketPath } from '@agentdeck/shared/mac-owner-socket';
 
 const execFileAsync = promisify(execFile);
 const MAX_CONCURRENT_LSOF = 24;
-const LSOF_TIMEOUT_MS = 1250;
+// It usually takes 0.1 s. On a Mac under very heavy load it took up to 2.3 s. Not much
+// longer: every local request waits, and our own clients give up after 3 to 5 s.
+const LSOF_TIMEOUT_MS = 3000;
+const LSOF_RETRY_TIMEOUT_MS = 1250;
 const NO_ANSWER_LOG_MS = 60_000;
 type SocketAddresses = Pick<Socket, 'localAddress' | 'localPort' | 'remoteAddress' | 'remotePort' | 'destroyed'>;
 type Endpoint = { address: string; port: number };
@@ -100,7 +103,7 @@ export function procSocketOwner(text: string, peer: Endpoint, target: Endpoint):
   return result;
 }
 
-async function lsofOwner(peer: Endpoint, target: Endpoint): Promise<Lookup> {
+async function lsofOwner(peer: Endpoint, target: Endpoint, timeout = LSOF_TIMEOUT_MS): Promise<Lookup> {
   if (activeLsof >= MAX_CONCURRENT_LSOF) return undefined;
   activeLsof += 1;
   try {
@@ -108,8 +111,10 @@ async function lsofOwner(peer: Endpoint, target: Endpoint): Promise<Lookup> {
     // holds up the answer. A connection needs none of that. -w drops its warnings.
     const { stdout } = await execFileAsync('/usr/sbin/lsof', [
       '-b', '-w', '-nP', '-a', '-iTCP:' + peer.port, '-sTCP:ESTABLISHED', '-F0pun',
-    ], { timeout: LSOF_TIMEOUT_MS, maxBuffer: 32 * 1024 });
-    return lsofSocketOwner(stdout, peer, target);
+    ], { timeout, maxBuffer: 32 * 1024 });
+    // lsof never succeeds without output. Node returns none when its own time limit runs
+    // late and drops an answer that had already arrived.
+    return stdout ? lsofSocketOwner(stdout, peer, target) : undefined;
   } catch (error) {
     // lsof exits with 1 when nothing matches. Any other failure is no answer.
     return (error as { code?: unknown }).code === 1 ? null : undefined;
@@ -125,10 +130,10 @@ async function lookup(peer: Endpoint, target: Endpoint): Promise<Lookup> {
       return pid == null ? pid : { pid };
     }
     if (process.platform === 'darwin') {
-      // It usually takes 0.1 s. One slow lookup must not cost this account its
-      // access, so ask once more.
+      // One lookup without an answer must not cost this account its access, so ask
+      // once more.
       const first = await lsofOwner(peer, target);
-      return first === undefined ? await lsofOwner(peer, target) : first;
+      return first === undefined ? await lsofOwner(peer, target, LSOF_RETRY_TIMEOUT_MS) : first;
     }
     if (process.platform === 'linux') {
       const rows = await Promise.all(['/proc/net/tcp', '/proc/net/tcp6'].map(path =>

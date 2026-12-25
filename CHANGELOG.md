@@ -45,10 +45,11 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## Unreleased
 
-- The Node daemon on macOS no longer refuses local programs while a disk is slow to
-  answer. To see which account a connection belongs to, it runs `lsof`, and that first
-  waited for every mounted volume, up to 18 seconds for a hard disk. It now leaves the
-  volumes alone.
+- The Node daemon on macOS no longer refuses local programs because a mounted disk is
+  slow or the Mac is very busy. To see which account a connection belongs to, it runs
+  `lsof`, and that first waited for every mounted volume, up to 18 seconds for a hard
+  disk. It now leaves the volumes alone and has more time to answer. A slow disk with
+  files you have open can still delay the answer.
 - When that check still gets no answer, the daemon no longer refuses the program for the
   whole connection, on Windows too. It checks again and says so in its log. Without that
   proof a program still needs the pairing token.
