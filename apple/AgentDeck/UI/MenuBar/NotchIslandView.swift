@@ -199,8 +199,8 @@ struct NotchIsland: View {
     private func topRow(width: CGFloat, inset: CGFloat) -> some View {
         let wing = max(0, (width - geometry.cutout.width) / 2)
         let wide = mode != .compact
-        let outerPad = inset + (wide ? 10 : 4)
-        let innerPad: CGFloat = wide ? 6 : 4
+        let outerPad = inset + (wide ? 10 : 2)
+        let innerPad: CGFloat = wide ? 6 : 2
         let available = max(0, wing - outerPad - innerPad)
         // A tap gesture, not a Button: a Button re-delivers its action when the
         // silhouette re-lays out under a click that is still being tracked.
@@ -242,6 +242,9 @@ struct NotchIsland: View {
     private var summaryText: String {
         var parts: [String] = []
         if let roster {
+            if mode == .compact {
+                parts += roster.agentGroups.map { "\($0.label) \($0.count)" }
+            }
             if roster.failed > 0 { parts.append("\(roster.failed) failed") }
             parts.append("\(roster.waiting) waiting, \(roster.finished) \(IslandStyle.replyLabel.lowercased()), \(roster.working) working")
         } else {
@@ -346,8 +349,122 @@ struct NotchIsland: View {
 
 // MARK: - Wings
 
-/// Who is doing what: the lead agent's mark inside a state ring, then one
-/// dot per live session.
+/// Keep each count beside its mark. Wider numbers can use a whole row.
+private struct CompactAgentCounts: View {
+    let roster: NotchSessionRoster
+    let reduceMotion: Bool
+
+    var body: some View {
+        let groups = roster.agentGroups
+        ViewThatFits(in: .horizontal) {
+            if groups.count == 2 {
+                VStack(alignment: .trailing, spacing: 0) {
+                    ForEach(groups) { group in
+                        let front = group.id == groups.first?.id
+                        cell(group, front: front)
+                            .zIndex(front ? 1 : 0)
+                    }
+                }
+                .fixedSize()
+            }
+            if groups.count > 2 {
+                Grid(alignment: .leading, horizontalSpacing: 3, verticalSpacing: 0) {
+                    GridRow {
+                        cell(groups[0])
+                        cell(groups[1])
+                    }
+                    GridRow {
+                        cell(groups[2])
+                        if groups.count == 4 {
+                            cell(groups[3])
+                        } else if groups.count > 4 {
+                            overflow(groups.count - 3)
+                        }
+                    }
+                }
+                .fixedSize()
+            }
+            HStack(spacing: 2) {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(groups.prefix(2)) { group in cell(group) }
+                }
+                if groups.count > 2 { overflow(groups.count - 2) }
+            }
+            .fixedSize()
+            if let first = groups.first {
+                VStack(spacing: 0) {
+                    cell(first)
+                    if groups.count > 1 { overflow(groups.count - 1) }
+                }
+                .minimumScaleFactor(0.7)
+            }
+        }
+        .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+        .lineLimit(1)
+    }
+
+    private func overflow(_ count: Int) -> some View {
+        Text(verbatim: "+\(count)").foregroundStyle(IslandStyle.subtext)
+    }
+
+    /// The two transparent marks lean toward each other. Keep their counts still.
+    @ViewBuilder
+    private func cell(_ group: NotchSessionRoster.AgentGroup, front: Bool? = nil) -> some View {
+        if NotchSessionRoster.state(group.lead)?.isAwaiting == true && !reduceMotion {
+            TimelineView(.animation(minimumInterval: 1 / 30)) { context in
+                row(group, front: front, pulse: IslandStyle.Motion.pulseOpacity(at: context.date))
+            }
+        } else {
+            row(group, front: front, pulse: 1)
+        }
+    }
+
+    private func row(_ group: NotchSessionRoster.AgentGroup, front: Bool?, pulse: Double) -> some View {
+        let row = group.lead
+        let state = NotchSessionRoster.state(row)
+        let color = roster.isFailed(row) ? DesignTokens.UI.error
+            : roster.isFinished(row) ? IslandStyle.replied
+            : state == .idle ? IslandStyle.subtext : IslandStyle.color(state)
+        return HStack(spacing: front == nil ? 1 : 2) {
+            if let front {
+                let mark = SessionCreatureIcon(agentType: row.agentType, tint: SessionBrand.color(for: row.agentType),
+                                               size: 13)
+                Group {
+                    if reduceMotion {
+                        Self.pose(mark, front: front, pulse: 1, bounce: 0)
+                    } else {
+                        mark.keyframeAnimator(initialValue: CGFloat.zero, trigger: state?.isActive == true) { content, bounce in
+                            Self.pose(content, front: front, pulse: pulse, bounce: state?.isActive == true ? bounce : 0)
+                        } keyframes: { _ in
+                            CubicKeyframe(-0.4, duration: IslandStyle.Motion.fast * 0.6)
+                            CubicKeyframe(1, duration: IslandStyle.Motion.fast)
+                            CubicKeyframe(-0.15, duration: IslandStyle.Motion.fast)
+                            CubicKeyframe(0, duration: IslandStyle.Motion.fast)
+                        }
+                    }
+                }
+                .frame(width: 23, height: 12, alignment: front ? .leading : .trailing)
+            } else {
+                SessionCreatureIcon(agentType: row.agentType, tint: SessionBrand.color(for: row.agentType), size: 10)
+            }
+            Text(verbatim: String(group.count))
+                .frame(width: front == nil ? nil : 12)
+                .foregroundStyle(color)
+                .opacity(pulse)
+                .contentTransition(reduceMotion ? .identity : .numericText(value: Double(group.count)))
+                .animation(reduceMotion ? nil : .easeOut(duration: IslandStyle.Motion.fast), value: group.count)
+        }
+    }
+
+    nonisolated private static func pose(_ mark: some View, front: Bool, pulse: Double, bounce: CGFloat) -> some View {
+        let lean = 5 - 24 * (1 - pulse) - 4 * Double(bounce)
+        return mark
+            .scaleEffect(x: 1 - 0.04 * bounce, y: 1 + 0.04 * bounce, anchor: .bottom)
+            .rotationEffect(.degrees(front ? lean : -lean))
+            .offset(y: (front ? 1.5 : -1.5) - 0.8 * bounce)
+    }
+}
+
 private struct NotchLeftWing: View {
     let roster: NotchSessionRoster?
     let wide: Bool
@@ -359,14 +476,14 @@ private struct NotchLeftWing: View {
         let dotLimit = Self.dotLimit(availableWidth: availableWidth, showHeadline: showHeadline,
                                      totalRows: roster?.rows.count ?? 0)
         HStack(spacing: 7) {
-            if let roster, let lead = roster.lead {
+            if let roster, !wide, !roster.rows.isEmpty {
+                CompactAgentCounts(roster: roster, reduceMotion: reduceMotion)
+            } else if let roster, let lead = roster.lead {
                 NotchAgentBadge(agentType: lead.agentType, state: NotchSessionRoster.state(lead),
                                 size: 18, reduceMotion: reduceMotion)
-                if dotLimit > 0 && (wide || roster.waiting == 0 || roster.finished == 0) {
+                if dotLimit > 0 {
                     NotchSessionDots(roster: roster, limit: dotLimit, reduceMotion: reduceMotion)
                 } else {
-                    // A compact wing has room for three dots; past that, the count
-                    // of the most urgent group says more than a clipped row.
                     let (value, color) = roster.waiting > 0 ? (roster.waiting, IslandStyle.awaiting)
                         : roster.failed > 0 ? (roster.failed, DesignTokens.UI.error)
                         : roster.finished > 0 ? (roster.finished, IslandStyle.replied)
@@ -426,10 +543,7 @@ private struct NotchLeftWing: View {
     }
 }
 
-/// Quota for every provider in use, inside the menu bar's height. One provider
-/// gets a ring with its creature inside; two stack as half-height rows
-/// (Claude above Codex), each its creature in brand colour, a bar in the
-/// severity colour, and the percentage. Brand says whose; severity says how bad.
+/// Compact rows keep the mark and percentage. Wider modes add the gauge.
 private struct NotchRightWing: View {
     let quota: NotchQuotaSummary
     let roster: NotchSessionRoster?
@@ -452,7 +566,7 @@ private struct NotchRightWing: View {
                     ForEach(providers) { provider in
                         if let window = provider.summaryWindow {
                             NotchQuotaLine(provider: provider.agentType, window: window,
-                                           wide: wideQuota, tightVertical: tightVertical)
+                                           wide: wideQuota, tightVertical: tightVertical, compact: !wide)
                         }
                     }
                 }
@@ -488,17 +602,26 @@ private struct NotchQuotaLine: View {
     let window: NotchQuotaWindow
     let wide: Bool
     let tightVertical: Bool
+    let compact: Bool
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            line(showBar: true)
-            line(showBar: false)
-            icon
+        if compact {
+            HStack(spacing: 2) {
+                icon.fixedSize()
+                NotchPercent(window: window, size: 9, compact: true)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        } else {
+            ViewThatFits(in: .horizontal) {
+                line(showBar: true)
+                line(showBar: false)
+                icon
+            }
         }
     }
 
     private var icon: some View {
-        let size: CGFloat = tightVertical ? 10 : (wide ? 11.5 : 10.5)
+        let size: CGFloat = compact || tightVertical ? 10 : (wide ? 11.5 : 10.5)
         return SessionCreatureIcon(agentType: provider, tint: SessionBrand.color(for: provider),
                                    size: size, contentInset: 0)
     }
@@ -526,6 +649,7 @@ private struct NotchQuotaLine: View {
 private struct NotchPercent: View {
     let window: NotchQuotaWindow
     let size: CGFloat
+    var compact = false
 
     var body: some View {
         Text("\(Int(window.usedPercent.rounded()))%")
@@ -534,7 +658,8 @@ private struct NotchPercent: View {
             .foregroundStyle(window.dimmed ? IslandStyle.subtext : UsageSeverity.color(window.usedPercent))
             .contentTransition(.numericText(value: window.usedPercent))
             .lineLimit(1)
-            .fixedSize()
+            .minimumScaleFactor(compact ? 0.65 : 1)
+            .fixedSize(horizontal: !compact, vertical: true)
     }
 }
 

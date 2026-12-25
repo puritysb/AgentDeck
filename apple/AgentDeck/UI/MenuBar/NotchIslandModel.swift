@@ -275,7 +275,39 @@ struct NotchSessionRoster {
 
     var idle: Int { rows.count - working - waiting - finished - failed }
 
-    /// The session the compact island speaks for: the first one to handle.
+    struct AgentGroup: Identifiable {
+        let id: String?
+        let lead: SessionInfo
+        var count: Int
+
+        var label: String {
+            switch id {
+            case "codex": return "Codex"
+            case "kiro": return "Kiro"
+            default: return displayAgentLabel(id)
+            }
+        }
+    }
+
+    /// Keep the roster's priority order and count even folded idle sessions.
+    var agentGroups: [AgentGroup] {
+        var groups: [AgentGroup] = []
+        for row in rows {
+            let key: String? = switch row.agentType {
+            case "codex-app", "codex-cli": "codex"
+            case "kiro-ide", "kiro-cli": "kiro"
+            default: row.agentType
+            }
+            if let index = groups.firstIndex(where: { $0.id == key }) {
+                groups[index].count += 1
+            } else {
+                groups.append(AgentGroup(id: key, lead: row, count: 1))
+            }
+        }
+        return groups
+    }
+
+    /// The first session to handle in the peek and expanded views.
     var lead: SessionInfo? { rows.first }
 
     func visibleRows(showingOlder: Bool) -> [SessionInfo] {
@@ -1005,11 +1037,12 @@ struct NotchIslandGeometry: Equatable {
     let maxWidth: CGFloat
     let maxHeight: CGFloat
 
+    static let compactWing: CGFloat = 48
     static let shadowPadding: CGFloat = 28
 
     init?(screen: CGRect, inset: CGFloat, left: CGRect?, right: CGRect?) {
         guard inset > 0, let left, let right, right.minX > left.maxX else { return nil }
-        let wingWidth = min(76, left.width, right.width)
+        let wingWidth = min(Self.compactWing, left.width, right.width)
         guard wingWidth >= 40 else { return nil }
         let cutout = CGRect(x: left.maxX, y: screen.maxY - inset, width: right.minX - left.maxX, height: inset)
         self.init(cutout: cutout, screen: screen, wingWidth: wingWidth)
@@ -1019,7 +1052,7 @@ struct NotchIslandGeometry: Equatable {
     init(virtualOn screen: CGRect, menuBarHeight: CGFloat) {
         let height = min(40, max(24, menuBarHeight))
         let gap = CGRect(x: screen.midX - 4, y: screen.maxY - height, width: 8, height: height)
-        self.init(cutout: gap, screen: screen, wingWidth: 82)
+        self.init(cutout: gap, screen: screen, wingWidth: Self.compactWing)
     }
 
     /// A display without a camera housing, given a stand-in cutout. Used only by
@@ -1028,7 +1061,7 @@ struct NotchIslandGeometry: Equatable {
         let width: CGFloat = 186
         let cutout = CGRect(x: screen.midX - width / 2, y: screen.maxY - menuBarHeight,
                             width: width, height: menuBarHeight)
-        self.init(cutout: cutout, screen: screen, wingWidth: 76)
+        self.init(cutout: cutout, screen: screen, wingWidth: Self.compactWing)
     }
 
     private init(cutout: CGRect, screen: CGRect, wingWidth: CGFloat) {
@@ -1045,13 +1078,14 @@ struct NotchIslandGeometry: Equatable {
     static let expandedBodyLimit: CGFloat = 680
 
     func size(for mode: NotchMode, content: NotchContentMetrics = .init()) -> CGSize {
-        let compact = cutout.width + 2 * wingWidth
+        // Retain space for the headline and full quota gauges when opened.
+        let openBase = cutout.width + 2 * min(76, (maxWidth - cutout.width) / 2)
         let wanted: CGSize = switch mode {
-        case .compact: CGSize(width: compact, height: cutout.height)
-        case .peek: CGSize(width: max(compact + 2 * 64, 360), height: cutout.height + 38)
-        case .alert(let alert): CGSize(width: max(compact + 2 * 70, 420), height: cutout.height + 64
+        case .compact: CGSize(width: cutout.width + 2 * wingWidth, height: cutout.height)
+        case .peek: CGSize(width: max(openBase + 2 * 64, 360), height: cutout.height + 38)
+        case .alert(let alert): CGSize(width: max(openBase + 2 * 70, 420), height: cutout.height + 64
             + (alert.answers == nil ? 0 : NotchContentMetrics.answerHeight))
-        case .expanded: CGSize(width: max(compact + 2 * 90, 660),
+        case .expanded: CGSize(width: max(openBase + 2 * 90, 660),
                                height: cutout.height + min(content.expandedBodyHeight, Self.expandedBodyLimit))
         }
         return CGSize(width: min(wanted.width, maxWidth), height: min(wanted.height, maxHeight))
