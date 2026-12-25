@@ -561,10 +561,10 @@ menu bar.
 
 | Mode | Width | Height below the menu bar | Corner radii (top / bottom) | Opens on |
 |---|---|---|---|---|
-| Compact | housing + two wings | 0 | 6 / 10 | always |
-| Peek | ≥ 360, compact + 128 | 38 | 9 / 16 | 250 ms hover |
-| Alert | ≥ 420, compact + 140 | 64, +128 with answers | 11 / 22 | a session change that matters |
-| Expanded | ≥ 660, compact + 180 | content, capped at 680, then scrolls | 13 / 28 | click or shortcut |
+| Compact | housing + two wings of up to 48 pt each | 0 | 6 / 10 | always |
+| Peek | ≥ 360, housing + 280 | 38 | 9 / 16 | 250 ms hover |
+| Alert | ≥ 420, housing + 292 | 64, +128 with answers | 11 / 22 | a session change that matters |
+| Expanded | ≥ 660, housing + 332 | content, capped at 680, then scrolls | 13 / 28 | click or shortcut |
 
 The radii continue the housing's own corners and therefore sit outside the §4.3
 card scale on purpose; do not reuse them elsewhere. Alerts close by themselves
@@ -585,10 +585,21 @@ human, platform mono for kickers and counts, tabular digits for numbers.
 Row heights in `NotchContentMetrics` are measured against these sizes; change
 both together.
 
-**Motion.** Only amber moves (§2.7, §10). An awaiting badge ring and session dot
+**Compact layout.** The left wing pairs each mark with its session count.
+Two agents share a 23 × 24 pt area with diagonally staggered 13 pt marks
+and a separate count column. Leave the marks on transparent backgrounds so
+their contours stay visible. Other layouts use 10 pt marks.
+Up to four agents fit in two rows. The count takes the state of the highest
+priority session for that agent. The right wing pairs each provider mark with
+its usage percentage. Hover to see the wider gauges.
+
+**Motion.** Only amber pulses (§2.7, §10). An awaiting count, badge ring and session dot
 pulse once per `--d-pulse` (1.1 s), opacity 1 → 0.55 → 1; a working session is a
 static cyan arc around its mark and a short cyan bar in the dot row, never a
-spinner. With Reduce Motion the pulse becomes a steady ring. Shape changes use
+spinner. In the compact pair, the marks lean toward each other by 5°. A mark
+dips and springs up once when work starts. It tilts gently in time with its
+amber count while waiting for a response.
+With Reduce Motion these signals stay steady. Shape changes use
 the island's named springs (`IslandStyle.Motion`): open (response 0.42, damping
 0.74), close (0.34, 0.9), content fill after 70 ms (0.38, 0.86), reorder (0.35,
 0.8), row arrival (0.4, 0.85, staggered 30 ms), gauge (0.6, 0.85); hover and
