@@ -1421,6 +1421,7 @@
         "bridge/src/__tests__/local-trust-*.test.ts",
         "bridge/src/__tests__/local-session-origin.test.ts",
         "bridge/src/__tests__/local-operator.test.ts",
+        "bridge/src/__tests__/local-peer-no-answer.test.ts",
         "bridge/src/__tests__/setup-status.test.ts",
         "shared/src/__tests__/local-trust*.test.ts",
         "shared/src/__tests__/pairing-code*.test.ts",

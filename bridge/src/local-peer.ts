@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { isIP, type Socket } from 'node:net';
 import { endianness } from 'node:os';
 import { createHmac, randomBytes } from 'node:crypto';
+import { log } from './logger.js';
 import { atomicWritePrivateFile, ensurePrivateDirectory } from './private-files.js';
 import { windowsTCPPeerOwner } from './windows-peer-owner.js';
 import { promisify } from 'node:util';
@@ -15,11 +16,16 @@ export { swiftOwnerSocketPath } from '@agentdeck/shared/mac-owner-socket';
 
 const execFileAsync = promisify(execFile);
 const MAX_CONCURRENT_LSOF = 24;
+const LSOF_TIMEOUT_MS = 1250;
+const NO_ANSWER_LOG_MS = 60_000;
 type SocketAddresses = Pick<Socket, 'localAddress' | 'localPort' | 'remoteAddress' | 'remotePort' | 'destroyed'>;
 type Endpoint = { address: string; port: number };
 type SocketOwner = { uid: number; pid?: number } | { uid?: never; pid: number };
+/** null: the system named no owner. undefined: it did not answer, which proves nothing. */
+type Lookup = SocketOwner | null | undefined;
 let activeLsof = 0;
-const cache = new WeakMap<SocketAddresses, Promise<SocketOwner | null>>();
+let noAnswerLoggedAt = 0;
+const cache = new WeakMap<SocketAddresses, Promise<Lookup>>();
 
 function normalize(address: string): string | null {
   const raw = address.split('%', 1)[0];
@@ -94,23 +100,33 @@ export function procSocketOwner(text: string, peer: Endpoint, target: Endpoint):
   return result;
 }
 
-async function lookup(peer: Endpoint, target: Endpoint): Promise<SocketOwner | null> {
+async function lsofOwner(peer: Endpoint, target: Endpoint): Promise<Lookup> {
+  if (activeLsof >= MAX_CONCURRENT_LSOF) return undefined;
+  activeLsof += 1;
+  try {
+    const { stdout } = await execFileAsync('/usr/sbin/lsof', [
+      '-nP', '-a', '-iTCP:' + peer.port, '-sTCP:ESTABLISHED', '-F0pun',
+    ], { timeout: LSOF_TIMEOUT_MS, maxBuffer: 32 * 1024 });
+    return lsofSocketOwner(stdout, peer, target);
+  } catch (error) {
+    // lsof exits with 1 when nothing matches. Any other failure is no answer.
+    return (error as { code?: unknown }).code === 1 ? null : undefined;
+  } finally {
+    activeLsof -= 1;
+  }
+}
+
+async function lookup(peer: Endpoint, target: Endpoint): Promise<Lookup> {
   try {
     if (process.platform === 'win32') {
       const pid = await windowsTCPPeerOwner(peer, target);
-      return pid === null ? null : { pid };
+      return pid == null ? pid : { pid };
     }
     if (process.platform === 'darwin') {
-      if (activeLsof >= MAX_CONCURRENT_LSOF) return null;
-      activeLsof += 1;
-      try {
-        const { stdout } = await execFileAsync('/usr/sbin/lsof', [
-          '-nP', '-a', '-iTCP:' + peer.port, '-sTCP:ESTABLISHED', '-F0pun',
-        ], { timeout: 1250, maxBuffer: 32 * 1024 });
-        return lsofSocketOwner(stdout, peer, target);
-      } finally {
-        activeLsof -= 1;
-      }
+      // It usually takes 0.1 s, but now and then it runs into the limit. One slow
+      // lookup must not cost this account its access, so ask once more.
+      const first = await lsofOwner(peer, target);
+      return first === undefined ? await lsofOwner(peer, target) : first;
     }
     if (process.platform === 'linux') {
       const rows = await Promise.all(['/proc/net/tcp', '/proc/net/tcp6'].map(path =>
@@ -122,7 +138,14 @@ async function lookup(peer: Endpoint, target: Endpoint): Promise<SocketOwner | n
   return null;
 }
 
-export function tcpPeerOwner(socket: SocketAddresses): Promise<SocketOwner | null> {
+function noteNoAnswer(now = Date.now()): void {
+  if (now - noAnswerLoggedAt < NO_ANSWER_LOG_MS) return;
+  noAnswerLoggedAt = now;
+  log('The system did not say in time which account a local connection belongs to. '
+    + 'The request was answered as a LAN peer (pairing token required), and the next one asks again.');
+}
+
+function ownerOf(socket: SocketAddresses): Promise<Lookup> {
   let proof = cache.get(socket);
   if (!proof) {
     const address = socket.remoteAddress && normalize(socket.remoteAddress);
@@ -132,18 +155,33 @@ export function tcpPeerOwner(socket: SocketAddresses): Promise<SocketOwner | nul
     if (!address || !local || !remotePort || !localPort || socket.destroyed) return Promise.resolve(null);
     proof = lookup({ address, port: remotePort }, { address: local, port: localPort });
     cache.set(socket, proof);
+    // Kept, a missing answer would refuse this connection for as long as it lives.
+    void proof.then(owner => { if (owner === undefined) cache.delete(socket); });
   }
   return proof.then(owner => socket.destroyed ? null : owner);
 }
 
+export async function tcpPeerOwner(socket: SocketAddresses): Promise<SocketOwner | null> {
+  return await ownerOf(socket) ?? null;
+}
+
 export const socketOwnerProofSupported = ['darwin', 'linux', 'win32'].includes(process.platform);
 
-export async function isCurrentUserTCPPeer(socket: SocketAddresses): Promise<boolean> {
+/** undefined: the system did not answer. Only true is proof. */
+async function ownedByThisAccount(socket: SocketAddresses): Promise<boolean | undefined> {
   if (!socketOwnerProofSupported) return true;
-  const owner = await tcpPeerOwner(socket);
+  const owner = await ownerOf(socket);
+  if (owner === undefined) return undefined;
   if (process.platform === 'win32') return owner !== null;
   const uid = process.getuid?.();
   return uid !== undefined && owner?.uid === uid;
+}
+
+/** For a server that decides whether to trust its caller. */
+export async function isCurrentUserTCPPeer(socket: SocketAddresses): Promise<boolean> {
+  const owned = await ownedByThisAccount(socket);
+  if (owned === undefined) noteNoAnswer();
+  return owned === true;
 }
 
 const verifiedHealth = new WeakSet<object>();
@@ -160,7 +198,8 @@ export function hasVerifiedHealthOwner(health: object): boolean {
 export function endAfterOwnerCheck(request: ClientRequest, body?: string): void {
   request.on('socket', socket => {
     const verify = () => {
-      void isCurrentUserTCPPeer(socket).then(owned => {
+      // Without a log line: the terminal dashboard gets here too, and it would stay on screen.
+      void ownedByThisAccount(socket).then(owned => {
         if (request.destroyed) return;
         if (!owned) {
           request.destroy(new Error('Cannot verify this local daemon’s socket owner'));

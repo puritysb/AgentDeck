@@ -52,6 +52,11 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ### npm
 
+- The Node daemon no longer shuts a local program out of a whole connection because
+  one check of its account ran out of time. On macOS it checks once more right away,
+  and on macOS and Windows the next request gets a new check. Without that proof a
+  program still needs the pairing token, and the daemon's log now says when a check
+  had no answer (PR #941).
 - Closing the CLI daemon releases idle connections sooner so the Mac app can take over (PR #919).
 - The CLI warns about P4 and C6 compatibility before firmware updates (PR #921).
 - BLE display workers accept only daemon BMP frames (PR #927).
