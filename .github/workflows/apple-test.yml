@@ -172,12 +172,19 @@ jobs:
       - name: Wait for the iPhone simulator
         timeout-minutes: 8
         run: |
-          SIMULATOR_ID=$(xcrun simctl list devices available --json | python3 -c '
-          import json, sys
-          devices = json.load(sys.stdin)["devices"]
-          phones = [(tuple(map(int, runtime.split(".iOS-")[1].split("-"))), d)
-                    for runtime, group in devices.items() if ".iOS-" in runtime
-                    for d in group if d["name"].startswith("iPhone")]
+          # Runtime identifiers can include a hardware suffix such as iPhone19.
+          # Join on the opaque identifier and sort by the published version.
+          SIMULATOR_ID=$(xcrun simctl list --json | python3 -c '
+          import json, re, sys
+          inventory = json.load(sys.stdin)
+          phones = []
+          for runtime in inventory["runtimes"]:
+              if not runtime["name"].startswith("iOS ") or not runtime["isAvailable"]:
+                  continue
+              version = tuple(map(int, re.findall(r"\d+", runtime["version"])))
+              for device in inventory["devices"].get(runtime["identifier"], []):
+                  if device["isAvailable"] and device["name"].startswith("iPhone"):
+                      phones.append((version, device))
           if not phones:
               sys.exit("No available iPhone simulator")
           version, phone = max(phones, key=lambda pair: pair[0])
