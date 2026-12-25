@@ -2,6 +2,13 @@
 
 #include <Arduino.h>
 
+// The heap census (device_info's heap*Kb and allocFail{Internal,Dma,Psram,Plain}
+// fields, the "[HeapMap]" and "[TaskStack]" lines). Built for the P4 boards
+// only; the other boards are unchanged by it until their RAM cost is measured.
+#if defined(BOARD_IPS10) || defined(BOARD_WAVESHARE_P4_86)
+#define AGENTDECK_HEAP_CENSUS 1
+#endif
+
 // Allocations that came back NULL, counted from setup() on.
 //
 // device_info's minFreeHeapKb cannot say whether anything failed: on the PSRAM
@@ -25,5 +32,26 @@ uint32_t lastFailedCaps();
 // Prints one numeric "[HeapFail]" line when the count has moved, at most every
 // two seconds. Runs on the network task: the hook itself only stores numbers.
 void logIfChanged();
+
+#if defined(AGENTDECK_HEAP_CENSUS)
+// failures() split by the capability mask of the request. A mask that names
+// more than one class counts in each, so the four need not sum to failures().
+// Plain: none of INTERNAL, DMA, SPIRAM, which on a PSRAM board is a malloc/new
+// that found no room in internal RAM or PSRAM. Without PSRAM in the malloc
+// path ESP-IDF asks for INTERNAL there, so it counts as internal.
+uint32_t failuresInternal();
+uint32_t failuresDma();
+uint32_t failuresPsram();
+uint32_t failuresPlain();
+
+// Prints one numeric "[HeapMap]" line, heap_caps_print_heap_info(INTERNAL) (the
+// per-region table) and one "[TaskStack]" line per task with its stack
+// low-water mark. Walks every heap block, PSRAM included, so it is for rare
+// moments only. Call from a task with a few KB of stack to spare.
+void logBreakdown(const char* tag);
+
+// Calls logBreakdown("t+60s") once, when uptime first reaches 60 s.
+void logBreakdownOnSchedule();
+#endif
 
 }  // namespace HeapTelemetry

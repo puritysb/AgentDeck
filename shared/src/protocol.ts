@@ -941,6 +941,50 @@ export interface DeviceInfoMessage {
    * back on it. Present when internalReserveKb > 0.
    */
   internalReserveMinKb?: number;
+  /**
+   * Heap census, in KB. Int = MALLOC_CAP_INTERNAL, Dma = INTERNAL|DMA, Psram =
+   * SPIRAM. The internal figures leave the internal reserve pool out, like
+   * freeHeapKb. Total is the size the heap manages (what static data left);
+   * Min is the low-water mark since boot; Largest is the largest contiguous
+   * free block. Sent by the ips10 and Waveshare P4 86 today; absent on other
+   * boards and older firmware. The heapPsram fields are absent without PSRAM.
+   */
+  heapIntTotalKb?: number;
+  heapIntFreeKb?: number;
+  heapIntMinKb?: number;
+  /**
+   * Not sent: the query walks the internal heap with interrupts off and took up
+   * to 1052 us on a Waveshare P4 86. It is in the [HeapMap] serial line.
+   * Reserved, like heapPsramLargestKb.
+   */
+  heapIntLargestKb?: number;
+  heapDmaFreeKb?: number;
+  heapDmaMinKb?: number;
+  heapDmaLargestKb?: number;
+  heapPsramTotalKb?: number;
+  heapPsramFreeKb?: number;
+  /**
+   * Not sent: a heap added after startup has a minimum of 0 for good
+   * (heap_caps_add_region_with_caps), and Arduino adds PSRAM in initArduino().
+   * Reserved for firmware that tracks it
+   * (heap_caps_monitor_local_minimum_free_size_start).
+   */
+  heapPsramMinKb?: number;
+  /**
+   * Not sent yet: asking walks every PSRAM block with interrupts off, and that
+   * has not been timed. Reserved so a later firmware needs no daemon change.
+   */
+  heapPsramLargestKb?: number;
+  /**
+   * allocFailures split by the capability mask of the request. A mask naming
+   * several classes counts in each, so these need not sum to allocFailures.
+   * Plain = none of INTERNAL/DMA/SPIRAM: on a PSRAM board, a malloc/new that
+   * found no room anywhere.
+   */
+  allocFailInternal?: number;
+  allocFailDma?: number;
+  allocFailPsram?: number;
+  allocFailPlain?: number;
   /** Board-held Codex window percentages; -1 means no window is displayed. */
   usageCodex5H?: number;
   usageCodex7D?: number;
