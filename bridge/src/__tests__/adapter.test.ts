@@ -14,11 +14,14 @@ vi.mock('node-pty', () => ({
   })),
 }));
 
+// Capture each adapter's actual diagnostic route without binding a real socket.
+const routes = vi.hoisted(() => ({ get: vi.fn(), http: vi.fn() }));
+
 // Mock express/http for HookServer
 vi.mock('express', () => {
   const app = {
     use: vi.fn(),
-    get: vi.fn(),
+    get: routes.get,
     post: vi.fn(),
   };
   const fn = Object.assign(vi.fn(() => app), {
@@ -38,7 +41,7 @@ vi.mock('http', async () => {
   };
   return {
     ...actual,
-    createServer: vi.fn(() => mockServer),
+    createServer: routes.http.mockReturnValue(mockServer),
   };
 });
 
@@ -192,18 +195,13 @@ describe('ClaudeCodeAdapter', () => {
     });
   });
 
-  describe('onRawData callback', () => {
-    it('can register callback without error', () => {
-      const cb = vi.fn();
-      expect(() => adapter.onRawData(cb)).not.toThrow();
-    });
-  });
-
-  describe('onDiag handler', () => {
-    it('can register handler without error', () => {
-      const handler = vi.fn();
-      expect(() => adapter.onDiag(handler)).not.toThrow();
-    });
+  it('serves the registered diagnostic handler with the requested tail', () => {
+    const handler = vi.fn((tail?: number) => ({ tail }));
+    adapter.onDiag(handler);
+    const route = routes.get.mock.calls.findLast(([path]) => path === '/diag')![1];
+    const json = vi.fn();
+    route({ query: { tail: '7' } }, { json });
+    expect(json).toHaveBeenCalledWith({ tail: 7 });
   });
 });
 
@@ -301,18 +299,13 @@ describe('OpenClawAdapter', () => {
     });
   });
 
-  describe('onRawData callback', () => {
-    it('can register callback without error', () => {
-      const cb = vi.fn();
-      expect(() => adapter.onRawData(cb)).not.toThrow();
-    });
-  });
-
-  describe('onDiag handler', () => {
-    it('can register handler without error', () => {
-      const handler = vi.fn();
-      expect(() => adapter.onDiag(handler)).not.toThrow();
-    });
+  it('returns the registered diagnostic result over the local HTTP route', () => {
+    adapter.onDiag(tail => ({ tail }));
+    const route = routes.http.mock.lastCall![0];
+    const end = vi.fn();
+    route({ method: 'GET', url: '/diag?tail=7', headers: { host: '127.0.0.1' },
+      socket: { remoteAddress: '127.0.0.1' } }, { writeHead: vi.fn(), end });
+    expect(JSON.parse(end.mock.calls[0][0])).toEqual({ tail: 7 });
   });
 });
 
@@ -358,6 +351,14 @@ describe('OpenClawAdapter gateway protocol', () => {
     const handler = getHandler('message');
     handler?.(Buffer.from(JSON.stringify(msg)));
   }
+
+  it('delivers the original gateway frame to the raw data callback', () => {
+    const raw = vi.fn();
+    adapter.onRawData(raw);
+    const frame = { type: 'event', event: 'tick', payload: { seq: 17 } };
+    simulateMessage(frame);
+    expect(raw).toHaveBeenCalledExactlyOnceWith(JSON.stringify(frame));
+  });
 
   function completeHandshake(): void {
     simulateMessage({
@@ -737,18 +738,13 @@ describe('CodexCliAdapter', () => {
     });
   });
 
-  describe('onRawData callback', () => {
-    it('can register callback without error', () => {
-      const cb = vi.fn();
-      expect(() => adapter.onRawData(cb)).not.toThrow();
-    });
-  });
-
-  describe('onDiag handler', () => {
-    it('can register handler without error', () => {
-      const handler = vi.fn();
-      expect(() => adapter.onDiag(handler)).not.toThrow();
-    });
+  it('serves the registered diagnostic handler with the requested tail', () => {
+    const handler = vi.fn((tail?: number) => ({ tail }));
+    adapter.onDiag(handler);
+    const route = routes.get.mock.calls.findLast(([path]) => path === '/diag')![1];
+    const json = vi.fn();
+    route({ query: { tail: '7' } }, { json });
+    expect(json).toHaveBeenCalledWith({ tail: 7 });
   });
 });
 
@@ -777,20 +773,17 @@ describe('CodexCliAdapter start lifecycle', () => {
     );
   });
 
-  it('feeds PTY data to output parser and emits activity', async () => {
+  it('forwards raw PTY data and emits activity', async () => {
+    const raw = vi.fn();
+    adapter.onRawData(raw);
     await adapter.start({ port: 9171 });
 
     const pty = await import('node-pty');
-    const mockPty = (pty.spawn as any).mock.results[0]?.value;
-    if (mockPty?.onData?.mock?.calls?.[0]?.[0]) {
-      events.length = 0;
-      const dataHandler = mockPty.onData.mock.calls[0][0];
-      dataHandler('some output data');
-
-      expect(events).toContainEqual(
-        expect.objectContaining({ source: 'activity' }),
-      );
-    }
+    const mockPty = vi.mocked(pty.spawn).mock.results.at(-1)!.value;
+    events.length = 0;
+    vi.mocked(mockPty.onData).mock.calls[0][0]('some output data');
+    expect(raw).toHaveBeenCalledExactlyOnceWith('some output data');
+    expect(events).toContainEqual(expect.objectContaining({ source: 'activity' }));
   });
 
   it('keeps real PTY approval labels and cursor detail through spinner redraws', async () => {
@@ -988,21 +981,17 @@ describe('ClaudeCodeAdapter start lifecycle', () => {
     expect(callArgs).toBeDefined();
   });
 
-  it('feeds PTY data to output parser and emits activity', async () => {
+  it('forwards raw PTY data and emits activity', async () => {
+    const raw = vi.fn();
+    adapter.onRawData(raw);
     await adapter.start({ port: 9162 });
 
-    // Get the onData callback from the mock PTY
     const pty = await import('node-pty');
-    const mockPty = (pty.spawn as any).mock.results[0]?.value;
-    if (mockPty?.onData?.mock?.calls?.[0]?.[0]) {
-      events.length = 0;
-      const dataHandler = mockPty.onData.mock.calls[0][0];
-      dataHandler('some output data');
-
-      expect(events).toContainEqual(
-        expect.objectContaining({ source: 'activity' }),
-      );
-    }
+    const mockPty = vi.mocked(pty.spawn).mock.results.at(-1)!.value;
+    events.length = 0;
+    vi.mocked(mockPty.onData).mock.calls[0][0]('some output data');
+    expect(raw).toHaveBeenCalledExactlyOnceWith('some output data');
+    expect(events).toContainEqual(expect.objectContaining({ source: 'activity' }));
   });
 
   it('preserves PTY choices, mode and telemetry without inferred lifecycle events', async () => {
@@ -1057,26 +1046,10 @@ describe('ClaudeCodeAdapter start lifecycle', () => {
     await adapter.start({ port: 9163 });
 
     const pty = await import('node-pty');
-    const mockPty = (pty.spawn as any).mock.results[0]?.value;
-    if (mockPty?.onExit?.mock?.calls?.[0]?.[0]) {
-      events.length = 0;
-      const exitHandler = mockPty.onExit.mock.calls[0][0];
-      exitHandler({ exitCode: 0, signal: 0 });
-
-      expect(events).toContainEqual(
-        expect.objectContaining({ source: 'hook', event: 'SessionEnd' }),
-      );
-      expect(events).toContainEqual(
-        expect.objectContaining({ source: 'connection', status: 'disconnected' }),
-      );
-    }
-  });
-
-  it('registers rawData callback without error', async () => {
-    const rawCb = vi.fn();
-    expect(() => adapter.onRawData(rawCb)).not.toThrow();
-    await adapter.start({ port: 9164 });
-    // rawData callback is stored internally; actual invocation requires real PTY data
-    // which is tested via integration tests (cursor-sync, output-parser)
+    const mockPty = vi.mocked(pty.spawn).mock.results.at(-1)!.value;
+    events.length = 0;
+    vi.mocked(mockPty.onExit).mock.calls[0][0]({ exitCode: 0, signal: 0 });
+    expect(events).toContainEqual(expect.objectContaining({ source: 'hook', event: 'SessionEnd' }));
+    expect(events).toContainEqual(expect.objectContaining({ source: 'connection', status: 'disconnected' }));
   });
 });

@@ -63,11 +63,16 @@ describe('negotiateIncumbentDaemon', () => {
     }
   });
   it('captures device custody before asking Swift to stand down', async () => {
-    const {calls,deps}=spies({captureDeviceSecurity:vi.fn(async()=>{calls.push('device-custody');return true;})});
-    expect(await negotiateIncumbentDaemon({port:9120,portWasExplicit:false,
-      incumbent:{mode:'daemon',pid:42,isSwift:true,deviceSecurity:{version:1,state:'listening'}}},
-      {...deps,ownership:MINE})).toBe('proceed');
-    expect(calls.indexOf('device-custody')).toBeLessThan(calls.indexOf('stand-down'));
+    const { deps } = spies();
+    const incumbent = {
+      mode: 'daemon', pid: 42, isSwift: true, deviceSecurity: { version: 1, state: 'listening' },
+    } as const;
+    expect(await negotiateIncumbentDaemon({
+      port: 9120, portWasExplicit: false, incumbent,
+    }, { ...deps, ownership: MINE })).toBe('proceed');
+    expect(deps.captureDeviceSecurity).toHaveBeenCalledWith(9120, incumbent);
+    expect(deps.standDown).toHaveBeenCalledWith(9120);
+    expect(deps.captureDeviceSecurity).toHaveBeenCalledBefore(deps.standDown);
   });
   it('keeps Swift fully live for the foreground worker and captures its timeline only there', async () => {
     let live = true;

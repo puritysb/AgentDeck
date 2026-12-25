@@ -26,6 +26,16 @@ The root `pnpm test` command runs only the Vitest suite configured in the reposi
 
 **What each gate proves — and does not prove — is catalogued in [`scripts/verification-catalog.json`](../scripts/verification-catalog.json)** and published on the GitHub Pages report's "What we verify" tab. The catalog also assigns every test file to a domain (ordered glob patterns, first match wins). `scripts/__tests__/verification-catalog.test.ts` fails when a workflow is missing from it, a path it names is gone, or a test file matches no domain, so the public page cannot silently drift from the repository. The per-file lists below are illustrative; the catalog is the complete map.
 
+## Swift device TLS on macOS
+
+The Swift listener uses macOS trust services even with a local certificate
+and network fetching disabled. An isolated process can have a null or dead
+Mach bootstrap port. In that case local Vitest reports the listener test as
+skipped. Run it from a macOS login session with
+`AGENTDECK_REQUIRE_NATIVE_TLS=1 pnpm exec vitest run bridge/src/__tests__/device-tls-server.test.ts`.
+CI, full verification and local deployment require the listener on macOS.
+An unreadable probe, a rejected certificate or a TLS failure fails the test.
+
 ## Verification tiers
 
 Three local tiers run the same steps at three depths. The steps, their tiers, the paths that select them and the toolchain each needs are defined once, in the `tiers` and `steps` of [`scripts/verification-catalog.json`](../scripts/verification-catalog.json). `scripts/verify.mjs` runs them, and the Pages report renders the same list as its "Verification tiers" matrix.
@@ -407,7 +417,7 @@ Current CI details:
 - Vitest runs once: `--coverage` executes the same suite as `pnpm test`, so running both only doubled the time
 - Not included: Apple XCTest (own workflow) and physical-hardware ESP32 Robot Framework (lab only)
 
-CI calls `.github/workflows/android-test.yml` for changes that affect Android. It runs `./gradlew :app:testDebugUnitTest` and uploads the HTML and XML reports. On pull requests, **Product verification** checks the results of the Linux, macOS parity, Windows runtime and Vobot jobs, plus the Android and Apple suites selected for that diff. An unreadable diff selects both native suites.
+CI calls `.github/workflows/android-test.yml` for changes that affect Android. It runs `./gradlew :app:testDebugUnitTest` and uploads the HTML and XML reports. On pull requests, **Product verification** requires Linux tests and checks the selected jobs against the diff. Vobot runs for its integration directory and CI selection changes. macOS parity and Windows runtime run unless every path is on the editorial list in `scripts/product-ci-scope.py`. Android and Apple use the native input lists. Missing or empty diffs select all suites. A missing selection or an unexpected skip fails the PR. The local deployment runner limits Vitest to four workers to leave time for loopback probes during native compilation.
 
 ESP32 C++ has the same path-scoped shape (#243) — `.github/workflows/esp32-sim.yml` runs `pio run` over every `esp32/sim` env (the native host build of the real `esp32/src` render trees, no Xtensa toolchain) on PRs touching `esp32/**`. Before it, the only job compiling firmware sources was the sim build inside `test-report.yml`, which fires on push to `master` — so a firmware compile error surfaced after merge, or at an `esp32-v*` tag. It shares `test-report.yml`'s `pio-sim-*` cache key so master pushes keep the cache PR runs restore from. The same job runs `esp32/sim/run-tests.sh`, the host-compiled assertions over the firmware's policy headers, which used to be local-only. Its `ttgo` job links the real TTGO image on the release Xtensa toolchain, the one hosted check of static DRAM. The workflow also runs on each master push that brings an `esp32/**` change, because a PR is compiled against the master it was tested with: #565 and #566 merged 8 seconds apart on 2026-10-18, each green, and master's TTGO then overflowed static DRAM by 8 bytes without anything reporting it. Behaviour on boards stays with the lab Robot suites, as below.
 

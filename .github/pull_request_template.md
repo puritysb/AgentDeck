@@ -2,6 +2,16 @@
 
 <!-- Describe the problem, the change, and its user or maintainer impact. -->
 
+## Delivery
+
+- Related issue or request
+- Affected channels and platforms
+- User-visible change and contributor credit, or why no release note is needed
+
+<!-- Maintainers can add the original PR number after opening, including for forks.
+See RELEASING.md#track-changes-by-channel. Reserve closing keywords for issues
+resolved by merging. Link delivery follow-up separately. -->
+
 ## Validation
 
 <!-- List commands, devices, screenshots, or manual scenarios used to verify the change. -->

@@ -1,5 +1,6 @@
 package dev.agentdeck.terrarium
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -68,11 +69,21 @@ class CreatureLayoutTest {
     @Test
     fun `low counts keep full size and do not shrink`() {
         // 1-2 sessions must not trigger any crowd shrink — they render large.
-        assertTrue(layoutOctopuses(1).first().scaleFactor > 0.9f)
-        assertTrue(layoutOctopuses(2).all { it.scaleFactor > 0.85f })
+        assertTrue(layoutOctopuses(1).single().scaleFactor > 0.9f)
+        val pair = layoutOctopuses(2)
+        assertEquals(2, pair.size)
+        assertTrue(pair.all { it.scaleFactor > 0.85f })
     }
 
     private fun assertOverlapWithin(slots: List<CreatureSlot>, width: Float, n: Int, name: String) {
+        assertEquals("$name n=$n must place every session", n, slots.size)
+        slots.forEachIndexed { index, slot ->
+            assertTrue(
+                "$name n=$n has invalid slot $index: $slot",
+                slot.centerXFraction in 0f..1f && slot.centerYFraction in 0f..1f &&
+                    slot.scaleFactor.isFinite() && slot.scaleFactor > 0f,
+            )
+        }
         val overlap = worstOverlap(slots, width)
         // ≤50% is the target; allow a small slack for the crowded floor + jitter.
         assertTrue(

@@ -953,11 +953,8 @@ final class OpenClawToolNoiseTests: XCTestCase {
             .deletingLastPathComponent()
             .appendingPathComponent("tests/parity/gateway-frames/\(name)")
         let json = try JSONSerialization.jsonObject(with: Data(contentsOf: url))
-        guard let frame = json as? [String: Any],
-              let payload = frame["payload"] as? [String: Any] else {
-            throw XCTSkip("fixture \(name) has no payload")
-        }
-        return payload
+        let frame = try XCTUnwrap(json as? [String: Any], name)
+        return try XCTUnwrap(frame["payload"] as? [String: Any], "\(name) requires an object payload")
     }
 
     /// An assistant message's `content` is an ARRAY of typed blocks; only a user

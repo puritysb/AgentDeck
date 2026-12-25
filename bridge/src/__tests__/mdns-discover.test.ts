@@ -16,6 +16,10 @@ const h = vi.hoisted(() => {
   return { state, stop, destroy, MockBonjour, probeHealthAt };
 });
 
+vi.mock('node:os', async original => ({
+  ...await original<typeof import('node:os')>(),
+  userInfo: () => ({ username: 'fixture-account' }),
+}));
 vi.mock('bonjour-service', () => ({ default: h.MockBonjour }));
 vi.mock('../session-registry.js', () => ({ probeHealthAt: h.probeHealthAt }));
 

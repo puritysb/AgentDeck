@@ -355,21 +355,26 @@ final class CodexApprovalHoldTests: XCTestCase {
 
     // MARK: - Gate
 
-    func testCodexGateKeepsOnePerSessionAndAnswersADeviceDecision() async {
-        let steering = ObservedSteering()
-        guard ObservedSteering.gateEnabled else { return } // AGENTDECK_OBSERVED_APPROVAL=0
+    private func approvalSteering() throws -> ObservedSteering {
+        try XCTSkipIf(ProcessInfo.processInfo.environment["AGENTDECK_OBSERVED_APPROVAL"] == "0",
+                      "AGENTDECK_OBSERVED_APPROVAL=0 disables approval holds")
+        return ObservedSteering()
+    }
+
+    func testCodexGateKeepsOnePerSessionAndAnswersADeviceDecision() async throws {
+        let steering = try approvalSteering()
         let sid = "codex:019a0000-0000-7000-8000-000000000001"
-        let requestId = await steering.beginCodexGate(sessionId: sid, clientCount: 1, holdSeconds: 5)
-        XCTAssertNotNil(requestId)
+        let candidate = await steering.beginCodexGate(sessionId: sid, clientCount: 1, holdSeconds: 5)
+        let requestId = try XCTUnwrap(candidate)
         let busy = await steering.beginCodexGate(sessionId: sid, clientCount: 1, holdSeconds: 5)
         XCTAssertNil(busy, "a second approval in the same session passes to its terminal prompt")
         let noClients = await steering.beginCodexGate(sessionId: "codex:other", clientCount: 0, holdSeconds: 5)
         XCTAssertNil(noClients)
 
-        let held = Task { await steering.awaitGate(requestId: requestId!) }
+        let held = Task { await steering.awaitGate(requestId: requestId) }
         // Give awaitGate a moment to install its continuation.
         try? await Task.sleep(nanoseconds: 50_000_000)
-        let affected = await steering.resolveGate(requestId: requestId!, decision: "deny")
+        let affected = await steering.resolveGate(requestId: requestId, decision: "deny")
         XCTAssertEqual(affected, sid)
         let decision = await held.value
         XCTAssertEqual(decision, "deny")
@@ -377,23 +382,23 @@ final class CodexApprovalHoldTests: XCTestCase {
         XCTAssertNotNil(again)
     }
 
-    func testCodexGateEndsWithItsTurn() async {
-        let steering = ObservedSteering()
-        guard ObservedSteering.gateEnabled else { return }
+    func testCodexGateEndsWithItsTurn() async throws {
+        let steering = try approvalSteering()
         let sid = "codex:019a0000-0000-7000-8000-000000000002"
-        let requestId = await steering.beginCodexGate(sessionId: sid, clientCount: 1, holdSeconds: 5)
-        let held = Task { await steering.awaitGate(requestId: requestId!) }
+        let candidate = await steering.beginCodexGate(sessionId: sid, clientCount: 1, holdSeconds: 5)
+        let requestId = try XCTUnwrap(candidate)
+        let held = Task { await steering.awaitGate(requestId: requestId) }
         try? await Task.sleep(nanoseconds: 50_000_000)
-        let ended = await steering.endGate(requestId: requestId!)
+        let ended = await steering.endGate(requestId: requestId)
         XCTAssertEqual(ended, sid)
         let outcome = await held.value
         XCTAssertEqual(outcome, "ended")
-        let late = await steering.resolveGate(requestId: requestId!, decision: "allow")
+        let late = await steering.resolveGate(requestId: requestId, decision: "allow")
         XCTAssertNil(late, "a press after the turn ended answers nothing")
     }
 
     func testOwnerTeardownEndsEveryHoldAndOldPressCannotAnswerReplacement() async throws {
-        let steering = ObservedSteering()
+        let steering = try approvalSteering()
         let oldID = await steering.beginCodexGate(sessionId: "handover", clientCount: 1, holdSeconds: 5)
         let old = try XCTUnwrap(oldID)
         let waiting = Task { await steering.awaitGate(requestId: old) }
@@ -411,8 +416,7 @@ final class CodexApprovalHoldTests: XCTestCase {
     }
 
     func testSleepExpiredGateRefusesPressBeforeTimerDelivery() async throws {
-        let steering = ObservedSteering()
-        guard ObservedSteering.gateEnabled else { return }
+        let steering = try approvalSteering()
         let candidate = await steering.beginCodexGate(sessionId: "sleep-fixture", clientCount: 1, holdSeconds: 5)
         let id = try XCTUnwrap(candidate)
         let result = await steering.resolveGate(requestId: id, decision: "allow", now: Date().addingTimeInterval(6))
@@ -421,16 +425,18 @@ final class CodexApprovalHoldTests: XCTestCase {
         XCTAssertEqual(outcome, "pass")
     }
 
-    func testCodexGateTimesOutOnItsOwnBudget() async {
-        let steering = ObservedSteering()
-        guard ObservedSteering.gateEnabled else { return }
-        let requestId = await steering.beginCodexGate(
+    func testCodexGateTimesOutOnItsOwnBudget() async throws {
+        let steering = try approvalSteering()
+        let started = ContinuousClock.now
+        let candidate = await steering.beginCodexGate(
             sessionId: "codex:019a0000-0000-7000-8000-000000000003", clientCount: 1, holdSeconds: 0.2)
-        let started = Date()
-        let outcome = await steering.awaitGate(requestId: requestId!)
+        let requestId = try XCTUnwrap(candidate)
+        let outcome = await steering.awaitGate(requestId: requestId)
         XCTAssertEqual(outcome, "pass")
         // Far below the permission gate's default hold (25 s).
-        XCTAssertLessThan(Date().timeIntervalSince(started), 5)
+        let elapsed = started.duration(to: .now)
+        XCTAssertGreaterThanOrEqual(elapsed, .milliseconds(150), "An immediate pass is not a timeout")
+        XCTAssertLessThan(elapsed, .seconds(5))
     }
 }
 #endif

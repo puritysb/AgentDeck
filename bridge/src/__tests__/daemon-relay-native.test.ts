@@ -196,7 +196,8 @@ describe.skipIf(process.platform!=='darwin')('real mixed Node/Swift relay socket
      if(input.readyState!==WebSocket.OPEN)await new Promise<void>((resolve,reject)=>{input.once('open',resolve);input.once('error',reject);});
      const closed=new Promise<void>(resolve=>ws.once('close',()=>resolve()));
      const inputClosed=new Promise<void>(resolve=>input.once('close',()=>resolve()));
-     const pending=request('/slow-secret').then(r=>r.text()).catch(()=> 'closed');
+     const pending=fetch(`http://127.0.0.1:${port}/slow-secret`,{signal:AbortSignal.timeout(8000)})
+      .then(response=>`unexpected HTTP ${response.status}`,error=>error.cause?.code ?? error.name);
      await vi.waitFor(()=>expect(process.frames.filter(f=>f.event==='slow-started')).toHaveLength(revision),{timeout:3000});
      expect(await (await request('/advance','POST')).json()).toEqual({advanced:true});
      expect(await (await request('/approval')).json()).toEqual({approved:false});
@@ -215,7 +216,8 @@ describe.skipIf(process.platform!=='darwin')('real mixed Node/Swift relay socket
      await request('/publish','POST');
      await closed;
      expect(frames).toEqual([]);
-     expect(await pending).toBe('closed');
+     expect(['UND_ERR_SOCKET','ECONNRESET']).toContain(await pending);
+     await vi.waitFor(()=>expect(process.frames.filter(f=>f.event==='slow-released')).toHaveLength(revision));
     } finally {ws.terminate();input.terminate();}
    }
   } finally {process.child.kill('SIGTERM');}

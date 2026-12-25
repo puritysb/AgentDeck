@@ -83,10 +83,7 @@ Box 86 Sessions List
 
 T-Embed Sessions List
     [Teardown]    Disconnect Device
-    ${port}=    Get Inventory Port    t_embed
-    ${available}=    Evaluate    bool($port and os.path.exists($port))    modules=os
-    Skip If    not ${available}    No T-Embed at the inventory port
-    Open ESP32 Serial    ${port}
+    Given the ESP32 device "t_embed" is connected and booted
     Exercise Sessions List    t_embed    awaiting_option
 
 # ═══════════════════════════════════════════════════════════════════
@@ -181,7 +178,7 @@ Box 86 Timeline History
 # WiFi & Connection
 # ═══════════════════════════════════════════════════════════════════
 
-Box 86 WiFi Provision
+Box 86 Rejects Incomplete WiFi Provision
     [Template]    WiFi Provision Scenario
     box_86
 
@@ -240,7 +237,8 @@ Usage Update Scenario
     [Arguments]    ${board}
     Given the ESP32 device "${board}" is connected and booted
     When I send a usage update
-    Then the device should still be responsive
+    ${info}=    Get Device Info
+    Should Be Equal As Integers    ${info}[usageFiveH]    42
 
 Sessions List Scenario
     [Documentation]    Send multi-session list.
@@ -279,8 +277,6 @@ Malformed JSON Recovery Scenario
     Given the ESP32 device "${board}" is connected and booted
     When I send malformed JSON data
     Then the device should still be responsive
-    When I send a device info request
-    Then the device should respond with device info
 
 Empty Line Handling Scenario
     [Documentation]    Empty lines should be silently ignored.
@@ -288,8 +284,6 @@ Empty Line Handling Scenario
     Given the ESP32 device "${board}" is connected and booted
     When I send empty lines
     Then the device should still be responsive
-    When I send a device info request
-    Then the device should respond with device info
 
 Large Message Scenario
     [Documentation]    Messages near buffer limit should be handled.
@@ -311,8 +305,6 @@ Unknown Message Type Scenario
     Given the ESP32 device "${board}" is connected and booted
     When I send an unknown message type
     Then the device should still be responsive
-    When I send a device info request
-    Then the device should respond with device info
 
 State Cycle Scenario
     [Documentation]    Cycle through all agent states and verify survival.
@@ -320,8 +312,6 @@ State Cycle Scenario
     Given the ESP32 device "${board}" is connected and booted
     When I cycle through states "idle, processing, awaiting_permission, awaiting_input, idle"
     Then the device should still be responsive
-    When I send a device info request
-    Then the device should respond with device info
 
 Timeline Event Scenario
     [Documentation]    Send timeline_event and verify acceptance.
@@ -338,11 +328,12 @@ Timeline History Scenario
     Then the device should still be responsive
 
 WiFi Provision Scenario
-    [Documentation]    Send wifi_provision and verify device handles it.
+    [Documentation]    Reject missing credentials before any change to saved WiFi.
     [Arguments]    ${board}
     Given the ESP32 device "${board}" is connected and booted
-    When I send a wifi provision message
-    Then the device should still be responsive
+    When I send an incomplete WiFi request
+    Then the device should reject the WiFi request
+    And the device should still be responsive
 
 Connection Status Scenario
     [Documentation]    Send connection status messages.
@@ -357,7 +348,8 @@ Usage Boundary Scenario
     [Arguments]    ${board}    ${five_pct}    ${seven_pct}
     Given the ESP32 device "${board}" is connected and booted
     When I send usage at boundary "${five_pct}" and "${seven_pct}"
-    Then the device should still be responsive
+    ${info}=    Get Device Info
+    Should Be Equal As Integers    ${info}[usageFiveH]    ${five_pct}
 
 Many Options Scenario
     [Documentation]    Send awaiting_permission with 8 options.

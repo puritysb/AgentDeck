@@ -7,6 +7,8 @@ import { findEntry, parseTag } from '../release-notes.mjs';
 // @ts-expect-error — plain ESM script, no type declarations
 import { readTargetVersion, releaseTargets } from '../release-version.mjs';
 
+import { checkSources, inventory, reviewQueue } from '../release-status.mjs';
+
 const ROOT = resolve(import.meta.dirname, '../..');
 const CHANGELOG = readFileSync(resolve(ROOT, 'CHANGELOG.md'), 'utf8');
 
@@ -78,5 +80,35 @@ describe('release notes lookup', () => {
     expect(() => parseTag('v1.0.21')).toThrow();
     expect(() => parseTag('npm-1.0.21')).toThrow();
     expect(() => parseTag('kiro-v1.0.0')).toThrow(/unknown channel/);
+  });
+});
+
+describe('release tracking', () => {
+  const baseline = '<!-- release tracking boundary -->\n## 2026-12-16 — npm 2.4.1\n- Older';
+  const pending = '## Unreleased\n### ESP32\n- Touch fix by @author (PR #923).';
+  const cut = '## 2026-12-25 — npm 2.4.10\n- Show receipt status (#675, PR #936).';
+  const notes = [pending, cut, baseline].join('\n');
+
+  it('keeps pending changes and tracking metadata out of the selected channel body', () => {
+    expect(checkSources(notes, { npm: '2.4.10' }, { '934': 'integration' }))
+      .toEqual(new Set(['923', '936', '934']));
+    expect(() => checkSources(notes, { npm: '2.4.10' }, { '923': 'internal' })).toThrow(/conflicting/);
+    expect(inventory(notes).get('esp32')).toContain('@author');
+    expect(findEntry(notes, parseTag('npm-v2.4.10')).body).toBe('- Show receipt status (#675, PR #936).');
+  });
+
+  it('rejects missing provenance, ambiguous cuts and version rollback', () => {
+    expect(() => inventory(notes.replace('PR #936', '#936'))).toThrow(/PR #/);
+    expect(() => inventory(notes.replace('ESP32', 'unknown'))).toThrow(/channel/);
+    expect(() => inventory(notes.replace(cut, cut + '\n' + cut))).toThrow(/Duplicate/);
+    expect(() => inventory(notes.replace('npm 2.4.10', 'npm 2.4.10 · Apple 2.4.1'))).toThrow();
+    expect(() => checkSources(notes, { npm: '2.4.1' })).toThrow(/Latest/);
+    expect(() => checkSources(notes.replace('2.4.10', '2.4.0'), { npm: '2.4.0' })).toThrow(/exceed/);
+  });
+
+  it('retains nested and squash PRs while ignoring issue mentions and reviewed PRs', () => {
+    const subjects = ['Merge pull request #938 from maintainer', 'Merge pull request #922 into batch',
+      'Fix #675', 'Fix touch (#923)', 'Merge pull request #923 into batch'];
+    expect(reviewQueue(subjects.join('\n'), new Set(['938']))).toEqual(['922', '923']);
   });
 });

@@ -247,6 +247,7 @@ function withReporter(command, suite) {
 
 function runStep(step, ctx) {
   const env = { ...process.env, FORCE_COLOR: process.env.FORCE_COLOR ?? (color ? '1' : '0') };
+  if (ctx.opts.tier === 'full') env.AGENTDECK_REQUIRE_NATIVE_TLS = '1';
   if (step.requires?.jdk) env.JAVA_HOME = findJdk(step.requires.jdk);
   if (step.opt_in && ctx.opts.allowKeychain) env[step.opt_in.env] = '1';
 

@@ -155,10 +155,48 @@ jobs:
           AGENTDECK_APPLE_DERIVED_DATA: ${{ runner.temp }}/AgentDeckWatchDerivedData
         run: bash apple/scripts/verify-build.sh watchOS Debug
 
-      - name: Test companion onboarding layouts
+      # Separate compilation, simulator readiness and XCTest. A job-level
+      # cancellation can lose both the log and the partial result bundle.
+      - name: Compile companion tests
+        timeout-minutes: 18
         run: |
-          SIMULATOR_ID=$(xcrun simctl list devices available --json | python3 -c 'import json, sys; print(next(d["udid"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d["name"].startswith("iPhone")))')
-          xcodebuild test \
+          xcodebuild build-for-testing \
+            -project apple/AgentDeck.xcodeproj \
+            -scheme AgentDeck_iOS \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/AgentDeckDerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            | xcbeautify --renderer github-actions
+
+      - name: Wait for the iPhone simulator
+        timeout-minutes: 8
+        run: |
+          # Runtime identifiers can include a hardware suffix such as iPhone19.
+          # Join on the opaque identifier and sort by the published version.
+          SIMULATOR_ID=$(xcrun simctl list --json | python3 -c '
+          import json, re, sys
+          inventory = json.load(sys.stdin)
+          phones = []
+          for runtime in inventory["runtimes"]:
+              if not runtime["name"].startswith("iOS ") or not runtime["isAvailable"]:
+                  continue
+              version = tuple(map(int, re.findall(r"\d+", runtime["version"])))
+              for device in inventory["devices"].get(runtime["identifier"], []):
+                  if device["isAvailable"] and device["name"].startswith("iPhone"):
+                      phones.append((version, device))
+          if not phones:
+              sys.exit("No available iPhone simulator")
+          version, phone = max(phones, key=lambda pair: pair[0])
+          print(phone["name"], version, file=sys.stderr)
+          print(phone["udid"])')
+          xcrun simctl bootstatus "$SIMULATOR_ID" -b
+          echo "SIMULATOR_ID=$SIMULATOR_ID" >> "$GITHUB_ENV"
+
+      - name: Test companion onboarding layouts
+        timeout-minutes: 12
+        run: |
+          xcodebuild test-without-building \
             -project apple/AgentDeck.xcodeproj \
             -scheme AgentDeck_iOS \
             -configuration Debug \
@@ -172,6 +210,7 @@ jobs:
             -parallel-testing-enabled NO \
             CODE_SIGNING_ALLOWED=NO \
             -resultBundlePath "$RUNNER_TEMP/CompanionOnboarding.xcresult" \
+            2>&1 | tee "$RUNNER_TEMP/CompanionOnboarding.log" \
             | xcbeautify --renderer github-actions
 
       - name: Upload companion layout results
@@ -179,7 +218,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: CompanionOnboarding-xcresult
-          path: ${{ runner.temp }}/CompanionOnboarding.xcresult
+          path: |
+            ${{ runner.temp }}/CompanionOnboarding.xcresult
+            ${{ runner.temp }}/CompanionOnboarding.log
 
       - name: Build and verify iOS DotPreviewRelease
         if: ${{ !cancelled() && steps.ios-project.outcome == 'success' }}

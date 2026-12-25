@@ -13,10 +13,9 @@ devices:
     display_type: lcd
     min_firmware_bytes: 1000000
     max_firmware_bytes: 3500000
-    boot_test_env: boot_test
 
   ips_35:
-    env: ips_35
+    env: ips35
     port: /dev/cu.usbserial-211140
     board_id: ips_35
     screen: "480x320"
@@ -25,10 +24,9 @@ devices:
     display_type: lcd
     min_firmware_bytes: 1000000
     max_firmware_bytes: 3500000
-    boot_test_env: boot_test
 
   round_amoled:
-    env: round_amoled
+    env: amoled
     port: /dev/cu.usbmodem211201
     board_id: round_amoled
     screen: "360x360"
@@ -45,7 +43,7 @@ devices:
     board_id: t_embed
 
   ulanzi_tc001:
-    env: ulanzi_tc001
+    env: led8x32
     port: /dev/cu.usbserial-211110
     board_id: ulanzi_tc001
     screen: "32x8"

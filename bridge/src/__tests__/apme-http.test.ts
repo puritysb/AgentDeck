@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { assert, describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createServer, type Server } from 'http';
 import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
@@ -14,12 +14,12 @@ import type { ApmeModule } from '../apme/index.js';
 import { CoordinationTracker } from '../coordination-evidence.js';
 import collaborationVectors from '../../../shared/collaboration-identity-vectors.json';
 
-async function makeApme(): Promise<{ apme: ApmeModule; tmpDir: string } | null> {
+async function makeApme(): Promise<{ apme: ApmeModule; tmpDir: string }> {
   const tmpDir = mkdtempSync(join(tmpdir(), 'apme-http-'));
   const store = new ApmeStore(join(tmpDir, 'apme.sqlite'));
   if (!(await store.init())) {
     rmSync(tmpDir, { recursive: true, force: true });
-    return null;
+    throw new Error(`APME HTTP fixture failed to initialize: ${store.lastInitError}`);
   }
   const hwSampler = new ApmeHwSampler();
   const apme: ApmeModule = {
@@ -46,6 +46,20 @@ async function makeServer(apme: ApmeModule | null): Promise<{ server: Server; ba
   return { server, base: `http://127.0.0.1:${port}` };
 }
 
+describe('APME HTTP without storage', () => {
+  it('returns 503 when APME is not initialized', async () => {
+    const noApme = await makeServer(null);
+    try {
+      const resp = await fetch(`${noApme.base}/apme/runs`);
+      expect(resp.status).toBe(503);
+      const body = await resp.json() as Record<string, unknown>;
+      expect(body.error).toMatch(/APME not initialized/);
+    } finally {
+      await new Promise<void>((resolve) => noApme.server.close(() => resolve()));
+    }
+  });
+});
+
 describe('APME HTTP routes', () => {
   let apme: ApmeModule | null = null;
   let tmpDir: string | null = null;
@@ -54,7 +68,6 @@ describe('APME HTTP routes', () => {
 
   beforeEach(async () => {
     const result = await makeApme();
-    if (!result) return;
     apme = result.apme;
     tmpDir = result.tmpDir;
     const s = await makeServer(apme);
@@ -70,20 +83,8 @@ describe('APME HTTP routes', () => {
     apme = null; tmpDir = null; server = null; base = '';
   });
 
-  it('returns 503 when APME is not initialized', async () => {
-    const noApme = await makeServer(null);
-    try {
-      const resp = await fetch(`${noApme.base}/apme/runs`);
-      expect(resp.status).toBe(503);
-      const body = await resp.json() as Record<string, unknown>;
-      expect(body.error).toMatch(/APME not initialized/);
-    } finally {
-      await new Promise<void>((resolve) => noApme.server.close(() => resolve()));
-    }
-  });
-
   it('keeps storage exceptions out of HTTP responses', async () => {
-    if (!apme) return;
+    assert.isNotNull(apme);
     vi.spyOn(apme.store, 'listRuns').mockImplementation(() => { throw new Error('private-directory/secret.db: failed'); });
     const response = await fetch(`${base}/apme/runs`);
     expect(response.status).toBe(500);

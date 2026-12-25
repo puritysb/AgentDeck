@@ -101,9 +101,13 @@ describe('changed paths across local and hosted gates', () => {
       'select = runpy.run_path("scripts/product-ci-scope.py")["select"]',
       'print(json.dumps([list(select({p})) for p in sys.argv[1:]] + [list(select(None))]))',
     ].join('\n');
-    const results = JSON.parse(execFileSync('python3', ['-c', python, ...paths, 'docs/testing.md'], { encoding: 'utf8' }));
-    const both = ['apple=true', 'android=true'];
-    expect(results).toEqual([both, both, both, ['apple=false', 'android=false'], both]);
+    const results = JSON.parse(execFileSync('python3', ['-c', python, ...paths, 'README.md', 'integrations/vobot/main.py', 'unknown', '.github/workflows/ci.yml'], { encoding: 'utf8' }));
+    const native = ['runtime=true', 'vobot=false', 'apple=true', 'android=true'];
+    const all = ['runtime=true', 'vobot=true', 'apple=true', 'android=true'];
+    expect(results).toEqual([native, native, native,
+      ['runtime=false', 'vobot=false', 'apple=false', 'android=false'],
+      ['runtime=true', 'vobot=true', 'apple=false', 'android=false'],
+      ['runtime=true', 'vobot=false', 'apple=false', 'android=false'], all, all]);
   });
 });
 

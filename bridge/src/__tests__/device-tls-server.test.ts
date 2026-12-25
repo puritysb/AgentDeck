@@ -135,16 +135,40 @@ describe('isolated TLS device listener', () => {
       port=priorPort;await manager.stop();
       http.closeAllConnections();await new Promise<void>(resolve=>http.close(()=>resolve()));
     }
-  });
+  }, 30_000); // Several sequential owner checks and TLS handshakes, each request stays bounded.
 });
 
-it.skipIf(process.platform !== 'darwin')('serves the same device authority over the actual Swift TLS listener', async () => {
+function listenerMode(bootstrap: string, env: NodeJS.ProcessEnv) {
+  if (bootstrap === 'present') return 'run';
+  if (bootstrap !== 'unavailable') throw new Error('Unexpected Mach bootstrap probe output');
+  if (env.CI || env.GITHUB_ACTIONS || env.AGENTDECK_REQUIRE_NATIVE_TLS) {
+    throw new Error('Swift TLS requires a live Mach bootstrap port to reach trustd');
+  }
+  return 'unavailable';
+}
+
+it('requires native TLS in CI and pre-release verification and rejects unknown probe output', () => {
+  expect(listenerMode('present', {})).toBe('run');
+  expect(listenerMode('unavailable', {})).toBe('unavailable');
+  for (const key of ['CI', 'GITHUB_ACTIONS', 'AGENTDECK_REQUIRE_NATIVE_TLS']) {
+    expect(() => listenerMode('unavailable', { [key]: '1' })).toThrow(/trustd/);
+  }
+  expect(() => listenerMode('', {})).toThrow(/Unexpected/);
+});
+
+it.skipIf(process.platform !== 'darwin')('serves the same device authority over the actual Swift TLS listener', async (ctx) => {
   const binary = join(dir,'native');
   const files = ['DeviceCredentialRules','DeviceCredentialStore','DeviceSnapshotRules','DeviceTLSServer','DeviceTLSIdentity','DeviceSecurityRules','DeviceSecurityStore','PairingCredentialRules.generated']
     .map(name=>'apple/AgentDeck/Daemon/Server/'+name+'.swift');
   execFileSync('swiftc',['-swift-version','6','-module-cache-path',join(dir,'modules'),'-parse-as-library',...files,
     'apple/AgentDeck/App/AgentDeckPaths.swift','apple/AgentDeck/Daemon/Core/DaemonActor.swift',
     'bridge/src/__tests__/fixtures/device-credential-main.swift','-o',binary],{timeout:120000});
+  const bootstrap = execFileSync(binary, ['bootstrap-status'], { encoding: 'utf8', timeout: 5000 }).trim();
+  if (listenerMode(bootstrap, process.env) === 'unavailable') {
+    const reason = 'Swift TLS unavailable: no Mach bootstrap port for trustd. Run from a macOS login session.';
+    console.warn(reason);
+    ctx.skip(reason);
+  }
   const der = join(dir,'ca.der'); writeFileSync(der,new X509Certificate(ca).raw);
   const probe=createTCPServer();
   await new Promise<void>(resolve=>probe.listen(0,'127.0.0.1',resolve));

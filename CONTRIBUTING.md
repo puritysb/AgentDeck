@@ -42,6 +42,10 @@ A pull request should:
 4. Preserve generated mirrors and run their documented generators rather than
    editing generated files in isolation.
 5. Call out hardware-only validation that maintainers still need to perform.
+6. Link the issue, name the affected platforms and suggest a release note
+   or explain why the change is internal. A maintainer can add the PR number
+   and credit to the [channel queue](RELEASING.md#track-changes-by-channel)
+   after the PR opens. Leave version selection to the release maintainer.
 
 For Apple changes, preserve the App Store invariants in
 [AGENTS.md](AGENTS.md#app-store-build-invariants) and update the feature matrix
