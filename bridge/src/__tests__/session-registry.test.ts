@@ -1,25 +1,52 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, onTestFinished, vi } from 'vitest';
 import http from 'http';
 import {
   scanDaemonPortWindow, shouldConcedePortToOccupant, waitForDaemonExit, waitForPortBindable,
   resolveDaemonPortWindow, isDefaultDaemonPortWindow, DEFAULT_DAEMON_PORT_WINDOW,
-  readDaemonInfo, listActive,
+  readDaemonInfo, listActive, register, findAvailablePort, type SessionEntry,
 } from '../session-registry.js';
-import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, existsSync, rmSync } from 'fs';
+import { readFileSync, writeFileSync, mkdtempSync, readdirSync, rmSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
-import { randomUUID } from 'crypto';
+import { Server, type AddressInfo } from 'net';
 
-describe('registry input boundary', () => {
-  const originalDir = process.env.AGENTDECK_DATA_DIR;
+function session(id: string, port: number, pid = process.pid): SessionEntry {
+  return { id, port, pid, projectName: id, startedAt: new Date(0).toISOString() };
+}
+
+async function listen(body?: Record<string, unknown>) {
+  const server = http.createServer((req, res) => {
+    if (body && req.url === '/health') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(body));
+    } else {
+      res.writeHead(404);
+      res.end();
+    }
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    // Match the allocator's bind address. On macOS a loopback listener
+    // can coexist with a wildcard listener on the same port.
+    server.listen(0, body ? '127.0.0.1' : '0.0.0.0', resolve);
+  });
+  const port = (server.address() as AddressInfo).port;
+  const close = () => new Promise<void>((resolve) => server.close(() => resolve()));
+  onTestFinished(async () => {
+    if (server.listening) await close();
+  });
+  return { port, server, close };
+}
+
+describe('session registry', () => {
   let directory: string;
   beforeEach(() => {
     directory = mkdtempSync(join(tmpdir(), 'agentdeck-registry-input-'));
-    process.env.AGENTDECK_DATA_DIR = directory;
+    vi.stubEnv('AGENTDECK_DATA_DIR', directory);
   });
   afterEach(() => {
-    if (originalDir === undefined) delete process.env.AGENTDECK_DATA_DIR;
-    else process.env.AGENTDECK_DATA_DIR = originalDir;
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
     rmSync(directory, { recursive: true, force: true });
   });
   it('rejects registry ports that could change a loopback URL authority', () => {
@@ -39,180 +66,61 @@ describe('registry input boundary', () => {
     ]));
     expect(listActive()).toEqual([valid]);
   });
+
+  it('pruneDeadSessions via listActive keeps live sessions and persists removal of exited processes', () => {
+    const alive = session('old', 9121);
+    const dead = session('exited', 9122, process.pid + 1);
+    const file = join(directory, 'sessions.json');
+    writeFileSync(file, JSON.stringify([alive, dead]));
+    vi.spyOn(process, 'kill').mockImplementation((pid, signal) => {
+      if (signal !== 0) throw new Error('Unexpected signal');
+      if (pid === dead.pid) throw Object.assign(new Error('No such process'), { code: 'ESRCH' });
+      return true;
+    });
+    expect(listActive()).toEqual([alive]);
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual([alive]);
+  });
+
+  it('replaces a registration by id without losing siblings or leaving temporary files', () => {
+    const sibling = session('sibling', 9121);
+    const updated = session('moving', 9123);
+    register(sibling);
+    register(session('moving', 9122));
+    register(updated);
+    expect(JSON.parse(readFileSync(join(directory, 'sessions.json'), 'utf8'))).toEqual([sibling, updated]);
+    expect(readdirSync(directory).filter(name => name.endsWith('.tmp'))).toEqual([]);
+  });
+
+  describe('port allocation', () => {
+    it('uses the configured base unless the session bridge reserves it for the daemon', async () => {
+      const { port, close } = await listen();
+      await close();
+      vi.stubEnv('AGENTDECK_PORT_WINDOW', `${port}-${port}`);
+      await expect(findAvailablePort()).resolves.toBe(port);
+      await expect(findAvailablePort({ reserveDaemon: true })).rejects.toThrow('All AgentDeck ports');
+    });
+
+    it('finds a free gap between registered sessions', async () => {
+      let holder = await listen();
+      if (holder.port === 65535) holder = await listen();
+      const { port, close } = holder;
+      await close();
+      vi.stubEnv('AGENTDECK_PORT_WINDOW', `${port - 1}-${port + 1}`);
+      register(session('first', port - 1));
+      register(session('last', port + 1));
+      await expect(findAvailablePort()).resolves.toBe(port);
+    });
+
+    it('distinguishes registered ports from unregistered listeners on exhaustion', async () => {
+      const { port } = await listen();
+      vi.stubEnv('AGENTDECK_PORT_WINDOW', `${port - 1}-${port}`);
+      register(session('first', port - 1));
+      await expect(findAvailablePort()).rejects.toThrow(/1 held by this install.*1 by processes outside/);
+    });
+  });
 });
 
-// We test session-registry internals by importing and overriding the file path.
-// Since the module uses hardcoded paths, we test via the exported functions
-// after setting up a temp environment.
-
-// Re-implement the core logic here for unit testing (avoids modifying source
-// for testability). This tests the algorithms, not the exact module wiring.
-
-interface SessionEntry {
-  id: string;
-  port: number;
-  pid: number;
-  projectName: string;
-  tmuxSession?: string;
-  startedAt: string;
-}
-
-function isProcessAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function pruneDeadSessions(sessions: SessionEntry[]): SessionEntry[] {
-  return sessions.filter((s) => isProcessAlive(s.pid));
-}
-
 describe('Session Registry Logic', () => {
-  describe('pruneDeadSessions', () => {
-    it('keeps alive sessions', () => {
-      const entry: SessionEntry = {
-        id: randomUUID(),
-        port: 9120,
-        pid: process.pid, // current process is alive
-        projectName: 'test',
-        startedAt: new Date().toISOString(),
-      };
-      const result = pruneDeadSessions([entry]);
-      expect(result).toHaveLength(1);
-    });
-
-    it('removes sessions with dead PIDs', () => {
-      const entry: SessionEntry = {
-        id: randomUUID(),
-        port: 9120,
-        pid: 999999, // almost certainly not running
-        projectName: 'test',
-        startedAt: new Date().toISOString(),
-      };
-      const result = pruneDeadSessions([entry]);
-      expect(result).toHaveLength(0);
-    });
-
-    it('keeps old sessions if PID is alive', () => {
-      const oldDate = new Date(Date.now() - 48 * 60 * 60 * 1000); // 48h ago
-      const entry: SessionEntry = {
-        id: randomUUID(),
-        port: 9120,
-        pid: process.pid,
-        projectName: 'test',
-        startedAt: oldDate.toISOString(),
-      };
-      const result = pruneDeadSessions([entry]);
-      expect(result).toHaveLength(1);
-    });
-
-    it('handles mix of alive and dead sessions', () => {
-      const sessions: SessionEntry[] = [
-        {
-          id: randomUUID(),
-          port: 9120,
-          pid: process.pid,
-          projectName: 'alive',
-          startedAt: new Date().toISOString(),
-        },
-        {
-          id: randomUUID(),
-          port: 9121,
-          pid: 999999,
-          projectName: 'dead',
-          startedAt: new Date().toISOString(),
-        },
-        {
-          id: randomUUID(),
-          port: 9122,
-          pid: process.pid,
-          projectName: 'old-but-alive',
-          startedAt: new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString(),
-        },
-      ];
-      const result = pruneDeadSessions(sessions);
-      expect(result).toHaveLength(2);
-      expect(result.map((s) => s.projectName)).toEqual(['alive', 'old-but-alive']);
-    });
-  });
-
-  describe('port allocation logic', () => {
-    const BASE_PORT = 9120;
-    const MAX_PORT = 9139;
-
-    function findAvailablePort(usedPorts: Set<number>): number {
-      for (let port = BASE_PORT; port <= MAX_PORT; port++) {
-        if (!usedPorts.has(port)) {
-          return port;
-        }
-      }
-      throw new Error(`All AgentDeck ports (${BASE_PORT}–${MAX_PORT}) are in use. Stop an existing session first.`);
-    }
-
-    it('returns base port when no ports are used', () => {
-      expect(findAvailablePort(new Set())).toBe(9120);
-    });
-
-    it('returns next port when base is taken', () => {
-      expect(findAvailablePort(new Set([9120]))).toBe(9121);
-    });
-
-    it('skips used ports', () => {
-      expect(findAvailablePort(new Set([9120, 9121, 9122]))).toBe(9123);
-    });
-
-    it('finds gaps in used ports', () => {
-      expect(findAvailablePort(new Set([9120, 9122]))).toBe(9121);
-    });
-
-    it('throws when all ports are taken', () => {
-      const all = new Set<number>();
-      for (let p = BASE_PORT; p <= MAX_PORT; p++) all.add(p);
-      expect(() => findAvailablePort(all)).toThrow('All AgentDeck ports');
-    });
-  });
-
-  describe('atomic write', () => {
-    let tmpDir: string;
-
-    beforeEach(() => {
-      tmpDir = join(tmpdir(), `agentdeck-test-${randomUUID()}`);
-      mkdirSync(tmpDir, { recursive: true });
-    });
-
-    afterEach(() => {
-      rmSync(tmpDir, { recursive: true, force: true });
-    });
-
-    it('write-then-rename produces valid JSON', async () => {
-      const { writeFileSync, renameSync } = await import('fs');
-      const sessions: SessionEntry[] = [
-        {
-          id: randomUUID(),
-          port: 9120,
-          pid: process.pid,
-          projectName: 'test',
-          startedAt: new Date().toISOString(),
-        },
-      ];
-
-      const tmpFile = join(tmpDir, `.sessions.${randomUUID()}.tmp`);
-      const target = join(tmpDir, 'sessions.json');
-
-      writeFileSync(tmpFile, JSON.stringify(sessions, null, 2), 'utf-8');
-      renameSync(tmpFile, target);
-
-      const read = JSON.parse(readFileSync(target, 'utf-8'));
-      expect(read).toHaveLength(1);
-      expect(read[0].projectName).toBe('test');
-      // Temp file should not exist after rename
-      expect(existsSync(tmpFile)).toBe(false);
-    });
-  });
-
   describe('shouldConcedePortToOccupant (startup-race hardening)', () => {
     const SELF = 4242;
     const alive = () => true;
@@ -244,101 +152,52 @@ describe('Session Registry Logic', () => {
   });
 
   describe('scanDaemonPortWindow / waitForDaemonExit (split-brain guard)', () => {
-    // Hermetic window well above the real 9120-9139 range so a daemon running
-    // on the dev machine can't leak into the assertions.
-    const WINDOW: readonly [number, number] = [29320, 29324];
-
-    function serveHealth(port: number, body: Record<string, unknown>): Promise<http.Server> {
-      return new Promise((resolve, reject) => {
-        const server = http.createServer((req, res) => {
-          if (req.url === '/health') {
-            res.writeHead(200, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify(body));
-          } else {
-            res.writeHead(404);
-            res.end();
-          }
-        });
-        server.on('error', reject);
-        server.listen(port, '127.0.0.1', () => resolve(server));
-      });
-    }
-
-    it('finds a Swift daemon sitting on a fallback port inside the window', async () => {
-      const server = await serveHealth(WINDOW[0] + 1, { mode: 'daemon', isSwift: true });
-      try {
-        const found = await scanDaemonPortWindow(new Set(), WINDOW);
-        expect(found).toEqual([
-          { port: WINDOW[0] + 1, health: { mode: 'daemon', isSwift: true } },
-        ]);
-      } finally {
-        server.close();
-      }
+    it('finds a Swift daemon at the upper end of the window and respects exclusions', async () => {
+      const health = { mode: 'daemon', isSwift: true };
+      const { port } = await listen(health);
+      const window = [port - 1, port] as const;
+      expect(await scanDaemonPortWindow(new Set([port - 1]), window)).toEqual([{ port, health }]);
+      expect(await scanDaemonPortWindow(new Set([port]), [port, port])).toEqual([]);
     });
 
-    it('ignores non-daemon occupants (session bridges) and skipped ports', async () => {
-      const bridge = await serveHealth(WINDOW[0], { mode: 'session' });
-      const daemon = await serveHealth(WINDOW[0] + 2, { mode: 'daemon', pid: 1234 });
-      try {
-        const found = await scanDaemonPortWindow(new Set([WINDOW[0] + 2]), WINDOW);
-        expect(found).toEqual([]);
-      } finally {
-        bridge.close();
-        daemon.close();
-      }
+    it('ignores a responding session bridge', async () => {
+      const { port } = await listen({ mode: 'session' });
+      expect(await scanDaemonPortWindow(new Set(), [port, port])).toEqual([]);
     });
 
-    it('returns empty when the window is quiet', async () => {
-      expect(await scanDaemonPortWindow(new Set(), WINDOW)).toEqual([]);
+    it('waits for a live daemon to stop answering health probes', async () => {
+      const { port, server, close } = await listen({ mode: 'daemon', isSwift: true });
+      const request = vi.fn(() => { void close(); });
+      server.once('request', request);
+      expect(await waitForDaemonExit(port)).toBe(true);
+      expect(request).toHaveBeenCalledOnce();
+      expect(server.listening).toBe(false);
+      expect(await scanDaemonPortWindow(new Set(), [port, port])).toEqual([]);
     });
 
-    it('waitForDaemonExit resolves true once /health stops answering', async () => {
-      const server = await serveHealth(WINDOW[0] + 3, { mode: 'daemon', isSwift: true });
-      setTimeout(() => server.close(), 300);
-      expect(await waitForDaemonExit(WINDOW[0] + 3, 5000)).toBe(true);
+    it('reports a timeout while the daemon keeps answering', async () => {
+      const { port } = await listen({ mode: 'daemon', isSwift: true });
+      expect(await waitForDaemonExit(port, 600)).toBe(false);
     });
 
-    it('waitForDaemonExit resolves false when the daemon never leaves', async () => {
-      const server = await serveHealth(WINDOW[0] + 4, { mode: 'daemon', isSwift: true });
-      try {
-        expect(await waitForDaemonExit(WINDOW[0] + 4, 600)).toBe(false);
-      } finally {
-        server.close();
-      }
+    it('distinguishes failed health from a released socket during takeover', async () => {
+      const { port, close } = await listen();
+      expect(await waitForDaemonExit(port, 400)).toBe(true);
+      expect(await waitForPortBindable(port, 400)).toBe(false);
+      await close();
+      expect(await waitForPortBindable(port)).toBe(true);
     });
 
-    /** Holds the port but answers nothing on /health — a listener mid-teardown. */
-    function holdPort(port: number): Promise<http.Server> {
-      return new Promise((resolve, reject) => {
-        const server = http.createServer((_req, res) => { res.writeHead(404); res.end(); });
-        server.on('error', reject);
-        server.listen(port, '0.0.0.0', () => resolve(server));
-      });
-    }
-
-    it('waitForPortBindable refuses a port that is still bound', async () => {
-      // The distinction the takeover path turns on: this port answers nothing
-      // on /health — so waitForDaemonExit calls it gone — yet it cannot be
-      // bound. A cancelled-but-not-yet-torn-down NWListener looks exactly like
-      // this, which is how the CLI landed on a fallback port right after
-      // reporting that the app had yielded the canonical one.
-      const holder = await holdPort(WINDOW[0] + 5);
-      try {
-        expect(await waitForDaemonExit(WINDOW[0] + 5, 400)).toBe(true);
-        expect(await waitForPortBindable(WINDOW[0] + 5, 400)).toBe(false);
-      } finally {
-        holder.close();
-      }
-    });
-
-    it('waitForPortBindable resolves true once the socket is actually released', async () => {
-      const holder = await holdPort(WINDOW[0] + 6);
-      setTimeout(() => holder.close(), 300);
-      expect(await waitForPortBindable(WINDOW[0] + 6, 5000)).toBe(true);
-    });
-
-    it('waitForPortBindable resolves true immediately for a free port', async () => {
-      expect(await waitForPortBindable(WINDOW[0] + 7, 2000)).toBe(true);
+    it('retries binding until a held socket is released', async () => {
+      const { port, close } = await listen();
+      const attempts = vi.spyOn(Server.prototype, 'listen');
+      onTestFinished(() => { attempts.mockRestore(); });
+      const pending = waitForPortBindable(port);
+      // Let the initial bind report EADDRINUSE before releasing the listener.
+      await new Promise<void>(resolve => setImmediate(resolve));
+      await close();
+      expect(await pending).toBe(true);
+      expect(attempts.mock.calls.filter(([target]) => target === port).length).toBeGreaterThan(1);
     });
   });
 });
@@ -351,7 +210,9 @@ describe('daemon port window', () => {
   // Overriding it is therefore allowed, but a MALFORMED override must fall
   // back to the default rather than widen, narrow or disable the guard.
   it('defaults when unset or blank', () => {
-    expect(resolveDaemonPortWindow(undefined)).toEqual(DEFAULT_DAEMON_PORT_WINDOW);
+    vi.stubEnv('AGENTDECK_PORT_WINDOW', undefined);
+    onTestFinished(() => { vi.unstubAllEnvs(); });
+    expect(resolveDaemonPortWindow()).toEqual(DEFAULT_DAEMON_PORT_WINDOW);
     expect(resolveDaemonPortWindow('')).toEqual(DEFAULT_DAEMON_PORT_WINDOW);
     expect(resolveDaemonPortWindow('   ')).toEqual(DEFAULT_DAEMON_PORT_WINDOW);
   });

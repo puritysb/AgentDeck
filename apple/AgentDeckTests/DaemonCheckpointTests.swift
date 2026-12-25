@@ -7,17 +7,25 @@ final class DaemonCheckpointTests: XCTestCase {
     func testActualNodeReceiptVectorAndCheckpointDecode() async throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let raw = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("shared/daemon-checkpoint-vectors.json"))) as? [String: Any])
-        for vector in raw["decisions"] as? [[String: Any]] ?? [] {
+        let decisions = try XCTUnwrap(raw["decisions"] as? [[String: Any]])
+        XCTAssertFalse(decisions.isEmpty)
+        for vector in decisions {
             let decision = try XCTUnwrap(vector["decision"] as? [String: Any])
-            XCTAssertEqual(DaemonCheckpointStore.receiptKey(decision), vector["key"] as? String)
+            let expectedKey = try XCTUnwrap(vector["key"] as? String)
+            XCTAssertEqual(DaemonCheckpointStore.receiptKey(decision), expectedKey)
         }
         let authorityRoot = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: authorityRoot) }
-        for authority in raw["authorityCases"] as? [[String: Any]] ?? [] {
+        let authorities = try XCTUnwrap(raw["authorityCases"] as? [[String: Any]])
+        var peerModes = Set<Bool>()
+        for authority in authorities {
+            let withPeer = try XCTUnwrap(authority["withPeer"] as? Bool)
+            let newLineage = try XCTUnwrap(authority["newLineage"] as? Bool)
+            peerModes.insert(withPeer)
             let dir = authorityRoot.appendingPathComponent(UUID().uuidString)
             let own = try DaemonCheckpointStore(directory: dir, pocket: PocketAutonomy())
             var reference = try XCTUnwrap(DaemonCheckpointStore.parse(own.capture(receipts: [])))
-            if authority["withPeer"] as? Bool == true {
+            if withPeer {
                 let peer = try DaemonCheckpointStore(directory: authorityRoot.appendingPathComponent(UUID().uuidString), pocket: PocketAutonomy())
                 let payload = try peer.capture(receipts: [])
                 XCTAssertNotNil(try DaemonCheckpointStore.stagePeer(payload, directory: dir))
@@ -25,14 +33,18 @@ final class DaemonCheckpointTests: XCTestCase {
             }
             let next = try DaemonCheckpointStore(directory: dir, pocket: PocketAutonomy())
             let value = try XCTUnwrap(DaemonCheckpointStore.parse(next.capture(receipts: next.restoredReceipts)))
-            XCTAssertEqual(value.lineage != reference.lineage, authority["newLineage"] as? Bool)
+            XCTAssertEqual(value.lineage != reference.lineage, newLineage)
         }
+        XCTAssertEqual(peerModes, [false, true], "Exercise both peerless restarts and peer handovers")
         let decision = try XCTUnwrap(raw["decision"] as? [String: Any])
         let bytes = try JSONSerialization.data(withJSONObject: try XCTUnwrap(raw["checkpoint"]))
         let value = try XCTUnwrap(DaemonCheckpointStore.parse(String(decoding: bytes, as: UTF8.self)))
-        XCTAssertEqual(DaemonCheckpointStore.receiptKey(decision), value.receipts.first?.key)
+        let key = try XCTUnwrap(DaemonCheckpointStore.receiptKey(decision))
+        XCTAssertEqual(value.receipts.first?.key, key)
         let encoded = try JSONEncoder().encode(value)
-        XCTAssertNotNil(DaemonCheckpointStore.parse(String(decoding: encoded, as: UTF8.self)))
+        let decoded = try XCTUnwrap(DaemonCheckpointStore.parse(String(decoding: encoded, as: UTF8.self)))
+        XCTAssertEqual(decoded.receipts.map(\.key), value.receipts.map(\.key))
+        XCTAssertEqual(decoded.receipts.map(\.status), value.receipts.map(\.status))
     }
 
     @DaemonActor
