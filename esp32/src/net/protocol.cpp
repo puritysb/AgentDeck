@@ -459,6 +459,7 @@ static void handleSessionsList(JsonObject& obj) {
     lockState();
     g_state.dataReceived = true;
     readDot(obj["dot"]);
+    g_state.dotPanel = obj["dotPanel"].is<bool>() && obj["dotPanel"].as<bool>();
 
     JsonArray sessions = obj["sessions"].as<JsonArray>();
     // Cap 10 — keep in sync with sessions[10] (agent_state.h) and

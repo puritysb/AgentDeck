@@ -106,3 +106,5 @@ export * from './device-security.js';
 export * from './deck-idle-return.js';
 
 export * from './session-web-link.js';
+export * from './dot-panel.js';
+export * from './agent-connector.js';

@@ -4,7 +4,7 @@ import { PassThrough } from 'node:stream';
 
 const { execFileMock, spawnMock } = vi.hoisted(() => ({ execFileMock: vi.fn(), spawnMock: vi.fn() }));
 vi.mock('child_process', () => ({ execFile: execFileMock, spawn: spawnMock }));
-import { DisplayMonitor } from '../display-monitor.js';
+import { DisplayMonitor, parseIoregPresence } from '../display-monitor.js';
 
 type ProbeError = Error & { code?: number | string; killed?: boolean; signal?: string };
 type Probe = { file: string; callback: (error: ProbeError | null, stdout: string) => void; kill: ReturnType<typeof vi.fn> };
@@ -160,5 +160,23 @@ describe('asynchronous display fallback probes', () => {
     answer(probes.slice(3, 6), 1);
     await vi.advanceTimersByTimeAsync(0);
     expect(monitor.isDisplayOn()).toBe(true);
+  });
+});
+
+describe('multiple macOS login sessions', () => {
+  const idle = '{"kCGSSessionUserIDKey"=0,"kCGSSessionOnConsoleKey"=No}';
+  const active = '{"kCGSSessionUserIDKey"=501,"kCGSSessionOnConsoleKey"=Yes}';
+  const locked = '{"kCGSSessionUserIDKey"=502,"kCGSSessionOnConsoleKey"=No,"CGSSessionScreenIsLocked"=Yes}';
+  const users = (...rows:string[]) => '"IOConsoleUsers" = (' + rows.join(',') + ')';
+  it('ignores an inactive loginwindow or locked user ahead of the active account', () => {
+    for (const raw of [users(idle, active), users(locked, active), users(active, idle)]) {
+      expect(parseIoregPresence(raw,501)).toEqual({sessionInactive:false,screenLocked:false});
+    }
+  });
+  it('stays dark on fast user switch, lock, and absent owner', () => {
+    expect(parseIoregPresence(users(active,locked),502)).toEqual({sessionInactive:true,screenLocked:true});
+    expect(parseIoregPresence(users(idle,locked.replace('=No','=Yes')),502)).toEqual({sessionInactive:false,screenLocked:true});
+    expect(parseIoregPresence(users(active,idle),503)).toEqual({sessionInactive:true});
+    expect(parseIoregPresence('"IOConsoleUsers" = (',501)).toEqual({});
   });
 });

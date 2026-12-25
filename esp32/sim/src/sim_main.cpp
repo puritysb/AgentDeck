@@ -528,7 +528,18 @@ bool verifyIpsInteractions(const char* outdir) {
   auto* pearl=ipsDotImage(lv_screen_active());
   if(!pearl || lv_image_get_scale_x(pearl)<512)return ipsFailure(__LINE__);
   if(!save("ips10-dot-detail"))return ipsFailure(__LINE__);
+  SimCommands::reset();
+  lv_obj_send_event(lv_obj_get_parent(pearl),LV_EVENT_CLICKED,nullptr);
+  if(SimCommands::count()!=0)return ipsFailure(__LINE__);
+  g_state.dotPanel=true;advance();
+  pearl=ipsDotImage(lv_screen_active());
+  if(!pearl)return ipsFailure(__LINE__);
+  lv_obj_send_event(lv_obj_get_parent(pearl),LV_EVENT_CLICKED,nullptr);
+  if(SimCommands::count()!=1 || std::strcmp(SimCommands::last(),"{\"type\":\"open_dot_panel\"}"))return ipsFailure(__LINE__);
   auto* dot=g_state.dot;
+  dot->configured=false;advance();
+  if(!ipsLabel(lv_screen_active(),"Tap to open on Mac") || IPS10Workspace::diagnostics().sessions!=1)return ipsFailure(__LINE__);
+  g_state.dotPanel=false;dot->configured=true;
   if(!SimScenes::apply("dense"))return ipsFailure(__LINE__);
   g_state.dot=dot;advance();
   if(g_state.sessionCount!=10 || IPS10Workspace::diagnostics().sessions!=10)return ipsFailure(__LINE__);

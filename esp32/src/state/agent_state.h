@@ -183,6 +183,7 @@ constexpr uint8_t KNOB_SCRUB_CAP = 12;
 
 // ===== Main dashboard state =====
 struct DashboardState {
+    bool dotPanel = false; // Local USB panel capability, independent of MCP activity.
     DotSurfaceState* dot = nullptr; // Protocol owns one fallible reusable heap object.
     // Connection
     bool wsConnected;

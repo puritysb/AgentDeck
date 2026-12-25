@@ -43,9 +43,10 @@
 // credits tile (the preview only draws credits for a known balance).
 // 2026-11-03: Node peer-receipt subtitles affect detail VOICE tiles only; the
 // Swift device previews consume list mode, whose geometry/content is unchanged.
-// SYNC-HASH shared/src/d200h-layout.ts 658b7070f9cafffd381a8352a722c9f59dc0fb09
+// The preview mirrors report-only mode. The local launcher preference belongs to the deck host.
+// SYNC-HASH shared/src/d200h-layout.ts 0af0bf06e4a4cb4ada2f65d49f735af91887d187
 // SYNC-HASH shared/src/session-utils.ts b0274ff249f2705cc7fce39752d74a46b25f6b87
-// SYNC-HASH shared/src/dot-deck.ts 2aa36a3fc11092ade2f29f2086eb796c823583c6
+// SYNC-HASH shared/src/dot-deck.ts 32f2bc2673197f92dbb73e3d55848787408a5741
 // SYNC-HASH shared/src/session-labels.ts 1ded82007f125237d79393428adb101f9a62e93f
 //
 // INTENTIONALLY OMITTED (not needed by a read-only preview):

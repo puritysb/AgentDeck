@@ -1,3 +1,4 @@
+import { connectorKeys, type AgentKey } from '@agentdeck/shared';
 import { DeckIdleReturn, buildVoicePreset, type VoiceDeliveryStatus } from '@agentdeck/shared';
 import { hasControllerInput, OPENCODE_PERMISSION_CHOICES } from '@agentdeck/shared';
 import { retainSessionDisplayNames } from '@agentdeck/shared';
@@ -78,6 +79,7 @@ export interface PresetAction {
 }
 
 export interface SessionSlotConfig {
+  agent?: AgentKey;
   type: 'dot' | 'session' | 'back' | 'info' | 'status' | 'option' | 'setting-option' | 'esc' | 'stop' | 'next-page' | 'preset' | 'usage' | 'usage-page' | 'empty';
   /** For type 'setting-option': which setting, and the agent id a press applies (null = back to the agent's default). */
   settingKey?: SessionSetting['key'];
@@ -348,7 +350,13 @@ export class SessionSlotManager {
 
   private _dot: DotDeckSnapshot | null = null;
   updateDot(dot: DotDeckSnapshot | null | undefined): void { this._dot = dot ?? null; }
-  private dotReserve(layout: DeckLayout): number { return dotDeckReservedKeys(this._dot, layout.keyCount, this._sessions.length); }
+  private agents: AgentKey[] = [];
+  updateConnectors(keys: AgentKey[]) { this.agents = keys; }
+  private connectorSlots(layout: DeckLayout) {
+    return connectorKeys(this.agents, layout.keyCount - this.usageReserve(layout) - this.dotCount(layout), this._sessions.length);
+  }
+  private dotReserve(layout: DeckLayout) { return this.dotCount(layout) + this.connectorSlots(layout).length; }
+  private dotCount(layout: DeckLayout): number { return dotDeckReservedKeys(this._dot, layout.keyCount, this._sessions.length); }
 
   updateSessions(sessions: SessionInfo[]): void {
     for (const [id, entry] of this.decisions) {
@@ -883,7 +891,10 @@ export class SessionSlotManager {
 
   private getListSlotConfig(slot: number, layout: DeckLayout): SessionSlotConfig {
     const dotKeys = this.dotReserve(layout);
-    if (slot === 0 && dotKeys) return { type: 'dot', dot: this._dot! };
+    const first = this.dotCount(layout);
+    if (slot === 0 && first) return { type: 'dot', dot: this._dot! };
+    const agent = this.connectorSlots(layout)[slot - first];
+    if (agent) return { type: 'empty', agent };
     const usageReserve = this.usageReserve(layout);
 
     // Pin water-tank quota gauges to the last keys (every page; usage is global).

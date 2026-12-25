@@ -1,3 +1,4 @@
+import type { PanelBadge } from './dot-panel.js';
 import type { DotDeckSnapshot } from './protocol.js';
 import { validDotAppearance, compactDotAppearance, DOT_PHASES, type DotAppearance, type DotSurfaceRelation } from './dot-appearance.js';
 import { DOT_INTERACTION_KINDS, DOT_INTERACTION_STAGES } from './dot-interactions.js';
@@ -25,10 +26,15 @@ export function dotDeckPresentation(dot: DotDeckSnapshot, now = Date.now()): { l
 }
 
 /** Deterministic, inert original orb; no provider/session impersonation or animation lease. */
-export function renderDotDeckSlot(dot: DotDeckSnapshot, now = Date.now()): string {
-  const { label, color } = dotDeckPresentation(dot, now);
+export function renderDotDeckSlot(dot: DotDeckSnapshot, now = Date.now(), launcher = false, badge: PanelBadge = 'OPEN'): string {
+  const active = ['OPEN', 'RUN', 'TEST', 'OPENING', 'WAIT'].includes(badge);
+  const colorForBadge = active ? UI.cyan : badge === 'DONE' ? UI.ok : badge === 'ERROR' ? UI.error : UI.attn;
+  const { label, color } = launcher ? { label: badge, color: colorForBadge } : dotDeckPresentation(dot, now);
   const relation = dot.relation?.evidence === 'dot_report' ? dot.relation : null;
-  const edge = relation && DOT_INTERACTION_KINDS.some(k => k === relation.kind) && DOT_INTERACTION_STAGES.some(s => s === relation.stage)
+  const hint = badge === 'TEST' ? 'Tap to test' : badge === 'RUN' ? 'Hold to chat'
+    : badge === 'WAIT' ? 'Await reply' : badge === 'DONE' ? 'Tap to chat'
+    : badge === 'OPEN' ? 'Hold for menu' : badge === 'OPENING' ? 'Starting' : 'Check Dot';
+  const edge = launcher ? hint : relation && DOT_INTERACTION_KINDS.some(k => k === relation.kind) && DOT_INTERACTION_STAGES.some(s => s === relation.stage)
     ? (relation.direction === 'dot_to_agent' ? 'D→?' : '?→D') + ' ' + relation.kind.toUpperCase().slice(0, 8) + ' ' + relation.stage.toUpperCase().replace('NEEDS_ATTENTION', 'ATTN').slice(0, 6) + ' report'
     : dot.reportState ? 'Dot report' : 'No activity shared';
   const portrait = validDotAppearance(dot.appearance) && dot.appearance.png

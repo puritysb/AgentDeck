@@ -1,6 +1,10 @@
+import { runFromInspector, checkAgents, observeConnectors, saveConnectors, loadConnectors } from '@agentdeck/shared/agent-connector-mac';
+import { agentBinding, type AgentKey } from '@agentdeck/shared';
+import { invokeAgent } from '@agentdeck/shared/agent-connector-mac';
+import { observePanel, loadPanel, savePanel, panelSupported } from '@agentdeck/shared/dot-panel-mac';
+import { PanelPress, panelGesture, type PanelMode, type PanelBadge } from '@agentdeck/shared';
 import { canRevealSession, revealSession } from '@agentdeck/shared/reveal-session';
 import { DeckIdleReturn, hasControllerInput, hasControllerAnswer } from '@agentdeck/shared';
-import { DotExpiryRefresh } from './dot-expiry.js';
 import { nextClaudeWeeklyMode, isClaudeWeeklyMode, type ClaudeWeeklyMode } from '@agentdeck/shared';
 import { nextZaiPairMode, isZaiPairMode, type ZaiPairMode } from '@agentdeck/shared';
 /**
@@ -115,7 +119,7 @@ function invalidateDeck(): void {
   lastDeckSig = '';
 }
 
-const dotExpiry = new DotExpiryRefresh(scheduleRender);
+
 
 // Paced per-key push to the device. Map keeps only the latest image per key.
 interface QueueItem { dataUri: string; isGif: boolean; }
@@ -177,9 +181,17 @@ function ensureDrainer(): void {
   }, PUSH_TICK_MS);
 }
 
+let agentKeys: AgentKey[] = [];
+let panelMode: PanelMode = 'off';
+let panelBadge: PanelBadge = 'OPEN';
+const panelPress = new PanelPress();
+
+function launchPanel(action: ReturnType<typeof panelGesture>, key?: AgentKey) {
+  if (action) void invokeAgent({ host: 'ulanzi', action, key, sessions: store.roster() }).then(ok => { if (!ok) flog(TAG, 'Panel unavailable'); });
+}
 function layoutInput(): Record<string, unknown> {
   const selectedSessionId = view.mode === 'detail' ? view.openSessionId : undefined;
-  return store.toLayoutInput(selectedSessionId);
+  return { ...store.toLayoutInput(selectedSessionId), dot: null };
 }
 
 /** The open session's agent-native settings (#463), as the daemon last answered. */
@@ -220,7 +232,7 @@ function deckFor(animFrame: number, animated: boolean) {
   // quota gauges — this surface has no encoder LCD to carry usage.
   return buildSessionDeck(
     layoutInput(),
-    { ...view, canReveal: canRevealSession(selectedRow()), claudeWeeklyMode, zaiPairMode, animFrame, animated, showUsage: true, voiceState: store.voiceState, voiceDeliveryStatus:store.voiceDeliveryStatus, voiceDeliverySessionId:store.voiceDeliverySessionId, settings: openSettings(), sessionOrder },
+    { ...view, panelMode, panelBadge, agentKeys, canReveal: canRevealSession(selectedRow()), claudeWeeklyMode, zaiPairMode, animFrame, animated, showUsage: true, voiceState: store.voiceState, voiceDeliveryStatus:store.voiceDeliveryStatus, voiceDeliverySessionId:store.voiceDeliverySessionId, settings: openSettings(), sessionOrder },
     positions(),
   );
 }
@@ -351,7 +363,7 @@ function renderAll(): void {
 
 function renderDeck(): void {
   const ev = layoutInput();
-  dotExpiry.update(ev.dot as import('@agentdeck/shared').DotDeckSnapshot | null);
+
   // If the focused session vanished, drop back to the list.
   if (view.mode === 'detail' && view.openSessionId) {
     const sessions = (ev.allSessions as Array<{ id: string }>) ?? [];
@@ -372,7 +384,7 @@ function renderDeck(): void {
   // that repaint (the recurring deckSignature failure mode).
   const sig = deckViewSignature(
     ev,
-    { ...view, canReveal: canRevealSession(selectedRow()), claudeWeeklyMode, zaiPairMode, voiceState: store.voiceState, voiceDeliveryStatus:store.voiceDeliveryStatus, voiceDeliverySessionId:store.voiceDeliverySessionId, settings: openSettings(), sessionOrder },
+    { ...view, panelMode, panelBadge, agentKeys, canReveal: canRevealSession(selectedRow()), claudeWeeklyMode, zaiPairMode, voiceState: store.voiceState, voiceDeliveryStatus:store.voiceDeliveryStatus, voiceDeliverySessionId:store.voiceDeliverySessionId, settings: openSettings(), sessionOrder },
     positions(),
     keys.layoutContexts(),
   );
@@ -452,6 +464,31 @@ const studioSupervisor = new ReconnectSupervisor({
   log: (m) => dlog(TAG, m),
 });
 // Register handlers BEFORE the first connect so the initial open isn't missed.
+$UD.onSendToPlugin(m => {
+  if (!panelSupported || !m.context) return;
+  const payload = m.payload as { event?: string; panel?: unknown; connectors?: unknown; id?: unknown; displayed?: unknown } | undefined;
+  if (payload?.event === 'runSavedAgent') {
+    void runFromInspector('ulanzi', payload.id, payload.displayed).then(status =>
+      $UD.sendToPropertyInspector({ event: 'agentStatus', status }, m.context)).catch(() => {});
+    return;
+  }
+  if (payload?.event === 'checkAgents') {
+    void checkAgents().then(status => $UD.sendToPropertyInspector({ event: 'agentStatus', status }, m.context)).catch(() => {});
+    return;
+  }
+  if (payload?.event === 'tryPanel') {
+    launchPanel('menu');
+    return;
+  }
+  if (payload?.event !== 'getPanel' && payload?.event !== 'setPanel' && payload?.event !== 'setConnectors') return;
+  try {
+    const panel = payload.event === 'setPanel' ? savePanel(payload.panel) : loadPanel();
+    const connectors = payload.event === 'setConnectors' ? saveConnectors(payload.connectors) : loadConnectors();
+    $UD.sendToPropertyInspector({ event: 'panel', panel, connectors }, m.context);
+  } catch {
+    $UD.sendToPropertyInspector({ event: 'panelError' }, m.context);
+  }
+});
 $UD.onDidReceiveGlobalSettings((m) => {
   const settings = m.settings ?? m.param;
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return;
@@ -472,6 +509,7 @@ studioSupervisor.start();
 
 /** A context lost its key (cleared, deactivated, or displaced by another). */
 function contextLeft(context: string, why: string): void {
+  panelPress.cancel(context);
   animPending.delete(context);
   pushQueue.delete(context);
   // A key that disappears mid-hold (page change, profile switch) would
@@ -527,18 +565,12 @@ const voiceHold = new VoicePttHold();
  * of room noise into the user's session as a prompt.
  */
 function cancelActiveHold(why: string): void {
+  panelPress.clear();
   const dispatch = voiceHold.cancelActive();
   if (!dispatch) return;
   const cmd = voiceCommandForAction(dispatch.action, dispatch.sessionId);
   dlog(TAG, `voice hold cancelled (${why})`);
   if (cmd) daemon.send({ ...cmd });
-}
-
-/** The voice command a key currently carries, if it is the VOICE tile. */
-function voiceTargetFor(key: string): string | undefined {
-  const action = deckFor(0, false).get(key)?.action;
-  if (action?.kind !== 'command' || action.command.type !== 'voice') return undefined;
-  return (action.command as { sessionId?: string }).sessionId ?? '';
 }
 
 /**
@@ -560,17 +592,20 @@ function claimPressedKey(m: UlanziMessage, phase: string): boolean {
 
 function onPress(m: UlanziMessage): void {
   flog('RAW', 'press', m);
-  if (!claimPressedKey(m, 'press')) return;
+  if (!claimPressedKey(m, 'press') || panelPress.pending(m.context)) return;
   idleReturn.reset();
   const inst = keys.get(m.context)!;
   const known = positions().sort();
   flog(TAG, `press key=${inst.key} view=${view.mode} positions=[${known.join(',')}]`);
   // VOICE is hold-to-talk, driven by the keydown/keyUp pair below. `run` fires
   // for the same physical press, so it must not also fire the capture.
-  if (voiceTargetFor(inst.key) !== undefined) { flog(TAG, `press ${inst.key} → voice (held, run ignored)`); return; }
   const action = deckFor(0, false).get(inst.key)?.action;
+  if (action?.kind === 'command' && action.command.type === 'voice') { flog(TAG, `press ${inst.key} → voice (held, run ignored)`); return; }
   if (!action) { dlog(TAG, `press ${inst.key} (inert)`); return; }
   switch (action.kind) {
+    case 'open-panel':
+      launchPanel(panelGesture(action.agent?.badge ?? panelBadge), action.agent); // Studio versions that emit run without keydown.
+      break;
     case 'open-gateway':
       $UD.openUrl(`http://127.0.0.1:${OPENCLAW_GATEWAY_PORT}`);
       break;
@@ -654,16 +689,25 @@ function onPress(m: UlanziMessage): void {
 // main trigger) so a single press is a single action — wiring both double-fires
 // and cancels out (open→back).
 //
-// VOICE is the one exception, and it has to be: a capture ends when the user
+// VOICE and the panel use the down/up pair. A capture ends when the user
 // lets go, which `run` cannot express. The device does deliver a truthful
 // keydown/keyUp pair (measured: down 17:35:10.399, up 17:35:13.298 for a 2.9 s
-// hold), so the VOICE key alone rides that pair and `run` skips it. This also
+// hold), so the VOICE key rides that pair and `run` skips it. This also
 // takes the stop off the tile's state — the previous tap-toggle could only stop
 // once `voice_state` had come back and repainted the key, so a user who simply
 // held it, as they would on a Stream Deck, never stopped the capture at all.
 $UD.onRun(onPress);
-
-
+observeConnectors(keys => {
+  agentKeys = keys;
+  lastDeckSig = '';
+  scheduleRender();
+});
+observePanel('ulanzi', (value, badge) => {
+  panelBadge = badge;
+  panelMode = value.mode;
+  lastDeckSig = '';
+  scheduleRender();
+});
 
 $UD.onKeyDown((m: UlanziMessage) => {
   // Recover an unknown context the same way `run` does. keydown precedes `run`
@@ -672,7 +716,13 @@ $UD.onKeyDown((m: UlanziMessage) => {
   // VOICE tile, keyUp finds no hold.
   if (!keys.get(m.context)?.active) claimPressedKey(m, 'keydown');
   const inst = keys.get(m.context);
-  const sessionId = inst ? voiceTargetFor(inst.key) : undefined;
+  const action = inst && deckFor(0, false).get(inst.key)?.action;
+  if (action?.kind === 'open-panel') {
+    panelPress.begin(m.context, action.agent?.badge ?? panelBadge, Date.now(), agentBinding(action.agent));
+    return;
+  }
+  const sessionId = action?.kind === 'command' && action.command.type === 'voice'
+    ? (action.command as { sessionId?: string }).sessionId ?? '' : undefined;
   if (sessionId === undefined) { flog('RAW', 'keydown(ignored)', m.key); return; }
   idleReturn.reset();
   voiceHold.begin(m.context, sessionId || undefined);
@@ -681,6 +731,13 @@ $UD.onKeyDown((m: UlanziMessage) => {
 });
 
 $UD.onKeyUp((m: UlanziMessage) => {
+  if (panelPress.pending(m.context)) {
+    const inst = keys.get(m.context);
+    const cell = inst?.active && deckFor(0, false).get(inst.key)?.action;
+    if (!cell || cell.kind !== 'open-panel') { panelPress.cancel(m.context); return; }
+    launchPanel(panelPress.release(m.context, Date.now(), agentBinding(cell.agent)), cell.agent);
+    return;
+  }
   const dispatch = voiceHold.release(m.context);
   if (!dispatch) { flog('RAW', 'keyUp(ignored)', m.key); return; }
   const cmd = voiceCommandForAction(dispatch.action, dispatch.sessionId);
@@ -732,7 +789,7 @@ daemon.on('connected', () => {
   daemon.send({ type: 'query_usage' });
   scheduleRender();
 });
-daemon.on('disconnected', () => { dlog(TAG, 'daemon disconnected'); cancelActiveHold('daemon disconnected'); store.setConnected(false); dotExpiry.update(null); view = { mode: 'list', page: 0 }; scheduleRender(); });
+daemon.on('disconnected', () => { dlog(TAG, 'daemon disconnected'); cancelActiveHold('daemon disconnected'); store.setConnected(false); view = { mode: 'list', page: 0 }; scheduleRender(); });
 daemon.start();
 
 dinfo(TAG, 'AgentDeck Ulanzi plugin started');

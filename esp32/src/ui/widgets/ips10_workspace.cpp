@@ -23,6 +23,7 @@
 #include "../../util/usage_rows.h"
 #include <Arduino.h>
 #include "net/serial_client.h"
+#include "net/ws_client.h"
 #include <cstdio>
 #include <cstring>
 
@@ -64,6 +65,7 @@ static int agentCount;
 struct DotArt { lv_image_dsc_t image; uint32_t pixels[DotSurfaceRules::glyphSize * DotSurfaceRules::glyphSize]; uint8_t code; bool present; };
 // Device-lifetime PSRAM image, allocated once in create(); no render allocations.
 static DotArt* dotArt=nullptr;
+static bool panelEnabled=false;
 static SessionInfo selected;
 static TimelineEntry events[8];
 static int count, eventCount, filter;
@@ -341,6 +343,8 @@ static bool matches(const Row& r) { return !filter || category(r.state)==filter;
 static void selectCb(lv_event_t* e) {
     const int i=static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(e)));
     if(i<0 || i>=count) return;
+    if(panelEnabled && Net::serialConnected() && !strcmp(rows[i].id,"habitat:dot") && !strcmp(rows[i].agent,"dot"))
+        Net::queueOutbound("{\"type\":\"open_dot_panel\"}");
     snprintf(selectedId,sizeof(selectedId),"%s",rows[i].id);
     overviewMode=false; retainedDetail=false; history=false; lastUpdate=0; update();
 }
@@ -628,9 +632,11 @@ void update() {
         ++totals[category(r.state)];
     }
     agentCount=count;
-    if (dotArt && connected && g_state.dot && g_state.dot->configured) {
-        dotArt->present=true;dotArt->code=g_state.dot->effectiveCode(now);
-        const auto* rgba=g_state.dot->custom ? g_state.dot->rgba : DotSurfaceRules::defaultRgba;
+    panelEnabled=connected && g_state.dotPanel && Net::serialConnected();
+    const bool hasDot=g_state.dot && g_state.dot->configured;
+    if (dotArt && connected && (hasDot || panelEnabled)) {
+        dotArt->present=true;dotArt->code=hasDot ? g_state.dot->effectiveCode(now) : 0;
+        const auto* rgba=hasDot && g_state.dot->custom ? g_state.dot->rgba : DotSurfaceRules::defaultRgba;
         for(size_t i=0;i<sizeof(dotArt->pixels)/sizeof(dotArt->pixels[0]);++i)
             dotArt->pixels[i]=(uint32_t(rgba[i*4+3])<<24)|(uint32_t(rgba[i*4])<<16)|(uint32_t(rgba[i*4+1])<<8)|rgba[i*4+2];
         auto& r=rows[count++];r={};
@@ -639,6 +645,10 @@ void update() {
         snprintf(r.state,sizeof(r.state),"%s",dotArt->code==2?"processing":dotArt->code==3?"awaiting_option":dotArt->code==5?"error":"idle");
         snprintf(r.activity,sizeof(r.activity),"%s · Dot report",DotSurfaceRules::labels[dotArt->code]);
         snprintf(r.tool,sizeof(r.tool),"%s",DotSurfaceRules::compactLabels[dotArt->code]);
+        if(!hasDot) {
+            snprintf(r.activity,sizeof(r.activity),"Tap to open on Mac");
+            snprintf(r.tool,sizeof(r.tool),"Open");
+        }
         r.latestRank=TIMELINE_MAX_ENTRIES;
         ++totals[category(r.state)];
     }
@@ -879,7 +889,7 @@ void update() {
         lv_obj_scroll_to_y(activityScroll,0,LV_ANIM_OFF);
     }
     if(chosen>=0 && !strcmp(rows[chosen].agent,"dot")) {
-        heading.set("Dot");identity.set("Dot report · read only");
+        heading.set("Dot");identity.set(panelEnabled ? "Tap Dot to open on Mac" : "Dot report · read only");
         activity.set(rows[chosen].activity);lv_obj_set_pos(activityScroll,24,82);lv_obj_set_size(activityScroll,detailW-48,120);
         visible(focusGlyph,false);visible(instruction.obj,false);visible(historyButton,false);visible(recentCaption,false);
         for(auto* node:stateNodes)visible(node,false);
