@@ -21,6 +21,34 @@ component matches. Minor and patch values are ignored in both directions for
 compatibility: for example, `1.0.9` and `1.3.0` are compatible regardless of which
 side is newer.
 
+## Track changes by channel
+
+1. Before merging a user-facing change, put a bullet under the matching
+   `### Apple`, `### Android`, `### ESP32`, `### npm`, `### Stream Deck` or
+   `### Ulanzi` heading in [Unreleased](CHANGELOG.md#unreleased). Use the
+   original PR number, issue and contributor, for example
+   `- The display reconnects after sleep (#123, PR #456). Thanks to @author.`
+   A maintainer can add this for a fork. Repeat a shared change under each
+   affected channel and name the platform when only one Apple app changes.
+2. Run `pnpm release:status` to review source versions, local tags and pending
+   PRs. The CI scope job also lists unclassified PRs on master. It scans
+   merge and squash subjects since #917, including nested merges. Inspect
+   direct commits, rebases, reverts and earlier history separately. For
+   integration or internal PRs with no separate user note, record the number
+   and reason in [the review log](scripts/release-review.json).
+3. Open a [release ticket](https://github.com/puritysb/AgentDeck/issues/new?template=release.yml)
+   per channel and version. Before cutting, refresh tags and run `pnpm release:status --strict` with
+   the history since #917 available. Resolve unclassified PRs. Check each
+   issue against the actual diff and destination. Keep delivery tickets open
+   through the intended store or registry state and link the build and tag.
+   A merged fix can close a code issue while delivery remains pending.
+4. Move only included bullets above the tracking boundary into a separate
+   `## YYYY-MM-DD — Channel X.Y.Z` section per target, newest first. Remove
+   empty channel headings. Keep `## Unreleased` for the remaining work.
+   Run `pnpm verify-version` and preview each body with
+   `node scripts/release-notes.mjs npm-vX.Y.Z`. Check public versions and
+   reserved builds independently before choosing a number.
+
 ## 2.4.1 patch decision (2026-12-16)
 
 This patch extends existing P4 display support to another panel and fixes
@@ -3968,8 +3996,8 @@ Tag prefixes remain because channels ship independently and may point to differe
    changelog is not a courtesy copy — `scripts/release-notes.mjs` renders the
    GitHub Release body from it, so an unwritten entry is a release page with an
    install blurb where its notes should be. Heading format is
-   `## <YYYY-MM-DD> — <Channel> <version>`; list every channel in one heading
-   when a round is cut across several, which is what a simultaneous cut is.
+   `## <YYYY-MM-DD> — <Channel> <version>`. Follow [channel tracking](#track-changes-by-channel)
+   for simultaneous releases.
    Verify before tagging: `pnpm verify-release-version <target> <X.Y.Z>`.
 5. Run `pnpm verify:full --record` (the pre-release verification tier; attest the lab gates you ran with `--attest`), commit the receipt it writes under `verification/receipts/`, and confirm the relevant platform workflows are green.
 6. Commit the synchronized release state. Create only the channel tags that are actually being delivered, using the exact target version.

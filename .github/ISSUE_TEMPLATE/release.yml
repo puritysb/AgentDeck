@@ -1,0 +1,47 @@
+name: Release tracking
+description: Track one channel and version from selection through verified delivery
+title: '[Release] <channel> <version>'
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use one ticket per channel and version. Link sibling tickets for a shared milestone.
+        Follow [release tracking](https://github.com/puritysb/AgentDeck/blob/master/RELEASING.md#track-changes-by-channel).
+        Keep signing material, private logs and credentials out of the ticket.
+  - type: textarea
+    id: decision
+    attributes:
+      label: Version decision
+      description: Record the last public version, reserved versions and builds, proposed version and build, change class, user impact and shared milestone.
+      value: |
+        | Target and route | Public | Reserved | Proposed | Class and reason | Milestone |
+        | --- | --- | --- | --- | --- | --- |
+        | | | | | | |
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Included and deferred changes
+      description: Link each original PR and issue. Credit contributors and identify deferred work and sibling release tickets.
+      placeholder: |
+        Included
+        - PR #123 by @author addresses #120 on Mac
+
+        Deferred
+        - iOS follow-up in #124
+    validations:
+      required: true
+  - type: textarea
+    id: delivery
+    attributes:
+      label: Delivery evidence
+      description: Copy this list per platform and route. Mark inapplicable steps with a reason. Close after verifying the intended delivery state.
+      value: |
+        - [ ] Source SHA, tag, release notes and full verification receipt
+        - [ ] CI run and result
+        - [ ] Artifact name, version and build
+        - [ ] Upload receipt
+        - [ ] Submission or review receipt
+        - [ ] Live version and build, public link and verification date
+        - [ ] Linked issues updated and release branch fixes accounted for on master

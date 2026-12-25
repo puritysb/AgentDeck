@@ -51,6 +51,7 @@
     "generate-openclaw-approval-rules": "node scripts/generate-openclaw-approval-rules.mjs",
     "generate-openclaw-plugin-approval-rules": "node scripts/generate-openclaw-plugin-approval-rules.mjs",
     "generate-streamdeck-profiles": "node scripts/generate-streamdeck-profiles.mjs",
+    "release:status": "node scripts/release-status.mjs",
     "verify-version": "node scripts/verify-version-sync.mjs",
     "verify-release-version": "node scripts/verify-release-version.mjs",
     "release-notes": "node scripts/release-notes.mjs",

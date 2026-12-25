@@ -1,4 +1,8 @@
 {
+  "Classify merged PRs for release notes": "병합한 PR의 릴리즈 노트 포함 여부 확인",
+  "PRs and master pushes except known editorial-only changes": "지정된 문서만 수정한 경우를 제외한 모든 PR과 master 푸시",
+  "Vobot inputs or CI selection changes, plus local changed, quick and full verification": "Vobot 파일이나 CI 검사 선택 기준이 바뀐 경우 및 로컬 변경 범위·빠른 검사·전체 검증",
+  "target versions agree with the repository compatibility major and ordered channel notes. Pending changes carry PR references. Git history review is advisory on master.": "대상별 주 버전이 저장소의 호환성 기준과 일치하고 채널별 릴리즈 노트의 버전이 순서대로 증가합니다. 미배포 항목에는 PR 번호가 있습니다. master에서 미분류 PR은 참고용으로 표시합니다.",
   "Vobot pairing and attention": "Vobot 페어링 및 주의 알림",
   "Vobot pairing and attention regressions": "Vobot 페어링 및 주의 알림 회귀 검사",
   "Every pull request and push to master; local changed, quick and full verification": "모든 PR과 master 푸시 및 로컬 변경 범위·빠른 검사·전체 검증",
@@ -228,7 +232,7 @@
   "Pre-release check": "릴리스 전 검증",
   "Before cutting any release tag": "모든 릴리스 태그 생성 전",
   "20–40 minutes on a Mac with every toolchain, plus lab time": "모든 도구를 갖춘 Mac에서 20~40분 + 실험실 검증 시간",
-  "Quick checks, coverage, native suites available on this host, package acceptance and manual lab checks. Use --attest for lab results. With --record, commit the receipt separately after checking its scope and omissions.": "빠른 검증과 커버리지, 호스트에서 가능한 네이티브 검사, 패키지 설치와 실기 검증을 포함합니다. 실기 결과는 --attest로 입력합니다. --record로 생성한 기록은 검증 범위와 생략 항목을 확인한 뒤 별도로 커밋합니다.",
+  "Quick checks, release PR review, coverage, native suites available on this host, package acceptance and manual lab checks. Use --attest for lab results. With --record, commit the receipt separately after checking its scope and omissions.": "빠른 검증, 릴리즈 대상 PR 검토, 커버리지, 호스트에서 가능한 네이티브 검사, 패키지 설치와 실기 검증을 포함합니다. 실기 결과는 --attest로 입력합니다. --record로 생성한 기록은 검증 범위와 생략 항목을 확인한 뒤 별도로 커밋합니다.",
   "The release workflows (signing, upload, store review) or hosted Windows CI; a step whose toolchain is missing is recorded as skipped, never as passed.": "서명·업로드·스토어 심사 등 릴리스 워크플로와 별도의 Windows CI가 필요합니다. 도구가 없는 항목은 통과가 아닌 건너뜀으로 기록합니다.",
   "Version sync": "버전 일치",
   "Build every workspace package": "모든 워크스페이스 패키지 빌드",

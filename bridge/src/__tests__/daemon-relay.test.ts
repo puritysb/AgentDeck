@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { createServer, type Server } from 'http';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { getOrCreateToken } from '../auth.js';
 import { WsServer } from '../ws-server.js';
 import {
   RelayHub,
@@ -319,7 +320,9 @@ describe('relay over real sockets (worker uplink ↔ hub WsServer)', () => {
       row('claude-managed', { controlMode: 'managed', port: 9122 }),
     ];
     uplink = new RelayUplink({
-      target: { host: '127.0.0.1', port },
+      // Use the per-test pairing token so relay behavior is independent of
+      // OS socket-owner lookup. The two-daemon E2E covers tokenless loopback.
+      target: { host: '127.0.0.1', port, token: getOrCreateToken() },
       instanceId: 'worker',
       hostLabel: 'worker-a',
       snapshot: async () => roster,
@@ -328,7 +331,7 @@ describe('relay over real sockets (worker uplink ↔ hub WsServer)', () => {
       log: (l) => logs.push(l),
     });
     uplink.start();
-    await vi.waitFor(() => { if (!relayHub.owns(CLAUDE)) throw new Error('not relayed yet'); }, { timeout: 3000 });
+    await vi.waitFor(() => { if (!relayHub.owns(CLAUDE)) throw new Error(uplink.status().refused || 'not relayed yet'); }, { timeout: 3000 });
   });
 
   afterAll(() => {

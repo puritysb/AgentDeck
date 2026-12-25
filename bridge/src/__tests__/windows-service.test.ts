@@ -5,7 +5,7 @@
  * integration-only — they require a real Windows host and mutate the Task
  * Scheduler — and are exercised manually per docs/daemon.md, not here.
  */
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import {
   TASK_NAME,
   xmlEscape,
@@ -17,6 +17,13 @@ import { isAbsolute } from 'path';
 import { existsSync, readFileSync } from 'node:fs';
 const command = vi.hoisted(() => vi.fn());
 vi.mock('child_process', async (original) => ({ ...await original<typeof import('child_process')>(), execFileSync: command }));
+
+// Cross-platform XML fixtures must not query the runner's account directory.
+beforeEach(() => {
+  vi.stubEnv('USERNAME', 'fixture-account');
+  vi.stubEnv('USERDOMAIN', 'FIXTURE');
+});
+afterEach(() => vi.unstubAllEnvs());
 
 describe('scheduled task registration', () => {
   afterEach(() => command.mockReset());

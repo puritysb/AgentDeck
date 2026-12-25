@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { readTargetVersion, releaseTargets, validateReleaseVersion } from './release-version.mjs';
+import { checkSources } from './release-status.mjs';
 import { findEntry, parseTag } from './release-notes.mjs';
 
 const [target, tagVersion] = process.argv.slice(2);
@@ -32,9 +33,10 @@ try {
       `CHANGELOG.md has no entry for ${target} ${tagVersion}.\n` +
         `Add a section whose heading names this channel and version, e.g.\n` +
         `  ## ${new Date().toISOString().slice(0, 10)} — ${label} ${tagVersion}\n` +
-        `A heading may list several channels when one round is cut across them.`,
+        `Use one heading per channel and keep the original PR references.`,
     );
   }
+  checkSources(changelog, { [target]: tagVersion });
   console.log(`${target} ${tagVersion} has a CHANGELOG entry.`);
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);

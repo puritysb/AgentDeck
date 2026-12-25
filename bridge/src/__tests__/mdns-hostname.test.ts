@@ -1,6 +1,14 @@
 import os from 'node:os';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+// The publisher needs a known account name, even on a runner whose UID
+// has no directory record. Keep the real hashing and TXT construction.
+vi.mock('node:os', async original => {
+  const actual = await original<typeof import('node:os')>();
+  const userInfo = () => ({ username: 'fixture-account' });
+  return { ...actual, userInfo, default: { ...actual, userInfo } };
+});
+
 const bonjourMocks = vi.hoisted(() => {
   const publish = vi.fn();
   const unpublishAll = vi.fn();
@@ -16,7 +24,7 @@ vi.mock('bonjour-service', () => ({
   },
 }));
 
-// Only `getLanIp` is faked — the identity helpers are the thing under test
+// Only `getLanIp` in shared is faked — the identity helpers are the thing under test
 // here, and stubbing them would let the publish call go out with `undefined`
 // where a name belongs while every assertion still passed.
 vi.mock('@agentdeck/shared', async (importOriginal) => ({
@@ -52,7 +60,7 @@ describe('mDNS service hostname', () => {
         // The instance name identifies host and user now (it used to be
         // `AgentDeck-9120` on every machine on the segment — see
         // docs/ENTERPRISE-ROADMAP.md §2.1), so this asserts the SHAPE: those
-        // components come from the machine running the test.
+        // components come from the host and the fixture account.
         name: expect.stringMatching(/^AgentDeck-[A-Za-z0-9-]*9120$/),
         host: MDNS_SERVICE_HOST,
         type: 'agentdeck',
