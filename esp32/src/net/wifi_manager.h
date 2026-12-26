@@ -96,10 +96,9 @@ bool wifiLoadProvisionedBridge(char* ip, size_t ipLen, uint16_t* port, char* tok
 bool wifiPairingStoreUnavailable();
 
 /**
- * Store/load the daemon pairing token, on EVERY board.
+ * Mirror the daemon pairing token on every board for older firmware.
  *
- * The token loader uses the authoritative binding first. The token-only writer
- * is a compatibility mirror; new provisions must save the complete binding.
+ * New provisions must save the complete binding.
  * A board that cannot remember its token across a reboot has no way back
  * onto the daemon at all, because the daemon rejects an unauthenticated peer
  * (#145) and discovery stopped carrying the token (#149). That is precisely
@@ -109,7 +108,6 @@ bool wifiPairingStoreUnavailable();
  * An empty token never clears the stored one — absence is "no information".
  */
 void wifiSaveAuthToken(const char* token);
-bool wifiLoadAuthToken(char* token, size_t tokenLen);
 
 /**
  * True when firmware intentionally powered WiFi down because another transport

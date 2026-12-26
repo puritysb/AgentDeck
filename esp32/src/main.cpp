@@ -129,45 +129,31 @@ static void networkTask(void* param) {
     uint32_t lastDeferredJoinMs = 0;
 #endif
 
-    // Restore the pairing token on EVERY board, before any connect attempt.
-    // The daemon closes an unauthenticated peer 4001 (#145) and discovery stopped
-    // carrying a credential (#149), so a board that boots without its token has
-    // no way back onto the daemon at all — it dials, gets closed, and retries
-    // forever, which is exactly what a WiFi-only 86 Box did once its RAM-only
-    // copy was gone. The saved endpoint below stays board-specific; the
-    // credential is not.
-    {
-        char savedToken[sizeof(g_state.authToken)] = {0};
-        if (Net::wifiLoadAuthToken(savedToken, sizeof(savedToken))) {
-            lockState();
-            strncpy(g_state.authToken, savedToken, sizeof(g_state.authToken) - 1);
-            g_state.authToken[sizeof(g_state.authToken) - 1] = '\0';
-            unlockState();
-            Serial.println("[Net] Restored provisioned pairing token from NVS");
-        }
-    }
-
+    // Restore only the complete NVS binding. Older firmware also persisted
+    // tokenless discovery results. Never let a later token-only re-arm pair
+    // a board with an endpoint selected before it had a trusted credential.
     {
         char savedBridgeIp[sizeof(g_state.bridgeIp)] = {};
         char savedToken[sizeof(g_state.authToken)] = {};
         uint16_t savedBridgePort = 0;
-        if (Net::wifiLoadProvisionedBridge(savedBridgeIp,sizeof(savedBridgeIp),&savedBridgePort,savedToken,sizeof(savedToken))) {
+        if (Net::wifiLoadProvisionedBridge(savedBridgeIp, sizeof(savedBridgeIp), &savedBridgePort,
+                                           savedToken, sizeof(savedToken)) && savedToken[0]) {
             lockState();
             snprintf(g_state.bridgeIp,sizeof(g_state.bridgeIp),"%s",savedBridgeIp);
             g_state.bridgePort=savedBridgePort;
             snprintf(g_state.authToken,sizeof(g_state.authToken),"%s",savedToken);
             unlockState();
+            Net::wsAuthenticationProvisioned();
             snprintf(currentBridgeIp,sizeof(currentBridgeIp),"%s",savedBridgeIp);
             currentBridgePort=savedBridgePort;
 #if defined(BOARD_IPS10)
             if (Net::wifiConnected()) Net::wsConnect(savedBridgeIp,savedBridgePort,savedToken);
 #endif
         } else {
-            lockState(); const bool unboundCredential=g_state.authToken[0] != '\0'; unlockState();
-            if (unboundCredential || Net::wifiPairingStoreUnavailable()) {
-                Serial.println("[Net] Pairing endpoint unavailable; connect USB to re-pair");
-                Net::wsRequirePairing();
-            }
+            Serial.println(Net::wifiPairingStoreUnavailable()
+                ? "[Net] Cannot read pairing store; connect USB to re-pair"
+                : "[Net] No complete pairing; connect USB to pair");
+            Net::wsRequirePairing();
         }
     }
 
@@ -257,41 +243,22 @@ static void networkTask(void* param) {
         }
         lockState(); const bool needsPairing=g_state.pairingRequired; unlockState();
         if (!needsPairing && !Net::wifiRadioParked() && Net::wifiConnected() && !Net::wsConnected() && !Net::wsConnecting() && Net::mdnsPoll(bridge, pairedBridgeIp, pairedBridgePort)) {
-            bool ipChanged = (strcmp(currentBridgeIp, bridge.ip) != 0) || (currentBridgePort != bridge.port);
-            if (ipChanged || !Net::wsConnected()) {
-                // Discovery supplies endpoint hints, never pairing credentials.
+            // Discovery only confirms the already provisioned endpoint. It
+            // must never create a binding or rewrite the trusted tuple.
+            const bool ipChanged = strcmp(currentBridgeIp, bridge.ip) != 0 || currentBridgePort != bridge.port;
+            static uint32_t lastConnectTimeMs = 0;
+            uint32_t now = millis();
+            if (ipChanged || (now - lastConnectTimeMs > 10000)) {
                 char authToken[sizeof(g_state.authToken)] = {};
                 lockState();
-                snprintf(authToken,sizeof(authToken),"%s",g_state.authToken);
+                snprintf(authToken, sizeof(authToken), "%s", g_state.authToken);
                 unlockState();
-
                 if (ipChanged) {
-                    Serial.printf("[Net] Bridge (re)discovered via mDNS: %s:%d\n", bridge.ip, bridge.port);
-                    strncpy(currentBridgeIp, bridge.ip, sizeof(currentBridgeIp) - 1);
+                    snprintf(currentBridgeIp, sizeof(currentBridgeIp), "%s", bridge.ip);
                     currentBridgePort = bridge.port;
-                    // Bind the selected endpoint on every board before dialing.
-                    // Selection never moves an existing preference to another
-                    // host; address changes require trusted re-provisioning.
-                    if (!Net::wifiSaveProvisionedBridge(bridge.ip, bridge.port, authToken)) {
-                        Net::wsRequirePairing();
-                        continue;
-                    }
-                    // New endpoint: tear down old WS so wsConnect rebinds cleanly
-                    if (Net::wsConnected()) Net::wsDisconnect();
                 }
-                lockState();
-                strncpy(g_state.bridgeIp, bridge.ip, sizeof(g_state.bridgeIp) - 1);
-                g_state.bridgePort = bridge.port;
-                strncpy(g_state.authToken, authToken, sizeof(g_state.authToken) - 1);
-                g_state.authToken[sizeof(g_state.authToken) - 1] = '\0';
-                unlockState();
-
-                static uint32_t lastConnectTimeMs = 0;
-                uint32_t now = millis();
-                if (!Net::wsConnecting() && (ipChanged || (now - lastConnectTimeMs > 10000))) {
-                    lastConnectTimeMs = now;
-                    Net::wsConnect(bridge.ip, bridge.port, authToken);
-                }
+                lastConnectTimeMs = now;
+                Net::wsConnect(bridge.ip, bridge.port, authToken);
             }
         }
 

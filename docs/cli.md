@@ -319,9 +319,11 @@ agentdeck pair -n 3         # pair three readers from one window
 agentdeck pair -t 300       # a longer walk to the shelf
 ```
 
-An ESP32 has no keyboard, so it cannot type a code. Name its address instead —
-copy it from the daemon's `Rejected <ip> (esp32)` line — and the credential is
-pushed down the socket the board opens next, no cable involved:
+Pair a new or factory-reset ESP32 over USB first. The board needs a stored
+server address, port and token before it can connect over Wi-Fi. If a previously
+paired board still dials the daemon, copy its address from the daemon's
+`Rejected <ip> (esp32)` line to update its credential on the next connection.
+If the board has stopped retrying and asks for USB, reconnect the cable.
 
 ```bash
 agentdeck pair --adopt 192.168.68.54 192.168.68.76

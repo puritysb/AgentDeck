@@ -558,26 +558,6 @@ void wifiSaveAuthToken(const char* token) {
     prefs.end();
 }
 
-bool wifiLoadAuthToken(char* token, size_t tokenLen) {
-    if (!token || !tokenLen) return false;
-    token[0] = '\0';
-    BridgeBinding binding;
-    const auto status = readBridgeBinding(binding);
-    if (status == WifiBridgeBinding::Read::Unavailable) { pairingStoreUnavailable=true; return false; }
-    if (status == WifiBridgeBinding::Read::Ready) {
-        if (strlen(binding.token()) >= tokenLen) { pairingStoreUnavailable=true; return false; }
-        snprintf(token,tokenLen,"%s",binding.token()); return token[0] != '\0';
-    }
-    // Unfenced legacy token, used only to detect a missing endpoint at startup.
-    nvs_handle_t handle;
-    const auto opened=nvs_open(WIFI_PREFS_NS,NVS_READONLY,&handle);
-    if (opened == ESP_ERR_NVS_NOT_FOUND) return false;
-    if (opened != ESP_OK) { pairingStoreUnavailable=true; return false; }
-    size_t size=tokenLen; const auto read=nvs_get_str(handle,WIFI_PREFS_BRIDGE_TOKEN,token,&size); nvs_close(handle);
-    if (read != ESP_OK) { token[0]='\0'; if (read != ESP_ERR_NVS_NOT_FOUND) pairingStoreUnavailable=true; return false; }
-    return token[0] != '\0';
-}
-
 bool wifiSaveProvisionedBridge(const char* ip, uint16_t port, const char* token) {
     BridgeBinding binding;
     if (!binding.assign(ip,port,token)) return false;

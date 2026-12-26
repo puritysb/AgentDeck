@@ -368,7 +368,12 @@ Why it does not widen the boundary:
 
 #### Re-arming an ESP32 without a cable — `agentdeck pair --adopt <ip>`
 
-A board cannot type a code, so the code cannot be what authorizes it. What does is the **operator naming its address**, read off the daemon's own refusal line:
+First pair the board over USB. Current firmware will only dial a stored server
+address and port with a provisioned token. A factory-reset board, a board with
+an incomplete binding or one waiting for USB after an authentication failure
+cannot receive a wireless update. For boards that still dial the daemon, the
+operator can authorize a credential update by naming the address in the
+daemon's refusal log.
 
 ```
 Rejected 192.168.68.54 (esp32): no pairing token. Attach it over USB serial…

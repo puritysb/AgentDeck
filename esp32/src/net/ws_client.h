@@ -14,7 +14,7 @@ void wsInit();
  * Connect to bridge WebSocket.
  * @param ip   Bridge IP address
  * @param port Bridge port
- * @param token Auth token (empty string for local)
+ * @param token Non-empty credential bound to this endpoint by provisioning
  */
 void wsConnect(const char* ip, uint16_t port, const char* token);
 

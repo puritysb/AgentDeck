@@ -197,7 +197,20 @@ static constexpr size_t PHOTO_SERIAL_CHUNK = 2048;
 static constexpr int PHOTO_MAX_SEND_FAILURES = 25;
 #endif
 
+// The WebSockets library retains its old URL across disconnects. Authorize
+// the actual socket tuple, including on automatic reconnect after a re-arm.
+static bool provisionedSocket(const char* ip, uint16_t port, const char* token) {
+    lockState();
+    const bool allowed = ws.authentication.permits(
+        {g_state.bridgeIp, g_state.bridgePort, g_state.authToken}, {ip, port, token});
+    unlockState();
+    return allowed;
+}
+
 static void onWsEvent(WStype_t type, uint8_t* payload, size_t length) {
+    if ((type == WStype_CONNECTED || type == WStype_BIN) &&
+        !provisionedSocket(savedIp, savedPort, savedToken)) return;
+
     switch (type) {
         case WStype_DISCONNECTED:
             Serial.println("[WS] Disconnected");
@@ -231,15 +244,15 @@ static void onWsEvent(WStype_t type, uint8_t* payload, size_t length) {
             break;
 
         case WStype_TEXT:
-            // Discovery can connect an unpaired board for setup. Firmware
-            // writes require a configured credential on this Wi-Fi link.
-            Protocol::parseMessage((const char*)payload, length, savedToken[0] != '\0');
+            if (!Protocol::parseMessage((const char*)payload, length,
+                    connected && provisionedSocket(savedIp, savedPort, savedToken))) return;
             lockState();
             g_state.lastMessageMs = millis();
             unlockState();
             break;
 
         case WStype_BIN:
+            if (!connected) return;
 #if defined(BOARD_HAS_SPEAKER)
             // Inbound binary is spoken-reply PCM, bracketed by
             // audio_play_begin/end. Dropped when the ring is full: a late frame
@@ -1091,7 +1104,7 @@ void pumpOutbound() {
 }
 
 void wsConnect(const char* ip, uint16_t port, const char* token) {
-    if (ws.authentication.required) return;
+    if (!provisionedSocket(ip, port, token)) return;
     if (connected || connecting) {
         return;
     }
@@ -1109,16 +1122,9 @@ void wsConnect(const char* ip, uint16_t port, const char* token) {
     // `board` rides along so a board the daemon REFUSES can still say what it
     // is. device_info only arrives after a socket is accepted, so a board with a
     // stale credential is anonymous in the one situation where knowing which
-    // board it is, is the whole diagnosis — an untagged 4001 loop cost a day of
-    // cross-referencing ARP against the WiFi registry. Sized for the longest
-    // board name plus a 32-char token with room to spare; snprintf in both
-    // branches so it stays that way.
+    // board it is, is the whole diagnosis. Only provisioned boards can dial.
     char path[128];
-    if (token[0] != '\0') {
-        snprintf(path, sizeof(path), "/?token=%s&clientType=esp32&board=%s", token, agentdeckBoardName());
-    } else {
-        snprintf(path, sizeof(path), "/?clientType=esp32&board=%s", agentdeckBoardName());
-    }
+    snprintf(path, sizeof(path), "/?token=%s&clientType=esp32&board=%s", token, agentdeckBoardName());
 
     connecting = true;
     ws.begin(ip, port, path);
@@ -1141,6 +1147,10 @@ void wsLoop() {
         lockState();
         g_state.pairingRequired = true;
         unlockState();
+        return;
+    }
+    if (!provisionedSocket(savedIp, savedPort, savedToken)) {
+        if (connected || connecting) wsDisconnect();
         return;
     }
     if (!WiFi.isConnected()) {
@@ -1195,9 +1205,9 @@ bool wsConnecting() {
 }
 
 void wsAuthenticationProvisioned() {
-    ws.authentication.provisioned();
     lockState();
-    g_state.pairingRequired = false;
+    ws.authentication.provisioned({g_state.bridgeIp, g_state.bridgePort, g_state.authToken});
+    g_state.pairingRequired = ws.authentication.required;
     unlockState();
 }
 

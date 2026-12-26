@@ -4,11 +4,17 @@
 
 namespace Protocol {
 
-/**
- * Parse an incoming JSON message from the bridge WebSocket.
- * Updates g_state accordingly (thread-safe via mutex).
- */
-void parseMessage(const char* json, size_t length, bool allowOta);
+namespace detail {
+void parseTrustedMessage(const char* json, size_t length);
+}
+
+// Both transports enter here. An unbound WiFi peer must never reach the
+// parser, including the provisioning handlers that can authorize a later OTA.
+inline bool parseMessage(const char* json, size_t length, bool trusted) {
+    if (!trusted) return false;
+    detail::parseTrustedMessage(json, length);
+    return true;
+}
 
 /**
  * Emit device_info (board / version / buildHash / wifi) on every available
