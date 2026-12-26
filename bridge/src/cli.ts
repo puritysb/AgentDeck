@@ -13,7 +13,7 @@ import { execFileSync, execSync, spawn, spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
 import { waitForDaemonSpawn } from './daemon-launcher.js';
-import { BRIDGE_WS_PORT } from './types.js';
+import { BRIDGE_WS_PORT, State } from './types.js';
 import { SESSION_WEIGHT_MIN, SESSION_WEIGHT_MAX, stopDeliveryLoss, judgeCoverage, ESP32_BOARDS, esp32HostedWarning,
   type ApmeJudgeHealthRow } from '@agentdeck/shared';
 import { ensureBleRuntime, getBleRuntimeStatus } from './python-ble-runtime.js';
@@ -2124,71 +2124,93 @@ export async function waitForRestartedDaemon(q: RestartedDaemonQuery): Promise<R
   }
 }
 
+// Owner health is also an internal credential handover. Project only typed
+// diagnostics, including for the notes printed after the JSON. Free-form
+// errors, URLs and future health fields must never reach either CLI stream.
+function daemonStatusSummary(health: Record<string, unknown>) {
+  const flag = (value: unknown) => typeof value === 'boolean' ? value : undefined;
+  const metric = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+  const posture = health.posture as Record<string, unknown> | undefined;
+  const delay = health.eventLoopDelayMs as Record<string, unknown> | undefined;
+  const apme = health.apme as Record<string, unknown> | undefined;
+  return {
+    status: health.status === 'ok' ? 'ok' : 'unknown',
+    mode: 'daemon',
+    state: Object.values(State).find(state => state === health.state),
+    isSwift: flag(health.isSwift),
+    pid: metric(health.pid),
+    port: metric(health.port),
+    uptime: metric(health.uptime),
+    build: typeof health.build === 'string' && /^[a-f0-9]{12}$/.test(health.build) ? health.build : undefined,
+    gateway: health.gateway === 'connected' || health.gateway === 'disconnected' ? health.gateway : undefined,
+    eventLoopDelayMs: delay && {
+      p50Ms: metric(delay.p50Ms), p99Ms: metric(delay.p99Ms), maxMs: metric(delay.maxMs),
+    },
+    posture: posture && {
+      loopbackOnly: flag(posture.loopbackOnly), noDeviceModules: flag(posture.noDeviceModules),
+    },
+    apme: apme && { enabled: flag(apme.enabled) },
+  };
+}
+
 daemon
   .command('status')
-  .description('Show daemon status')
+  .description('Show daemon status without credentials or device details')
   .option('-p, --port <port>', 'Server port', String(BRIDGE_WS_PORT))
   .action(async (opts) => {
-    const port = parseInt(opts.port, 10);
-    const { listActive, readDaemonInfo, removeDaemonInfo, removeDaemonSession } = await import('./session-registry.js');
+    const { listActive, readDaemonInfo, probeDaemonHealth } = await import('./session-registry.js');
+    const { parseDaemonPort, resolveDaemonPort, describeDaemonPortSource } = await import('./daemon-port.js');
     const info = readDaemonInfo();
     const sessions = listActive();
     const d = sessions.find(s => s.agentType === 'daemon');
     // Two ways to arrive at a port, and only one of them identifies OUR daemon.
     // `registryPort` comes from this install's own daemon.json / sessions.json;
-    // the `?? port` tail is a blind probe of the default, which on a machine
+    // the `?? opts.port` tail is a blind probe of the default, which on a machine
     // running a second AgentDeck answers with *its* daemon. Anything that
     // claims something about "this daemon" may only use the registry-resolved
     // port — a note attached to a stranger's daemon is worse than no note.
     const registryPort = info?.httpPort ?? info?.port ?? d?.port ?? null;
-    const targetPort = registryPort ?? port;
-    try {
-      const res = await fetch(`http://127.0.0.1:${targetPort}/health`);
-      const data = (await res.json()) as Record<string, unknown>;
-      log(`Daemon status (port ${targetPort}): ${JSON.stringify(data, null, 2)}`);
-      const apmeHealth = data.apme as
-        | { enabled?: unknown; error?: unknown }
-        | undefined;
-      if (apmeHealth?.enabled === false) {
-        log(
-          `WARNING: APME evaluation is disabled${typeof apmeHealth.error === 'string' ? ` — ${apmeHealth.error}` : '.'}`,
-        );
-        log(
-          'Run `agentdeck diag native` for the exact Node executable, ABI, and recovery command.',
-        );
-      }
-      // A daemon on a fallback port keeps working — clients resolve it from
-      // daemon.json — so nothing else ever says it happened. Without this line
-      // the only symptom is that the canonical port is owned by nobody.
-      const { resolveDaemonPort, describeDaemonPortSource } = await import('./daemon-port.js');
-      const preferred = resolveDaemonPort();
-      if (registryPort !== null && preferred.port !== registryPort) {
-        log(`Note: this daemon prefers port ${preferred.port} (${describeDaemonPortSource(preferred.source)}) `
-          + `but is serving ${registryPort} — it fell back at startup. `
-          + `Run 'agentdeck daemon restart' to aim at ${preferred.port} again.`);
-      }
-      // Is the daemon that answered running the code on this disk? `build` in
-      // the payload above is what it STARTED with; `dist/cli.js` is overwritten
-      // in place, so nothing else here would show a divergence.
-      const { distBuildId, findSourceCheckout, findStaleSources } = await import('./daemon-build-identity.js');
-      const onDisk = distBuildId();
-      const running = typeof data.build === 'string' ? data.build : null;
-      if (onDisk && running && onDisk !== running) {
-        log(`Note: it is serving build ${running}; the build on disk is ${onDisk}. `
-          + `Run 'agentdeck daemon restart' to serve the current build.`);
-      }
-      const checkout = findSourceCheckout();
-      const stale = checkout ? findStaleSources(checkout) : [];
-      if (stale.length > 0) {
-        log(`Note: ${stale.map((x) => x.pkg).join(', ')} ${stale.length === 1 ? 'has' : 'have'} `
-          + `source files newer than the build. Run 'pnpm build' if you expect that edit to be live `
-          + `(a bare timestamp move — rebase, worktree switch — compiles to nothing).`);
-      }
-    } catch {
-      if (info) removeDaemonInfo();
-      if (d) removeDaemonSession(d);
-      log('Daemon is not running');
-      process.exit(1);
+    const targetPort = parseDaemonPort(String(registryPort ?? opts.port));
+    const health = targetPort === null ? null : await probeDaemonHealth(targetPort);
+    if (health?.mode !== 'daemon') {
+      // A timeout or an unverified owner does not mean the registry is stale.
+      log('Could not confirm daemon status.');
+      process.exitCode = 1;
+      return;
+    }
+    const data = daemonStatusSummary(health);
+    log(`Daemon status (port ${targetPort}): ${JSON.stringify(data, null, 2)}`);
+    if (data.apme?.enabled === false) {
+      log('WARNING: APME evaluation is disabled.');
+      log(
+        'Run `agentdeck diag native` for the exact Node executable, ABI, and recovery command.',
+      );
+    }
+    // A daemon on a fallback port keeps working — clients resolve it from
+    // daemon.json — so nothing else ever says it happened. Without this line
+    // the only symptom is that the canonical port is owned by nobody.
+    const preferred = resolveDaemonPort();
+    if (registryPort !== null && preferred.port !== targetPort) {
+      log(`Note: this daemon prefers port ${preferred.port} (${describeDaemonPortSource(preferred.source)}) `
+        + `but is serving ${targetPort} — it fell back at startup. `
+        + `Run 'agentdeck daemon restart' to aim at ${preferred.port} again.`);
+    }
+    // Is the daemon that answered running the code on this disk? `build` in
+    // the payload above is what it STARTED with; `dist/cli.js` is overwritten
+    // in place, so nothing else here would show a divergence.
+    const { distBuildId, findSourceCheckout, findStaleSources } = await import('./daemon-build-identity.js');
+    const onDisk = distBuildId();
+    const running = data.build;
+    if (onDisk && running && onDisk !== running) {
+      log(`Note: it is serving build ${running}; the build on disk is ${onDisk}. `
+        + `Run 'agentdeck daemon restart' to serve the current build.`);
+    }
+    const checkout = findSourceCheckout();
+    const stale = checkout ? findStaleSources(checkout) : [];
+    if (stale.length > 0) {
+      log(`Note: ${stale.map((x) => x.pkg).join(', ')} ${stale.length === 1 ? 'has' : 'have'} `
+        + `source files newer than the build. Run 'pnpm build' if you expect that edit to be live `
+        + `(a bare timestamp move — rebase, worktree switch — compiles to nothing).`);
     }
   });
 
