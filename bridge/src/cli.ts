@@ -6,12 +6,13 @@ import { APME_RETENTION } from './apme/retention-policy.generated.js';
 import { acceptsDaemonRuntime } from '@agentdeck/shared';
 
 import { Command, InvalidArgumentError } from 'commander';
-import { writeFileSync, unlinkSync, existsSync, realpathSync, readFileSync, statSync } from 'fs';
+import { closeSync, writeFileSync, unlinkSync, existsSync, realpathSync, readFileSync, statSync } from 'fs';
 import { homedir } from 'os';
 import { dirname, join, resolve } from 'path';
 import { execFileSync, execSync, spawn, spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
+import { openDaemonLogs } from './daemon-private-data.js';
 import { waitForDaemonSpawn } from './daemon-launcher.js';
 import { BRIDGE_WS_PORT, State } from './types.js';
 import { SESSION_WEIGHT_MIN, SESSION_WEIGHT_MAX, stopDeliveryLoss, judgeCoverage, ESP32_BOARDS, esp32HostedWarning,
@@ -1218,36 +1219,6 @@ program
 // ===== Daemon commands =====
 
 const daemon = program.command('daemon').description('Manage monitoring daemon');
-/**
- * stdout/stderr for a detached daemon: real files, never 'ignore'.
- *
- * Append (never truncate) so multi-day history survives restarts — overnight
- * device incidents can only be correlated against logs that are still there in
- * the morning. Rotate once past 5MB instead.
- *
- * Shared by `daemon start` and `daemon restart`. `restart` used to spawn with
- * stdio:'ignore', so a daemon brought up that way wrote every log line to
- * /dev/null — including the ones that exist to diagnose a failure in the field
- * (2026-08-08: a push-to-talk fault was invisible for exactly this reason).
- */
-async function openDaemonLogs(logDir: string): Promise<[number, number]> {
-  const { openSync, statSync, renameSync, mkdirSync } = await import('fs');
-  // `restart` calls this AFTER stopping the daemon, so an ENOENT here would
-  // leave the machine with no daemon at all. Nothing else on the CLI path
-  // creates this directory.
-  mkdirSync(logDir, { recursive: true });
-  const open = (name: string): number => {
-    const path = join(logDir, name);
-    try {
-      if (statSync(path).size > 5 * 1024 * 1024) renameSync(path, `${path}.1`);
-    } catch {
-      /* first run — no log yet */
-    }
-    return openSync(path, 'a');
-  };
-  return [open('daemon-stdout.log'), open('daemon-stderr.log')];
-}
-
 
 /**
  * Whether this command may rebuild stale workspace packages before it runs.
@@ -1391,7 +1362,7 @@ daemon
       ...daemonPostureArgs(opts),
       '--no-build',
     ];
-    const [out, err] = await openDaemonLogs(logDir);
+    const [out, err] = openDaemonLogs(logDir);
     const child = spawn(process.execPath, args, {
       detached: true,
       stdio: ['ignore', out, err],
@@ -1654,7 +1625,7 @@ daemon
       // staleness the parent has already resolved.
       args.push('--no-build');
 
-      const [out, err] = await openDaemonLogs(logDir);
+      const [out, err] = openDaemonLogs(logDir);
 
       const child = spawn(process.execPath, args, {
         detached: true,
@@ -1848,7 +1819,7 @@ daemon
       // has log files rather than a terminal.
       args.push('--no-build');
 
-      const [rOut, rErr] = await openDaemonLogs(join(homedir(), '.agentdeck'));
+      const [rOut, rErr] = openDaemonLogs(join(homedir(), '.agentdeck'));
       child = spawn(process.execPath, args, {
         detached: true,
         stdio: ['ignore', rOut, rErr],
@@ -2448,6 +2419,7 @@ daemon
       log('LaunchAgent is macOS-only');
       process.exit(1);
     }
+    for (const fd of openDaemonLogs(join(homedir(), '.agentdeck'), false)) closeSync(fd);
     const plist = buildPlist(postureArgs);
     writeFileSync(PLIST_PATH, plist, 'utf-8');
     log(`Wrote ${PLIST_PATH}`);
