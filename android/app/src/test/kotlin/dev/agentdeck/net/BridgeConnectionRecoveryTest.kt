@@ -1,5 +1,6 @@
 package dev.agentdeck.net
 
+import android.util.Log
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -12,18 +13,59 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.shadows.ShadowLog
 
 /** Real handshakes, parsed frames and the production retry path, without mDNS
  * or a Compose remount. Only coroutine time is advanced by the fixture. */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 class BridgeConnectionRecoveryTest {
+    @Test fun `debug logs omit the pairing query through retry and successful upgrade`() {
+        ShadowLog.setLoggable("BridgeConnection", Log.DEBUG)
+        Fixture().use { f ->
+            f.connection.connect("${f.server.url}/?token=test-credential")
+            f.awaitRefusal { f.connection.status.value == ConnectionStatus.DISCONNECTED }
+            f.server.approved = true
+            f.clock.advanceTimeBy(1_000)
+            f.await { f.connection.status.value == ConnectionStatus.CONNECTED }
+            val logs = ShadowLog.getLogsForTag("BridgeConnection")
+            assertTrue(logs.any { it.type == Log.DEBUG })
+            assertFalse(logs.any { it.msg.contains("test-credential") || it.msg.contains("token=") })
+        }
+    }
+
+    @Test fun `pairing refuses a redirect without contacting its destination`() = runBlocking {
+        Peer(host = "127.0.0.1").use { destination ->
+            Peer(code = 302, host = "127.0.0.1").use { source ->
+                source.location = "http://127.0.0.1:${destination.port}/pair"
+                val result = PairingCodeClient.redeem("127.0.0.1", source.port, "482913", "Test", "android")
+                assertEquals(1, source.requests.get())
+                assertEquals(0, destination.requests.get())
+                assertEquals(PairingCodeClient.Result.Unreachable("daemon answered 302"), result)
+            }
+        }
+    }
+
+    @Test fun `websocket upgrade refuses a redirect without contacting its destination`() {
+        Peer(host = "127.0.0.1").use { destination ->
+            Fixture(302).use { f ->
+                f.server.location = "http://127.0.0.1:${destination.port}/"
+                f.connection.connect(f.server.url)
+                f.awaitRefusal { f.connection.status.value == ConnectionStatus.DISCONNECTED }
+                assertEquals(1, f.server.requests.get())
+                assertEquals(0, destination.requests.get())
+                assertTrue(f.connection.lastError.value.orEmpty().startsWith("HTTP 302"))
+            }
+        }
+    }
+
     @Test fun `replacement owner recovers after retry exhaustion without discovery`() {
         Fixture().use { f ->
             f.exhaust()
@@ -175,7 +217,9 @@ class BridgeConnectionRecoveryTest {
     private class Peer(private val code: Int = 503, host: String = "::1") : AutoCloseable {
         private val listener = ServerSocket(0, 8, InetAddress.getByName(host))
         private val peers = CopyOnWriteArrayList<Socket>()
-        val url = "ws://${if (host.contains(':')) "[$host]" else host}:${listener.localPort}"
+        val port = listener.localPort
+        @Volatile var location: String? = null
+        val url = "ws://${if (host.contains(':')) "[$host]" else host}:$port"
         val requests = AtomicInteger()
         @Volatile var approved = false
         private val worker = thread(isDaemon = true) {
@@ -186,10 +230,15 @@ class BridgeConnectionRecoveryTest {
                     peer.soTimeout = 3_000
                     val reader = peer.getInputStream().bufferedReader()
                     val headers = generateSequence { reader.readLine() }.takeWhile { it.isNotEmpty() }.toList()
+                    // Drain the ASCII pairing fixture before closing the socket.
+                    val length = headers.firstOrNull { it.startsWith("Content-Length:", true) }
+                        ?.substringAfter(':')?.trim()?.toInt() ?: 0
+                    repeat(length) { check(reader.read() != -1) }
                     requests.incrementAndGet()
                     val output = peer.getOutputStream()
                     if (!approved) {
-                        output.write("HTTP/1.1 $code Refused\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+                        val redirect = location?.let { "Location: $it\r\n" }.orEmpty()
+                        output.write("HTTP/1.1 $code Refused\r\n${redirect}Content-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
                         output.flush()
                         peer.close()
                     } else {
