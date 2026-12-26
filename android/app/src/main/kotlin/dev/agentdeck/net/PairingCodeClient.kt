@@ -40,6 +40,8 @@ private const val TAG = "PairingCodeClient"
 object PairingCodeClient {
 
     private val client = OkHttpClient.Builder()
+        // Only the selected daemon can redeem the code or supply a pairing result.
+        .followRedirects(false)
         .connectTimeout(3, TimeUnit.SECONDS)
         .readTimeout(5, TimeUnit.SECONDS)
         .build()
