@@ -252,6 +252,7 @@ import { loadIDotMatrixDevices } from './idotmatrix/idotmatrix-settings.js';
 import { handlePixooWake } from './pixoo/pixoo-client.js';
 import { triggerMdnsRecovery } from './mdns.js';
 import { rgbToBmp, pixooLiveHtml } from './pixoo/pixoo-preview.js';
+import { prepareDaemonData, repairLegacyHistory } from './daemon-private-data.js';
 import { enableDebugLog, debug, debugThrottled } from './logger.js';
 import { LegacyRearmLedger } from './legacy-rearm-ledger.js';
 import { CodexOtelTracker, CODEX_OTEL_TRACES_PATH, spanNameSummary } from './codex-otel.js';
@@ -1699,6 +1700,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
   }
 
   let dotHost: Awaited<ReturnType<typeof startConfiguredDotHost>>;
+  const profile = getDataDir();
+  prepareDaemonData(profile);
+  void repairLegacyHistory(profile).then(failures => {
+    if (failures) log('[agentdeck] Could not secure ' + failures + ' legacy history entries. Check profile ownership and links.');
+  }).catch(() => log('[agentdeck] Could not finish checking legacy history permissions.'));
   startupBuildId = distBuildId();
   if (opts.debug) {
     enableDebugLog();
