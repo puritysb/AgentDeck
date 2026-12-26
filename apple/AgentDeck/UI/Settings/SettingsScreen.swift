@@ -1542,8 +1542,8 @@ struct SettingsScreen: View {
             .buttonStyle(.bordered)
             .controlSize(.small)
             Text(openClawGatewayCertificateMessage ?? (openClawGatewayCertificateSaved
-                ? "The app trusts this certificate at localhost:18789."
-                : "Choose the public certificate for your local Gateway to use TLS."))
+                ? "AgentDeck checks this certificate at localhost:18789. Import a replacement if the Gateway certificate changes."
+                : "The built-in client requires TLS. Import your Gateway’s public certificate for localhost."))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1650,17 +1650,27 @@ struct SettingsScreen: View {
             Text("Troubleshoot")
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(TerrariumHUD.subtext)
-            openClawRepairButtons(prominentImport: true)
-            if let openClawIdentityResetMessage {
-                Text(openClawIdentityResetMessage)
-                    .font(.system(size: 10))
-                    .foregroundStyle(openClawIdentityResetSucceeded ? .green : .red)
+            if let message = stateHolder.state.gatewayAuthMessage,
+               !daemonService.isUsingExternalDaemon,
+               [OpenClawGatewayTrust.certificateRequired, OpenClawGatewayTrust.certificateUnverified].contains(message) {
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                openClawGatewayCertificateEditor
             } else {
-                Text(openClawTroubleshootHint)
-                    .font(.system(size: 10))
-                    .foregroundStyle(TerrariumHUD.subtext.opacity(0.75))
-                    .fixedSize(horizontal: false, vertical: true)
+                openClawRepairButtons(prominentImport: true)
+                if let openClawIdentityResetMessage {
+                    Text(openClawIdentityResetMessage)
+                        .font(.system(size: 10))
+                        .foregroundStyle(openClawIdentityResetSucceeded ? .green : .red)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text(openClawTroubleshootHint)
+                        .font(.system(size: 10))
+                        .foregroundStyle(TerrariumHUD.subtext.opacity(0.75))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         #else
@@ -1687,7 +1697,8 @@ struct SettingsScreen: View {
 
             HStack(spacing: 8) {
                 Button {
-                    if let url = URL(string: "http://localhost:18789") {
+                    let scheme = daemonService.isUsingExternalDaemon ? "http" : "https"
+                    if let url = URL(string: "\(scheme)://localhost:18789") {
                         NSWorkspace.shared.open(url)
                     }
                 } label: {

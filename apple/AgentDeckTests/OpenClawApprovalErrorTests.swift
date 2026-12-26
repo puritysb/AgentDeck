@@ -20,7 +20,7 @@ private extension OpenClawAdapter {
 final class OpenClawApprovalErrorTests: XCTestCase {
 
     func testRepeatedApprovalTitleCannotRetargetAnOldPress() async throws {
-        let adapter = OpenClawAdapter(gatewayUrl: "ws://127.0.0.1:9")
+        let adapter = OpenClawAdapter(trust: nil)
         for kind in ["exec", "plugin"] {
             let event = kind + ".approval.requested"
             await adapter.receiveGatewayEventForTesting(event, payload: ["id": "first"])
@@ -37,7 +37,7 @@ final class OpenClawApprovalErrorTests: XCTestCase {
     }
 
     func testExpiredApprovalsCannotReplaceLiveAttention() async {
-        let adapter = OpenClawAdapter(gatewayUrl: "ws://127.0.0.1:9")
+        let adapter = OpenClawAdapter(trust: nil)
         for kind in ["exec", "plugin"] {
             await adapter.receiveGatewayEventForTesting("\(kind).approval.requested", payload: ["id": "live"])
             let live = await adapter.activeApprovalId()

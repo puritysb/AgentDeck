@@ -326,7 +326,7 @@ final class CodexApprovalHoldTests: XCTestCase {
         payload["expiresAtMs"] = Date().timeIntervalSince1970 * 1000 + 60_000
         let approvalId = try XCTUnwrap(payload["id"] as? String)
 
-        let adapter = OpenClawAdapter(gatewayUrl: "ws://127.0.0.1:9")
+        let adapter = OpenClawAdapter(trust: nil)
         let none = await adapter.resolvePendingApproval(requestId: approvalId, decision: "allow")
         XCTAssertFalse(none, "no approval is up")
         await adapter.receiveGatewayEventForTesting("exec.approval.requested", payload: payload)
