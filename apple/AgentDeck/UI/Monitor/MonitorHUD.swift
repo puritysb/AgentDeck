@@ -333,7 +333,7 @@ struct MonitorHUD: View {
                 .padding(.top, DashboardHUDLayout.headerHeight + 2)
             }
             if size.width >= 900, let weather {
-                DashboardWeatherPill(weather: weather)
+                DashboardWeatherPill(weather: weather, reading: aquariumReading)
                     .padding(.top, DashboardHUDLayout.headerHeight + 2)
             }
         }
@@ -523,26 +523,40 @@ struct MonitorHUD: View {
 #if os(macOS)
 private struct DashboardWeatherPill: View {
     let weather: DashboardWeatherSnapshot
+    let reading: AquariumReading
 
-    private var symbol: String {
-        switch weather.code ?? 2 {
-        case 0: "sun.max.fill"
-        case 1...2: "cloud.sun.fill"
+    private func symbol(night: Bool) -> String {
+        switch weather.code ?? -1 {
+        case 0, 1: "sun.max.fill"
+        case 2: night ? "cloud.fill" : "cloud.sun.fill"
         case 3: "cloud.fill"
         case 45, 48: "cloud.fog.fill"
         case 71...77, 85, 86: "cloud.snow.fill"
         case 95...99: "cloud.bolt.rain.fill"
         case 51...67, 80...82: "cloud.rain.fill"
-        default: "cloud.sun.fill"
+        default: "cloud.fill"
         }
     }
 
     var body: some View {
         HStack(spacing: 9) {
-            Image(systemName: symbol)
-                .font(.system(size: 18, weight: .medium))
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(TerrariumHUD.tetraNeon)
+            TimelineView(.periodic(from: .now, by: 60)) { clock in
+                let sky = AquariumSky(date: clock.date, reading: reading)
+                if sky.night, weather.code == 0 || weather.code == 1 {
+                    if sky.moon.fraction < TerrariumRules.skyMoonCutoff {
+                        Image(systemName: "sparkles")
+                    } else {
+                        sky.moon.fill().frame(width: 18, height: 18)
+                    }
+                } else {
+                    Image(systemName: symbol(night: sky.night))
+                }
+            }
+            .frame(width: 24)
+            .font(.system(size: 18, weight: .medium))
+            .symbolRenderingMode(.hierarchical)
+            .foregroundStyle(TerrariumHUD.tetraNeon)
+            .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
                     if let tempC = weather.tempC { Text("\(tempC)°") }

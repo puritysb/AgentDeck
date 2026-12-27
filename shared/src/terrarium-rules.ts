@@ -213,13 +213,39 @@ export const NATIVE_AQUARIUM_LAYOUT = {
     maxAgeMs: 10800000,
     timeoutMs: 8000,
     fraction: 0.12,
-    // Small neutral sky sprites are decorations, never agent or status marks.
+    // One civil-time arc per body. The disk fades before it changes sides.
+    dayStart: 6, nightStart: 19, edgeFade: 0.06,
+    orbitInset: 0.32, orbitLow: 0.39, orbitRise: 0.14, diskSize: 0.38,
+    // Both bodies use this silhouette. A pixel Moon lights a fraction of each row.
     sun: ['..###..','.#####.','#######','#######','#######','.#####.','..###..'],
-    moon: ['..##...','.##....','###....','###....','####..#','.#####.','..###..'],
+    moonCutoff: 0.01,
+    // Meeus, Astronomical Algorithms §48.4. Epoch and Julian century in ms.
+    // Keep the angular elements in Double precision in both generated mirrors.
+    j2000Ms: 946728000000, centuryMs: 3155760000000,
+    lunarElongation: [297.8501921, 445267.1114034],
+    lunarSolarAnomaly: [357.5291092, 35999.0502909],
+    lunarAnomaly: [134.9633964, 477198.8675055],
+    lunarCorrection: [6.289, -2.1, 1.274, 0.658, 0.214, 0.11],
+    // Heights are fractions of the sky band. Reflections sit below the crest.
+    diskOpacity: 0.94, haloSize: 2.8, haloOpacity: 0.22,
+    reflectionWidths: [1.35, 0.82, 0.46],
+    reflectionOffsets: [-0.09, 0.16, -0.05],
+    reflectionStep: 0.075, reflectionOpacity: 0.36,
+    starClearance: 1.6, starTop: 0.08, starDepth: 0.48,
+    starStride: 73, starPeriod: 101,
+    starSize: [0.25, 0.45], starAlpha: [0.25, 0.5],
+    cloudSpacing: 160, cloudWidth: 1.45, cloudOpacity: 0.13,
+    cloudTop: 0.2, cloudDepth: 0.3, cloudMinScale: 0.65, fogTop: 0.42, fogDepth: 0.22,
+    // Cloud silhouette, back to front. Offsets and sizes use bank width and sky height.
+    cloudX: [-0.5, -0.28, 0.01], cloudY: [0, -0.13, -0.07],
+    cloudW: [1, 0.44, 0.32], cloudH: [0.12, 0.23, 0.16],
+    // Size and opacity pairs give the base and the variation per particle.
+    rainDrift: 0.12, rainLength: [0.07, 0.06], rainAlpha: [0.3, 0.32],
+    splashAlpha: 0.45, snowDrift: 0.04, snowSize: [0.5, 0.5], snowAlpha: [0.35, 0.5],
     cycle: 48, rainStep: 5, pixelHz: 8, livingHz: 12,
     minDrops: 6, maxDrops: 40, spacing: 26,
     dropStride: 137, dropOffset: 41, dropPeriod: 997, phaseStride: 37,
-    nightLevel: 0.25, splashStart: 0.7, waterline: 0.62,
+    nightLevel: 0.25, splashStart: 0.7, waterline: 0.72,
     lightBase: 0.12, lightClear: 0.28, lightOvercast: 0.08,
     shadow: 0.32, mist: 0.42, haze: 0.24,
   },
@@ -244,3 +270,41 @@ export const NATIVE_AQUARIUM_LAYOUT = {
   nativeFloorCrowdScale: 1.8,
   residentFloorMargin: 0.006,
 } as const;
+
+
+/** Local civil time drives the composition. Lunar illumination uses the UTC instant. */
+export function skyOrbit(hour: number) {
+  const { dayStart, nightStart, edgeFade } = NATIVE_AQUARIUM_LAYOUT.atmosphere;
+  const night = hour < dayStart || hour >= nightStart;
+  const dayLength = nightStart - dayStart;
+  const orbit = night ? ((hour + 24 - nightStart) % 24) / (24 - dayLength) : (hour - dayStart) / dayLength;
+  return { night, orbit, visibility: Math.min(1, Math.min(orbit, 1 - orbit) / edgeFade) };
+}
+
+export function moonPhase(nowMs: number, southern = false) {
+  const sky = NATIVE_AQUARIUM_LAYOUT.atmosphere;
+  const t = (nowMs - sky.j2000Ms) / sky.centuryMs;
+  const rad = Math.PI / 180;
+  const angle = ([base, rate]: readonly [number, number]) => (base + rate * t) * rad;
+  const d = angle(sky.lunarElongation);
+  const m = angle(sky.lunarSolarAnomaly);
+  const p = angle(sky.lunarAnomaly);
+  const c = sky.lunarCorrection;
+  // Signed elongation preserves waxing vs waning across the new Moon.
+  const phase = d + rad * (c[0] * Math.sin(p) + c[1] * Math.sin(m)
+    + c[2] * Math.sin(2 * d - p) + c[3] * Math.sin(2 * d)
+    + c[4] * Math.sin(2 * p) + c[5] * Math.sin(d));
+  return { fraction: (1 - Math.cos(phase)) / 2, right: (Math.sin(phase) >= 0) !== southern };
+}
+
+/** Project the lit part of a sphere onto a row of the small disk, end exclusive. */
+export function moonRow(row: number, moon: ReturnType<typeof moonPhase>) {
+  const mask = NATIVE_AQUARIUM_LAYOUT.atmosphere.sun[row]!;
+  const left = mask.indexOf('#');
+  const right = mask.lastIndexOf('#') + 1;
+  const lit = (right - left) * moon.fraction;
+  const solid = Math.floor(lit);
+  const start = moon.right ? right - solid : left;
+  const end = start + solid;
+  return { start, end, fringe: moon.right ? start - 1 : end, partial: lit - solid };
+}

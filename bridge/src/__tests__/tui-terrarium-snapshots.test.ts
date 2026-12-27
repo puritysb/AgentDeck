@@ -9,6 +9,7 @@ import { describe, it, expect, vi, beforeAll, beforeEach, afterEach, afterAll } 
 
 import * as localPeer from '../local-peer.js';
 import { ReefWeather, reefSky } from '../tui/atmosphere.js';
+import { displayWidth } from '../tui/width.js';
 
 type TerrariumModule = typeof import('../tui/terrarium.js');
 
@@ -392,6 +393,39 @@ describe('terminal aquarium atmosphere', () => {
     expect(reefSky(new Date(issuedAt - 1), rain).condition).toBeUndefined();
     expect(reefSky(new Date(rain.validUntil), rain).condition).toBeUndefined();
     expect(reefSky(noon, { ...rain, source: 'apple-weather' }).condition).toBeUndefined();
+  });
+
+  it('shows the lit side in one cell and leaves a new or obscured moon out', () => {
+    const ctx = initTerrarium();
+    const midnight = { ...reefSky(new Date(2026, 0, 15, 0)), orbit: 0.5 };
+    const compact = (fraction: number, right: boolean, condition?: string) => {
+      const sky = { ...midnight, condition, moon: { fraction, right } };
+      const scene = renderTerrariumScene(ctx, 81, 8, sky);
+      expect(displayWidth(scene.lines[0]!)).toBe(81);
+      return scene.canvas!.glyphAt(40, 0)?.ch;
+    };
+    expect(compact(0, true)).toBeUndefined();
+    expect(compact(0.15, true)).toBe('☽');
+    expect(compact(0.15, false)).toBe('☾');
+    expect(compact(0.5, true)).toBe('◗');
+    expect(compact(0.5, false)).toBe('◖');
+    expect(compact(1, true)).toBe('⬤');
+    expect(compact(1, true, 'cloud')).toBeUndefined();
+  });
+
+  it('mirrors the illuminated pixels of the expanded moon without covering them with bubbles', () => {
+    const ctx = initTerrarium();
+    ctx.bubbles[0]!.x = 40 / 81;
+    ctx.bubbles[0]!.y = 3 / 60;
+    const midnight = { ...reefSky(new Date(2026, 0, 15, 0)), orbit: 0.5 };
+    const disc = (right: boolean) => renderTerrariumScene(ctx, 81, 30, {
+      ...midnight, moon: { fraction: 0.5, right },
+    }).canvas!;
+    const waxing = disc(true);
+    const waning = disc(false);
+    expect(waxing.glyphAt(40, 1)).toBeUndefined();
+    expect(waxing.get(42, 3)[0]).toBeGreaterThan(waning.get(42, 3)[0]);
+    expect(waxing.get(38, 3)[0]).toBeLessThan(waning.get(38, 3)[0]);
   });
 
   it('keeps the roster and request markers in place at compact and full size', () => {

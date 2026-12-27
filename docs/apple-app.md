@@ -23,7 +23,12 @@ On iOS 17, only Pixel Aquarium is available.
 
 Both aquariums follow the device’s local clock. Seasonal colors follow the
 calendar month, with seasons reversed for a configured location south of the
-equator. On Mac, the aquarium follows the dashboard’s weather source, including
+equator. The Moon follows its current phase even when the weather feed is
+unavailable. A configured southern location also reverses the bright side.
+The Sun and Moon follow an illustrative path, so their positions do not give
+local rise and set times.
+
+On Mac, the aquarium follows the dashboard’s weather source, including
 Apple Weather when available. iPhone and iPad use the paired daemon’s MET Norway
 data. Reduce Motion keeps precipitation still. Without fresh weather, the light
 still changes through the day and the surface shows no precipitation.

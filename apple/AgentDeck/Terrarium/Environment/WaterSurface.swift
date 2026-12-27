@@ -27,12 +27,13 @@ final class WaterSurface {
         time += dt
     }
 
-    func draw(context: inout GraphicsContext, size: CGSize) {
+    func draw(context: inout GraphicsContext, size: CGSize, hasSky: Bool = false) {
         guard size.width > 0, size.height > 0,
               size.width.isFinite, size.height.isFinite else { return }
         let w = Float(size.width)
         let h = Float(size.height)
-        let surfaceY = h * Self.surfaceYFraction
+        let surfaceY = h * (hasSky ? Float(TerrariumRules.skyFraction * TerrariumRules.skyWaterline)
+                                 : Self.surfaceYFraction)
 
         let amplitude1: Float = switch envState {
         case .dark: h * 0.002

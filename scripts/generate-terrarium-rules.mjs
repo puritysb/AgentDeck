@@ -48,8 +48,10 @@ function atmosphere(rules, swift) {
       return `    static let ${name}${type ? ': ' + type : ''} = ${map ? '[' + rows.join(', ') + ']' : JSON.stringify(value)}`;
     }
     const constant = name.replace(/[A-Z]/g, c => '_' + c).toUpperCase();
+    const lunar = key.startsWith('lunar');
     const expr = map ? `mapOf(${rows.join(', ')})` : isArray
       ? strings ? `listOf(${value.map(v => JSON.stringify(v)).join(', ')})`
+        : lunar ? `doubleArrayOf(${value.map(f).join(', ')})`
         : `floatArrayOf(${value.map(v => f(v) + 'f').join(', ')})`
       : JSON.stringify(value) + (key.endsWith('Ms') ? 'L' : typeof value === 'number' && !Number.isInteger(value) ? 'f' : '');
     return `    ${map || isArray ? '' : 'const '}val ${constant} = ${expr}`;

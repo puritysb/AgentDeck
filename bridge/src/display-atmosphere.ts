@@ -1,4 +1,4 @@
-import { NATIVE_AQUARIUM_LAYOUT } from '@agentdeck/shared';
+import { moonPhase, NATIVE_AQUARIUM_LAYOUT, skyOrbit } from '@agentdeck/shared';
 
 const rules = NATIVE_AQUARIUM_LAYOUT.atmosphere;
 const conditions = new Map<number, string>();
@@ -27,7 +27,8 @@ export function reefSky(date: Date, reading: Observation = {}) {
   return {
     daylight: sample(rules.day),
     twilight: sample(rules.glow),
-    orbit: ((hour + 6) % 12 + fraction) / 12,
+    ...skyOrbit(hour + fraction),
+    moon: moonPhase(now, reading.southern),
     season: rules.seasons[(date.getMonth() + (reading.southern === true ? 6 : 0)) % 12]!,
     condition,
   };

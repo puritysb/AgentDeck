@@ -467,7 +467,7 @@ final class TerrariumRenderer {
             bubbles.draw(context: &context, size: size)
 
             // Layer 10.5: Water surface line
-            waterSurface.draw(context: &context, size: size)
+            waterSurface.draw(context: &context, size: size, hasSky: sky != nil)
         }
 
         // Layer 11: Error tint overlay

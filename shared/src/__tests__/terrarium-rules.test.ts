@@ -6,7 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { TERRARIUM_RULES, NATIVE_AQUARIUM_LAYOUT, ciCompanionSeed } from '../terrarium-rules.js';
+import { TERRARIUM_RULES, NATIVE_AQUARIUM_LAYOUT, ciCompanionSeed, moonPhase, moonRow, skyOrbit } from '../terrarium-rules.js';
 import { OUTPUTS } from '../../../scripts/generate-terrarium-rules.mjs';
 
 const repoRoot = fileURLToPath(new URL('../../..', import.meta.url));
@@ -30,12 +30,57 @@ describe('terrarium rules invariants', () => {
       expect(marks).toHaveLength(names.length);
       expect(marks.every(mask => /^[.#]{12}$/.test(mask))).toBe(true);
     }
-    for (const mark of [sky.sun, sky.moon]) expect(mark.every(row => row.length === mark.length)).toBe(true);
+    expect(sky.sun.every(row => row.length === sky.sun.length && /^\.*#+\.*$/.test(row))).toBe(true);
     expect(sky.cycle % sky.pixelHz).toBe(0);
     expect(sky.cycle % sky.livingHz).toBe(0);
     const codes = Object.values(sky.conditions).flat();
     expect(new Set(codes).size).toBe(codes.length);
     expect(sky.refreshMs).toBeLessThan(sky.maxAgeMs);
+  });
+
+  // US Naval Observatory, primary phases (UT), December 2026.
+  // https://aa.usno.navy.mil/calculated/moon/phases?date=2026-12-01&format=p&nump=8
+  it.each([
+    ['2026-12-09T00:52Z', 0, undefined],
+    ['2026-12-17T05:42Z', 0.5, true],
+    ['2026-12-24T01:28Z', 1, undefined],
+    ['2026-12-30T18:59Z', 0.5, false],
+  ] as const)('tracks lunar illumination at %s in both hemispheres', (iso, fraction, right) => {
+    const time = Date.parse(iso);
+    const north = moonPhase(time);
+    const south = moonPhase(time, true);
+    expect(north.fraction).toBeCloseTo(fraction, 2);
+    expect(south.fraction).toBe(north.fraction);
+    if (right !== undefined) {
+      expect(north.right).toBe(right);
+      expect(south.right).toBe(!right);
+    }
+  });
+
+  it('preserves illuminated area and mirrors even a subpixel crescent', () => {
+    const { sun } = NATIVE_AQUARIUM_LAYOUT.atmosphere;
+    for (const fraction of [0, 0.03, 0.24, 0.5, 0.9, 1]) {
+      sun.forEach((mask, i) => {
+        const left = moonRow(i, { fraction, right: false });
+        const right = moonRow(i, { fraction, right: true });
+        expect(right.start).toBe(mask.length - left.end);
+        expect(right.fringe).toBe(mask.length - left.fringe - 1);
+        expect(right.end - right.start + right.partial).toBeCloseTo(mask.replaceAll('.', '').length * fraction);
+      });
+    }
+  });
+
+  it('fades at the change of body and crosses midnight without resetting the arc', () => {
+    for (const hour of [6, 19]) {
+      expect(skyOrbit(hour).visibility).toBe(0);
+      expect(skyOrbit(hour - 1 / 60).visibility).toBeLessThan(0.03);
+      expect(skyOrbit(hour - 1 / 60).night).not.toBe(skyOrbit(hour).night);
+    }
+    expect(skyOrbit(18).orbit).toBeGreaterThan(skyOrbit(17).orbit);
+    expect(skyOrbit(0).orbit).toBeCloseTo(skyOrbit(23 + 59 / 60).orbit, 2);
+    const sky = NATIVE_AQUARIUM_LAYOUT.atmosphere;
+    expect(sky.orbitLow - sky.orbitRise).toBeGreaterThan(sky.diskSize / 2);
+    expect(sky.orbitLow + sky.diskSize / 2).toBeLessThan(sky.waterline);
   });
 
   it('tiles the reef without a seam and keeps both depth ramps nonempty', () => {
