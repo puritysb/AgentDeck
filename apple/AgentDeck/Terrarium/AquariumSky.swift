@@ -75,6 +75,9 @@ struct AquariumMoon: Shape, Equatable {
 }
 
 struct AquariumSky: Equatable, Sendable {
+    #if os(macOS)
+    static let macBandLimit: CGFloat = 74
+    #endif
     let phaseName: String
     var displayStamp: String {
         let phase = TerrariumRules.skyPhases.firstIndex(of: phaseName) ?? 0
@@ -176,9 +179,9 @@ struct AquariumSky: Equatable, Sendable {
         }
 
         func clearSky() {
-            // Keep the disk clear of the wave crest and the Mac's centered weather card.
+            // Keep the disk in the Mac title bar on tall windows.
             #if os(macOS)
-            let band = min(h, 74)
+            let band = min(h, Self.macBandLimit)
             #else
             let band = h
             #endif

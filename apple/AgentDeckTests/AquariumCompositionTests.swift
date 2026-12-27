@@ -10,6 +10,27 @@ import simd
 /// timeline begins, and nearer bodies paint over farther ones.
 @MainActor
 final class AquariumCompositionTests: XCTestCase {
+    func testWeatherFitsTheHeaderAndLeavesTheMoonPathClear() {
+        let weather = DashboardWeatherSnapshot(
+            place: "Current location", tempC: -11, code: 0, summary: "Clear",
+            todayMinC: -13, todayMaxC: -2,
+            source: .init(id: "apple-weather", displayName: "Weather",
+                          attributionUrl: "https://weather.apple.com/", markUrlDark: nil))
+        for width: CGFloat in [900, 960, 1440] {
+            for button in [true, false] {
+                let card = DashboardHUDLayout.weatherWidth(availableWidth: width, hasUsageButton: button)
+                let view = DashboardWeatherPill(weather: weather, reading: AquariumReading())
+                    .frame(width: card).fixedSize(horizontal: false, vertical: true)
+                let measured = NSHostingView(rootView: view).fittingSize
+                XCTAssertLessThanOrEqual(measured.height, DashboardHUDLayout.headerHeight)
+                let controls = button ? DashboardHUDLayout.usageButtonWidth + DashboardHUDLayout.edgePadding : 0
+                let left = width - DashboardHUDLayout.edgePadding - controls - measured.width
+                let lastCenter = width * (1 - TerrariumRules.skyOrbitInset)
+                XCTAssertGreaterThan(left, lastCenter + AquariumSky.macBandLimit * TerrariumRules.skyDiskSize / 2)
+            }
+        }
+    }
+
     func testLocalSkyAndWeatherExpiry() throws {
         let utc = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
         let jan = Date(timeIntervalSince1970: 0)

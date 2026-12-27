@@ -52,6 +52,7 @@ struct MonitorScreen: View {
     @ObservedObject private var attentionAccess = AttentionSessionAccess.shared
     @State private var sessionOpenError: String?
     @State private var aquariumRenderingEnabled = true
+    @State private var dashboardWeather: DashboardWeatherSnapshot?
     #endif
 
     @StateObject private var inspection = DashboardInspection()
@@ -268,7 +269,8 @@ struct MonitorScreen: View {
         let pixel = preferences.effectiveDashboardType == .standard
         #if os(macOS)
         if aquariumRenderingEnabled {
-            AquariumSkyView(pixel: pixel, endpoint: nil, local: skyReading, needsCredit: hudHidden || width < 900)
+            AquariumSkyView(pixel: pixel, endpoint: nil, local: skyReading,
+                            needsCredit: hudHidden || width < DashboardHUDLayout.weatherMinimumWidth)
         }
         #else
         AquariumSkyView(pixel: pixel, endpoint: stateHolder.connection.url, local: skyReading, needsCredit: true)
@@ -361,6 +363,8 @@ struct MonitorScreen: View {
 
     private func dashboardHeader(width: CGFloat) -> some View {
         let compact = width < 560
+        let hasUsageButton = showsWork || !DashboardHUDLayout.showsDashboardRails(availableWidth: width)
+            || !(preferences.showTankStatus || preferences.showDeviceDiagnostic)
         let pending = stateHolder.state.bridgeConnected
             ? stateHolder.state.siblingSessions.filter(CollaborationProjection.needsInput).count : 0
         return HStack(spacing: compact ? 7 : 12) {
@@ -417,13 +421,19 @@ struct MonitorScreen: View {
                     SessionListPanel(maxHeight: 400).frame(width: 275).padding(8)
                 }
             }
-            if showsWork || !DashboardHUDLayout.showsDashboardRails(availableWidth: width)
-                || !(preferences.showTankStatus || preferences.showDeviceDiagnostic) {
+            if !showsWork, stateHolder.state.bridgeConnected,
+               width >= DashboardHUDLayout.weatherMinimumWidth, let dashboardWeather {
+                DashboardWeatherPill(weather: dashboardWeather, reading: skyReading)
+                    .frame(maxWidth: DashboardHUDLayout.weatherWidth(availableWidth: width, hasUsageButton: hasUsageButton),
+                           alignment: .trailing)
+            }
+            if hasUsageButton {
                 Button { showsUsage.toggle() } label: {
                     Label("Usage & Services", systemImage: "chart.bar").labelStyle(.iconOnly)
                 }
                 .help("Usage & Services")
                 .accessibilityIdentifier("dashboard-usage")
+                .frame(width: DashboardHUDLayout.usageButtonWidth)
                 .popover(isPresented: $showsUsage) {
                     TopologyRail(maxHeight: 420).frame(width: 300).padding(8)
                 }
@@ -528,6 +538,9 @@ struct MonitorScreen: View {
     ) -> some View {
         MonitorHUD(fold: fold)
             .onPreferenceChange(AquariumReadingKey.self) { skyReading = $0 }
+            #if os(macOS)
+            .onPreferenceChange(DashboardWeatherKey.self) { dashboardWeather = $0 }
+            #endif
             .opacity(hudHidden || disconnected ? 0 : 1)
             .allowsHitTesting(!hudHidden && !disconnected)
             .animation(.easeInOut(duration: 0.25), value: hudHidden)

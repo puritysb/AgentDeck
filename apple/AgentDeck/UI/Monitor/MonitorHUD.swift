@@ -18,8 +18,15 @@ private struct DashboardWeatherFeed: Decodable {
     let glance: Glance?
 }
 
-private struct DashboardWeatherSnapshot: Decodable {
-    struct Source: Decodable {
+struct DashboardWeatherKey: PreferenceKey {
+    static let defaultValue: DashboardWeatherSnapshot? = nil
+    static func reduce(value: inout DashboardWeatherSnapshot?, nextValue: () -> DashboardWeatherSnapshot?) {
+        value = nextValue()
+    }
+}
+
+struct DashboardWeatherSnapshot: Decodable, Equatable, Sendable {
+    struct Source: Decodable, Equatable, Sendable {
         let id: String?
         let displayName: String
         let attributionUrl: String
@@ -87,6 +94,17 @@ enum DashboardHUDLayout {
 
     static func usageWidth(availableWidth: CGFloat) -> CGFloat {
         min(300, max(216, availableWidth * 0.30))
+    }
+
+    static let weatherMinimumWidth: CGFloat = 900
+    static let usageButtonWidth: CGFloat = 24
+
+    /// Leave the entire arc visible even at dusk, when the disk reaches the right rail.
+    static func weatherWidth(availableWidth: CGFloat, hasUsageButton: Bool) -> CGFloat {
+        let radius = AquariumSky.macBandLimit * TerrariumRules.skyDiskSize / 2
+        let controls = hasUsageButton ? usageButtonWidth + edgePadding : 0
+        let room = availableWidth * TerrariumRules.skyOrbitInset - radius - 2 * edgePadding - controls
+        return max(0, min(usageWidth(availableWidth: availableWidth), room))
     }
     #endif
 
@@ -290,6 +308,7 @@ struct MonitorHUD: View {
         }
         #if os(macOS)
         .preference(key: AquariumReadingKey.self, value: aquariumReading)
+        .preference(key: DashboardWeatherKey.self, value: weather)
         .task(id: "\(daemonService.port)-\(weatherRevision)") { await weatherRefreshLoop() }
         .onReceive(NotificationCenter.default.publisher(for: .weatherSettingsChanged)) { _ in
             weatherDeckSig = nil
@@ -331,10 +350,6 @@ struct MonitorHUD: View {
                 }
                 .padding(.horizontal, edge)
                 .padding(.top, DashboardHUDLayout.headerHeight + 2)
-            }
-            if size.width >= 900, let weather {
-                DashboardWeatherPill(weather: weather, reading: aquariumReading)
-                    .padding(.top, DashboardHUDLayout.headerHeight + 2)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -521,7 +536,7 @@ struct MonitorHUD: View {
 }
 
 #if os(macOS)
-private struct DashboardWeatherPill: View {
+struct DashboardWeatherPill: View {
     let weather: DashboardWeatherSnapshot
     let reading: AquariumReading
 
@@ -552,7 +567,7 @@ private struct DashboardWeatherPill: View {
                     Image(systemName: symbol(night: sky.night))
                 }
             }
-            .frame(width: 24)
+            .frame(width: 24, height: 22)
             .font(.system(size: 18, weight: .medium))
             .symbolRenderingMode(.hierarchical)
             .foregroundStyle(TerrariumHUD.tetraNeon)
@@ -595,12 +610,14 @@ private struct DashboardWeatherPill: View {
                     .foregroundStyle(TerrariumHUD.subtext)
                 }
                 .buttonStyle(.plain)
+                .layoutPriority(1)
                 .help("Weather data attribution")
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(TerrariumHUD.bg.opacity(0.82), in: Capsule())
+        .lineLimit(1)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .background(DesignTokens.UI.popupBgDeep.opacity(0.88), in: Capsule())
         .overlay(Capsule().stroke(TerrariumHUD.tetraNeon.opacity(0.18), lineWidth: 0.5))
         .accessibilityElement(children: .combine)
     }
