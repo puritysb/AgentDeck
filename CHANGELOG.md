@@ -40,12 +40,21 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ### Apple
 
+- The Dashboard shows the current Moon phase on clear nights. Stars and waves leave
+  the Moon visible, and rain and snow move differently over the water.
+  This extends the aquariums introduced by @puritysb in PR #896 (update `d84ae0562`).
 - On Mac, the compact Session Island groups sessions by agent and shows how many sessions each agent has.
   Thanks to @puritysb (PR #952).
 - On Mac, Session Island uses less CPU while idle (PR #918).
 - Session Island aligns the reply indicator with its supporting text (PR #921).
 - The built-in daemon can reclaim its port while connections from the CLI
   are still closing (PR #919).
+
+### Android
+
+- The aquarium shows the current Moon phase, keeps waves below the Moon and
+  distinguishes low fog from clouds. This extends the aquariums introduced by
+  @puritysb in PR #896 (update `d84ae0562`).
 
 ### Stream Deck
 
@@ -56,6 +65,9 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ### npm
 
+- The terminal aquarium follows the Moon’s phase. Small displays use a single
+  symbol, and larger displays draw the illuminated part of the disk.
+  This extends the sky display introduced by @puritysb in PR #896 (update `d84ae0562`).
 - Local discovery keeps working when the operating system cannot look up the current account. On Mac, the daemon checks which user is active and can open the Dot panel for an opted-in USB IPS10.
   Thanks to @puritysb (PR #952).
 - The Node daemon exposes P4 heap and allocation diagnostics from serial and Wi-Fi boards in `/devices`.
