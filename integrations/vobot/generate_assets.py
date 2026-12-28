@@ -3,6 +3,7 @@
 from pathlib import Path
 import re
 import struct
+import subprocess
 import zlib
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -17,7 +18,7 @@ CREATURES = {
     "codex": ("CODEX", "brand-codex"),
     "openclaw": ("OPENCLAW_MARK", "brand-openclaw"),
     "opencode": ("OPENCODE", "brand-opencode-on-dark"),
-    "antigravity": ("ANTIGRAVITY", "brand-antigravity"),
+    "antigravity": ("ANTIGRAVITY", None),
     "kiro": ("KIRO", "brand-kiro"),
     "hermes": ("HERMES", "brand-hermes-on-dark"),
     "zai": ("ZAI", "brand-zai"),
@@ -56,11 +57,31 @@ def creature_png(mask, color):
                 if total:
                     pixels[i] = (*( (ink[c] * over + pixels[i][c] * under) // total
                                     for c in range(3)), total)
-    # Sample the canonical mask into the 48 px Mini Dock tile.
+    return tile_png(bytes(channel for y in range(48) for x in range(48)
+                          for channel in pixels[(y * 64 // 48) * 64 + x * 64 // 48]))
+
+
+def full_color_png(agent):
+    # Match the mask's footprint without the press artwork's outer padding.
+    # Sharp is already a root build dependency. The dock only loads the PNG.
+    rgba = subprocess.check_output([
+        "node", "--input-type=module", "-e", """
+        import sharp from 'sharp';
+        const image = sharp(process.argv[1]).trim().resize(48, 48, {
+            fit: 'contain', background: {r: 0, g: 0, b: 0, alpha: 0}
+        });
+        process.stdout.write(await image.ensureAlpha().raw().toBuffer());
+        """, str(ROOT / "design/brand" / (agent + "-color.png")),
+    ], cwd=ROOT, timeout=30)
+    return tile_png(rgba)
+
+
+def tile_png(rgba):
     size = 48
-    raw = b"".join(b"\0" + bytes(channel for x in range(size)
-                                  for channel in pixels[(y * 64 // size) * 64 + x * 64 // size])
-                   for y in range(size))
+    stride = size * 4
+    if len(rgba) != size * stride:
+        raise ValueError("Expected a 48x48 RGBA tile")
+    raw = b"".join(b"\0" + rgba[i:i + stride] for i in range(0, len(rgba), stride))
     return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0))
             + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
 
@@ -68,7 +89,8 @@ def creature_png(mask, color):
 resources = APP / "resources"
 resources.mkdir(exist_ok=True)
 for agent, (mask, color) in CREATURES.items():
-    (resources / (agent + ".png")).write_bytes(creature_png(mask, rgb(color)))
+    icon = full_color_png(agent) if color is None else creature_png(mask, rgb(color))
+    (resources / (agent + ".png")).write_bytes(icon)
 
 palette = {
     "ATTENTION_RGB": rgb("ui-attn"),
