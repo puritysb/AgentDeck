@@ -49,6 +49,56 @@ side is newer.
    `node scripts/release-notes.mjs npm-vX.Y.Z`. Check public versions and
    reserved builds independently before choosing a number.
 
+## 2.5.0 candidate decision (2026-12-28)
+
+**Personal agents** is the next minor milestone. People can link a Gemini or
+Claude Duet tab and Copilot CLI, then follow them beside OpenClaw, Hermes,
+Dot, Muse and Pickle on every maintained display. Older 2.x peers omit the
+new rows and keep their sessions, approvals and pairing.
+
+This milestone absorbs the unshipped 2.4.2 candidates for npm, Mac and ESP32,
+Stream Deck 2.4.1 and Ulanzi 2.3.1. Do not publish those numbers.
+
+| Channel | Last public version | Candidate | Added since that version |
+| --- | --- | --- | --- |
+| npm | 2.4.1 on all four packages, read 2026-12-28 | 2.5.0 | Task observers, daemon handover, account checks and private log files |
+| Mac | 2.4.1 tagged. Read App Store Connect before upload. | 2.5.0, new CI build | Personal agents in both aquariums, lighter Session Island and daemon recovery |
+| iPhone and iPad | 2.4.1 tagged. Read App Store Connect before upload. | 2.5.0, new CI build | Read-only personal agents and Moon phases |
+| Android on GitHub and Play | 2.4.1 (35) on GitHub. Read every Play track. | 2.5.0 (36 if available) | Read-only personal agents, Moon phases and refused pairing redirects |
+| ESP32 | 2.4.1 | 2.5.0 | Personal agent status, P4 radio start-up, rotation and touch fixes |
+| Stream Deck | 2.4.0 on GitHub. Read Maker Console. | 2.5.0.0 | Agent keys, Dot entry and less volume polling |
+| Ulanzi | 2.1.1 in Ulanzi Studio, read 2026-12-28 | 2.5.0 | Everything since 2.1.1, including the secured Mac connection |
+
+Manifests keep their current numbers until the store readbacks are recorded
+in each release ticket. Vobot Mini Dock follows its own package.
+
+### What each app can show on its own
+
+Gemini and Claude Duet need the npm CLI and the Chrome extension. Muse and
+Pickle come from a deck plugin on the Mac. The Mac App Store app alone shows
+OpenClaw and Hermes. Dot stays excluded from App Store builds. Store text and
+screenshots must not promise all seven from one download.
+
+### Deferred to the next major version
+
+Pinned TLS pairing refuses every existing Wi-Fi client, and updated apps
+refuse older daemons. Stores finish review on different days, so shipping it
+inside 2.x would disconnect paired devices. It also needs an in-app way to
+create the server identity. Two compatible hardening changes from that work,
+private daemon files and refused Android redirects, are included here.
+
+### Checks before distribution
+
+- Confirm that the Muse, Pickle, Gemini and Claude Duet likenesses may ship.
+- Link and unlink a real tab for each service on Node and Swift. Check that
+  no linked tab adds a session, a voice target or an approval.
+- Compare the 3D residents on a phone and a tablet. Emulator captures and
+  simulated state do not cover device frame rates.
+- Check paper, LED and small LCD displays with seven agents and one waiting
+  approval. The approval must stay visible.
+- Open the island on a Mac with a camera notch. Check grouping and idle use.
+- Run `pnpm verify:full --record` on the release commit and attach the receipt.
+
 ## 2.4.1 patch decision (2026-12-16)
 
 This patch extends existing P4 display support to another panel and fixes
