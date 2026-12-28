@@ -1,7 +1,9 @@
 """Check how roster updates enter, change, and leave the dock's alert."""
+from pathlib import Path
 import sys
 import types
 import unittest
+import zlib
 from unittest.mock import patch
 
 sys.modules.setdefault("lvgl", types.ModuleType("lvgl"))
@@ -35,6 +37,28 @@ class Widget:
 
 def session(key, name, agent, state="awaiting_option"):
     return dict(id=key, projectName=name, agentType=agent, state=state, alive=True)
+
+
+class CreatureAssetTests(unittest.TestCase):
+    def test_antigravity_keeps_full_color_on_the_dock(self):
+        name = dock._creature("antigravity")
+        png = (Path(dock.__file__).parent / "resources" / (name + ".png")).read_bytes()
+        # generate_assets.py writes one IDAT with unfiltered RGBA scanlines.
+        start = png.index(b"IDAT") + 4
+        raw = zlib.decompress(png[start:])
+        stride = 1 + 48 * 4
+        self.assertEqual(len(raw), 48 * stride)
+        self.assertEqual(raw[4], 0)  # Transparent top-left corner.
+        bands = [0, 0, 0]
+        for row in range(0, len(raw), stride):
+            self.assertEqual(raw[row], 0)
+            for i in range(row + 1, row + stride, 4):
+                red, green, blue, alpha = raw[i:i + 4]
+                if alpha > 200:
+                    bands[0] += red > max(green, blue) + 25
+                    bands[1] += green > max(red, blue) + 25
+                    bands[2] += blue > max(red, green) + 25
+        self.assertGreater(min(bands), 10, "Missing color band: %r" % bands)
 
 
 class AttentionTests(unittest.TestCase):
