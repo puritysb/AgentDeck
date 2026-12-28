@@ -173,6 +173,73 @@ For Gallery submission, package the folder with the
 The manifest lists the source files and assets to ship. Keep device-specific
 pairing files outside the folder used for packaging.
 
+### Recover the USB console and deploy one icon on macOS
+
+This procedure worked on a Mini Dock D1 with stock firmware 1.2.6 and the Node
+daemon on 2026-12-28. Use it when boot logs are visible but Thonny reports
+`Device is busy` or MicroPython never returns a prompt. The daemon can hold
+the USB port even while the app receives its dashboard over Wi-Fi.
+
+1. Enable Developer Mode in the [Vobot developer guide](https://dock.myvobot.com/developer/getting_started/)
+   and power-cycle the dock if you just enabled it. Record the dock's USB
+   serial number, location ID and device path with `system_profiler SPUSBDataType`
+   and `python3 -m serial.tools.list_ports -v` (pySerial). Several boards may
+   share the Espressif ID `303a:1001`. Stop if the match is ambiguous.
+2. Close other serial clients. Record the connected boards and check that no
+   other flash or serial lease is active. For a short automated transfer,
+   send an authenticated loopback `POST /esp32/serial/suspend` to the running
+   daemon with `{"seconds":175,"reason":"Vobot USB maintenance"}`. This pauses
+   **all** managed serial boards. Arrange `POST /esp32/serial/resume` with
+   `{}` in a `finally` block before starting. Finish before the lease expires.
+   Keep the bearer token out of
+   command arguments and logs. For a longer manual session use the daemon
+   stop/start procedure above. Wait for the port to be released and check
+   both the callout and dial-in paths with `lsof`. An acknowledgement can
+   arrive before release. Stop on an unknown holder or an inconclusive check.
+3. With the port free, reconnect the USB cable or ask macOS to
+   re-enumerate the dock. For the software reconnect, match the serial number on the macOS
+   `IOUSBHostDevice`, obtain `IOUSBDeviceInterface245` through IOKit and
+   recheck vendor, product and location. Call `USBDeviceOpen` followed by
+   `USBDeviceReEnumerate(device, 0)` on that device alone. Check both return
+   codes. Discard the old handle. Wait for the port to return, recheck its
+   identity and ownership, then open it exclusively. The same path can be
+   reused. A 6.8-second delay after re-enumeration worked for the second
+   readback. Timing alone cannot identify the device.
+4. Use Thonny or a single pySerial connection at 115200 baud. For raw REPL,
+   set DTR and RTS true before opening. Send `\r\x02\x03`, wait 150 ms, send
+   `\x03`, wait 250 ms, clear the input buffer and send `\r\x01`. Require
+   `raw REPL; CTRL-B to exit\r\n>` within 2.2 seconds. Retry once, then
+   release the port and recheck ownership. Boot messages alone do not
+   confirm console access. Keep the connection open for the whole transfer.
+5. Back up the installed PNG on the host. Check the installed app's resource
+   directory and expected old bytes before replacing anything. If the new
+   bytes already match, skip the write. For this update the target was
+   `/apps/AgentDeck/resources/antigravity.png`. Leave Wi-Fi, pairing files
+   and firmware untouched. Stop if a previous `.new` or `.orig` exists.
+   Write a sibling `.new` file in 240-byte chunks, close it and compare
+   every byte with the host PNG. Rename the original to `.orig`, then rename
+   the verified file into place. Restore the original if replacement or
+   verification fails. Read back the final path before removing `.orig`.
+6. Exit raw REPL with Ctrl+B and restart with Ctrl+D. If the app does not
+   resume, use a normal reset. On the tested dock we held DTR low, pulsed
+   RTS high for 160 ms and released it. Check for AgentDeck's `on_start`
+   and `on_resume`. Close the serial handle and always resume the daemon
+   or restart it if stopped. Confirm the other boards return.
+7. Repeat the console procedure in a fresh session to compare the installed
+   PNG after reboot. Restore normal operation again. Check several polling
+   cycles on the configured TLS port against the dock's current address.
+   Each response closes its connection, so one empty socket listing is
+   inconclusive. Check the dashboard and alert on the LCD with an active
+   Antigravity session to verify the displayed colors.
+
+The Antigravity update replaced a 645-byte gray mask with a 3,533-byte
+48×48 RGBA tile generated from [the full-color artwork](../../design/brand/antigravity-color.png).
+The second device read matched SHA-256
+`ccf3392070ab118be40660a84861e10e86332baa37e0693008b9e0ca71e02ec3`.
+App startup, repeated TLS transfers and the return of 11 other boards were
+verified. The LCD colors were not inspected directly. For future builds,
+compare against the newly generated file because PNG encoding can change.
+
 ## Verify on the dock
 
 Open the app and compare its session names and states against the daemon. While
@@ -187,4 +254,5 @@ computer's display to sleep (`pmset displaysleepnow`). Within about 15 seconds,
 check that the LCD is black and the strip is off. Wake the display and check
 that the LCD returns to its previous brightness.
 
+Install the workspace dependencies with `pnpm install --frozen-lockfile` for Sharp.
 Regenerate the bundled LCD icons and palette with `python3 integrations/vobot/generate_assets.py` from the repository root after changing their AgentDeck sources.
