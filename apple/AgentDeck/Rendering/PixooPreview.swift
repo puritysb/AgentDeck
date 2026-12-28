@@ -1,10 +1,7 @@
 // PixooPreview.swift — Cross-platform, static preview wrapper around PixooRenderer.
 //
-// Purpose: expose the existing macOS `PixooRenderer` (which ports bridge/src/pixoo)
-// as a reusable preview API for Device Preview and SwiftUI previews — WITHOUT
-// duplicating any rendering logic. The renderer itself stays macOS-only (it lives
-// in the in-process daemon); on iOS we return a stub image so the Device Preview
-// UI can compile and run without a second Swift port.
+// Pixoo 64 uses PixooRenderer on macOS and a placeholder on iOS.
+// Both apps use MatrixExpression for 11×11 and 32×32 BLE panels.
 //
 // Key points:
 //   - `PixooRenderer` has internal mutable state (bubbles, particles, animation
@@ -102,9 +99,7 @@ struct PixooPreviewConfig: Sendable {
     var sessionCount: Int = 1
     var fiveHourPercent: Double? = nil
     var gatewayAvailable: Bool = false
-    /// Live-follow: the real daemon state. When set, it is rendered verbatim
-    /// (the Pixoo/Timebox/iDotMatrix previews become pixel-exact emulators) and
-    /// the coarse `agent`/`state`/`sessionCount` synthesis above is bypassed.
+    /// Live previews use the current roster instead of the sample sessions.
     var liveState: DashboardState? = nil
 
     init(
@@ -147,31 +142,38 @@ enum PixooPreview {
         #endif
     }
 
-    /// Native 11×11 micro-glyph frame (length = 363) — the exact
-    /// `PixooRenderer.renderMicro` output the Timebox Mini module pushes
-    /// over BLE (before software-brightness dimming). iOS returns a stub.
-    static func previewMicroRGB(_ config: PixooPreviewConfig) -> Data {
-        #if os(macOS)
-        let state = Self.synthesizeDashboardState(config)
-        let renderer = PixooRenderer()
-        return renderer.renderMicro(dashboardState: state)
-        #else
-        return Self.iOSStubRGB(side: 11)
-        #endif
-    }
-
-    /// 32×32 frame (length = 3072) — the exact pipeline IDotMatrixModule
-    /// runs for the real device: 64×64 render → box downscale → the same
-    /// brightness/contrast boost applied before the BLE upload.
-    static func preview32RGB(_ config: PixooPreviewConfig) -> Data {
-        #if os(macOS)
-        let rgb64 = [UInt8](previewRGB(config))
-        var rgb32 = IDotMatrixModule.downscale64to32(rgb64)
-        rgb32 = IDotMatrixModule.boostBrightnessContrast(rgb32, brightness: 1.6, contrast: 1.2)
-        return Data(rgb32)
-        #else
-        return Self.iOSStubRGB(side: 32)
-        #endif
+    /// The two BLE panels render the current roster at native resolution.
+    /// Device dimming, recent-event animations and room light are local to the panel.
+    static func matrixRGB(_ config: PixooPreviewConfig, size: Int, now: Double) -> Data {
+        let state = synthesizeDashboardState(config)
+        var engine = MatrixExpression()
+        if state.bridgeConnected {
+            let sessions = state.siblingSessions.map { session -> [String: Any] in
+                var row: [String: Any] = ["id": session.id, "alive": session.alive,
+                    "state": session.state ?? "", "agentType": session.agentType ?? ""]
+                if let wait = session.waitingOn {
+                    row["waitingOn"] = ["phase": wait.phase, "agentWaiting": wait.agentWaiting] as [String: Any]
+                }
+                if let active = session.subagents?.active { row["subagents"] = ["active": active] }
+                row["backgroundTaskCount"] = session.backgroundTaskCount
+                return row
+            }
+            let reports = state.assistants
+            var roster: [String: Any] = [
+                "type": "sessions_list", "sessions": sessions,
+                "assistants": reports.filter { $0.task == nil }.map { $0.wire(compact: true) },
+                "externalTasks": ["version": 1, "items": reports.compactMap { $0.task?.wire(readOnly: true) }] as [String: Any],
+            ]
+            #if AGENTDECK_DOT_PREVIEW
+            if let dot = state.dot, let bytes = try? JSONEncoder().encode(dot) {
+                roster["dot"] = try? JSONSerialization.jsonObject(with: bytes)
+            }
+            #endif
+            engine.ingest(roster, now: now)
+            engine.ingest(["type": "state_update", "gatewayHasError": state.gatewayHasError], now: now)
+        }
+        let rgb = engine.render(size: size, now: now)
+        return size == 32 ? MatrixExpression.panel32(rgb) : rgb
     }
 
     // MARK: CGImage
@@ -183,14 +185,8 @@ enum PixooPreview {
         return Self.makeCGImage(rgb: rgb, width: 64, height: 64)
     }
 
-    /// 11×11 CGImage of the Timebox Mini micro frame.
-    static func previewMicroCGImage(_ config: PixooPreviewConfig) -> CGImage? {
-        Self.makeCGImage(rgb: previewMicroRGB(config), width: 11, height: 11)
-    }
-
-    /// 32×32 CGImage of the iDotMatrix frame.
-    static func preview32CGImage(_ config: PixooPreviewConfig) -> CGImage? {
-        Self.makeCGImage(rgb: preview32RGB(config), width: 32, height: 32)
+    static func matrixImage(_ config: PixooPreviewConfig, size: Int, now: Double) -> CGImage? {
+        Self.makeCGImage(rgb: matrixRGB(config, size: size, now: now), width: size, height: size)
     }
 
     // MARK: SwiftUI Image

@@ -341,9 +341,11 @@ it.runIf(process.platform === 'darwin')('reads a nested AX object from the JXA p
     }
     result
   `;
+  // AppKit cold start can exceed four seconds during native builds. Bound the
+  // child separately from the AX messaging deadline and the test runner.
   expect(execFileSync('/usr/bin/osascript', ['-l','JavaScript','-e',script],
-    { encoding: 'utf8', timeout: 4000, stdio: 'pipe' }).trim()).toBe('AXMenuBar');
-});
+    { encoding: 'utf8', timeout: 20_000, stdio: 'pipe' }).trim()).toBe('AXMenuBar');
+}, 25_000);
 
 it('waits out a missing AX read but never submits to a changed editor or draft', () => {
   expect(fixture('submitLag')).toMatchObject({result:'DONE',writes:1,presses:1});

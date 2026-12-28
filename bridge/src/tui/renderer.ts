@@ -17,7 +17,7 @@ import {
 } from './ansi.js';
 import type { DashboardState, LayoutMode } from './dashboard.js';
 import type { ModelCatalogEntry, OllamaStatus, TimelineEntryType } from '@agentdeck/shared';
-import { DAEMON_LINK_LABELS, Brand } from '@agentdeck/shared';
+import { DAEMON_LINK_LABELS, isPersonalSession, Brand, stableTabPositions, taskTag, externalWork, isLinkedTask, TASK_STATES, type ExternalWork, type LinkedTask } from '@agentdeck/shared';
 import {
   ink, toneColor, stateGlyph, stateChip, quotaColor, brandColor, agentMark, agentName, hex,
 } from './theme.js';
@@ -241,7 +241,7 @@ function linkLabel(state: DashboardState): { dot: string; text: string } {
   return { dot: `${ink.attn}◔${RESET}`, text: DAEMON_LINK_LABELS[phase] };
 }
 
-function renderHeader(state: DashboardState, cards: RosterCard[], cols: number, frame: number): string {
+function renderHeader(state: DashboardState, cards: RosterCard[], cols: number, frame: number, work: ExternalWork[]): string {
   const mark = `${ink.accent}${BOLD}${terminalCaps.unicode ? '◈' : '#'} AgentDeck${RESET}`;
   const link = linkLabel(state);
   const stale = state.isStale ? ` ${ink.attn}stale${RESET}` : '';
@@ -255,6 +255,15 @@ function renderHeader(state: DashboardState, cards: RosterCard[], cols: number, 
   if (state.gatewayHasError) parts.push(`${ink.error}${terminalCaps.unicode ? '⚠' : '!'} Gateway error${RESET}`);
   const voice = voiceLabel(state);
   if (voice) parts.push(voice);
+  const linked = work.filter(isLinkedTask).length;
+  if (linked) parts.push(ink.sub + linked + ' linked' + RESET);
+  for (const receipt of work) {
+    if (receipt.source !== 'receipt') continue;
+    const phase = receipt.state;
+    const tone = phase === 'error' ? ink.error : phase === 'unknown' || phase === 'blocked' ? ink.attn
+      : phase === 'answered' ? ink.ok : ink.accent;
+    parts.push(`${tone}Agent ${receipt.name} ${phase}${RESET}`);
+  }
   const left = ` ${mark}  ${link.dot} ${ink.sub}${link.text}${RESET}${stale}`;
   const mid = parts.length ? `   ${parts.join('  ')}` : (state.connectionStatus === 'connected' ? `   ${ink.faint}No sessions${RESET}` : '');
   return spread(left + mid, `${ink.faint}${clock()}${RESET} `, cols);
@@ -289,11 +298,15 @@ function renderFooter(state: DashboardState, view: ViewState, layout: LayoutMode
 
 // ===== Sessions =====
 
+function cardTitle(card: RosterCard): string {
+  return (card.isDot || isPersonalSession(card.agentType) ? 'Agent ' : '') + card.displayName;
+}
+
 function cardHead(card: RosterCard, selected: boolean, width: number, frame: number): string {
   const bar = selected ? `${ink.accent}${terminalCaps.unicode ? '▌' : '>'}${RESET}` : ' ';
   const key = card.hotkey ? `${ink.faint}${card.hotkey}${RESET}` : ' ';
   const mark = `${brandColor(card.agentType)}${agentMark(card.agentType)}${RESET}`;
-  const name = `${selected ? BOLD : ''}${ink.text}${card.displayName}${RESET}`;
+  const name = `${selected ? BOLD : ''}${ink.text}${cardTitle(card)}${RESET}`;
   return spread(`${bar}${key} ${mark} ${name}`, stateChip(card.state, frame), width);
 }
 
@@ -374,7 +387,7 @@ function renderRoster(state: DashboardState, cards: RosterCard[], view: ViewStat
       const fl = (!question && focusLine(card)) || `${ink.faint}${card.meta[0] ?? ''}${RESET}`;
       const bar = isSel ? `${ink.accent}${terminalCaps.unicode ? '▌' : '>'}${RESET}` : ' ';
       const key = card.hotkey ? `${ink.faint}${card.hotkey}${RESET}` : ' ';
-      const head = `${bar}${key} ${brandColor(card.agentType)}${agentMark(card.agentType)}${RESET} ${ink.text}${card.displayName}${RESET}`;
+      const head = `${bar}${key} ${brandColor(card.agentType)}${agentMark(card.agentType)}${RESET} ${ink.text}${cardTitle(card)}${RESET}`;
       const chip = stateChip(card.state, frame, 'tiny');
       const nameW = Math.min(visLen(head), Math.max(14, Math.floor(width * 0.45)));
       const left = padRight(truncText(head, nameW), nameW);
@@ -416,7 +429,7 @@ function renderDetail(card: RosterCard | undefined, width: number, frame: number
   const lines: string[] = [];
   const kind = agentName(card.agentType);
   const kindLabel = card.displayName.startsWith(kind) ? '' : ` ${ink.faint}${kind}${RESET}`;
-  lines.push(spread(` ${brandColor(card.agentType)}${agentMark(card.agentType)}${RESET} ${BOLD}${ink.text}${card.displayName}${RESET}${kindLabel}`, stateChip(card.state, frame), width));
+  lines.push(spread(` ${brandColor(card.agentType)}${agentMark(card.agentType)}${RESET} ${BOLD}${ink.text}${cardTitle(card)}${RESET}${kindLabel}`, stateChip(card.state, frame), width));
   const meta: string[] = [];
   if (card.modelName) meta.push(`model ${card.modelName}`);
   if (s?.effortLevel) meta.push(`effort ${s.effortLevel}`);
@@ -807,10 +820,29 @@ function flush(lines: string[], _cols: number, rows: number): string {
   return output;
 }
 
-function sessionsSection(state: DashboardState, cards: RosterCard[], view: ViewState, width: number, height: number, frame: number): Section {
+function sessionsSection(state: DashboardState, cards: RosterCard[], view: ViewState, width: number, height: number, frame: number, tasks: LinkedTask[]): Section {
   const focused = view.focus === 'roster';
   const counts = rosterCounts(cards);
-  const lines = renderRoster(state, cards, view, width, Math.max(1, height), frame);
+  const slots = Math.min(tasks.length, Math.max(0, height - (cards.length ? 4 : 0)));
+  const more = tasks.length - slots;
+  const hasTabs = tasks.some(t => t.source === 'tab');
+  const hasCLI = tasks.some(t => t.source === 'hook');
+  const heading = hasTabs ? (hasCLI ? 'LINKED TASKS' : 'PERSONAL AGENTS') : 'CODING CLI';
+  const lines = !cards.length && slots ? [] : renderRoster(state, cards, view, width, Math.max(1, height - slots - (slots ? 1 : 0)), frame);
+  if (slots) {
+    if (cards.length) lines.push(truncText(` ${ink.sub}${heading} · ${tasks.length}${more ? ' · +' + more + ' more' : ''}${RESET}`, width));
+    for (const task of stableTabPositions(tasks.slice(0, slots), task => task)) {
+      const tone = task.state === 'working' ? ink.accent : task.state === 'failed' ? ink.error
+        : task.state === 'input_requested' ? ink.attn : ink.sub;
+      const label = TASK_STATES[task.state];
+      const tag = taskTag(task, tasks);
+      lines.push(spread(` ${ink.text}${hasCLI && task.source === 'tab' ? 'Agent ' : ''}${task.name}${ink.faint}${tag ? ' · ' + tag : ''}${RESET}`, `${tone}${label}${RESET} `, width));
+    }
+  }
+  if (!cards.length && slots) {
+    return { title: title(heading, String(tasks.length) + (more ? ' · +' + more + ' more' : '')),
+      lines, want: lines.length, min: Math.min(lines.length, 3), noun: 'task lines' };
+  }
   return { title: title(focused ? 'SESSIONS ◂' : 'SESSIONS', String(counts.total)), lines, want: lines.length, min: Math.min(lines.length, 3), noun: 'session lines' };
 }
 
@@ -839,7 +871,11 @@ export function renderDashboardRows(
   const cards = buildRoster(state);
   if (!view.selectedId || !cards.some(c => c.id === view.selectedId)) view.selectedId = cards[0]?.id;
   const card = selectedCard(cards, view);
-  const out: string[] = [renderHeader(state, cards, cols, frame)];
+  // Dot has its own habitat card. Keep active receipts in the header and
+  // reserve the external list for linked tabs and hooks.
+  const work = state.connectionStatus === 'connected' && !state.isStale ? externalWork(state) : [];
+  const tasks = work.filter(isLinkedTask);
+  const out: string[] = [renderHeader(state, cards, cols, frame, work)];
   const activityFocused = view.focus === 'activity';
 
   if (view.reef && g.aquarium && g.widths.length === 1) {
@@ -848,7 +884,7 @@ export function renderDashboardRows(
     out.push(...compose([{ width: g.widths[0]!, sections: [{ title: reefTitle, lines: terrariumLines, want: g.bodyH, min: 1, fixed: true }] }], g.bodyH));
   } else if (g.layout === 'wide') {
     const [lw, cw, rw] = g.widths as [number, number, number];
-    const left = [sessionsSection(state, cards, view, lw, g.bodyH, frame)];
+    const left = [sessionsSection(state, cards, view, lw, g.bodyH, frame, tasks)];
     const center: Section[] = [];
     if (g.aquarium) center.push({ title: title('AQUARIUM', state.hasReefWeather ? 'MET Norway' : ''), lines: terrariumLines, want: g.aquarium.height, min: 3, fixed: true });
     if (view.detail) {
@@ -866,7 +902,7 @@ export function renderDashboardRows(
   } else if (g.layout === 'standard') {
     const [lw, rw] = g.widths as [number, number];
     const left: Section[] = [];
-    const roster = sessionsSection(state, cards, view, lw, Math.floor((g.bodyH) * 0.55), frame);
+    const roster = sessionsSection(state, cards, view, lw, Math.floor((g.bodyH) * 0.55), frame, tasks);
     roster.fixed = true;
     left.push(roster);
     if (view.detail) {
@@ -893,7 +929,7 @@ export function renderDashboardRows(
     } else if (view.tab === 'activity') {
       sections = [{ title: activityTitle(state, card, view, scrollOffset, true), lines: renderActivity(state, card, view, w, bodyH, scrollOffset), want: bodyH, min: 1 }];
     } else {
-      sections = [sessionsSection(state, cards, view, w, bodyH, frame)];
+      sections = [sessionsSection(state, cards, view, w, bodyH, frame, tasks)];
       if (view.detail) {
         const d = renderDetail(card, w, frame);
         sections[0]!.fixed = true;

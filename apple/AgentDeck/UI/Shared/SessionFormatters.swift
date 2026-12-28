@@ -100,7 +100,7 @@ enum AttentionAnswer {
 
     /// Choices small enough to answer in place (the Mac island).
     static func quickOptions(_ session: SessionInfo) -> [PromptOption] {
-        guard session.liveAnswerable == true, session.question?.isEmpty == false,
+        guard canAnswer(session), session.liveAnswerable == true, session.question?.isEmpty == false,
               session.promptType != .multiSelect,
               let options = rowOptions(session), (1...3).contains(options.count),
               !options.contains(where: \.isFreeformInput) else { return [] }
@@ -114,18 +114,42 @@ enum AttentionAnswer {
         return label.hasPrefix("no") || label.hasPrefix("deny") || label.contains("don't") || label.contains("don\u{2019}t")
     }
 
-    /// Focus keeps the UI in step, but the answer addresses the session by id,
-    /// and the question echo lets the daemon drop a press aimed at a prompt it
-    /// has already moved past. The echo is the question, never its summary.
+    static func canAnswer(_ row: SessionInfo) -> Bool {
+        guard row.alive, row.controllerInput != false, row.agentType != "hermes" else { return false }
+        if row.controlMode == "observed" || row.agentType == "openclaw" {
+            return row.liveAnswerable == true
+        }
+        return row.liveAnswerable != false
+    }
+
+    static func responseHint(_ row: SessionInfo) -> String {
+        switch row.agentType {
+        case "hermes": return String(localized: "Respond in Hermes to continue")
+        case "openclaw": return String(localized: "Respond in OpenClaw to continue")
+        case "opencode": return String(localized: "Respond in OpenCode to continue")
+        default: return String(localized: "Respond in the terminal to continue")
+        }
+    }
+
+    /// Preserve the displayed question and identity through a roster change.
+    /// Older hosts with no instance ID still accept a session-scoped echo.
+    static func command(_ index: Int, for session: SessionInfo, question: String?) -> PluginCommand? {
+        guard canAnswer(session), !session.id.isEmpty else { return nil }
+        if let instance = session.promptInstanceId, !instance.isEmpty {
+            guard let question, !question.isEmpty else { return nil }
+            return .promptDecision(sessionId: session.id, promptInstanceId: instance,
+                                   decisionId: UUID().uuidString, question: question, index: index)
+        }
+        if let requestId = session.requestId, requestId.hasPrefix("ocperm:") {
+            guard let choice = ObservedAgentRules.openCodePermissionChoices.first(where: { $0.index == index }) else { return nil }
+            return .permissionDecision(requestId: requestId, decision: choice.decision)
+        }
+        return .selectOption(index: index, sessionId: session.id, question: question)
+    }
+
     @MainActor
     static func send(_ index: Int, for session: SessionInfo, question: String?, via stateHolder: AgentStateHolder) {
-        if let requestId = session.requestId, requestId.hasPrefix("ocperm:") {
-            if let choice = ObservedAgentRules.openCodePermissionChoices.first(where: { $0.index == index }) {
-                stateHolder.sendCommand(.permissionDecision(requestId: requestId, decision: choice.decision))
-            }
-            return
-        }
-        stateHolder.sendCommand(.focusSession(sessionId: session.id))
-        stateHolder.sendCommand(.selectOption(index: index, sessionId: session.id, question: question))
+        guard stateHolder.state.bridgeConnected, let command = command(index, for: session, question: question) else { return }
+        stateHolder.sendCommand(command)
     }
 }

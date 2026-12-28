@@ -92,7 +92,7 @@ struct SessionListPanel: View {
 
             Spacer().frame(height: 4)
 
-            if entries.isEmpty {
+            if entries.isEmpty && !stateHolder.state.hasAgentSummary {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("No active sessions").font(.headline)
                     #if os(macOS)
@@ -121,12 +121,6 @@ struct SessionListPanel: View {
                         .padding(.leading, indent ? 10 : 0)
                 }
             }
-
-            #if AGENTDECK_DOT_PREVIEW
-            if let dot=stateHolder.state.dot, dot.configured {
-                DotSurfaceView(snapshot:dot,style:.compact)
-            }
-            #endif
 
             // Worker count
             if let count = stateHolder.state.workerSessionCount, count > 0 {
@@ -393,7 +387,13 @@ struct SessionListPanel: View {
         VStack(alignment: .leading, spacing: compact ? 0 : 1) {
             // Icon + session name
             HStack(spacing: 4) {
-                agentIconView(for: entry.agentType)
+                if let type = entry.agentType, let mark = DashboardTaskMarks.sessionImage(for: type) {
+                    Image(decorative: mark, scale: 1).resizable().scaledToFit().frame(width: 16, height: 16)
+                    Text("AGENT").font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(TerrariumHUD.subtext).fixedSize()
+                } else {
+                    agentIconView(for: entry.agentType)
+                }
                 Text(label)
                     .font(.system(
                         size: compact ? 11 : 12,

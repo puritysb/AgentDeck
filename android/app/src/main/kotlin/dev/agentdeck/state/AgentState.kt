@@ -4,6 +4,7 @@ import dev.agentdeck.net.AgentCapabilities
 import dev.agentdeck.net.AgentState
 import dev.agentdeck.net.BridgeConnection
 import dev.agentdeck.net.BridgeEvent
+import dev.agentdeck.net.DeckAssistant
 import dev.agentdeck.net.DimConfig
 import dev.agentdeck.net.ModelCatalogEntry
 import dev.agentdeck.net.ModuleHealthState
@@ -38,6 +39,7 @@ private inline fun stateDebug(message: () -> String) {
 
 data class DashboardState(
     val dot: dev.agentdeck.net.DotSurfaceSnapshot? = null,
+    val assistants: List<DeckAssistant> = emptyList(),
     val agentState: AgentState = AgentState.DISCONNECTED,
     val permissionMode: PermissionMode = PermissionMode.DEFAULT,
     val agentType: String? = null,
@@ -334,7 +336,7 @@ class AgentStateHolder private constructor() {
                             ?: previous[row.id]?.backgroundTaskCount,
                             backgroundStandbyCount = dev.agentdeck.terrarium.BackgroundWorkPolicy.count(row.backgroundStandbyCount)
                             ?: previous[row.id]?.backgroundStandbyCount)
-                    }, dot = event.dot)
+                    }, dot = event.dot, assistants = event.assistants + DeckAssistant.dashboardTasks(event.externalTasks))
                 }
             }
 
@@ -366,6 +368,7 @@ class AgentStateHolder private constructor() {
                     it.copy(
                         bridgeConnected = false,
                         dot = null,
+                        assistants = emptyList(),
                         agentState = AgentState.DISCONNECTED,
                         hostDisplayOn = true,
                         aquariumSky = null,

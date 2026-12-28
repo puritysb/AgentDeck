@@ -1,4 +1,6 @@
+#include "../companion/assistant_status.h"
 #if defined(BOARD_T_EMBED)
+#include "../companion/assistant_panel_lvgl.h"
 #include "../companion/dot_badge.h"
 #endif
 #include "../companion/session_glance.h"
@@ -611,11 +613,33 @@ static void renderSeatRow(int y) {
     }
 }
 
-static void renderHomeBody() {
+static void renderHomeBody(const char* assistants) {
     uint8_t working = 0, idle = 0, total = 0;
     char project[40] = {0}, question[160] = {0}, agent[16] = {0}, names[96] = {0};
     lockState();
     total = g_state.sessionCount;
+    if (!total && assistants[0] && Assistants::count(g_state.assistants)) {
+        // No session seats to select. Release the shared lock before drawing.
+        struct Report { Assistants::Id id; Assistants::Phase phase; const char* label; };
+        Report reports[Assistants::Capacity];
+        const auto count = g_state.assistants->count;
+        for (uint8_t i = 0; i < count; ++i) {
+            const auto& peer = g_state.assistants->items[i];
+            reports[i] = {peer.id, peer.phase, peer.label()};
+        }
+        unlockState();
+        for (uint8_t i = 0; i < count; ++i) {
+            const auto& row = reports[i];
+            const int y = count == 1 ? 43 : 14 + i * 56;
+            auto* icon = Assistants::addPanelImage(s_body, row.id);
+            if (icon) lv_obj_set_pos(icon, 14, y);
+            auto* name = makeLabel(s_body, &font_kr_16, Theme::HUDText, Assistants::Peer::nameOf(row.id));
+            auto* state = makeLabel(s_body, &lv_font_montserrat_14, Assistants::color(row.phase), row.label);
+            lv_obj_set_pos(name, icon ? 58 : 14, y + 6);
+            lv_obj_align(state, LV_ALIGN_TOP_RIGHT, -14, y + 7);
+        }
+        return;
+    }
     for (uint8_t i = 0; i < g_state.sessionCount; i++) {
         const SessionInfo& session = g_state.sessions[i];
         if (!strcmp(session.state, "processing")) {
@@ -648,6 +672,9 @@ static void renderHomeBody() {
     } else if (working) {
         snprintf(headline, sizeof(headline), "%u WORKING", working);
         color = Theme::StatusCyan;
+    } else if (assistants[0]) {
+        snprintf(headline, sizeof(headline), "%s", total ? "SESSIONS IDLE" : "APP REPORTS");
+        color = Theme::HUDText;
     } else {
         snprintf(headline, sizeof(headline), "ALL CLEAR");
         color = Theme::StatusGreen;
@@ -677,8 +704,14 @@ static void renderHomeBody() {
         } else {
             snprintf(line, sizeof(line), "%u session%s idle " LV_SYMBOL_BULLET " nothing waiting", total, total == 1 ? "" : "s");
         }
-        auto* sub = makeLabel(s_body, &font_kr_16, Theme::HUDDim, line);
-        lv_obj_set_pos(sub, 12, working ? 62 : 40);
+        if (assistants[0]) {
+            auto* sub = makeLabel(s_body, &lv_font_montserrat_12, Theme::HUDText, assistants);
+            lv_obj_set_pos(sub, 12, working ? 62 : 40);
+            lv_obj_set_size(sub, 296, 42);
+        } else {
+            auto* sub = makeLabel(s_body, &font_kr_16, Theme::HUDDim, line);
+            lv_obj_set_pos(sub, 12, working ? 62 : 40);
+        }
     }
     renderSeatRow(108);
 }
@@ -1058,6 +1091,9 @@ void update(float dt) {
     bool attentionDetected = false;
     lockState();
     bool connected = g_state.wsConnected;
+    const uint8_t hiddenApps = connected && g_state.assistants ? g_state.assistants->hidden : 0;
+    char assistantLine[56];
+    Assistants::summary(connected ? g_state.assistants : nullptr, assistantLine, sizeof(assistantLine));
     uint8_t observedCount=g_state.sessionCount;
     uint8_t count=observedCount+((g_state.dot && g_state.dot->configured) ? 1 : 0);
     char sharedFocus[32];
@@ -1230,7 +1266,7 @@ void update(float dt) {
         // request revision or queue/receipt transition at its tail.
         const uint32_t baseHash = Companion::textHash(sig);
         // Home shows the whole roster's states and the oldest request's text.
-        uint32_t homeHash = 0;
+        uint32_t homeHash = Companion::textHash(assistantLine);
         if (atHome()) {
             lockState();
             for (uint8_t i = 0; i < g_state.sessionCount; ++i) {
@@ -1295,7 +1331,7 @@ void update(float dt) {
         // right edge free prevents long phrases from colliding with WiFi/battery.
         lv_label_set_text(s_headerRight, "");
     } else {
-        const bool home = atHome() && connected && count > 0;
+        const bool home = atHome() && connected && (count > 0 || assistantLine[0]);
         lv_label_set_text(s_headerLeft, home ? "AGENTDECK" : s_waitingOnly ? "WAITING" : "ALL SESSIONS");
         lv_obj_set_style_text_font(s_headerLeft, &lv_font_montserrat_12, 0);
         char right[24];
@@ -1324,8 +1360,8 @@ void update(float dt) {
         renderScrubBody();
     } else if (s_mode == Mode::DETAIL && haveDetail) {
         renderDetailBody(detail);
-    } else if (atHome() && count > 0) {
-        renderHomeBody();
+    } else if (atHome() && (count > 0 || assistantLine[0])) {
+        renderHomeBody(assistantLine);
     } else {
         renderListBody(connected, count);
     }
@@ -1361,7 +1397,12 @@ void update(float dt) {
         // appears once you already know to hold).
         const char* hint = "turn: inspect " LV_SYMBOL_BULLET " press: open "
                            LV_SYMBOL_BULLET " hold: talk";
-        if (atHome() && count > 0)
+        char reports[32];
+        if (!count && assistantLine[0]) {
+            if (hiddenApps) snprintf(reports, sizeof(reports), "Read only  +%u more", hiddenApps);
+            hint = hiddenApps ? reports : "Read only";
+        }
+        else if (atHome() && count > 0)
             hint = s_waiting.count ? "press: answer " LV_SYMBOL_BULLET " turn: sessions " LV_SYMBOL_BULLET " hold: talk"
                                    : "turn: sessions " LV_SYMBOL_BULLET " hold: talk";
         else if (s_mode == Mode::LIST && s_queueShortcut) hint = "press: switch list";

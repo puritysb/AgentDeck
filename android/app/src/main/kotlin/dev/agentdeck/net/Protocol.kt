@@ -637,7 +637,12 @@ sealed class BridgeEvent {
     data class Connected(val sessionId: String?) : BridgeEvent()
     data object Disconnected : BridgeEvent()
     data class DisplaySleep(val displayOn: Boolean, val dim: DimConfig? = null, val aquariumSky: String? = null) : BridgeEvent()
-    data class SessionsList(val sessions: List<SessionInfo>, val dot: DotSurfaceSnapshot? = null) : BridgeEvent()
+    data class SessionsList(
+        val sessions: List<SessionInfo>,
+        val dot: DotSurfaceSnapshot? = null,
+        val assistants: List<DeckAssistant> = emptyList(),
+        val externalTasks: List<DeckAssistant> = emptyList(),
+    ) : BridgeEvent()
     data class EncoderState(val encoders: List<EncoderSlotState>, val takeoverActive: Boolean) : BridgeEvent()
     data class ButtonState(val buttons: List<ButtonSlotState>) : BridgeEvent()
     data class SlotMap(val buttons: List<DeckSlotConfig>, val encoders: List<DeckSlotConfig>) : BridgeEvent()
@@ -787,7 +792,12 @@ fun parseBridgeMessage(text: String): BridgeEvent? {
                 val sessionsArray = obj["sessions"]
                 if (sessionsArray != null) {
                     val sessions = protocolJson.decodeFromJsonElement<List<SessionInfo>>(sessionsArray)
-                    BridgeEvent.SessionsList(sessions, obj["dot"]?.let { runCatching { protocolJson.decodeFromJsonElement<DotSurfaceSnapshot>(it) }.getOrNull() })
+                    BridgeEvent.SessionsList(
+                        sessions,
+                        obj["dot"]?.let { runCatching { protocolJson.decodeFromJsonElement<DotSurfaceSnapshot>(it) }.getOrNull() },
+                        DeckAssistant.fromWire(obj["assistants"]),
+                        DeckAssistant.fromTasks(obj["externalTasks"]),
+                    )
                 } else null
             }
             "encoder_state" -> {

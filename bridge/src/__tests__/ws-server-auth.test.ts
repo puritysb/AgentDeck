@@ -3,7 +3,13 @@ import { createServer, type Server, type IncomingMessage } from 'http';
 import { EventEmitter } from 'node:events';
 import WebSocket, { type WebSocketServer } from 'ws';
 
-const trust = vi.hoisted(() => ({ local: false, verdict: 'trusted' }));
+const trust = vi.hoisted(() => ({
+  local: false, verdict: 'trusted', owner: false as boolean | undefined,
+}));
+vi.mock('../local-peer.js', () => ({
+  isCurrentUserTCPPeer: async () => trust.owner === true,
+  currentUserTCPPeerStatus: async () => trust.owner,
+}));
 
 // Force the remote-auth branch: treat every connection as non-local so the
 // token check actually runs (otherwise 127.0.0.1 is auto-trusted).
@@ -16,7 +22,7 @@ vi.mock('../auth.js', () => ({
 
 import { WsServer } from '../ws-server.js';
 
-beforeEach(() => { trust.local = false; trust.verdict = 'trusted'; });
+beforeEach(() => { trust.local = false; trust.verdict = 'trusted'; trust.owner = false; });
 
 let http: Server;
 let server: WsServer;
@@ -58,6 +64,21 @@ function attempt(query: string): Promise<{ ok: boolean; code?: number }> {
   });
 }
 
+it('distinguishes a slow local lookup from a bad credential without admitting an unverified dashboard', async () => {
+  trust.local = true;
+  trust.owner = undefined;
+  expect(await attempt('')).toEqual({ ok: false, code: 1013 });
+  expect(await attempt('?token=invalid')).toEqual({ ok: false, code: 4001 });
+  expect(await attempt('?token=machine-token')).toEqual({ ok: true });
+  trust.verdict = 'untrusted-host';
+  expect(await attempt('')).toEqual({ ok: false, code: 4001 });
+  trust.verdict = 'trusted';
+  trust.owner = false;
+  expect(await attempt('')).toEqual({ ok: false, code: 4001 });
+  trust.owner = true;
+  expect(await attempt('')).toEqual({ ok: true });
+});
+
 describe('WsServer remote auth', () => {
   it('rejects a remote connection with no token', async () => {
     const r = await attempt('');
@@ -81,7 +102,7 @@ describe('WsServer remote auth', () => {
 
 
 describe('WsServer request URL isolation', () => {
-  function syntheticConnection(target: string, host: string) {
+  function syntheticConnection(target: string, host: string, remoteAddress = '192.0.2.1') {
     // Exercise the actual listener without directing a malformed request at any
     // daemon. This socket never leaves the test process or joins wss.clients.
     const ws = Object.assign(new EventEmitter(), {
@@ -89,7 +110,7 @@ describe('WsServer request URL isolation', () => {
       close: vi.fn(),
       ping: vi.fn(),
     });
-    const req = { url: target, headers: { host }, socket: { remoteAddress: '192.0.2.1' } } as IncomingMessage;
+    const req = { url: target, headers: { host }, socket: { remoteAddress } } as IncomingMessage;
     const connect = () => (server as unknown as { wss: WebSocketServer }).wss.emit('connection', ws, req);
     return { ws, connect };
   }
@@ -117,6 +138,32 @@ describe('WsServer request URL isolation', () => {
     expect(ws.close).toHaveBeenCalledWith(4001, 'Unauthorized');
     // The same listener still admits an ordinary paired client afterward.
     expect((await attempt('/?token=machine-token')).ok).toBe(true);
+  });
+
+  it.each([
+    { address: '127.0.0.1', local: true, inherit: false },
+    { address: '192.0.2.19', local: false, inherit: true },
+  ])('scopes a late board announcement correctly for $address', ({ address, local, inherit }) => {
+    trust.local = local;
+    const admitted = vi.fn();
+    server.onClientConnect(admitted);
+    admitted.mockClear();
+    const peer = () => syntheticConnection('/?token=machine-token', 'localhost', address);
+    const board = peer();
+    const next = peer();
+    try {
+      board.connect();
+      expect(board.ws.close).not.toHaveBeenCalled();
+      server.markEsp32Client(board.ws as unknown as WebSocket);
+      next.connect();
+      expect(next.ws.close).not.toHaveBeenCalled();
+      expect(admitted).toHaveBeenCalledTimes(2);
+      expect(server.isEsp32Client(board.ws as unknown as WebSocket)).toBe(true);
+      expect(server.isEsp32Client(next.ws as unknown as WebSocket)).toBe(inherit);
+    } finally {
+      board.ws.emit('close');
+      next.ws.emit('close');
+    }
   });
 
   it('keeps authenticated query-based board classification independent of Host', () => {

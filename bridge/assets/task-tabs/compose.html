@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Write a message · AgentDeck</title>
+<link rel="stylesheet" href="compose.css">
+<main>
+  <header><img src="agentdeck.png" width="24" height="24" alt="">AgentDeck<span id="site"></span></header>
+  <h1 id="to">Checking the selected tab…</h1>
+  <label for="text">Message</label>
+  <textarea id="text" maxlength="500" rows="3" placeholder="What would you like to ask?"
+    autocomplete="off" spellcheck="false" disabled></textarea>
+  <p role="status" id="status">Waiting for the original conversation.</p>
+  <footer><button id="cancel">Cancel</button><button id="send" disabled>Send</button></footer>
+</main>
+<script src="compose.js"></script>
+</html>

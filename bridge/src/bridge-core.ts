@@ -267,6 +267,21 @@ export class BridgeCore {
   private sessionsEnricher?: (sessions: import('./session-aggregator.js').EnrichedSession[]) => import('./session-aggregator.js').EnrichedSession[];
 
   /** Optional callback to expose daemon-owned device/module health on state_update. */
+  private assistantProvider?: () => import('@agentdeck/shared').DeckAssistant[];
+  setAssistantProvider(provider: () => import('@agentdeck/shared').DeckAssistant[]): void { this.assistantProvider = provider; }
+  private taskProvider?: () => import('@agentdeck/shared').ExternalTaskSnapshot;
+  setExternalTaskProvider(provider: () => import('@agentdeck/shared').ExternalTaskSnapshot): void {
+    this.taskProvider = provider;
+  }
+  private dashboardExtras() {
+    const externalTasks = this.taskProvider?.();
+    const assistants = this.assistantProvider?.();
+    return {
+      ...(this.dotDeckProvider ? { dot: this.dotDeckProvider() } : {}),
+      ...(assistants?.length ? { assistants } : {}),
+      ...(externalTasks?.items.length ? { externalTasks } : {}),
+    };
+  }
   private dotDeckProvider?: () => import('@agentdeck/shared').DotDeckSnapshot | null;
   setDotDeckProvider(provider: () => import('@agentdeck/shared').DotDeckSnapshot | null): void { this.dotDeckProvider = provider; }
 
@@ -1093,11 +1108,22 @@ export class BridgeCore {
     return sessions;
   }
 
+  /** The initial burst may race client registration. Refresh that client only,
+   * with the same per-socket projection and serial cache as the first burst. */
+  sendSessionsList(ws: WebSocket): void {
+    const roster = ++this.sessionsListSnapshots;
+    this.buildSessionsSnapshot().then((sessions) => {
+      const event = { type: 'sessions_list', sessions, ...this.dashboardExtras() } as BridgeEvent;
+      this.recordSessionsList(event, roster);
+      this.wsServer.sendTo(ws, event);
+    }).catch(() => {});
+  }
+
   /** Broadcast enriched sessions list (debounced 2s from state_changed) */
   async broadcastSessionsList(): Promise<void> {
     const roster = ++this.sessionsListSnapshots;
     const sessions = await this.buildSessionsSnapshot();
-    const event = { type: 'sessions_list', sessions, ...(this.dotDeckProvider ? { dot: this.dotDeckProvider() } : {}) } as BridgeEvent;
+    const event = { type: 'sessions_list', sessions, ...this.dashboardExtras() } as BridgeEvent;
     // Cache for the serial heartbeat re-sync (like display_state): a board that
     // reconnects across a daemon handoff during a quiet window otherwise sits
     // on an empty roster until the next unrelated session change broadcasts.
@@ -1265,13 +1291,7 @@ export class BridgeCore {
       this.wsServer.sendTo(ws, historyEvent);
     }
 
-    // Sessions list
-    const roster = ++this.sessionsListSnapshots;
-    this.buildSessionsSnapshot().then((sessions) => {
-      const event = { type: 'sessions_list', sessions, ...(this.dotDeckProvider ? { dot: this.dotDeckProvider() } : {}) } as BridgeEvent;
-      this.recordSessionsList(event, roster);
-      this.wsServer.sendTo(ws, event);
-    }).catch(() => {});
+    this.sendSessionsList(ws);
 
     // Extra events from caller
     if (opts.extraEvents) {

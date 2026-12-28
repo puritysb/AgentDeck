@@ -1,3 +1,4 @@
+#include "../companion/assistant_panel.h"
 #include "../../util/background_work.generated.h"
 #include "renderer.h"
 #include "../widgets/hud_bar.h"
@@ -510,7 +511,9 @@ void render(float dt) {
     bool crayfishNeedsInput=false;
 
     // Read state snapshot
+    Assistants::Snapshot assistants = {};
     lockState();
+    if (g_state.wsConnected && g_state.dataReceived && g_state.assistants) assistants = *g_state.assistants;
     if (dotCache) {
         if (g_state.dot) dotFrame = *g_state.dot;
         else dotFrame.configured = false;
@@ -855,6 +858,7 @@ void render(float dt) {
 
     layoutStats={};
     occupiedCount=HUD::habitatObstacles(occupied,2);
+    const size_t hudCount = occupiedCount;
     shellObstacle=size_t(-1);
     if(hermesCount || (dotCache && (dotFrame.configured || dotCache->opening>0))) {
         shellObstacle=occupiedCount;
@@ -965,6 +969,36 @@ void render(float dt) {
     }
     renderHermes(false);
     if(dotOut)renderDot();
+
+    // Pick a stable row outside the HUD. A passing resident may cover one
+    // mark, but never moves the other one or changes its interaction target.
+    static Assistants::Entrance entry[Assistants::Capacity] = {};
+    for (uint8_t i = assistants.count; i < Assistants::Capacity; ++i) entry[i].key = 0;
+    Assistants::Placement place;
+    if (Assistants::placeGroup(assistants.count, canvasW, canvasH, [&](int x, int y, int w, int h) {
+        const HabitatSpacing::Rect area = {float(x), float(y), float(w), float(h)};
+        for (size_t j = 0; j < hudCount; ++j)
+            if (HabitatSpacing::overlaps(area, occupied[j])) return false;
+        return true;
+    }, place)) {
+        for (uint8_t i = 0; i < assistants.count; ++i) {
+            const auto& peer = assistants.items[i];
+            const int x = place.left + i * place.step;
+            const int y = place.top + entry[i].offset(peer, placementDt, fastSin(totalTime * 1.7f + i * 2));
+            const int side = place.size;
+            const HabitatSpacing::Rect bounds = {float(x-2),float(y-2),float(side+4),float(side+9)};
+            bool clear = true;
+            for (size_t j = hudCount; j < occupiedCount; ++j)
+                if (HabitatSpacing::overlaps(bounds, occupied[j])) { clear = false; break; }
+            if (!clear) continue;
+            Assistants::panelGlyph(peer, x, y, side, Theme::HUDText,
+                [](int px, int py, uint32_t rgb, uint8_t alpha) { setPixelAlpha(px, py, rgb, alpha); });
+            ++layoutStats.reports;
+            const uint32_t ink = Assistants::color(peer.phase);
+            for (int dy = 3; dy <= 4; ++dy)
+                drawLine(x+2, y+side+dy, x+side-3, y+side+dy, ink, 255);
+        }
+    }
 
     // Parent-linked orbit accents sit above the creature layer but remain
     // decorative; the underlying session is still the only interaction target.

@@ -1,6 +1,7 @@
 #include "util/usage_severity.generated.h"
 #include "../../audio/wake_word.h"
 #include "hud_bar.h"
+#include "../companion/assistant_status.h"
 #include "glance_roster.h"
 #if defined(BOARD_IPS10)
 #include "ips10_workspace.h"
@@ -1868,6 +1869,18 @@ void update() {
     // used to light up an "OpenClaw" row even with no shared token.
 #if !defined(BOARD_IPS10)
     bool gateway = g_state.gatewayConnected;
+    // Reuse the empty display buffer. Do not turn reports into sessions,
+    // voices or tap targets, and preserve a genuine legacy primary session.
+    uint8_t reports = 0;
+    if (hasData && g_state.wsConnected && !sessionCount && g_state.assistants &&
+        (!primaryAgent[0] || !strcmp(primaryAgent,"daemon") || !primaryProject[0])) {
+        reports = Assistants::count(g_state.assistants);
+        for (uint8_t i = 0; i < reports; ++i) {
+            const auto& peer = g_state.assistants->items[i];
+            snprintf(sessions[i].name, sizeof(sessions[i].name), "%s %s", peer.name(), peer.label());
+            sessions[i].stateColor = Assistants::color(peer.phase);
+        }
+    }
 #endif
     unlockState();
 
@@ -1937,6 +1950,11 @@ void update() {
             appendHidden(hiddenIdle, "idle");
             appendHidden(hiddenReady, "ready");
             if (hidden[0]) appendBounded(buf, sizeof(buf), pos, "#%06lX + %s#\n", (unsigned long)(hiddenError ? Theme::StatusRed : hiddenInput ? Theme::StatusAmber : Theme::HUDDim), hidden);
+        }
+    } else if (reports) {
+        for (uint8_t i = 0; i < reports; ++i) {
+            appendBounded(buf, sizeof(buf), pos, "#%06lX " LV_SYMBOL_BULLET "# %s\n",
+                (unsigned long)sessions[i].stateColor, sessions[i].name);
         }
     } else if (hasData) {
         // Fallback: show primary session info (only when real data received)

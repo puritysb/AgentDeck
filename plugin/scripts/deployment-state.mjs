@@ -1,7 +1,16 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, realpathSync, lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
+// Rollup took longer than two minutes during a concurrent desktop build.
+// Only compilation gets the longer deadline. SDK calls and runtime receipts
+// remain bounded independently, so a failed build never stops the live plugin.
+export function runDeploymentCommand(cwd, cmd, args, execute = execFileSync) {
+  const timeout = cmd === 'pnpm' ? 600_000 : 120_000;
+  return execute(cmd, args, { cwd, stdio: 'inherit', timeout, windowsHide: true });
+}
+
 export const uuid = 'bound.serendipity.agentdeck';
 export const runtimeFile = join(homedir(), '.agentdeck', 'streamdeck-runtime.json');
 export function installedPath(platform = process.platform) {

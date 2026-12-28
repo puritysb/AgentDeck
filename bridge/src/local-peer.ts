@@ -11,15 +11,16 @@ import { atomicWritePrivateFile, ensurePrivateDirectory } from './private-files.
 import { windowsTCPPeerOwner } from './windows-peer-owner.js';
 import { promisify } from 'node:util';
 import { DAEMON_HANDOVER } from '@agentdeck/shared';
-import { DARWIN_UNIX_SOCKET_PATH_MAX_BYTES, MAC_APP_BUNDLE_ID, macOwnerSocketDirectories, swiftOwnerSocketPath } from '@agentdeck/shared/mac-owner-socket';
+import { DARWIN_UNIX_SOCKET_PATH_MAX_BYTES, MAC_APP_BUNDLE_ID, MAC_OWNER_LOOKUP_MS, macOwnerSocketDirectories, swiftOwnerSocketPath } from '@agentdeck/shared/mac-owner-socket';
 export { swiftOwnerSocketPath } from '@agentdeck/shared/mac-owner-socket';
 
 const execFileAsync = promisify(execFile);
 const MAX_CONCURRENT_LSOF = 24;
-// It usually takes 0.1 s. On a Mac under very heavy load it took up to 2.3 s. Not much
-// longer: every local request waits, and our own clients give up after 3 to 5 s.
-const LSOF_TIMEOUT_MS = 3000;
-const LSOF_RETRY_TIMEOUT_MS = 1250;
+// A busy Mac took up to 5.13 s to identify a dashboard. Let one lookup
+// complete. Keep the whole check below the task channel's 6 s handshake,
+// including any retry after a missing answer.
+const LSOF_TIMEOUT_MS = 5_500;
+const LSOF_RETRY_TIMEOUT_MS = 1_250;
 const NO_ANSWER_LOG_MS = 60_000;
 type SocketAddresses = Pick<Socket, 'localAddress' | 'localPort' | 'remoteAddress' | 'remotePort' | 'destroyed'>;
 type Endpoint = { address: string; port: number };
@@ -132,8 +133,12 @@ async function lookup(peer: Endpoint, target: Endpoint): Promise<Lookup> {
     if (process.platform === 'darwin') {
       // One lookup without an answer must not cost this account its access, so ask
       // once more.
+      const deadline = performance.now() + MAC_OWNER_LOOKUP_MS;
       const first = await lsofOwner(peer, target);
-      return first === undefined ? await lsofOwner(peer, target, LSOF_RETRY_TIMEOUT_MS) : first;
+      if (first !== undefined) return first;
+      const remaining = Math.floor(deadline - performance.now());
+      if (remaining <= 0) return undefined;
+      return await lsofOwner(peer, target, Math.min(remaining, LSOF_RETRY_TIMEOUT_MS));
     }
     if (process.platform === 'linux') {
       const rows = await Promise.all(['/proc/net/tcp', '/proc/net/tcp6'].map(path =>
@@ -184,11 +189,15 @@ async function ownedByThisAccount(socket: SocketAddresses): Promise<boolean | un
   return uid !== undefined && owner?.uid === uid;
 }
 
-/** For a server that decides whether to trust its caller. */
-export async function isCurrentUserTCPPeer(socket: SocketAddresses): Promise<boolean> {
+/** Only true proves ownership. A missing answer can be retried on a new connection. */
+export async function currentUserTCPPeerStatus(socket: SocketAddresses): Promise<boolean | undefined> {
   const owned = await ownedByThisAccount(socket);
   if (owned === undefined) noteNoAnswer();
-  return owned === true;
+  return owned;
+}
+
+export async function isCurrentUserTCPPeer(socket: SocketAddresses): Promise<boolean> {
+  return await currentUserTCPPeerStatus(socket) === true;
 }
 
 const verifiedHealth = new WeakSet<object>();

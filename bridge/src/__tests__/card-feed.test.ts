@@ -35,6 +35,29 @@ function session(over: Partial<SessionInfo> = {}): SessionInfo {
 }
 
 describe('classifySessionCard', () => {
+  it.each(['awaiting_option', 'awaiting_permission'])('keeps Hermes %s read-only at both boundaries', state => {
+    const s = session({ id: 'observed:hermes:fixture', agentType: 'hermes', controlMode: 'observed',
+      state, liveAnswerable: false });
+    expect(classifySessionCard(s, NOW)).toEqual({ actionClass: 'info' });
+    const cardId = 'session:' + s.id;
+    const dispatch = vi.fn();
+    const response = applyOutboxDecisions({ decisions: [
+      { cardId, action: 'select_option', index: 0 },
+      { cardId, action: 'respond', value: 'y' },
+      { cardId, action: 'send_prompt', text: 'follow up' },
+    ] }, { sessions: [s], dispatch, isPendingRequest: () => false });
+    expect(response.results.map(r => r.status)).toEqual(['rejected', 'rejected', 'rejected']);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('classifies the actual observed delivery path, including expired Gateway permissions', () => {
+    const gate = session({ agentType:'openclaw', state:'awaiting_permission', controlMode:'observed',
+      requestId:'ocperm:offline', liveAnswerable:false });
+    expect(classifySessionCard(gate, NOW)).toEqual({actionClass:'info'});
+    expect(classifySessionCard({...gate, liveAnswerable:true}, NOW).actionClass).toBe('live');
+    expect(classifySessionCard({...gate, alive:false, liveAnswerable:true}, NOW)).toEqual({actionClass:'info'});
+  });
+
   it('permission gate → live with the long-poll TTL', () => {
     const c = classifySessionCard(session({ requestId: 'req-1', state: 'awaiting_permission' }), NOW);
     expect(c.actionClass).toBe('live');

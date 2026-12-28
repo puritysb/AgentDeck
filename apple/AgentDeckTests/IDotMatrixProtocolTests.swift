@@ -8,6 +8,53 @@ import XCTest
 @testable import AgentDeck
 
 final class IDotMatrixProtocolTests: XCTestCase {
+    func testAssistantPixelsNeverReplaceSessionAttentionOrCreateRows() {
+        let muse = DeckAssistant(id: "muse", phase: "waiting", tile: Data(repeating: 0xE0, count: 64).base64EncodedString())
+        let pickle = DeckAssistant(id: "pickle", phase: "answered", tile: Data(repeating: 0x03, count: 64).base64EncodedString())
+        func pixel(_ frame: Data, _ size: Int, _ x: Int, _ y: Int) -> [UInt8] {
+            let index = 3 * (y * size + x)
+            return Array(frame[index..<(index + 3)])
+        }
+        var matrix = MatrixExpression()
+        let rows = [muse.wire(), pickle.wire()]
+        matrix.ingest(["type": "sessions_list", "sessions": [], "assistants": rows], now: 0)
+        XCTAssertTrue(matrix.scene(now: 0).roster.isEmpty)
+        let small = matrix.render(size: 11, now: 0)
+        XCTAssertEqual(pixel(small, 11, 1, 1), [255, 0, 0])
+        XCTAssertEqual(pixel(small, 11, 1, 10), [62, 214, 232])
+        XCTAssertEqual(pixel(matrix.render(size: 11, now: 4000), 11, 1, 1), [0, 0, 255])
+        let medium = matrix.render(size: 32, now: 0)
+        XCTAssertEqual(pixel(medium, 32, 7, 11), [255, 0, 0])
+        XCTAssertEqual(pixel(medium, 32, 17, 20), [82, 217, 136])
+        let pending: [String: Any] = ["id": "primary", "agentType": "hermes", "alive": true, "state": "awaiting_option"]
+        matrix.ingest(["type": "sessions_list", "sessions": [pending], "assistants": rows], now: 1)
+        for size in [11, 32] {
+            XCTAssertEqual(matrix.render(size: size, now: 1), MatrixExpression.render(size: size, scene: matrix.scene(now: 1)))
+        }
+        matrix.ingest(["type": "sessions_list", "sessions": []], now: 2)
+        XCTAssertNotEqual(matrix.render(size: 32, now: 2), medium)
+
+        let water = Data(repeating: 19, count: 64 * 64 * 3)
+        var state = DashboardState()
+        state.assistants = [muse, pickle]
+        let large = AssistantMatrixTiles.pixoo(water, state: state, nowMs: 0)
+        XCTAssertEqual(pixel(large, 64, 44, 5), [255, 0, 0])
+        XCTAssertEqual(pixel(large, 64, 54, 14), [82, 217, 136])
+        state.siblingSessions = [SessionInfo(id: "primary", port: 0, projectName: nil, agentType: "hermes", state: "awaiting_option")]
+        XCTAssertEqual(AssistantMatrixTiles.pixoo(water, state: state, nowMs: 0), water)
+        state.siblingSessions[0].state = "processing"
+        XCTAssertEqual(AssistantMatrixTiles.pixoo(water, state: state, nowMs: 0), water)
+        state.siblingSessions[0].state = "idle"
+        state.siblingSessions[0].backgroundTaskCount = 1
+        XCTAssertEqual(AssistantMatrixTiles.pixoo(water, state: state, nowMs: 0), water)
+        state.siblingSessions[0].backgroundTaskCount = 0
+        state.siblingSessions[0].subagents = .init(active: 1, peak: 2, completed: 1)
+        XCTAssertEqual(AssistantMatrixTiles.pixoo(water, state: state, nowMs: 0), water)
+        state.siblingSessions = []
+        state.assistants = [DeckAssistant(id: "muse", phase: "ready", tile: Data(repeating: 0, count: 64).base64EncodedString())]
+        XCTAssertEqual(AssistantMatrixTiles.pixoo(water, state: state, nowMs: 0), water)
+    }
+
 
     func testGattUUIDsMatchIDotMatrixLibrary() {
         XCTAssertEqual(IDotMatrixBLE.serviceUUID, CBUUID(string: "000000fa-0000-1000-8000-00805f9b34fb"))

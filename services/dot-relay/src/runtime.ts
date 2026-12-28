@@ -8,6 +8,29 @@ import { LocalOAuth } from './local-oauth.js';
 import { directHTTPS } from './direct-https.js';
 import { createRelayServer } from './server.js';
 
+type ReportCandidate = {
+  requestId: string; createdAt: number; expiresAt: number;
+  report?: { state: string; receivedAt: number } | null;
+};
+
+// The activity feed and the request history keep their own chronological
+// ordering. A newly prepared request must not hide a live request for help.
+export function rankDotReports<T extends ReportCandidate>(rows: readonly T[], now: number): T[] {
+  const rank = ({ report, expiresAt }: T) => {
+    if (!report) return 3;
+    const age = now - report.receivedAt;
+    if (report.receivedAt >= 0 && age >= 0 && age < DOT_LIMITS.reportFreshMs && expiresAt > now) {
+      if (report.state === 'needs_attention') return 0;
+      if (report.state === 'working') return 1;
+    }
+    return 2;
+  };
+  return [...rows].sort((a, b) => rank(a) - rank(b)
+    || (b.report?.receivedAt ?? 0) - (a.report?.receivedAt ?? 0)
+    || b.createdAt - a.createdAt
+    || (a.requestId < b.requestId ? -1 : a.requestId === b.requestId ? 0 : 1));
+}
+
 export interface DirectHostConfiguration {
   enabled: boolean; origin: string; port: number; bind?: string; certificatePath: string; keyPath: string;
   clientId: string; clientSecret: string; redirectURI: string; controlPort: number;
@@ -57,10 +80,11 @@ export async function startDirectHost(config: DirectHostConfiguration | LocalHos
     }, 1000);
     timer.unref();
     return { stop, origin: endpoint.origin, reports: () => activeRelay.list(), deckSnapshot: () => {
-      const latest = activeRelay.list().sort((a, b) => b.createdAt - a.createdAt)[0];
+      const now = Date.now();
+      const latest = rankDotReports(activeRelay.list(), now)[0];
       const report = latest?.report;
       const stale = report && !['completed', 'failed'].includes(report.state)
-        && (latest.expiresAt <= Date.now() || Date.now() - report.receivedAt >= DOT_LIMITS.reportFreshMs);
+        && (latest.expiresAt <= now || now - report.receivedAt >= DOT_LIMITS.reportFreshMs);
       return { configured: true, authorized: oauth.grants().some(g => g.scopes.includes('agentdeck:report')), hosting: !stopped && publicServer?.listening === true,
         reportState: stale ? 'stale' : report?.state ?? null, reportedAt: latest?.report?.receivedAt ?? null, expiresAt: latest?.expiresAt ?? null,
         ...(latest?.interactions?.length ? { relation: { kind: latest.interactions.at(-1)!.kind,

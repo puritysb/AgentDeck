@@ -404,6 +404,7 @@ actor WebSocketServer {
             value.hasPrefix("Bearer ") ? String(value.dropFirst("Bearer ".count)) : nil
         }
         let paired = AuthManager.shared.validateToken(token) || bearer.map(AuthManager.shared.validateToken) == true
+        let isLocalOwner: Bool
         if sameMachine {
             let sameAccount: Bool
             if ownerSocket { sameAccount = true }
@@ -414,7 +415,8 @@ actor WebSocketServer {
                 nwConn.cancel()
                 return
             }
-            guard paired || (sameAccount && localTrust == .trusted) else {
+            isLocalOwner = sameAccount && localTrust == .trusted
+            guard paired || isLocalOwner else {
                 if let localTrust, localTrust != .trusted {
                     LocalTrust.logRefusal(surface: "WebSocket", verdict: localTrust, headers: parsed.headers)
                 }
@@ -422,6 +424,7 @@ actor WebSocketServer {
                 return
             }
         } else {
+            isLocalOwner = false
             // A peer the operator approved in the app authenticates by address.
             // That is the same grant a pairing code would have minted, made
             // without asking the device to type anything — which is the only
@@ -487,13 +490,14 @@ actor WebSocketServer {
                 nwConn.cancel()
                 return
             }
-            Task { await self?.setupWebSocketConnection(nwConn, isEsp32: isEsp32, credentialGeneration: credentialGeneration) }
+            Task { await self?.setupWebSocketConnection(nwConn, isEsp32: isEsp32, isLocalOwner: isLocalOwner, credentialGeneration: credentialGeneration) }
         }))
     }
 
-    private func setupWebSocketConnection(_ nwConn: NWConnection, isEsp32: Bool, credentialGeneration: String?) {
+    private func setupWebSocketConnection(_ nwConn: NWConnection, isEsp32: Bool, isLocalOwner: Bool, credentialGeneration: String?) {
         guard acceptedConnections[ObjectIdentifier(nwConn)] != nil else { return }
-        let conn = WebSocketConnection(connection: nwConn, isEsp32: isEsp32, authorityIsCurrent: { AuthManager.shared.credentialGeneration == credentialGeneration })
+        let conn = WebSocketConnection(connection: nwConn, isEsp32: isEsp32, isLocalOwner: isLocalOwner,
+                                       authorityIsCurrent: { AuthManager.shared.credentialGeneration == credentialGeneration })
         connections.insert(conn)
         let remote = Self.describeRemote(nwConn.endpoint)
         DaemonLogger.shared.info("WS: Client connected from \(remote) (\(connections.count) total)")
@@ -571,6 +575,9 @@ actor WebSocketServer {
         _ data: Data,
         esp32Payloads: [UUID: Data] = [:],
         esp32ConnIds: Set<UUID> = [],
+        taskReaders: Set<UUID> = [],
+        publicData: Data? = nil,
+        remoteData: Data? = nil,
         blockedConnIds: Set<UUID> = []
     ) {
         for conn in connections {
@@ -585,7 +592,7 @@ actor WebSocketServer {
                 // the shaped stream starts as soon as the board registers.
                 continue
             } else {
-                conn.send(data)
+                conn.send(conn.dashboardFrame(data, taskReaders: taskReaders, publicData: publicData, remoteData: remoteData))
             }
         }
         for hook in broadcastHooks {
@@ -607,9 +614,33 @@ actor WebSocketServer {
 
 final class WebSocketConnection: Hashable, Sendable {
     let id = UUID()
-    /// Tagged from the upgrade URL (`clientType=esp32` / `esp32=1`) — a
-    /// display client whose frames must be shaped/dropped, never full-fanout.
-    let isEsp32: Bool
+    /// A board may identify on upgrade or in its first device_info. Its
+    /// registration can expire, but the socket must stay display-only.
+    nonisolated(unsafe) private var _isEsp32: Bool
+    var isEsp32: Bool { stateLock.withLock { _isEsp32 } }
+    func markEsp32() { stateLock.withLock { _isEsp32 = true } }
+
+    // A newer connection can supersede a relay worker before this one
+    // closes. Its role still excludes it from the private task channel.
+    private enum TaskRestriction { case display, relay }
+    nonisolated(unsafe) private var taskRestriction: TaskRestriction?
+    func markTaskDisplay() {
+        stateLock.withLock { if taskRestriction == nil { taskRestriction = .display } }
+    }
+    func markTaskRelay() { stateLock.withLock { taskRestriction = .relay } }
+    var isTaskRelay: Bool { stateLock.withLock { taskRestriction == .relay } }
+
+    func dashboardFrame(_ data: Data, taskReaders: Set<UUID>, publicData: Data?, remoteData: Data?) -> Data {
+        if let publicData, isTaskRelay || !taskReaders.contains(id) { return publicData }
+        return localIntegrationClient ? data : (remoteData ?? data)
+    }
+
+    var localIntegrationClient: Bool {
+        isLocalOwner && !isDisconnected && stateLock.withLock { !_isEsp32 && taskRestriction == nil }
+    }
+
+    /// Measured at upgrade. A valid pairing token alone does not grant owner access.
+    let isLocalOwner: Bool
     private let connection: NWConnection
     private let authorityIsCurrent: @Sendable () -> Bool
     private let frameParser = WebSocketFrameParser()
@@ -627,7 +658,7 @@ final class WebSocketConnection: Hashable, Sendable {
     /// `client_register` bundled with FIN can land on `cachedStreamDeck`
     /// after `handleClientDisconnect` already swept past, leaving the
     /// row stuck until the 120 s TTL.
-    private let disconnectedLock = NSLock()
+    private let stateLock = NSLock()
     nonisolated(unsafe) private var _disconnected = false
 
     /// Backpressure: frames handed to NWConnection whose `contentProcessed`
@@ -648,14 +679,12 @@ final class WebSocketConnection: Hashable, Sendable {
 
     var isDisconnected: Bool {
         if !authorityIsCurrent() { return true }
-        disconnectedLock.lock()
-        defer { disconnectedLock.unlock() }
-        return _disconnected
+        return stateLock.withLock { _disconnected }
     }
 
     @discardableResult
     private func notifyDisconnected() -> Bool {
-        let wasConnected = disconnectedLock.withLock {
+        let wasConnected = stateLock.withLock {
             let wasConnected = !_disconnected
             _disconnected = true
             return wasConnected
@@ -664,10 +693,12 @@ final class WebSocketConnection: Hashable, Sendable {
         return wasConnected
     }
 
-    init(connection: NWConnection, isEsp32: Bool = false, authorityIsCurrent: @escaping @Sendable () -> Bool = { true }) {
+    init(connection: NWConnection, isEsp32: Bool = false, isLocalOwner: Bool = false,
+         authorityIsCurrent: @escaping @Sendable () -> Bool = { true }) {
         self.connection = connection
+        self.isLocalOwner = isLocalOwner
         self.authorityIsCurrent = authorityIsCurrent
-        self.isEsp32 = isEsp32
+        self._isEsp32 = isEsp32
     }
 
     func startReceiveLoop() {

@@ -3,6 +3,35 @@
 
 import Foundation
 
+extension AssistantMatrixTiles {
+    private static func pixooTiles(_ state: DashboardState) -> [Tile] {
+        guard !state.assistants.isEmpty, !state.gatewayHasError,
+              !state.state.isAwaiting, state.state != .processing,
+              !state.siblingSessions.contains(where: { row in
+                  guard row.alive else { return false }
+                  return row.state == "processing" || row.state == "error" || row.state?.hasPrefix("awaiting") == true
+                      || row.waitingOn?.agentWaiting == true || (row.backgroundTaskCount ?? 0) > 0
+                      || (row.subagents?.active ?? 0) > 0
+              }) else { return [] }
+        #if AGENTDECK_DOT_PREVIEW
+        if let dot = state.dot, dot.configured, (2...5).contains(dot.effectiveCode) { return [] }
+        #endif
+        return decode(state.assistants.map { $0.wire(compact: true) })
+    }
+
+    /// Sign only visible pixels. Revision heartbeats and hidden pages should
+    /// neither refresh a panel nor make its loading hourglass reappear.
+    static func pixooSignature(_ state: DashboardState, nowMs: Double) -> String {
+        visible(pixooTiles(state), size: 64, now: nowMs).map {
+            "|" + ($0.pixels + Data($0.color)).base64EncodedString()
+        }.joined()
+    }
+
+    static func pixoo(_ frame: Data, state: DashboardState, nowMs: Double) -> Data {
+        paint(pixooTiles(state), size: 64, now: nowMs, background: frame) ?? frame
+    }
+}
+
 /// Decode the nested usage payload once at the device-module boundary. Keeping
 /// the typed value in DashboardState gives Pixoo64 and iDotMatrix identical
 /// Codex-window semantics without duplicating dictionary parsing in render code.
@@ -507,7 +536,8 @@ final class PixooRenderer {
         return Array((animFrame - n + 1)...animFrame)
     }
 
-    func renderSequence(dashboardState: DashboardState, frameCount: Int, intervalMs: Int = 100) -> [Data] {
+    func renderSequence(dashboardState: DashboardState, frameCount: Int, intervalMs: Int = 100,
+                        nowMs: Double = Date().timeIntervalSince1970 * 1000) -> [Data] {
         let state = dashboardState.state
         // Crayfish is drawn only when the OpenClaw Gateway is authenticated.
         // Reachability alone (`gatewayAvailable`) was misleading — an OpenClaw
@@ -539,7 +569,6 @@ final class PixooRenderer {
             activeCreatures.append(.init(x: Self.cfDefaultX, y: crayfishY, priority: 2))
         }
 
-        let nowMs = Date().timeIntervalSince1970 * 1000
         let dt = lastRenderTimeMs > 0 ? min(5, (nowMs - lastRenderTimeMs) / 1000) : 1.0
         lastRenderTimeMs = nowMs
         let schoolPos = getSchoolCenter()
@@ -681,7 +710,7 @@ final class PixooRenderer {
             }
             drawCiCue(&output, size: 64, state: dashboardState, now: nowMs + Double(i * intervalMs), anchors: ciAnchors,
                       bottom: Self.width - hudCount * TerrariumRules.pixooUsageRowHeight)
-            frames.append(Data(output))
+            frames.append(AssistantMatrixTiles.pixoo(Data(output), state: dashboardState, nowMs: nowMs))
         }
 
         return frames

@@ -18,21 +18,15 @@ enum DotHabitatRules {
     static let nativeTravelX: Double = 0.35
     static let nativeTravelY: Double = 0.12
     static let pearlRadius: Double = 0.28
-    static let pearlEyeX: Double = 0.09
-    static let pearlEyeY: Double = 0.025
-    static let pearlEyeZ: Double = 0.265
-    static let pearlEyeRadius: Double = 0.025
+    static let bodyDepth: Double = 0.215
+    static let pearlEyeX: Double = 0.052
+    static let pearlEyeY: Double = 0.037
+    static let pearlEyeZ: Double = 0.209
+    static let pearlEyeRadius: Double = 0.022
     static let pearlEyeAspect: Double = 1.6
     static let pearlEyeDepth: Double = 0.6
-    static let pearlShineRadius: Double = 0.036
-    static let pearlShineX: Double = -0.1
-    static let pearlShineY: Double = 0.13
-    static let pearlShineZ: Double = 0.23
-    static let pearlShineWidth: Double = 1.4
-    static let pearlShineHeight: Double = 0.7
-    static let pearlShineDepth: Double = 0.4
-    static let pearlDecalSize: Double = 0.38
-    static let pearlDecalZ: Double = 0.282
+    static let pearlDecalSize: Double = 0.56
+    static let pearlDecalZ: Double = 0.012
     static func offset(seconds: Double, working: Bool, motion: Bool) -> (x: Double, y: Double) {
         guard working && motion && seconds.isFinite else { return (0, 0) }
         let angle = seconds * .pi * 2 / periodSeconds
@@ -40,6 +34,8 @@ enum DotHabitatRules {
     }
 }
 enum DotAppearanceRules {
+    static let contour: [Float] = [0.9485,0.9227,0.8918,0.8814,0.9072,0.9407,0.9665,0.9897,1,0.9948,0.9768,0.9459,0.9072,0.8789,0.884,0.9149,0.9485,0.9742,0.9871,0.9897,0.982,0.9613,0.9304,0.8918,0.8711,0.8918,0.9304,0.9613,0.9845,0.9948,0.9897,0.9794,0.9588,0.9201,0.884,0.8789,0.9046,0.9407,0.9716,0.9897,0.9974,0.9948,0.9742,0.9407,0.9021,0.8711,0.8789,0.9149,0.9459,0.9716,0.9871,0.9897,0.9845,0.9665,0.9381,0.9021,0.8763,0.8918,0.9304,0.9588,0.9768,0.9871,0.9845,0.9691]
+    static let defaultPngBase64 = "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"
     static let version = 1
     static let portraitSize = 64
     static let glyphSize = 16

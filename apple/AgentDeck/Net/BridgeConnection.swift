@@ -349,6 +349,9 @@ final class BridgeConnection: ObservableObject, @unchecked Sendable {
             // First successful message = connection confirmed
             if !hasReceivedMessage {
                 hasReceivedMessage = true
+                // Announce this dashboard once per confirmed socket, including
+                // reconnects. Older daemons ignore unknown client types.
+                send(.registerDashboard)
                 backoffMs = Self.initialBackoffMs
                 retryAttempt = 0
                 print("[BridgeConnection] first message received — connected!")

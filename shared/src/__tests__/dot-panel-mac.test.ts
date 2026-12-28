@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { utimesSync, mkdtempSync, readFileSync, rmSync, writeFileSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { currentBadge, invokePanel, observePanel, savePanel } from '../dot-panel-mac.js';
+import { chooseRunRecovery, currentBadge, invokePanel, observePanel, savePanel } from '../dot-panel-mac.js';
 import { panelDefaults } from '../dot-panel.js';
 
 // Run through the deck host boundary without posting input to any real app.
@@ -278,7 +278,7 @@ mac('never resumes an attempted RUN submission or one from a changed configurati
   for (const attempted of [true,false]) {
     savePanel({...config,quick:'task',task:'안내문'});
     vi.advanceTimersByTime(1000);
-    calls.answers.push('FOCUS','DRAFT');
+    calls.answers.push('FOCUS', attempted ? 'BLOCKED' : 'DRAFT');
     calls.events.push('verified\nwritten\n'+(attempted ? 'enter\n' : ''));
     await invokePanel('tap');
     vi.advanceTimersByTime(1000);
@@ -288,7 +288,70 @@ mac('never resumes an attempted RUN submission or one from a changed configurati
       utimesSync(join(process.env.AGENTDECK_DATA_DIR!,'dot-panel.json'),new Date(),new Date());
     }
     await invokePanel('tap');
-    expect(JSON.parse(calls.inputs.at(-1)!).resumeSaved).toBeFalsy();
-    expect(JSON.parse(calls.inputs.at(-1)!).success).not.toBe(JSON.parse(calls.inputs.at(-2)!).success);
+    const second = JSON.parse(calls.inputs.at(-1)!);
+    const first = JSON.parse(calls.inputs.at(-2)!);
+    expect(second.resumeSaved).toBeFalsy();
+    if (attempted) {
+      expect(second.recheck).toBe(true);
+      expect(second.prompt).toBeUndefined();
+      expect(second.success).toBe(first.success);
+    } else {
+      expect(second.success).not.toBe(first.success);
+    }
   }
+});
+
+mac('never sends a fresh saved task while checking an unresolved Dot request across decks and edits', async () => {
+  const value = savePanel({ ...config, quick:'task', task:'private saved run' });
+  calls.events.push('verified\nwritten\nenter\npressed\ncleared\n');
+  calls.answers.push('TIMEOUT', 'UNKNOWN', 'DONE');
+  expect(await invokePanel('tap')).toBe(false);
+  expect(currentBadge(value)).toBe('TIMEOUT');
+  expect(await invokePanel('check')).toBe(false);
+  vi.advanceTimersByTime(31_000);
+  const updated = savePanel({ ...config, quick:'test' });
+  observePanel('ulanzi', () => {});
+  expect(currentBadge(updated)).toBe('UNKNOWN');
+  expect(await invokePanel('tap')).toBe(true);
+  const [send, first, second] = calls.inputs.map(raw => JSON.parse(raw));
+  for (const check of [first, second]) {
+    expect(check).toMatchObject({ recheck: true, success: send.success, failure: send.failure });
+    expect(check).not.toHaveProperty('prompt');
+  }
+  expect(readFileSync(join(process.env.AGENTDECK_DATA_DIR!, 'dot-panel-pending.json'), 'utf8')).not.toContain(value.task);
+  vi.advanceTimersByTime(3001);
+  expect(currentBadge(updated)).toBe('TEST');
+});
+
+mac('cancels a TEST press when a different saved task is set before release or before repaint', async () => {
+  savePanel({ ...config, quick:'test' });
+  let binding = '';
+  observePanel('streamdeck', (_value, _badge, current) => { binding = current; });
+  expect(binding).toBeTruthy();
+  savePanel({ ...config, quick:'task', task:'new' });
+  expect(await invokePanel('tap', [], binding)).toBe(false);
+  expect(calls.inputs).toEqual([]);
+});
+
+mac('requires a separate confirmation to stop checking; dismissal sends nothing', async () => {
+  const value = savePanel({ ...config, quick:'task', task:'private saved run' });
+  calls.answers.push('UNKNOWN', '-1', '1', 'DONE');
+  await invokePanel('tap');
+  expect(await invokePanel('dismiss')).toBe(false);
+  expect(currentBadge(value)).toBe('UNKNOWN');
+  expect(await invokePanel('dismiss')).toBe(true);
+  expect(currentBadge(value)).toBe('RUN');
+  expect(await invokePanel('check')).toBe(false);
+  expect(calls.inputs.filter(line => line.includes('Request ID:'))).toHaveLength(1);
+  expect(await invokePanel('tap')).toBe(true);
+  expect(JSON.parse(calls.inputs[3]).success).not.toBe(JSON.parse(calls.inputs[0]).success);
+});
+
+mac('limits run-only Studio recovery to reading, confirmed dismissal or cancellation', async () => {
+  calls.answers.push('0', '1', '-1', '');
+  expect(await chooseRunRecovery()).toBe('check');
+  expect(await chooseRunRecovery()).toBe('dismiss');
+  expect(await chooseRunRecovery()).toBeUndefined();
+  expect(await chooseRunRecovery()).toBeUndefined();
+  for (const data of calls.inputs) expect(JSON.parse(data).options).toEqual(['Check reply', 'Stop checking…']);
 });

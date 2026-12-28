@@ -1,4 +1,7 @@
 import { TaskCiChecks } from './task-ci.js';
+import { ExternalTaskRegistry } from './external-task-registry.js';
+import { listenForTaskReports } from './external-task-socket.js';
+import { AssistantRegistry } from './assistant-registry.js';
 import { DAEMON_HANDOVER } from '@agentdeck/shared';
 import { nodeHealthSigner, isCurrentUserTCPPeer, nodeHookSocketPath, nodeOwnerSocketPaths } from './local-peer.js';
 import { DeviceSecurityReplica } from './device-security-replica.js';
@@ -10,7 +13,7 @@ import { parsePixooConfiguration, parseDaemonConfiguration, rawSessionId as conf
 import { loadHandoverTimeline } from './daemon-timeline-handover.js';
 import { DaemonCheckpointStore } from './daemon-checkpoint.js';
 import { DAEMON_CHECKPOINT_POLICY } from '@agentdeck/shared';
-import { dotSurfaceSnapshot } from '@agentdeck/shared';
+import { dotSurfaceSnapshot, TASK_DASHBOARD_CLIENTS, TASK_DISPLAY_CLIENTS, readOnlyTask } from '@agentdeck/shared';
 import { readDotAppearance } from './dot-appearance.js';
 import { startConfiguredDotHost, dotResultModule, readDotConfiguration } from './dot-host.js';
 import { CiWaitProcesses } from './ci-wait-process.js';
@@ -2138,6 +2141,21 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
   // with the physical device roster. The Swift daemon has handled this since the
   // Stream Deck topology row shipped; the Node daemon silently dropped it, so on
   // the external-CLI tier the dashboard never showed a Stream Deck row at all.
+  const assistantRegistry = new AssistantRegistry<WebSocket>();
+  const taskRegistry = new ExternalTaskRegistry<WebSocket>();
+  // Until registration a local WebSocket could still be a public Surface,
+  // a relay or the native reporter itself. Never send it private work.
+  const taskReaders = new WeakSet<WebSocket>();
+  // A reconnect supersedes the relay's row in RelayHub before the old
+  // socket necessarily closes. Keep its restriction for that socket's life.
+  const taskRestrictions = new WeakMap<WebSocket, 'display' | 'relay'>();
+  const removeIntegrations = (client: WebSocket) => {
+    const removed = assistantRegistry.remove(client);
+    if (taskRegistry.remove(client) || removed) announceAssistants();
+  };
+  const announceAssistants = () => {
+    core.broadcastSessionsList().catch(err => debug('daemon', 'Assistant snapshot failed: ' + err));
+  };
   const streamDeckRegistrations = new Map<WebSocket, { devices: unknown[]; updatedAt: number }>();
   const collectStreamDeckDevices = (): unknown[] => {
     const out: unknown[] = [];
@@ -5194,6 +5212,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     httpServer.once('close', () => hooks.close());
     hooks.listen(hookPath);
   }
+  const updateExternalTask = (sender: WebSocket, msg: Record<string, unknown>) => {
+    const accepted = taskRegistry.update(sender, msg);
+    if (accepted) announceAssistants();
+    if (sender.readyState === WebSocket.OPEN) sender.send(JSON.stringify({
+      type: 'external_task_ack', version: 1, accepted, ...(accepted ? { revision: msg.revision } : {}),
+    }));
+  };
+  const privateReporters = listenForTaskReports(httpServer, port, updateExternalTask, removeIntegrations,
+    error => debug('daemon', `Private task listener unavailable: ${error.message}`));
   for (const socketPath of nodeOwnerSocketPaths(port)) {
     const ownerHealth = createServer((req, res) => {
       if (req.method !== 'GET' || req.url !== '/health') {
@@ -5243,12 +5270,34 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     surfaceHasCapability(surfaceNegotiations.get(client), CLAUDE_TOOL_EVENTS_CAPABILITY)
       ? entries
       : entries.filter((entry) => entry.toolEvent !== true));
+  const taskClient = (client: WebSocket) => core.wsServer.isLocalProgramClient(client)
+    && !taskRestrictions.has(client) && !core.wsServer.isEsp32Client(client)
+    && !surfaceNegotiations.has(client) && !relayHub.isWorker(client);
+  const setTaskReader = (client: WebSocket, enabled: boolean, refresh = false) => {
+    if (!enabled || surfaceNegotiations.has(client) || taskRestrictions.get(client) === 'relay') {
+      taskReaders.delete(client);
+      return;
+    }
+    if (taskReaders.has(client) && !refresh) return;
+    taskReaders.add(client);
+    if (assistantRegistry.snapshot().length || taskRegistry.snapshot().items.length) core.sendSessionsList(client);
+  };
   core.wsServer.setEventTransformer((incoming, client) => {
-    const event = incoming.type === 'state_update' && incoming.daemonCheckpoint !== undefined
+    let event = incoming.type === 'state_update' && incoming.daemonCheckpoint !== undefined
       && (!core.wsServer.isLocalProgramClient(client) || surfaceNegotiations.has(client) || core.wsServer.isEsp32Client(client))
       ? (() => { const clean = { ...incoming }; delete clean.daemonCheckpoint; return clean; })()
       : incoming;
     const surface = surfaceNegotiations.get(client);
+    if (event.type === 'sessions_list' && (!taskReaders.has(client) || surface || relayHub.isWorker(client))
+        && ('assistants' in event || 'externalTasks' in event)) {
+      const { assistants: _private, externalTasks: _tasks, ...visible } = event;
+      // Continue through portable-reader filtering, USB dedup and board frame sizing.
+      event = visible as BridgeEvent;
+    }
+    if (event.type === 'sessions_list' && event.externalTasks && !taskClient(client)
+        && !core.wsServer.isEsp32Client(client)) {
+      return { ...event, externalTasks: { version: 1, items: event.externalTasks.items.map(readOnlyTask) } };
+    }
     const historyEntries = event.type === 'timeline_history'
       ? (event as { entries?: Array<{ toolEvent?: boolean }> }).entries ?? []
       : [];
@@ -5669,6 +5718,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     return modules;
   };
   core.setModuleHealthProvider(moduleHealthProvider);
+  core.setAssistantProvider(() => assistantRegistry.snapshot());
+  core.setExternalTaskProvider(() => taskRegistry.snapshot());
+  core.addInterval(setInterval(() => {
+    if (taskRegistry.sweep()) announceAssistants();
+  }, 10_000));
   core.setDotDeckProvider(() => { const dot = dotHost?.deckSnapshot() ?? (dotConfigured
     ? { configured: true, hosting: false, reportState: null, reportedAt: null, expiresAt: null } : null);
     return dot ? dotSurfaceSnapshot(dot, readDotAppearance(getDataDir()), dot.relation ?? null) : null;
@@ -6911,6 +6965,36 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
   // ===== Commands from WS clients =====
   // ===== Internal WS: session push channel =====
   core.wsServer.onRawMessage((msg, sender) => {
+    // Private local protocol. Consume even rejected frames before command routing.
+    if (msg.type === 'external_task_update' || msg.type === 'external_task_focus') {
+      if (!taskClient(sender)) return true;
+      if (msg.type === 'external_task_update') {
+        updateExternalTask(sender, msg);
+      } else if (taskReaders.has(sender)) {
+        const target = taskRegistry.target(msg);
+        if (target && (taskClient(target.client) || privateReporters?.has(target.client))
+            && target.client.readyState === WebSocket.OPEN) {
+          target.client.send(JSON.stringify(target.frame));
+        }
+      }
+      return true;
+    }
+    if (msg.type === 'client_register') {
+      const { clientType, assistants, surface } = msg as {
+        clientType?: unknown; assistants?: unknown; surface?: unknown;
+      };
+      const display = typeof clientType === 'string' && TASK_DISPLAY_CLIENTS.includes(clientType);
+      const dashboard = typeof clientType === 'string' && TASK_DASHBOARD_CLIENTS.includes(clientType);
+      const wasInteractive = taskClient(sender);
+      if (display && !taskRestrictions.has(sender)) taskRestrictions.set(sender, 'display');
+      setTaskReader(sender, surface === undefined && (display || dashboard), wasInteractive && display);
+      // Retire the previous role before any display-specific early return.
+      if (surface === undefined && taskClient(sender)
+          && (clientType === 'streamdeck-plugin' || clientType === 'ulanzi-plugin')) {
+        const detached = taskRegistry.remove(sender);
+        if (assistantRegistry.register(sender, assistants) || detached) announceAssistants();
+      } else removeIntegrations(sender);
+    }
     if (msg.type === 'client_register' && (msg as { surface?: unknown }).surface !== undefined) {
       try {
         const negotiation = negotiateSurface((msg as { surface: Record<string, unknown> }).surface);
@@ -6929,7 +7013,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     // WiFi ESP32 boards announce device_info over WS on connect. Capture the
     // sender here so OTA can address the exact socket instead of broadcasting.
     if (msg.type === 'device_info') {
+      const wasInteractive = taskClient(sender);
       core.wsServer.markEsp32Client(sender);
+      removeIntegrations(sender);
       // Remember what this socket said about itself BEFORE registration, which
       // is deliberately skipped when the same board is also live on USB serial
       // (single-path dedup). Anything keyed off the WiFi registry would then see
@@ -6942,6 +7028,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
           .capabilities.filter((c): c is string => typeof c === 'string'));
       }
       registerWifiEsp32(msg, sender);
+      setTaskReader(sender, !!selfBoard, wasInteractive);
       return true;
     }
     touchWifiEsp32Socket(sender);
@@ -7000,6 +7087,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     }
     // Daemon relay frames from a worker daemon (relay_hello / relay_sessions).
     if (relayHub.handleFrame(msg, sender)) {
+      if (msg.type === 'relay_hello' && relayHub.isWorker(sender)) {
+        taskRestrictions.set(sender, 'relay');
+        taskReaders.delete(sender);
+        removeIntegrations(sender);
+      }
       return true;
     }
     if (msg.type === 'deck_slot_map') {
@@ -8538,6 +8630,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     for (const check of [...checkpointWaiters]) check();
     checkpointPeers.delete(ws); configurationPeers.delete(ws); deviceSecurityReplica.remove(ws);
     surfaceNegotiations.delete(ws);
+    removeIntegrations(ws);
     unregisterWifiEsp32Socket(ws);
   });
 

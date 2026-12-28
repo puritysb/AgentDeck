@@ -1,3 +1,4 @@
+#include "../companion/assistant_status.h"
 #include "../../util/background_work.generated.h"
 #include "util/usage_severity.generated.h"
 #include "ui/session_state.generated.h"
@@ -383,6 +384,11 @@ struct RowSnap {
 
 struct Snap {
     DotSurfaceState dot;
+    char assistantLine[56];
+    uint8_t assistantCount, moreAssistants;
+    uint64_t assistantInk[Assistants::Capacity];
+    Assistants::Id assistantIds[Assistants::Capacity];
+    Assistants::Phase assistantPhases[Assistants::Capacity];
     bool bridgeConnected;
     bool wifiUp;
     bool pairingRequired;
@@ -442,6 +448,17 @@ void snapshot(Snap& s) {
     s.pairingRequired = g_state.pairingRequired;
     if (g_state.dot) s.dot = *g_state.dot;
     if (!s.bridgeConnected) s.dot.configured = false;
+    const auto* apps = s.bridgeConnected ? g_state.assistants : nullptr;
+    Assistants::summary(apps, s.assistantLine, sizeof(s.assistantLine));
+    if (apps) {
+        s.assistantCount = apps->count;
+        s.moreAssistants = apps->hidden;
+        for (uint8_t i = 0; i < apps->count; ++i) {
+            s.assistantIds[i] = apps->items[i].id;
+            s.assistantInk[i] = Assistants::paperMask(apps->items[i]);
+            s.assistantPhases[i] = apps->items[i].phase;
+        }
+    }
     s.totalSessions = g_state.sessionCount;
     s.rowCount = g_state.sessionCount < MAX_ROWS ? g_state.sessionCount : MAX_ROWS;
     for (uint8_t i = 0; i < s.rowCount; i++) {
@@ -692,6 +709,10 @@ uint32_t contentHash(const Snap& s) {
     h = fnv(h, &s.totalSessions, 1);
     const uint8_t dotCode = s.dot.effectiveCode(millis());
     h = fnv(h, &s.dot.configured, sizeof(s.dot.configured));
+    if (s.assistantLine[0]) {
+        h = fnvStr(h, s.assistantLine);
+        if (!s.rowCount) h = fnv(h, s.assistantInk, sizeof(s.assistantInk));
+    }
     if (s.dot.configured) {
         h = fnv(h, &dotCode, sizeof(dotCode));
         h = fnvStr(h, s.dot.relation);
@@ -1180,6 +1201,9 @@ void drawBrandHeader(const Snap& s, const AgentDeckEink::Layout& /*layout*/) {
             freeRight -= textWidth(cnt, countFont) + 14;
         }
     }
+    if (s.rowCount && s.assistantLine[0] && textWidth(s.assistantLine, CLASSIC_FONT) <= chipX - 284) {
+        textAt(270, 54, s.assistantLine, CLASSIC_FONT);
+    }
     if (s.bridgeConnected && s.sky.known) {
         char skyLabel[32];
         s.sky.caption(skyLabel, sizeof(skyLabel));
@@ -1546,15 +1570,62 @@ void drawIdleLine(const Snap& s, const AgentDeckEink::Layout& layout,
     }
 }
 
+// Scale task marks directly from flash. Local desktop portraits carry an
+// eight-byte silhouette instead of a live pointer into the transport snapshot.
+void drawAssistantCards(const Snap& s, int16_t left, int16_t width, int16_t centerY,
+                        int16_t moreY, bool small = false) {
+    const int scale = small ? 1 : 2;
+    const int16_t mid = left + width / 2;
+    const int16_t gap = min(152, width / 4);
+    const auto* nameFont = small ? &FreeSansBold9pt7b : &FreeSansBold12pt7b;
+    for (uint8_t i = 0; i < s.assistantCount; ++i) {
+        const auto id = s.assistantIds[i];
+        const int16_t x = s.assistantCount == 1 ? mid : mid + (i ? gap : -gap);
+        const bool mark = id >= Assistants::ExternalBase && id < Assistants::ExternalBase + Assistants::MarkCount;
+        const int16_t top = centerY - (small ? 40 : 69);
+        if (mark) {
+            const auto* mask = ExternalTaskArt::paper[id - Assistants::ExternalBase];
+            for (int p = 0; p < 1024; ++p) {
+                if (mask[p >> 3] & (128 >> (p & 7))) {
+                    display.fillRect(x + (p % 32 - 16) * scale, top + (p / 32) * scale, scale, scale, inkColor);
+                }
+            }
+        } else if (s.assistantInk[i]) {
+            const int cell = 32 * scale / Assistants::Side;
+            for (int p = 0; p < Assistants::TileBytes; ++p) {
+                if ((s.assistantInk[i] >> p) & 1)
+                    display.fillRect(x + (p % Assistants::Side - Assistants::Side / 2) * cell,
+                                     top + (p / Assistants::Side) * cell, cell, cell, inkColor);
+            }
+        }
+        const char* name = Assistants::Peer::nameOf(id);
+        const auto phase = s.assistantPhases[i];
+        const char* label = mark && phase == Assistants::Unknown ? "Unknown" : Assistants::Peer::labelOf(phase);
+        const int16_t y = centerY + (mark || s.assistantInk[i] ? (small ? 13 : 24) : -5);
+        textAt(x - textWidth(name, nameFont) / 2, y, name, nameFont);
+        textAt(x - textWidth(label, &FreeSans9pt7b) / 2, y + (small ? 22 : 26), label, &FreeSans9pt7b);
+    }
+    if (s.moreAssistants) {
+        char extra[8];
+        snprintf(extra, sizeof(extra), "+%u", unsigned(s.moreAssistants));
+        textRight(left + width - (small ? 14 : 20), moreY, extra, &FreeSansBold9pt7b);
+    }
+}
+
 void drawSessionGrid(const Snap& s, const AgentDeckEink::Layout& layout) {
     if (s.rowCount == 0) {
         // Empty state — connected but no sessions
         const int16_t centerY = layout.cards.y + layout.cards.h / 2;
+        if (s.assistantCount && layout.cards.h >= 150) {
+            drawAssistantCards(s, 0, W, centerY, layout.cards.y + 26);
+            return;
+        }
         drawAgentDeckMark(W / 2 - 36, centerY - 82, 72);
-        textAt(W / 2 - textWidth("no active sessions", &FreeSansBold12pt7b) / 2, centerY + 24,
-               "no active sessions", &FreeSansBold12pt7b);
-        const char* hint = "start claude / codex / opencode in a workspace";
-        textAt(W / 2 - textWidth(hint, &FreeSans9pt7b) / 2, centerY + 54, hint, &FreeSans9pt7b);
+        const char* heading = s.assistantCount ? Assistants::heading(s.assistantIds, s.assistantCount) : "no active sessions";
+        textAt(W / 2 - textWidth(heading, &FreeSansBold12pt7b) / 2, centerY + 24, heading, &FreeSansBold12pt7b);
+        const char* hint = s.assistantLine[0] ? s.assistantLine : "start claude / codex / opencode in a workspace";
+        const GFXfont* font = textWidth(hint, &FreeSans9pt7b) <= W - 32 ? &FreeSans9pt7b : CLASSIC_FONT;
+        textAt(W / 2 - textWidth(hint, font) / 2, centerY + 54, hint, font);
         return;
     }
 
@@ -1767,6 +1838,10 @@ uint32_t paperHash(const Snap& s, PaperFace face) {
     h = fnv(h, &face, sizeof(face));
     const uint8_t dotCode = s.dot.effectiveCode(millis());
     h = fnv(h, &s.dot.configured, sizeof(s.dot.configured));
+    if (s.assistantLine[0]) {
+        h = fnvStr(h, s.assistantLine);
+        if (!s.rowCount) h = fnv(h, s.assistantInk, sizeof(s.assistantInk));
+    }
     if (s.dot.configured) {
         h = fnv(h, &dotCode, sizeof(dotCode)); h = fnvStr(h, s.dot.relation);
         if (s.dot.custom) h = fnv(h, s.dot.rgba, sizeof(s.dot.rgba));
@@ -1898,6 +1973,9 @@ void drawPaperHeader(const Snap& s, PaperFace face) {
         // makes "is this current?" a real question on this panel.
         drawFreshness(s, W - pad, 34, &FreeSans9pt7b);
 #endif
+    } else if (W > 420 && face == PaperFace::Glance && s.assistantLine[0] &&
+               textWidth(s.assistantLine, CLASSIC_FONT) <= W - pad - 270) {
+        textRight(W - pad, 42, s.assistantLine, CLASSIC_FONT);
     } else if (W > 420 && face == PaperFace::Glance && s.sky.known) {
         char caption[32];
         s.sky.caption(caption, sizeof(caption));
@@ -2138,11 +2216,14 @@ void drawEp47Focus(const Snap& s) {
     for (uint8_t n = 0; n < s.rowCount; n++)
         if (strcmp(epd47FocusedId, s.rows[n].id) == 0) { i = n; break; }
     if (i < 0) {
-        drawAgentDeckMark(46, 148, 92);
-        textAt(172, 188, "QUIET PAPER", &FreeSansBold18pt7b);
-        InkScope ink(EINK_INK_BODY);
-        textAt(172, 224, "No active work. Return HOME for recent results.",
-               &FreeSans9pt7b);
+        if (s.assistantCount) {
+            drawAssistantCards(s, 0, W, 226, 150);
+        } else {
+            drawAgentDeckMark(46, 148, 92);
+            textAt(172, 188, "QUIET PAPER", &FreeSansBold18pt7b);
+            InkScope ink(EINK_INK_BODY);
+            textAt(172, 224, "No active work. Return HOME for recent results.", &FreeSans9pt7b);
+        }
         drawEp47Footer(s);
         return;
     }
@@ -2284,7 +2365,9 @@ void drawEp47Queue(const Snap& s) {
         InkScope ink(awaiting ? GxEPD_BLACK : EINK_INK_MUTED);
         textRight(922, base, state, &FreeSansBold9pt7b);
     }
-    if (shown == 0) {
+    if (shown == 0 && s.assistantCount) {
+        drawAssistantCards(s, 0, W, 226, 150);
+    } else if (shown == 0) {
         textAt(36, 168, "No active queue.", &FreeSansBold18pt7b);
         InkScope ink(EINK_INK_BODY);
         textAt(36, 204, "Return HOME for usage and recent results.", &FreeSans9pt7b);
@@ -2390,7 +2473,8 @@ void drawEp47Home(const Snap& s) {
     drawEp47Chrome(s, AgentDeckEpd47::Page::Home);
     constexpr int16_t split = 562, right = 590, rightW = 346;
     display.drawFastVLine(split, 92, 414, EINK_INK_RULE);
-    textAt(24, 108, "WORK", &FreeSansBold9pt7b);
+    const bool externalOnly = !s.rowCount && s.assistantCount;
+    textAt(24, 108, externalOnly ? Assistants::heading(s.assistantIds, s.assistantCount) : "WORK", &FreeSansBold9pt7b);
     const int i = epd47HomePrimary(s);
     if (i >= 0) {
         const auto& r = s.rows[i];
@@ -2406,6 +2490,8 @@ void drawEp47Home(const Snap& s) {
         // Real content or nothing: no "Working. Waiting for the next result."
         drawParagraph(24, 204, 510, 26, 2, epd47DetailLine(r), &FreeSansBold12pt7b);
         textAt(24, 268, "Open work >", &FreeSans9pt7b);
+    } else if (s.assistantCount) {
+        drawAssistantCards(s, 24, 516, 201, 134);
     } else {
         textAt(24, 158, "No active work", &FreeSansBold18pt7b);
     }
@@ -2479,7 +2565,7 @@ void drawEp47Home(const Snap& s) {
         }
     uint8_t others = 0, shown = 0;
     memset(epd47SheetRows, 0, sizeof(epd47SheetRows));
-    textAt(right, 108, i >= 0 ? "OTHER WORK" : "ALL WORK", &FreeSansBold9pt7b);
+    textAt(right, 108, externalOnly ? "SESSIONS" : (i >= 0 ? "OTHER WORK" : "ALL WORK"), &FreeSansBold9pt7b);
     for (uint8_t k = 0; k < total; k++) {
         if (order[k] == i) continue;
         others++;
@@ -2540,20 +2626,24 @@ void drawGlanceFace(const Snap& s) {
     drawPaperHeader(s, PaperFace::Glance);
 #if defined(AGENTDECK_NM_UI)
     {
-    uint8_t attention = 0;
-    for (uint8_t n = 0; n < s.rowCount; n++)
-        if (AgentDeckEink::classifyStatus(s.rows[n].state) == AgentDeckEink::StatusKind::Attention) attention++;
-    // Counts in the reader's words, non-zero only ("1 need you, 3 working");
-    // red is spent only when someone needs the reader.
-    char summary[64];
-    boardCountSummary(s, summary, sizeof(summary));
-    if (!summary[0]) snprintf(summary, sizeof(summary), "%s", "No sessions");
-    { InkScope ink(attention ? accentColor() : GxEPD_BLACK);
-      char fitted[64]; smartFitText(fitted, sizeof(fitted), summary, W - 28, &FreeSansBold9pt7b);
-      textAt(14, 72, fitted, &FreeSansBold9pt7b); }
     int windowCount = 0;
     for (uint8_t g = 0; g < s.usageCount; g++) windowCount += s.usage[g].rowCount;
     const int16_t usageTop = windowCount > 2 ? 158 : 192;
+    if (!s.rowCount && s.assistantCount) {
+        // Even with three usage rows, both 32 px marks, labels and the
+        // overflow count fit between the freshness bar and the usage rule.
+        drawAssistantCards(s, 0, W, (usageTop + 40) / 2, 73, true);
+    } else {
+        uint8_t attention = 0;
+        for (uint8_t n = 0; n < s.rowCount; n++)
+            if (AgentDeckEink::classifyStatus(s.rows[n].state) == AgentDeckEink::StatusKind::Attention) attention++;
+        char summary[64];
+        boardCountSummary(s, summary, sizeof(summary));
+        if (!summary[0]) snprintf(summary, sizeof(summary), "No sessions");
+        InkScope ink(attention ? accentColor() : GxEPD_BLACK);
+        char fitted[64]; smartFitText(fitted, sizeof(fitted), summary, W - 28, &FreeSansBold9pt7b);
+        textAt(14, 72, fitted, &FreeSansBold9pt7b);
+    }
 
     // Ranked list: who needs the reader (name + their question), then who is
     // working (name + what it is doing). Only with nothing active do quiet
@@ -2712,7 +2802,9 @@ void drawGlanceFace(const Snap& s) {
     const int16_t x = sideW + (W <= 420 ? 14 : 24);
     const int16_t maxW = W - x - pad;
     if (i < 0) {
-        textAt(x, top + 44, "No sessions", big);
+        if (s.assistantLine[0]) {
+            drawParagraph(x, top + 34, maxW, 24, 3, s.assistantLine, &FreeSansBold9pt7b);
+        } else textAt(x, top + 44, "No sessions", big);
     } else {
         const RowSnap& r = s.rows[i];
         char name[64]; smartFitText(name, sizeof(name), r.name[0] ? r.name : "AgentDeck", maxW, big);

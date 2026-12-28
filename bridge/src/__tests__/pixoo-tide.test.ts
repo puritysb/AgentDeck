@@ -289,13 +289,13 @@ describe('Tide companion owns space above the usage HUD', () => {
     expect(letters).toBeGreaterThan(15);
   });
 
-  it('matches the Swift DotPreview frame digests', () => {
+  it('matches the default Blossie portrait and HUD in the Swift DotPreview frames', () => {
     const now = 1_900_000_000_000;
     const sessions = ['claude-code', 'codex-cli', 'kiro-cli', 'opencode']
       .map((type, i) => session('abcd'[i], type, i === 0 ? 'processing' : 'idle'));
     const frames = renderTideLoop(null, { type: 'usage_update', fiveHourPercent: 40, sevenDayPercent: 10 } as UsageEvent,
       sessions, now, { ...dot, reportState: 'needs_attention', reportedAt: now, expiresAt: now + 60_000 });
-    expect(frames.map(f => createHash('sha256').update(f).digest('hex').slice(0, 16))).toEqual(['96df8232c200eeb1', '4d374c019f327afe', 'e13f16324ae1e6b5', '414321d4e4a25c37', '194658d131cbf545', '9eba7d1dbe3a54c4']);
+    expect(frames.map(f => createHash('sha256').update(f).digest('hex').slice(0, 16))).toEqual(['9d3d00ec3bf50c84', '1e003dd92b9898cc', '11937df74f12cb17', '8c09442b0d3b1ca4', '742806d6ea84bd50', '64f3d8dacd605bc6']);
   });
 
   it('treats a Dot report/expiry as a scene change, not a five-minute HUD update', () => {

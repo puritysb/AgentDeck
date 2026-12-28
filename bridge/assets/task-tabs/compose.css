@@ -1,0 +1,33 @@
+@import './generated/tokens.css';
+
+:root {
+  color-scheme: dark;
+  font: var(--t-small)/1.4 var(--font-sans);
+  color: var(--ui-hud-text);
+  background: var(--ui-popup-bg-dark);
+}
+body { margin: 0 }
+main { padding: var(--s-4) var(--s-5) }
+header, footer { display: flex; align-items: center; gap: var(--s-2); font-weight: 600 }
+header, p { font-size: var(--t-caption); color: var(--ui-hud-subtext) }
+header span { margin-left: auto; font-weight: 400 }
+h1 { font-size: var(--t-card-title); margin: var(--s-3) 0 var(--s-2) }
+label { position: absolute; width: 1px; height: 1px; overflow: hidden }
+textarea {
+  font: inherit; color: inherit; display: block; width: 100%; box-sizing: border-box;
+  resize: none; border-radius: var(--r-md); border: 1px solid var(--ui-hud-faint);
+  background: var(--ui-popup-bg-deep); padding: var(--s-3);
+}
+textarea::placeholder { color: var(--ui-hud-subtext) }
+[hidden] { display: none }
+textarea:focus, button:focus-visible { outline: 2px solid var(--ui-cyan); outline-offset: 2px }
+p { min-height: 2.8em; margin: var(--s-2) 0 var(--s-1) }
+p.error { color: var(--ui-attn) }
+footer { justify-content: flex-end }
+button {
+  padding: var(--s-2) var(--s-4); border-radius: var(--r-md); border: 0;
+  font: inherit; background: var(--ui-water-shallow); color: inherit; cursor: pointer;
+}
+button:disabled { opacity: .5; cursor: default }
+#send { background: var(--ui-cyan); color: var(--ui-popup-bg-deep); font-weight: 600 }
+button:hover:enabled { filter: brightness(1.1) }

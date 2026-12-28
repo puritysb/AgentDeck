@@ -945,6 +945,7 @@ final class AgentStateHolder: ObservableObject, @unchecked Sendable {
         case .promptDecisionResult(let result):
             promptDecisionResults.send(result)
         case .sessionsList(let e):
+            state.assistants = e.displayAssistants
             let previousNames = Dictionary(state.siblingSessions.map { ($0.id, $0.displayName) }, uniquingKeysWith: { _, new in new })
             state.siblingSessions = e.sessions.map { row in
                 var row = row
@@ -1417,6 +1418,7 @@ final class AgentStateHolder: ObservableObject, @unchecked Sendable {
         timelineVersion += 1
         // Preserve lastKnownState for offline display
         state.bridgeConnected = false
+        state.assistants = []
         #if AGENTDECK_DOT_PREVIEW
         state.dot = nil
         #endif
@@ -1443,6 +1445,20 @@ final class AgentStateHolder: ObservableObject, @unchecked Sendable {
     }
 
     // MARK: - Commands
+
+    func canFocusTask(_ task: ExternalTaskObservation) -> Bool {
+        #if os(macOS)
+        return !isTerminating && state.bridgeConnected && remoteObservationEndpoint != nil
+            && task.valid && task.canFocus && state.assistants.contains { $0.task == task }
+        #else
+        return false
+        #endif
+    }
+
+    func focusTask(_ task: ExternalTaskObservation, compose: Bool = false) {
+        guard canFocusTask(task), !compose || task.offersComposer else { return }
+        sendCommand(.focusExternalTask(id: task.id, revision: task.revision, compose: compose))
+    }
 
     func sendCommand(_ command: PluginCommand) {
         guard !isTerminating else { return }

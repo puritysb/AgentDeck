@@ -63,7 +63,7 @@ struct AttentionTheaterView: View {
     /// choices but send nothing, the same rule the dashboard HUD and both
     /// Android surfaces follow. Mirrors `AttentionTheaterHUD.optionsAreActionable`.
     private var optionsAreActionable: Bool {
-        session.controlMode != "observed" || session.liveAnswerable == true
+        AttentionAnswer.canAnswer(session)
     }
     private var hasFreeformInputOption: Bool { effectiveOptions.contains { $0.isFreeformInput } }
     private var attentionTitle: String { hasFreeformInputOption ? "INPUT NEEDED" : "NEEDS ATTENTION" }
@@ -170,9 +170,9 @@ struct AttentionTheaterView: View {
             // agent. An observed session's choices are still worth SEEING here;
             // they are simply a mirror of what is on the user's own screen.
             HStack(spacing: 6) {
-                Image(systemName: "terminal")
+                Image(systemName: session.agentType == "hermes" || session.agentType == "openclaw" ? "bubble.left" : "terminal")
                     .font(.system(size: 11))
-                Text("Respond in the terminal to continue")
+                Text(AttentionAnswer.responseHint(session))
                     .font(.system(size: 11.5, weight: .medium))
                     .lineLimit(2)
             }

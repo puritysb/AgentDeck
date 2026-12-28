@@ -1,6 +1,6 @@
-"""Bundled Dot pearl. Geometry comes from dot-appearance.ts; no host/session state is authored here."""
+"""Bundled Dot resident. Geometry comes from dot-appearance.ts; no host/session state is authored here."""
 from pathlib import Path
-import bpy, re, sys
+import bpy, json, math, re, sys
 sys.path.insert(0,str(Path(__file__).parent))
 from brand_materials import linear_rgb
 ROOT=Path(__file__).resolve().parents[2]
@@ -19,11 +19,32 @@ def orb(name,radius,loc,scale,material):
  bpy.ops.mesh.primitive_uv_sphere_add(segments=32,ring_count=20,radius=radius,location=loc)
  o=bpy.context.object;o.name=name;o.parent=root;o.scale=scale;o.data.materials.append(material)
  for p in o.data.polygons:p.use_smooth=True
-body=mat('Pearl nacre','tide-100',.22);eye=mat('Dot eyes','ink-900',.8);shine=mat('Pearl glint','tide-50',.5)
-orb('pearl',g('pearlRadius'),(0,0,0),(1,1,1),body)
-for side in [-1,1]:orb('pearl-eye',g('pearlEyeRadius'),(side*g('pearlEyeX'),-g('pearlEyeZ'),g('pearlEyeY')),(1,g('pearlEyeDepth'),g('pearlEyeAspect')),eye)
-orb('pearl-shine',g('pearlShineRadius'),(g('pearlShineX'),-g('pearlShineZ'),g('pearlShineY')),(g('pearlShineWidth'),g('pearlShineDepth'),g('pearlShineHeight')),shine)
+ o.data.update()
+ return o
+# The same measured contour and depth falloff as DotAquariumResident.swift.
+profile=(ROOT/'shared/src/dot-portrait.generated.ts').read_text()
+contour=json.loads(re.search(r'DOT_CONTOUR = (\[[^\]]*\])',profile).group(1))
+assert len(contour)==64
+body=mat('Dot plush','ui-hud-text',.93)
+eye=mat('Dot eyes','ink-900',.8)
+bpy.ops.mesh.primitive_uv_sphere_add(segments=len(contour),ring_count=18,radius=1)
+o=bpy.context.object
+o.name='pearl'
+o.parent=root
+o.data.materials.append(body)
+for v in o.data.vertices:
+ x,y,z=v.co
+ theta=math.atan2(z,x)
+ i=round(theta*len(contour)/(2*math.pi))%len(contour)
+ t=math.hypot(x,z)
+ r=g('pearlRadius')*(.9+(contour[i]-.9)*t**3)
+ v.co=(x*r, y*g('bodyDepth'), z*r)
+for p in o.data.polygons:p.use_smooth=True
+o.data.update()
+for side in [-1,1]:
+ orb('pearl-eye',g('pearlEyeRadius'),(side*g('pearlEyeX'),-g('pearlEyeZ'),g('pearlEyeY')),(1,g('pearlEyeDepth'),g('pearlEyeAspect')),eye)
 bpy.ops.object.select_all(action='SELECT')
+bpy.context.preferences.filepaths.save_version=0
 bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'assets/terrarium/dot-pearl.blend'))
 bpy.ops.export_scene.gltf(filepath=str(ROOT/'android/app/src/main/assets/residents/dot.glb'),export_format='GLB',use_selection=True,export_animations=False,export_cameras=False,export_lights=False)
 print('DOT_PEARL_EXPORTED canonical geometry',g('pearlRadius'))

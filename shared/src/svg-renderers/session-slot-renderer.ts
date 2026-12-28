@@ -1,3 +1,5 @@
+import { Ink, UI } from '../design-tokens.js';
+import { isPersonalSession, PERSONAL_SESSION_NAMES } from '../external-tasks.js';
 import { backgroundCompact } from '../background-work-presentation.js';
 import { trimCharacters } from '../text-scanning.js';
 import { ciWaitDetail } from '../ci-wait.js';
@@ -602,6 +604,20 @@ export function renderSessionSlot(
       : `<rect x="10.5" y="10.5" width="123" height="123" rx="10.5" fill="none" stroke="#60A5FA" stroke-width="1.5" opacity="${isIdle ? '0.72' : '0.36'}"/>`;
   }
 
+  if (isPersonalSession(agent)) {
+    const name = PERSONAL_SESSION_NAMES[agent];
+    // Retain the gateway's identity, page affordance and attention priority.
+    // A quiet session is not proof of a sleeping or disconnected gateway.
+    const detail = nameForDisplay && nameForDisplay.toLowerCase() !== name.toLowerCase()
+      ? nameForDisplay : (isAsking ? 'Review' : modelText || 'Details');
+    return renderAgentFace({
+      name: name.toUpperCase(), portrait: agentLogoIcon(agent, 45, 1, 72, 51),
+      color: isWorking || isAsking || session.state === 'error' ? sColor : UI.hudSubtext,
+      status: stateLbl === 'RUNNING' ? 'WORKING' : stateLbl, detail,
+      stale: options?.isStale, edge: '<defs>' + defs + '</defs>' + stateBorder + activeRing,
+    });
+  }
+
   const watermark = `<g transform="translate(92, 80)" opacity="${isIdle ? '0.62' : '0.55'}">${agentLogoIcon(agent, 72, 1, 0, 0)}</g>`;
   const badgeObj = isIdle && !session.waitingOn ? `<rect x="100" y="14" width="28" height="16" rx="8" fill="#ffffff" opacity="0.1" /><text x="114" y="25" font-size="10" font-weight="700" text-anchor="middle" fill="#A1A1AA" font-family="${fontFam}">ACT</text>` : '';
   const toolStr = !isAsking && session.waitingOn ? ciWaitDetail(session.waitingOn)! : !isAsking && backgroundCompact(session.backgroundTaskCount, session.backgroundStandbyCount) ? backgroundCompact(session.backgroundTaskCount, session.backgroundStandbyCount)! : isWorking ? 'Running task' : modelText;
@@ -911,6 +927,39 @@ export function renderPresetButton(label: string, iconSvg: string, color: string
 
 export function renderInfoSlot(label: string, subtitle?: string, icon: StatusIconKind = 'activity', tone: StatusCardTone = 'info', detail?: string): string {
   return renderStatusCard({ icon, label, subtitle, detail, tone });
+}
+
+/** One visual family, independent of whether the agent is backed by a
+ * gateway session, a local app, or a user-linked browser tab. The caller
+ * owns capabilities. A CLI hook deliberately keeps the CLI caption. */
+export function renderAgentFace(options: {
+  name: string;
+  portrait: string;
+  status: string;
+  color: string;
+  detail: string;
+  cli?: boolean;
+  edge?: string;
+  stale?: boolean;
+}): string {
+  const { name, portrait, status, detail, color, cli, edge, stale } = options;
+  const text = (value: string, y: number, ideal: number, weight: number, fill: string) => {
+    const width = Math.max(1, measureTextWidth(value, ideal));
+    const size = Math.max(10, Math.min(ideal, Math.floor(ideal * 117 / width)));
+    const shown = measureTextWidth(value, size) > 119 ? sliceByPx(value, 107, size)[0] + '…' : value;
+    return `<text x="72" y="${y}" font-size="${size}" font-weight="${weight}" fill="${fill}">${escSvgText(shown)}</text>`;
+  };
+  return svgFrame(Ink.s900, [
+    edge ?? '',
+    '<g text-anchor="middle" font-family="IBM Plex Sans">',
+    `<path d="M26 20h18m56 0h18" stroke="${UI.hudSubtext}" opacity=".5"/>`,
+    text(cli ? 'CLI' : 'AGENT', 24, 12, 600, UI.hudSubtext),
+    portrait,
+    text(name, 91, 18, 700, UI.hudText),
+    text(stale ? 'STALE' : status, 110, 16, 600, stale ? UI.attn : color),
+    text(stale ? 'Last known state' : detail, 127, 13, 500, UI.hudText),
+    '</g>',
+  ].join(''));
 }
 
 export function svgFrame(bgColor: string, innerElements: string): string {

@@ -1,3 +1,4 @@
+#include "../companion/assistant_status.h"
 #include "../../util/background_work.generated.h"
 #include "../companion/dot_companion.h"
 #include "../product_palette.generated.h"
@@ -495,7 +496,7 @@ void MatrixPages::renderAgents(CRGB* leds, float animTime) {
     CrayfishState cfState = g_state.crayfishState;
 
     // Collect non-openclaw sessions with agent type
-    enum AgentKind { AGENT_CLAUDE, AGENT_CODEX, AGENT_OPENCODE, AGENT_ANTIGRAVITY, AGENT_KIRO, AGENT_HERMES, AGENT_DOT,
+    enum AgentKind { AGENT_CLAUDE, AGENT_CODEX, AGENT_OPENCODE, AGENT_ANTIGRAVITY, AGENT_KIRO, AGENT_HERMES, AGENT_DOT, AGENT_ASSISTANT,
                      AGENT_KIND_COUNT };
     struct AgentInfo {
         char state[20];
@@ -505,7 +506,8 @@ void MatrixPages::renderAgents(CRGB* leds, float animTime) {
         uint8_t ciPhase;
         int16_t background;
     };
-    AgentInfo agents[7];
+    AgentInfo agents[7 + Assistants::Capacity];
+    Assistants::Snapshot assistants = {};
     static DotSurfaceState dotPeer; // replaces the former standalone page cache
     int agentCount = 0;
     int claudeSeen = 0, codexSeen = 0, opencodeSeen = 0, antigravitySeen = 0, kiroSeen = 0, hermesSeen = 0;
@@ -585,6 +587,13 @@ void MatrixPages::renderAgents(CRGB* leds, float animTime) {
         auto& peer=agents[agentCount++];peer.kind=AGENT_DOT;peer.instanceIdx=0;peer.subagentCount=0;peer.ciPhase=0;peer.background=-1;
         strncpy(peer.state,code==2 ? "processing" : code==3 ? "awaiting_option" : code==5 ? "error" : "idle",sizeof(peer.state)-1);peer.state[sizeof(peer.state)-1]='\0';
     } else dotPeer.configured=false;
+    if (connected && g_state.assistants) assistants = *g_state.assistants;
+    for (uint8_t i = 0; i < assistants.count; ++i) {
+        auto& peer = agents[agentCount++];
+        peer = {};
+        peer.kind = AGENT_ASSISTANT;
+        peer.instanceIdx = i;
+    }
     const auto sky = g_state.aquariumSky.current(millis());
     unlockState();
 
@@ -746,12 +755,24 @@ void MatrixPages::renderAgents(CRGB* leds, float animTime) {
         }
     };
 
+    auto drawAssistant = [leds,cfX](int x, const Assistants::Peer& app) {
+        Assistants::glyph(app, x, 0, Assistants::Side, ProductPalette::UiHudText,
+            [leds,cfX](int px, int py, uint32_t rgb) {
+                if (px >= 0 && px < cfX) setPixel(leds, px, py, CRGB(rgb));
+            });
+        if (x+7 >= 0 && x+7 < cfX) setPixel(leds, x+7, 7, CRGB(Assistants::color(app.phase)));
+    };
+
     int visibleSlots = drewCrayfish ? 3 : 4;
     int spacing = 8;
 
     if (agentCount <= visibleSlots) {
         for (int i = 0; i < agentCount; i++) {
             int x = i * spacing;
+            if (agents[i].kind == AGENT_ASSISTANT) {
+                drawAssistant(x, assistants.items[agents[i].instanceIdx]);
+                continue;
+            }
             CRGB bc = agentColor(agents[i].state, agents[i].kind, agents[i].instanceIdx);
             if (agents[i].ciPhase && !strstr(agents[i].state, "awaiting") && fmodf(animTime * 1000.0f, CiWaitVisual::CYCLE_MS) >= CiWaitVisual::SHOW_AFTER_MS) {
                 // Alternate with the real agent mark, never replace its identity.
@@ -801,6 +822,10 @@ void MatrixPages::renderAgents(CRGB* leds, float animTime) {
         for (int i = 0; i < agentCount; i++) {
             int x = i * spacing - scrollOffset;
             if (x > agentMaxX || x < -7) continue;
+            if (agents[i].kind == AGENT_ASSISTANT) {
+                drawAssistant(x, assistants.items[agents[i].instanceIdx]);
+                continue;
+            }
             CRGB bc = agentColor(agents[i].state, agents[i].kind, agents[i].instanceIdx);
             if (agents[i].ciPhase && !strstr(agents[i].state, "awaiting") && fmodf(animTime * 1000.0f, CiWaitVisual::CYCLE_MS) >= CiWaitVisual::SHOW_AFTER_MS) {
                 // Alternate with the real agent mark, never replace its identity.

@@ -76,6 +76,8 @@ struct ADPluginCommand: Codable, Equatable {
     var since: Double?
     var agent: ADAgent?
     var command: ADCommand?
+    /// Private read-only advertisement from an authenticated local plugin.
+    var assistants: [ADDeckAssistant]?
     /// Human-readable label for the surface (appears verbatim in diagnostics).
     var clientLabel: String?
     /// Short stable id — "streamdeck-plugin", "android-companion", etc.
@@ -123,6 +125,7 @@ struct ADPluginCommand: Codable, Equatable {
         case since = "since"
         case agent = "agent"
         case command = "command"
+        case assistants = "assistants"
         case clientLabel = "clientLabel"
         case clientType = "clientType"
         case devices = "devices"
@@ -184,6 +187,7 @@ extension ADPluginCommand {
         since: Double?? = nil,
         agent: ADAgent?? = nil,
         command: ADCommand?? = nil,
+        assistants: [ADDeckAssistant]?? = nil,
         clientLabel: String?? = nil,
         clientType: String?? = nil,
         devices: [ADDevice]?? = nil,
@@ -225,6 +229,7 @@ extension ADPluginCommand {
             since: since ?? self.since,
             agent: agent ?? self.agent,
             command: command ?? self.command,
+            assistants: assistants ?? self.assistants,
             clientLabel: clientLabel ?? self.clientLabel,
             clientType: clientType ?? self.clientType,
             devices: devices ?? self.devices,
@@ -277,6 +282,90 @@ enum ADAction: String, Codable, Equatable {
 enum ADAgent: String, Codable, Equatable {
     case claudeCode = "claude-code"
     case openclaw = "openclaw"
+}
+
+//
+// Hashable or Equatable:
+// The compiler will not be able to synthesize the implementation of Hashable or Equatable
+// for types that require the use of JSONAny, nor will the implementation of Hashable be
+// synthesized for types that have collections (such as arrays or dictionaries).
+
+// MARK: - ADDeckAssistant
+struct ADDeckAssistant: Codable, Equatable {
+    var id: ADID
+    var phase: ADPhase
+    /// 16 × 16 straight RGBA pixels. No URLs, executable content or file names.
+    var portrait: String?
+    /// Optional 32 × 32 straight RGBA on private dashboards. Omit on compact links.
+    var portrait2X: String?
+    /// 8 × 8 RGB332 for small displays. Zero is transparent.
+    var tile: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id = "id"
+        case phase = "phase"
+        case portrait = "portrait"
+        case portrait2X = "portrait2x"
+        case tile = "tile"
+    }
+}
+
+// MARK: ADDeckAssistant convenience initializers and mutators
+
+extension ADDeckAssistant {
+    init(data: Data) throws {
+        self = try newJSONDecoder().decode(ADDeckAssistant.self, from: data)
+    }
+
+    init(_ json: String, using encoding: String.Encoding = .utf8) throws {
+        guard let data = json.data(using: encoding) else {
+            throw NSError(domain: "JSONDecoding", code: 0, userInfo: nil)
+        }
+        try self.init(data: data)
+    }
+
+    init(fromURL url: URL) throws {
+        try self.init(data: try Data(contentsOf: url))
+    }
+
+    func with(
+        id: ADID? = nil,
+        phase: ADPhase? = nil,
+        portrait: String?? = nil,
+        portrait2X: String?? = nil,
+        tile: String?? = nil
+    ) -> ADDeckAssistant {
+        return ADDeckAssistant(
+            id: id ?? self.id,
+            phase: phase ?? self.phase,
+            portrait: portrait ?? self.portrait,
+            portrait2X: portrait2X ?? self.portrait2X,
+            tile: tile ?? self.tile
+        )
+    }
+
+    func jsonData() throws -> Data {
+        return try newJSONEncoder().encode(self)
+    }
+
+    func jsonString(encoding: String.Encoding = .utf8) throws -> String? {
+        return String(data: try self.jsonData(), encoding: encoding)
+    }
+}
+
+enum ADID: String, Codable, Equatable {
+    case muse = "muse"
+    case pickle = "pickle"
+}
+
+enum ADPhase: String, Codable, Equatable {
+    case answered = "answered"
+    case blocked = "blocked"
+    case error = "error"
+    case opening = "opening"
+    case ready = "ready"
+    case unknown = "unknown"
+    case waiting = "waiting"
 }
 
 //

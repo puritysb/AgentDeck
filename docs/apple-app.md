@@ -58,6 +58,24 @@ One window holds the whole desk: the session roster, the habitat, the timeline, 
 
 <a id="collaboration-beta"></a>
 
+[Linked Gemini and Claude Duet tabs](cli.md#external-tasks) appear on the
+Dashboard with the other personal agents. With multiple tabs from the same
+service, match the short code beside the status to the Chrome icon’s tooltip.
+
+On the same Mac, select the agent to return to its original tab. When the
+pencil appears, select it to write one message in Chrome. Check the
+conversation before pressing **Send** in the extension. **Turn ended** means
+the visible reply signal stopped. Check the original tab for the result.
+
+The **Personal agents** row groups connected tabs with OpenClaw and Hermes.
+Select a single OpenClaw or Hermes session to inspect it. If the row shows
+a count, use the session list to choose a session. A moving mark means the
+agent is working or waiting for a reply. The text remains visible when
+Reduce Motion is on.
+
+Direct connections on iPhone and iPad show status only. The iCloud summary
+omits these tasks.
+
 ## Work on Mac
 
 Open **Work** from the Dashboard header or select a session. Work puts sessions

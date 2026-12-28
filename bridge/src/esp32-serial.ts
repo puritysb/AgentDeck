@@ -3,6 +3,8 @@ import { panelActive } from '@agentdeck/shared';
 import { ESP32_USB_VENDOR_IDS } from '@agentdeck/shared';
 export { ESP32_USB_VENDOR_IDS } from '@agentdeck/shared';
 import { backgroundCount } from '@agentdeck/shared';
+import { readExternalTasks, readOnlyTask } from '@agentdeck/shared';
+import { assistantRows } from './assistant-registry.js';
 import { compactDotSnapshot } from '@agentdeck/shared';
 import { ciWaitPhaseId, type CiWaitStatus } from '@agentdeck/shared';
 import { compactSessionLabels } from './compact-session-labels.js';
@@ -724,7 +726,26 @@ export function prepareForSerial(event: BridgeEvent, _conn?: Pick<SerialConnecti
       const row = (prepared as any).sessions[0];
       if (row) { row.options = []; row.question = ''; row.requestId = ''; row.controllerAnswerable = false; }
     }
-    return prepared;
+    // Only spend the remaining budget once existing roster and Dot data fit.
+    const assistants = assistantRows(e.assistants).map(({id, phase, tile}) => ({id, phase, ...(tile && { tile })}));
+    let display = prepared;
+    if (assistants.length) {
+      for (const rows of [assistants, assistants.map(({id, phase}) => ({id, phase}))]) {
+        const frame = { ...prepared, assistants: rows };
+        if (Buffer.byteLength(JSON.stringify(frame), 'utf8') <= TIMELINE_HISTORY_BYTE_BUDGET) {
+          display = frame;
+          break;
+        }
+      }
+    }
+    // Optional read-only observations use only the remaining serial budget.
+    const items = readExternalTasks(e.externalTasks).map(readOnlyTask);
+    while (items.length) {
+      const frame = { ...display, externalTasks: { version: 1 as const, items } };
+      if (Buffer.byteLength(JSON.stringify(frame), 'utf8') <= TIMELINE_HISTORY_BYTE_BUDGET) return frame;
+      items.pop();
+    }
+    return display;
   }
 
   return event;

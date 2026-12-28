@@ -777,6 +777,47 @@
       ],
       "type": "object"
     },
+    "DeckAssistant": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "enum": [
+            "muse",
+            "pickle"
+          ],
+          "type": "string"
+        },
+        "phase": {
+          "enum": [
+            "ready",
+            "opening",
+            "waiting",
+            "answered",
+            "blocked",
+            "unknown",
+            "error"
+          ],
+          "type": "string"
+        },
+        "portrait": {
+          "description": "16 × 16 straight RGBA pixels. No URLs, executable content or file names.",
+          "type": "string"
+        },
+        "portrait2x": {
+          "description": "Optional 32 × 32 straight RGBA on private dashboards. Omit on compact links.",
+          "type": "string"
+        },
+        "tile": {
+          "description": "8 × 8 RGB332 for small displays. Zero is transparent.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "phase"
+      ],
+      "type": "object"
+    },
     "DeckSlotConfig": {
       "additionalProperties": false,
       "properties": {
@@ -1180,6 +1221,74 @@
       "required": [
         "type",
         "otaId"
+      ],
+      "type": "object"
+    },
+    "ExternalTask": {
+      "additionalProperties": false,
+      "description": "Private, bounded observations. No titles, provider IDs, prompts, destinations or authority to answer. The pair (id, revision) binds a key to one observation. Consumers replace the entire snapshot on each sessions_list, including omission.",
+      "properties": {
+        "canCompose": {
+          "const": true,
+          "description": "May open the extension's local command editor. Carries no send authority.",
+          "type": "boolean"
+        },
+        "canFocus": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "provider": {
+          "enum": [
+            "gemini",
+            "claude-duet",
+            "copilot-cli"
+          ],
+          "type": "string"
+        },
+        "revision": {
+          "description": "Milliseconds since the Unix epoch, increasing per id.",
+          "type": "number"
+        },
+        "state": {
+          "enum": [
+            "watching",
+            "working",
+            "input_requested",
+            "ended",
+            "failed",
+            "unknown"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "provider",
+        "state",
+        "revision",
+        "canFocus"
+      ],
+      "type": "object"
+    },
+    "ExternalTaskSnapshot": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/definitions/ExternalTask"
+          },
+          "type": "array"
+        },
+        "version": {
+          "const": 1,
+          "type": "number"
+        }
+      },
+      "required": [
+        "version",
+        "items"
       ],
       "type": "object"
     },
@@ -1820,6 +1929,12 @@
     "SessionsListEvent": {
       "additionalProperties": false,
       "properties": {
+        "assistants": {
+          "items": {
+            "$ref": "#/definitions/DeckAssistant"
+          },
+          "type": "array"
+        },
         "dot": {
           "anyOf": [
             {
@@ -1830,6 +1945,9 @@
             }
           ],
           "description": "Full snapshot: null clears Dot; absent from older daemons also clears it."
+        },
+        "externalTasks": {
+          "$ref": "#/definitions/ExternalTaskSnapshot"
         },
         "sessions": {
           "items": {

@@ -1,4 +1,4 @@
-import { isCurrentUserTCPPeer } from './local-peer.js';
+import { currentUserTCPPeerStatus } from './local-peer.js';
 import { WebSocketServer, WebSocket } from 'ws';
 import { randomUUID } from 'node:crypto';
 import { TRANSPORT_AUTH_POLICY } from './transport-auth-policy.generated.js';
@@ -131,7 +131,7 @@ export class WsServer {
   private pingTimer: ReturnType<typeof setInterval>;
 
   constructor(server: Server) {
-    const localOwners = new WeakSet<IncomingMessage>();
+    const ownerChecks = new WeakMap<IncomingMessage, 'verified' | 'unavailable'>();
     this.wss = new WebSocketServer({
       server,
       verifyClient: ({ req }, done) => {
@@ -139,8 +139,9 @@ export class WsServer {
           done(true);
           return;
         }
-        void isCurrentUserTCPPeer(req.socket).then(owned => {
-          if (owned) localOwners.add(req);
+        void currentUserTCPPeerStatus(req.socket).then(owned => {
+          if (owned === true) ownerChecks.set(req, 'verified');
+          else if (owned === undefined) ownerChecks.set(req, 'unavailable');
           done(true);
         });
       },
@@ -193,12 +194,21 @@ export class WsServer {
       const remoteIp = req.socket.remoteAddress || '';
       const local = isLocalConnection(remoteIp);
       const localTrust = local ? localTrustOf(req, true) : null;
-      if (local && !localOwners.has(req)) {
+      const owner = ownerChecks.get(req);
+      if (local && owner !== 'verified') {
         // A web page in a browser on this machine: a WebSocket has no CORS, so
         // without this it would read every frame and send device commands. It
         // needs the token. It is never a pairing knock: approving a
         // same-machine address would hand local trust to every page.
-        if (!validateToken(url.searchParams.get('token') || '')) {
+        const token = url.searchParams.get('token') || '';
+        if (!validateToken(token)) {
+          // A busy local owner lookup can expire without a verdict. A 4001
+          // would permanently stop the Mac dashboard and ask it to pair again.
+          // Close before admission in both cases. Never retry a bad credential.
+          if (localTrust === 'trusted' && owner === 'unavailable' && !token && !req.headers.authorization) {
+            ws.close(1013, 'Local account check unavailable');
+            return;
+          }
           if (localTrust !== null && localTrust !== 'trusted') logLocalTrustRefusal('WebSocket', localTrust, req);
           ws.close(TRANSPORT_AUTH_POLICY.websocketUnauthorized, 'Unauthorized');
           return;
@@ -311,7 +321,7 @@ export class WsServer {
         debug('WS', `Remote client authenticated from ${remoteIp}`);
       }
       this.socketRemoteIp.set(ws, remoteIp);
-      if (localOwners.has(req)) this.localProgramClients.add(ws);
+      if (owner === 'verified') this.localProgramClients.add(ws);
       if (url.searchParams.get('clientType') === 'esp32' || url.searchParams.get('esp32') === '1') {
         this.esp32Clients.add(ws);
         debug('WS', 'ESP32 WiFi client tagged from query');
@@ -458,7 +468,9 @@ export class WsServer {
   markEsp32Client(ws: WebSocket): void {
     this.esp32Clients.add(ws);
     const ip = this.socketRemoteIp.get(ws);
-    if (ip) this.knownBoardIps.add(ip);
+    // Simulators, local handoffs and unrelated CLI hooks share loopback.
+    // Only remember a board's address for a subsequent LAN connection.
+    if (ip && !isLocalConnection(ip)) this.knownBoardIps.add(ip);
   }
 
   private payloadFor(event: BridgeEvent, client: WebSocket, cachedPayload?: string): string | null {

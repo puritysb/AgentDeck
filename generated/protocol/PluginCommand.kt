@@ -17,6 +17,8 @@ private fun <T> Klaxon.convert(k: kotlin.reflect.KClass<*>, fromJson: (JsonValue
 private val klaxon = Klaxon()
     .convert(Action::class,    { Action.fromValue(it.string!!) },    { "\"${it.value}\"" })
     .convert(Agent::class,     { Agent.fromValue(it.string!!) },     { "\"${it.value}\"" })
+    .convert(ID::class,        { ID.fromValue(it.string!!) },        { "\"${it.value}\"" })
+    .convert(Phase::class,     { Phase.fromValue(it.string!!) },     { "\"${it.value}\"" })
     .convert(Decision::class,  { Decision.fromValue(it.string!!) },  { "\"${it.value}\"" })
     .convert(Direction::class, { Direction.fromValue(it.string!!) }, { "\"${it.value}\"" })
     .convert(Key::class,       { Key.fromValue(it.string!!) },       { "\"${it.value}\"" })
@@ -106,6 +108,11 @@ data class PluginCommand (
 
     val agent: Agent? = null,
     val command: Command? = null,
+
+    /**
+     * Private read-only advertisement from an authenticated local plugin.
+     */
+    val assistants: List<DeckAssistant>? = null,
 
     /**
      * Human-readable label for the surface (appears verbatim in diagnostics).
@@ -216,6 +223,63 @@ enum class Agent(val value: String) {
             "claude-code" -> ClaudeCode
             "openclaw"    -> Openclaw
             else          -> throw IllegalArgumentException()
+        }
+    }
+}
+
+data class DeckAssistant (
+    val id: ID,
+    val phase: Phase,
+
+    /**
+     * 16 × 16 straight RGBA pixels. No URLs, executable content or file names.
+     */
+    val portrait: String? = null,
+
+    /**
+     * Optional 32 × 32 straight RGBA on private dashboards. Omit on compact links.
+     */
+    @Json(name = "portrait2x")
+    val portrait2X: String? = null,
+
+    /**
+     * 8 × 8 RGB332 for small displays. Zero is transparent.
+     */
+    val tile: String? = null
+)
+
+enum class ID(val value: String) {
+    Muse("muse"),
+    Pickle("pickle");
+
+    companion object {
+        public fun fromValue(value: String): ID = when (value) {
+            "muse"   -> Muse
+            "pickle" -> Pickle
+            else     -> throw IllegalArgumentException()
+        }
+    }
+}
+
+enum class Phase(val value: String) {
+    Answered("answered"),
+    Blocked("blocked"),
+    Error("error"),
+    Opening("opening"),
+    Ready("ready"),
+    Unknown("unknown"),
+    Waiting("waiting");
+
+    companion object {
+        public fun fromValue(value: String): Phase = when (value) {
+            "answered" -> Answered
+            "blocked"  -> Blocked
+            "error"    -> Error
+            "opening"  -> Opening
+            "ready"    -> Ready
+            "unknown"  -> Unknown
+            "waiting"  -> Waiting
+            else       -> throw IllegalArgumentException()
         }
     }
 }

@@ -15,7 +15,7 @@ function state(overrides: Partial<DashboardState> = {}): DashboardState {
     state: 'idle', connectionStatus: 'connected', hasConnected: true, isStale: false,
     projectName: null, modelName: null, currentTool: null, sessions: [], usage: null,
     modelCatalog: [], moduleHealth: {}, timeline: [], helpVisible: false, currentPort: 9120,
-    agentType: 'daemon', gatewayAvailable: false, crayfishRouting: false, gatewayHasError: false,
+    agentType: 'daemon', gatewayAvailable: false, gatewayHasError: false,
     voiceAssistantState: 'disabled', voiceAssistantText: null, voiceAssistantResponseText: null,
     ...overrides,
   };

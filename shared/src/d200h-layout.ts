@@ -1,4 +1,5 @@
-import { connectorKeys, renderAgentKey, type AgentKey } from './agent-connector.js';
+import { deckWaitHint, emptyDeckStatus, type DeckDecisionReceipt } from './deck-prompts.js';
+import { connectorKeys, renderAgentKey, type ConnectorKey as AgentKey } from './agent-connector.js';
 import { deckDot, panelActive, type PanelMode, type PanelBadge } from './dot-panel.js';
 import { buildVoicePreset } from './voice-ptt.js';
 import { OPENCODE_PERMISSION_CHOICES } from './opencode-question.js';
@@ -725,6 +726,7 @@ export type DeckAction =
   | { kind: 'zai-mode' }                 // cycle z.ai 5H + MCP / 5H / MCP
   | { kind: 'page'; delta: number }       // paginate current view
   | { kind: 'command'; command: ButtonCommand }
+  | { kind: 'decision'; sessionId: string; promptInstanceId: string; question: string; index: number }
   | { kind: 'launch' }                    // daemon down → open the companion app locally
   | { kind: 'picker-open'; key: SessionSetting['key'] }  // open an agent-native setting picker (#463)
   | { kind: 'setting-select'; sessionId: string; key: SessionSetting['key']; value: string | null }
@@ -734,9 +736,11 @@ export type DeckAction =
 export interface SessionDeckCell { svg: string; action: DeckAction; }
 
 export interface DeckView {
+  decision?: DeckDecisionReceipt;
   agentKeys?: readonly AgentKey[];
   panelMode?: PanelMode;
   panelBadge?: PanelBadge;
+  panelAppearance?: import('./dot-appearance.js').DotAppearance;
   mode: 'list' | 'detail';
   openSessionId?: string;
   canReveal?: boolean;
@@ -978,10 +982,10 @@ export function buildSessionDeck(stateEvt: any, view: DeckView, positions: strin
       action: { kind: 'launch' },
     }));
     if (view.panelMode && panelActive(view.panelMode)) {
-      out.set(slots[0], { svg: renderDotDeckSlot(deckDot(view.panelMode)!, Date.now(), true, view.panelBadge), action: { kind: 'open-panel' } });
+      out.set(slots[0], { svg: renderDotDeckSlot(deckDot(view.panelMode, view.panelAppearance)!, Date.now(), true, view.panelBadge), action: { kind: 'open-panel' } });
     }
     const first = view.panelMode === 'launcher' ? 1 : 0;
-    connectorKeys(view.agentKeys ?? [], slots.length - first, 0).forEach((agent, i) => {
+    connectorKeys((view.agentKeys ?? []).filter(key => key.id !== 'task'), slots.length - first, 0).forEach((agent, i) => {
       out.set(slots[i + first], { svg: renderAgentKey(agent), action: { kind: 'open-panel', agent } });
     });
     return out;
@@ -1038,7 +1042,7 @@ function buildList(
 
   // The standalone preview can still render historical snapshots. Deck hosts always specify a local mode.
   const mode = view.panelMode;
-  const dot = mode === undefined ? state.dot : deckDot(mode);
+  const dot = mode === undefined ? state.dot : deckDot(mode, view.panelAppearance);
   const dotKeys = dotDeckReservedKeys(dot, slots.length, sessions.length);
   if (dotKeys) {
     const launcher = mode === 'launcher';
@@ -1049,7 +1053,8 @@ function buildList(
 
   const agents = connectorKeys(view.agentKeys ?? [], slots.length, sessions.length);
   agents.forEach((agent, i) => {
-    out.set(slots[i], { svg: renderAgentKey(agent), action: { kind: 'open-panel', agent } });
+    const readOnly = agent.id === 'task' && !agent.task.canFocus;
+    out.set(slots[i], { svg: renderAgentKey(agent), action: readOnly ? null : { kind: 'open-panel', agent } });
   });
   slots = slots.slice(agents.length);
   if (!slots.length) return out;
@@ -1072,8 +1077,8 @@ function buildList(
     // from a session — `spare` is computed AFTER the roster, and when sessions
     // overflow there is no spare by construction.
     const stripTiles = buildUsageTiles(state, undefined, view.claudeWeeklyMode, view.zaiPairMode);
-    // Dot must leave room for both a session and NEXT when the roster overflows.
-    const sessionFloor = (dotKeys || agents.length) && sessions.length > 1 ? 2 : 1;
+    // Usage can never take the only session key or the key needed to page.
+    const sessionFloor = sessions.length > 1 ? 2 : 1;
     const maxReserve = Math.max(0, slots.length - sessionFloor);
     const preferred = sortPositions(USAGE_PREFERRED_POS.filter((p) => slots.includes(p)));
     const stripCount = Math.min(stripTiles.length, USAGE_PREFERRED_POS.length, maxReserve);
@@ -1110,13 +1115,9 @@ function buildList(
   const freeSlots = slots.filter((pos) => !usageHere.has(pos));
 
   if (sessions.length === 0) {
-    const ready = [
-      renderInfoSlot('HUB READY', 'connected', 'hub', 'ready'),
-      renderInfoSlot('NO SESSION', 'waiting', 'no-session', 'idle'),
-      renderInfoSlot('AgentDeck', 'idle', 'agentdeck', 'agent'),
-    ];
+    const { label, subtitle, icon, tone } = emptyDeckStatus;
     freeSlots.forEach((pos, i) => out.set(pos, {
-      svg: ready[i] ?? renderOpenSlot(),
+      svg: i === 0 ? renderInfoSlot(label, subtitle, icon, tone) : renderOpenSlot(),
       action: null,
     }));
     for (const [pos, cell] of usageHere) out.set(pos, cell);
@@ -1124,21 +1125,25 @@ function buildList(
   }
 
   const overflow = sessions.length > freeSlots.length;
-  const sessionSlots = overflow ? freeSlots.length - 1 : freeSlots.length;
+  // A single key cannot simultaneously open a session and change pages.
+  // Show a real session with an explicit NEXT hint. It never issues a command.
+  const cycle = overflow && freeSlots.length === 1;
+  const sessionSlots = overflow && !cycle ? freeSlots.length - 1 : freeSlots.length;
   const pages = Math.max(1, Math.ceil(sessions.length / Math.max(1, sessionSlots)));
   const page = ((view.page ?? 0) % pages + pages) % pages;
   const pageSessions = sessions.slice(page * sessionSlots, page * sessionSlots + sessionSlots);
 
   freeSlots.forEach((pos, i) => {
-    if (overflow && i === freeSlots.length - 1) {
+    if (overflow && !cycle && i === freeSlots.length - 1) {
       out.set(pos, { svg: renderNextPageButton(`${page + 1}/${pages}`), action: { kind: 'page', delta: 1 } });
       return;
     }
     const sess = pageSessions[i];
     if (sess) {
+      const name = sessionLabelText(labels.get(sess.id), cycle ? BACK_TITLE_CHARS : SESSION_KEY_LABEL_CHARS);
       out.set(pos, {
-        svg: renderSessionSlot(sess, false, animFrame, sessionLabelText(labels.get(sess.id), SESSION_KEY_LABEL_CHARS), { animated }),
-        action: { kind: 'open', sessionId: sess.id },
+        svg: renderSessionSlot(sess, false, animFrame, cycle ? `NEXT ${page + 1}/${pages} · ${name ?? sess.projectName}` : name, { animated }),
+        action: cycle ? { kind: 'page', delta: 1 } : { kind: 'open', sessionId: sess.id },
       });
     } else {
       out.set(pos, { svg: renderOpenSlot(), action: null });
@@ -1185,7 +1190,10 @@ function buildDetail(
     && (state.options?.length ?? 0) > 0;
   const rowPresentsPrompt = awaitingState(String(sess?.state ?? '').toLowerCase())
     && rowOptions.length > 0;
-  const focused = focusedEvent && !(rowPresentsPrompt && !eventPresentsPrompt);
+  // An identified prompt and its options must come from the same roster row.
+  // A focused relay has no instance ID and can still describe the last question.
+  const bound = !!sess?.promptInstanceId || (sess?.agentType === 'openclaw' && stateEvt?.requireGatewayInstance === true);
+  const focused = focusedEvent && !bound && !(rowPresentsPrompt && !eventPresentsPrompt);
   const sState = (focused ? state.state : (sess?.state ?? 'idle')).toLowerCase();
   const options = (focused ? state.options : rowOptions) ?? [];
   // Whatever question these options belong to, echoed back on a press so the
@@ -1227,7 +1235,8 @@ function buildDetail(
   const backTitle = sessionLabelText(deckLabels.get(sid), BACK_TITLE_CHARS)
     ?? (sess?.projectName || state.projectName || undefined);
   out.set(first, { svg: renderBackButton(backTitle), action: { kind: 'back' } });
-  out.set(slots[1] ?? first, {
+  if (slots.length === 1) return out;
+  out.set(slots[1], {
     // Mode and effort come from the session's own row (#463). The global
     // `state.mode` belongs to whichever session last drove the state machine,
     // so it is only a fallback for a focused session that reports none.
@@ -1238,6 +1247,8 @@ function buildDetail(
       sess?.effortLevel),
     action: view.canReveal ? { kind: 'locate' } : null,
   });
+
+  if (slots.length === 2) return out;
 
   // Observed (hook-only, no PTY) sessions steer through hook primitives, so
   // every actionable cell must map to something the daemon can actually
@@ -1267,7 +1278,10 @@ function buildDetail(
       out.set(last, { svg: renderStopButton(true), action: { kind: 'command', command } });
     }
   } else if (awaitingState(sState)) {
-    if (isObserved) {
+    if (sess?.agentType === 'openclaw') {
+      // Gateway ESC aborts a chat. Only explicit options can resolve an approval.
+      out.set(last, { svg: renderEmptySlot(), action: null });
+    } else if (isObserved) {
       // ESC can't reach an observed terminal; the gate (if any) is answered
       // by the ALLOW/DENY content cells below.
       out.set(last, { svg: renderEscButton(false), action: null });
@@ -1291,7 +1305,7 @@ function buildDetail(
   }
 
   // Content slots between INFO and STOP.
-  const content = slots.slice(2, slots.length - 1);
+  let content = slots.slice(2, slots.length - 1);
   const cells: SessionDeckCell[] = [];
 
   if (view.picker) {
@@ -1302,7 +1316,14 @@ function buildDetail(
     // A focused PTY session reports `navigable` on the live state_update; a
     // non-focused SessionInfo never carries it (and rarely carries options).
     const navigable = Boolean(focused ? stateEvt?.navigable : false);
-    if (gateRequestId) {
+    if (bound && view.decision && view.decision.instance === sess?.promptInstanceId) {
+      const status = view.decision.status;
+      cells.push({ svg: renderInfoSlot(status?.toUpperCase() ?? 'SENT',
+        status === 'recorded' ? 'by AgentDeck' : 'check session', 'option', 'warning'), action: null });
+    } else if (bound && (!sess?.promptInstanceId || !sess.liveAnswerable || !sess.alive || !question || !options.length)) {
+      const hint = deckWaitHint(sess?.agentType, sState);
+      cells.push({ svg: renderInfoSlot(hint.label, hint.subtitle, 'status', 'warning'), action: null });
+    } else if (gateRequestId) {
       const replyable = hasControllerAnswer(heroSess);
       OPENCODE_PERMISSION_CHOICES.forEach(choice => cells.push({
         svg: renderOptionButton({ label: choice.label, index: choice.index }, choice.index),
@@ -1310,7 +1331,7 @@ function buildDetail(
           type: 'permission_decision', requestId: gateRequestId, decision: choice.decision, sessionId: sid,
         } } : null,
       }));
-    } else     if (options.length > 0) {
+    } else if (options.length > 0) {
       // Render the REAL option set (permission OR multi-select) regardless of
       // promptType — the parser already extracted the actual labels (e.g.
       // "Yes" / "Yes, and don't ask again" / "No, tell Claude"). Navigable TUI
@@ -1330,6 +1351,16 @@ function buildDetail(
       // rendering as an inert mirror of a prompt nobody could reach.
       const answerable = Boolean(sess?.liveAnswerable);
       options.forEach((opt, i) => {
+        if (bound) {
+          const index = opt.index;
+          cells.push({
+            svg: renderOptionButton(opt, i),
+            action: sess?.promptInstanceId && question && typeof index === 'number' && Number.isSafeInteger(index) && index >= 0
+              ? { kind: 'decision', sessionId: sid, promptInstanceId: sess.promptInstanceId, question, index }
+              : null,
+          });
+          return;
+        }
         const command: ButtonCommand = (navigable || answerable)
           // The question echo lets the daemon drop a press aimed at a question
           // a multi-group AskUserQuestion has already moved past, instead of
@@ -1343,14 +1374,15 @@ function buildDetail(
           : { type: 'respond', value: opt.shortcut || opt.label?.charAt(0)?.toLowerCase() || String(i + 1) };
         cells.push({
           svg: renderOptionButton(opt, i),
-          action: (isObserved && !answerable) ? null : { kind: 'command', command },
+          action: ((isObserved || sess?.agentType === 'openclaw') && !answerable) ? null : { kind: 'command', command },
         });
       });
     } else {
       // Awaiting but no real options to render — only PTY-managed sessions expose
       // Claude's actual choices. Don't fabricate Allow/Deny that may not match the
       // real prompt; guide the user to the terminal instead.
-      cells.push({ svg: renderInfoSlot('PERMIT?', 'answer in terminal', 'status', 'warning'), action: null });
+      const hint = deckWaitHint(sess?.agentType, sState);
+      cells.push({ svg: renderInfoSlot(hint.label, hint.subtitle, 'status', 'warning'), action: null });
     }
   } else if (processingState(sState)) {
     const gateway = !isObserved && sess?.agentType === 'openclaw';
@@ -1380,6 +1412,26 @@ function buildDetail(
     cells.push(nowTile(sess) ?? {
       svg: renderInfoSlot('IDLE', 'no pending request', 'status', 'info'), action: null,
     });
+  }
+
+  // Never present an approval without its subject. With three keys, keep
+  // BACK and INFO and show a read-only handoff when the choices won't fit.
+  // For other three-key views BACK already carries the session name.
+  if (slots.length === 3 && awaitingState(sState) && !view.picker) {
+    const hint = deckWaitHint(sess?.agentType, sState);
+    out.set(last, cells.length === 1 ? cells[0] : {
+      svg: renderInfoSlot(hint.label, hint.subtitle, 'status', 'warning'), action: null,
+    });
+    return out;
+  }
+  if (slots.length === 3 || (slots.length === 4 && cells.length > 1)) {
+    // Use the last key for paging and move live controls onto reachable pages.
+    const tail = out.get(last);
+    if (tail?.action && !view.picker) {
+      if (processingState(sState)) cells.unshift(tail);
+      else cells.push(tail);
+    }
+    content = slots.slice(slots.length === 3 ? 1 : 2);
   }
 
   // Paginate cells into content slots; reserve last content slot for MORE if overflow.

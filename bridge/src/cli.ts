@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { fetchLocalOperator, publishNodeHealthSocket } from './local-peer.js';
 import { registerDeviceSecurityCommands } from './device-security-cli.js';
+import { registerTaskCommands } from './external-tasks-cli.js';
 import { registerDotCommands } from './dot-cli.js';
 import { APME_RETENTION } from './apme/retention-policy.generated.js';
 import { acceptsDaemonRuntime } from '@agentdeck/shared';
@@ -930,6 +931,8 @@ program
   .version(packageJson.version);
 
 registerDotCommands(program);
+registerTaskCommands(program.command('tasks').description('Opt into external task observations'),
+  join(dirname(fileURLToPath(import.meta.url)), 'agentdeck-tasks.mjs'));
 
 // ===== Weather context =====
 
@@ -2171,7 +2174,7 @@ daemon
     // port — a note attached to a stranger's daemon is worse than no note.
     const registryPort = info?.httpPort ?? info?.port ?? d?.port ?? null;
     const targetPort = parseDaemonPort(String(registryPort ?? opts.port));
-    const health = targetPort === null ? null : await probeDaemonHealth(targetPort);
+    const health = targetPort === null ? null : await probeDaemonHealth(targetPort, 'status');
     if (health?.mode !== 'daemon') {
       // A timeout or an unverified owner does not mean the registry is stale.
       log('Could not confirm daemon status.');

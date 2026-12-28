@@ -29,6 +29,8 @@ import {
   CARD_FEED_ACTIVE_PULL_SEC,
   GLANCE_MAX_WRAPUP_LINES,
   GLANCE_MAX_USAGE_ROWS,
+  hasControllerAnswer,
+  hasControllerInput,
   GLANCE_LINE_MAX_BYTES,
 } from '@agentdeck/shared';
 import type { UsageEvent } from './types.js';
@@ -56,6 +58,10 @@ export function classifySessionCard(
   s: SessionInfo,
   now: number,
 ): Pick<FeedCard, 'actionClass' | 'expiresAt'> {
+  // A Hermes wait is a notification that must be answered at its source.
+  if (!s.alive || s.agentType === 'hermes' || (s.controlMode === 'observed' && !hasControllerAnswer(s))) {
+    return { actionClass: 'info' };
+  }
   if (s.requestId) return { actionClass: 'live', expiresAt: now + PERMISSION_GATE_TTL_MS };
   if (isAwaitingState(s)) return { actionClass: 'live', expiresAt: now + AWAITING_PROMPT_TTL_MS };
   return { actionClass: 'info' };
@@ -446,6 +452,14 @@ function applyOne(d: OutboxDecision, deps: OutboxApplyDeps): OutboxDecisionResul
   const session = deps.sessions.find((s) => s.id === sessionId);
   if (!session) return fail('unknown_card', 'session not in current roster');
 
+  // Legacy senders omit controlMode, so retain their PTY routing. Observed
+  // sessions, however, must advertise a delivery path for this action.
+  if (!session.alive || session.agentType === 'hermes' ||
+      (d.action === 'send_prompt' && session.controllerInput === false) ||
+      (session.controlMode === 'observed' && (d.action === 'send_prompt'
+        ? !hasControllerInput(session) : !hasControllerAnswer(session)))) {
+    return fail('rejected', 'this action is unavailable for this session');
+  }
   if (d.action === 'select_option' || d.action === 'respond') {
     // Option decisions answer a *specific* prompt. The session must still be
     // awaiting, and when the device echoed the question it must match the

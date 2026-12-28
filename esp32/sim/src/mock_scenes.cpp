@@ -182,6 +182,34 @@ bool applyDemoScene(const char* agent, const char* state) {
 }  // namespace
 
 bool SimScenes::apply(const char* name) {
+  if (!std::strcmp(name, "task-tabs") || !std::strcmp(name, "task-hook") || !std::strcmp(name, "task-input")) {
+    base(CreatureState::FLOATING);
+    static Assistants::Snapshot tasks;
+    tasks.clear();
+    if (!std::strcmp(name, "task-input")) {
+      tasks.offerTask("gemini", "watching", false);
+      tasks.offerTask("gemini", "working", false);
+      tasks.offerTask("claude-duet", "ended", false);
+      tasks.offerTask("copilot-cli", "input_requested", false);
+    } else if (!std::strcmp(name, "task-hook")) {
+      tasks.offerTask("copilot-cli", "ended", false);
+      tasks.offerTask("gemini", "watching", false);
+    } else {
+      tasks.offerTask("gemini", "working", false);
+      tasks.offerTask("claude-duet", "ended", false);
+    }
+    g_state.assistants = &tasks;
+    return true;
+  }
+  if (!std::strcmp(name, "assistants")) {
+    base(CreatureState::FLOATING);
+    static Assistants::Snapshot peers;
+    peers.clear();
+    peers.add("muse", "waiting");
+    peers.add("pickle", "answered");
+    g_state.assistants = &peers;
+    return true;
+  }
   if(!std::strcmp(name,"habitat-all") || !std::strcmp(name,"habitat-all-working")) {
     if(!SimScenes::apply("dot:attention"))return false;
     auto* dot=g_state.dot;

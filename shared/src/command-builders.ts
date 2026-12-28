@@ -35,6 +35,7 @@ import type {
   SetSessionSettingCommand,
   Esp32OtaAckCommand,
   Esp32OtaErrorCommand,
+  DeckAssistant,
 } from "./protocol.js";
 
 export const agentCommand = {
@@ -95,8 +96,8 @@ export const agentCommand = {
   sessionCommand(sessionId: string, command: { type: string; [key: string]: unknown; }): SessionCommand {
     return { type: "session_command", sessionId, command };
   },
-  clientRegister(clientType: string, clientLabel?: string, devices?: Array<{ id: string; name: string; family?: string; columns?: number; rows?: number; }>): ClientRegisterCommand {
-    return { type: "client_register", clientType, clientLabel, devices };
+  clientRegister(clientType: string, clientLabel?: string, devices?: Array<{ id: string; name: string; family?: string; columns?: number; rows?: number; }>, assistants?: Array<DeckAssistant>): ClientRegisterCommand {
+    return { type: "client_register", clientType, clientLabel, devices, assistants };
   },
   apmeVibe(runId: string, verdict: 'approve' | 'reject' | 'neutral', note?: string): ApmeVibeFeedbackCommand {
     return { type: "apme_vibe", runId, verdict, note };

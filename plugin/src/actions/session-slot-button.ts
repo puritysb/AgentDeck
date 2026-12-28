@@ -1,4 +1,4 @@
-import { agentBinding, renderAgentKey, type AgentKey } from '@agentdeck/shared';
+import { agentBinding, renderAgentKey, taskFocus, taskKeys, type AgentKey, type ExternalTaskFocus } from '@agentdeck/shared';
 import { invokeAgent } from '@agentdeck/shared/agent-connector-mac';
 import { deckDot, panelActive, PanelPress, renderDotDeckSlot, type PanelMode, type PanelBadge } from '@agentdeck/shared';
 import { invokePanel } from '@agentdeck/shared/dot-panel-mac';
@@ -38,17 +38,33 @@ import { deviceTypeFromUnknown, familyForDeviceType } from '../device-profile.js
 
 const manager = new SessionSlotManager();
 const panelPress = new PanelPress();
+let panelAppearance: import('@agentdeck/shared').DotAppearance | undefined;
 let panelMode: PanelMode = 'off';
+let dotBinding: string | undefined;
 
 let panelBadge: PanelBadge = 'OPEN';
+let desktopKeys: AgentKey[] = [];
+let observedKeys: ReturnType<typeof taskKeys> = [];
+let focusTask: ((command: ExternalTaskFocus) => void) | undefined;
+function refreshConnectors() {
+  manager.updateConnectors([...desktopKeys, ...(daemonConnected && !daemonStale ? observedKeys : [])]);
+}
+export function setExternalTasks(snapshot: unknown, focus: (command: ExternalTaskFocus) => void) {
+  observedKeys = taskKeys(snapshot);
+  focusTask = focus;
+  refreshConnectors();
+}
 export function setAgentKeys(keys: AgentKey[]) {
-  manager.updateConnectors(keys);
+  desktopKeys = keys;
+  refreshConnectors();
   refreshAll();
 }
-export function setPanelMode(mode: PanelMode, badge: PanelBadge = 'OPEN') {
+export function setPanelMode(mode: PanelMode, badge: PanelBadge = 'OPEN', binding?: string, appearance?: typeof panelAppearance) {
+  panelAppearance = appearance;
+  dotBinding = binding;
   panelBadge = badge;
   panelMode = mode;
-  manager.updateDot(deckDot(mode));
+  manager.updateDot(deckDot(mode, panelAppearance));
   refreshAll();
 }
 
@@ -64,7 +80,7 @@ function offlineSvg(slot: number, layout: DeckLayout) {
   const agent = manager.getSlotConfig(slot, layout).agent;
   if (agent) return renderAgentKey(agent);
   return panelSlot(slot, layout)
-    ? renderDotDeckSlot(deckDot(panelMode)!, Date.now(), true, panelBadge)
+    ? renderDotDeckSlot(deckDot(panelMode, panelAppearance)!, Date.now(), true, panelBadge)
     : renderDisconnectedSlot(getDisconnectedSlotConfig(slot, layout));
 }
 
@@ -188,19 +204,23 @@ export function setDaemonConnected(connected: boolean): void {
   daemonConnected = connected;
   if (!connected) {
     daemonStale = false;
+    observedKeys = [];
+    focusTask = undefined;
     // Clear sessions on daemon disconnect
-    manager.updateDot(deckDot(panelMode));
+    manager.updateDot(deckDot(panelMode, panelAppearance));
     manager.updateSessions([]);
     if (manager.view === 'detail') {
       manager.exitDetailView();
     }
   }
+  refreshConnectors();
   refreshAll();
 }
 
 export function setDaemonStale(stale: boolean): void {
   if (daemonStale === stale) return;
   daemonStale = stale;
+  refreshConnectors();
   refreshAll();
 }
 
@@ -399,7 +419,7 @@ export class SessionSlotButtonAction extends SingletonAction {
 
     const agent = manager.getSlotConfig(slot, layout).agent;
     if (agent || panelSlot(slot, layout)) {
-      panelPress.begin(ev.action.id, agent?.badge ?? panelBadge, Date.now(), agentBinding(agent));
+      panelPress.begin(ev.action.id, agent?.badge ?? panelBadge, Date.now(), agentBinding(agent, dotBinding));
       return;
     }
     if (!daemonConnected) {
@@ -470,9 +490,14 @@ export class SessionSlotButtonAction extends SingletonAction {
     if (panelPress.pending(ev.action.id)) {
       const entry = slotMap.get(ev.action.id);
       const key = entry && manager.getSlotConfig(entry.slot, entry.layout).agent;
-      const action = panelPress.release(ev.action.id, Date.now(), agentBinding(key));
+      const action = panelPress.release(ev.action.id, Date.now(), agentBinding(key, dotBinding));
+      if (key?.id === 'task') {
+        const command = action && daemonConnected && !daemonStale && taskFocus(key.task, action === 'menu' && key.task.canCompose ? 'compose' : undefined);
+        if (command) focusTask?.(command);
+        return;
+      }
       if (action && entry && (key || panelSlot(entry.slot, entry.layout)) &&
-          !await invokeAgent({ host: 'streamdeck', key, action, sessions: manager.sessions })) {
+          !await invokeAgent({ host: 'streamdeck', key, action, dotBinding, sessions: manager.sessions })) {
         await ev.action.showAlert();
       }
       return;

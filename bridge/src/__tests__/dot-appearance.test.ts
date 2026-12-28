@@ -47,6 +47,23 @@ it('keeps normal portraits separate from compact packets and retains sessions wh
   expect(Buffer.byteLength(JSON.stringify(packed))).toBeLessThanOrEqual(Math.max(TIMELINE_HISTORY_BYTE_BUDGET, Buffer.byteLength(JSON.stringify(baseline))));
 });
 
+it('keeps both default eyes separate and centred on every supported panel size', () => {
+  for (let side = 5; side <= R.panelGlyphSize; side++) {
+    const rgba = defaultDotRGBA(side);
+    const eyes = new Set<number>();
+    for (let i = 0; i < side * side; i++) {
+      if (rgba[4*i+3] && rgba[4*i] < 60) eyes.add(i);
+    }
+    const columns = [...eyes].map(i => i % side);
+    expect(columns.some(x => x < Math.floor((side - 1) / 2)), String(side)).toBe(true);
+    for (const i of eyes) {
+      const x = i % side;
+      expect(Math.abs(2*x - side + 1), String(side)).toBeGreaterThan(1);
+      expect(eyes.has(i - x + side - 1 - x), String(side)).toBe(true);
+    }
+  }
+});
+
 it('draws a centered tiny pearl while retaining its state rail', () => {
   const dot = {configured:true,hosting:true,reportState:'working',reportedAt:Date.now(),expiresAt:null};
   const before=new Uint8Array(11*11*3).fill(13);

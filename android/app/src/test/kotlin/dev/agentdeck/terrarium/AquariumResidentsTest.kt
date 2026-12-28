@@ -1,6 +1,7 @@
 package dev.agentdeck.terrarium
 
 import dev.agentdeck.net.AgentState
+import dev.agentdeck.net.DeckAssistant
 import dev.agentdeck.state.DashboardState
 import org.junit.Assert.*
 import org.junit.Test
@@ -14,6 +15,56 @@ import org.json.JSONObject
 
 @RunWith(RobolectricTestRunner::class)
 class AquariumResidentsTest {
+    @Test fun `four independent observers keep their own marks without becoming coding sessions`() {
+        fun tab(id: String, service: String, phase: String) =
+            DeckAssistant(id.padStart(16, '0'), phase, taskProvider = service)
+        val g = tab("a40a", "gemini", "working")
+        val duet = tab("c9ca", "claude-duet", "ended")
+        val apps = listOf(DeckAssistant("muse", "waiting"), DeckAssistant("pickle", "opening"))
+        val rows = apps + listOf(g, duet, tab("3333", "copilot-cli", "ended"))
+        val tank = DashboardState().toTerrariumState().copy(aquariumAssistants = rows)
+        val swimmers = aquariumResidents(tank).filter { it.observation != null }
+        assertEquals(setOf("Muse","Pickle","Gemini","Claude Duet"), swimmers.map { it.title }.toSet())
+        assertEquals(2, swimmers.count { it.state == OctopusVisualState.WORKING })
+        assertEquals(1, swimmers.count { it.state == OctopusVisualState.ASKING })
+        assertEquals("Turn ended", swimmers.single { it.kind == "claude-duet" }.observation)
+        assertTrue(aquariumResidents(tank.copy(aquariumAssistants = emptyList())).none { it.observation != null })
+        val both = personalSwimmers(rows + g.copy(id = "000000000000abcd"))
+        assertEquals(2, both.count { it.title.startsWith("Gemini · ") })
+        assertTrue(personalSwimmers(listOf(DeckAssistant("../untrusted", "ready"))).isEmpty())
+        for (row in swimmers) {
+            val pose = SwimmerPose()
+            repeat(40) { pose.update(row, .03f, it * .08f, 1f, 0f, true) }
+            assertEquals(1f, pose.arrival, .0001f)
+            pose.update(row, 0f, 6f, 1f, 0f, false)
+            assertEquals(0f, pose.blink, 0f)
+            assertEquals(0f, pose.stretch, 0f)
+            assertEquals(0f, pose.roll - if (row.kind == "muse") .16f else 0f, .0001f)
+        }
+        for (count in 1..4) {
+            val ys = (0 until count).map { swimmingHeight(it, count) }
+            assertTrue(ys.all { it in 1.8f..4f })
+            assertTrue(ys.zipWithNext().all { (a,b) -> a-b > .69f })
+        }
+    }
+
+    @Test fun `swimmer models contain volume and named articulation nodes`() {
+        val expected = mapOf("gemini" to "joint_prism", "claude-duet" to "joint_ribbon",
+            "muse" to "joint_wingL", "pickle" to "joint_eyeR")
+        for ((kind, joint) in expected) {
+            val bytes = RuntimeEnvironment.getApplication().assets.open("residents/$kind.glb").use { it.readBytes() }
+            val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+            assertEquals(0x46546c67, buf.getInt(0))
+            assertEquals(bytes.size, buf.getInt(8))
+            val json = JSONObject(String(bytes, 20, buf.getInt(12)))
+            val nodes = json.getJSONArray("nodes")
+            assertTrue((0 until nodes.length()).any { nodes.getJSONObject(it).getString("name") == joint })
+            val body = json.getJSONArray("accessors").getJSONObject(0)
+            assertTrue(body.getJSONArray("max").getDouble(2) - body.getJSONArray("min").getDouble(2) > .3)
+        }
+    }
+
+
     @Test fun `Dot shares the resident budget without inventing a working session`() {
         val now=1800000000000L
         val ready=dev.agentdeck.net.DotSurfaceSnapshot(configured=true,hosting=true)

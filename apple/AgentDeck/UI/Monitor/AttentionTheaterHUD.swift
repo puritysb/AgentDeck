@@ -61,7 +61,7 @@ struct AttentionTheaterHUD: View {
     /// would now refuse the ask-gate too. Absent flag ⇒ not answerable, never
     /// a live-looking button that goes nowhere.
     private var optionsAreActionable: Bool {
-        session.controlMode != "observed" || session.liveAnswerable == true
+        AttentionAnswer.canAnswer(session)
     }
     private var hasFreeformInputOption: Bool { effectiveOptions.contains { $0.isFreeformInput } }
     private var attentionTitle: String { hasFreeformInputOption ? "INPUT NEEDED" : "ATTENTION" }
@@ -186,9 +186,9 @@ struct AttentionTheaterHUD: View {
             // Not remotely answerable — guide the user to the terminal rather
             // than showing dead buttons.
             HStack(spacing: 6) {
-                Image(systemName: "terminal")
+                Image(systemName: session.agentType == "hermes" || session.agentType == "openclaw" ? "bubble.left" : "terminal")
                     .font(.system(size: 11))
-                Text("Respond in the terminal to continue")
+                Text(AttentionAnswer.responseHint(session))
                     .font(.system(size: 11.5, weight: .medium))
                     .lineLimit(2)
             }

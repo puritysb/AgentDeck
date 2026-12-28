@@ -7,7 +7,7 @@ locale: en
 canonical: true
 status: stable
 owner: Design system maintainers
-reviewed: 2026-12-17
+reviewed: 2026-12-28
 revision: 2026-12-19
 source_of_truth: DESIGN.md
 validators: [python3 design/verify-tokens-sync.py, bash design/lint.sh]
@@ -652,6 +652,28 @@ The menu bar uses the small-size aquarium-deck symbol, not the full app icon ill
 22px stroke icons, 1.6px stroke, square caps. Drawn from a 24px viewbox. Build new icons in this system; never grab from a generic icon font.
 
 ### 6.4 Creature marks
+
+**Personal agents and coding sessions.** Give OpenClaw, Hermes, Dot, Muse,
+Pickle, Gemini and Claude Duet the same portrait, name and status hierarchy.
+Use the AGENT label on a deck. Group Copilot CLI with coding tools.
+Use the linked loops for Claude Duet and the robot for Claude Code.
+Preserve both loops in the shared one-bit mask on paper displays.
+Only a live session can contribute a session count or a session action.
+A reachable gateway alone cannot create a session row.
+
+A single conversation shows the product name. If two conversations share
+a service, place the four-character badge beside the status or action.
+Calculate that badge before clipping or paging and remove it when the second
+conversation leaves. A tab changing from working to ended keeps its place.
+Small panels group by service and show the highest-priority observation.
+
+In the Dashboard, names and controls stay still while working marks move.
+Use the shared `AGENT_MOTION` cadence. A change in reported state produces
+one ripple. A quiet or ended turn has no breathing loop. In viewing mode,
+keep the personal marks whose providers have no body in the habitat. Give
+each its own space. Reduce Motion and static paper preserve the status
+through the mark and text without relying on movement.
+
 Hermes's aquarium resident is the user-directed exception: an AgentDeck-original
 Nous girl mermaid adaptation, preserving the portrait's black bob, bangs and
 pale face while adding a small articulated tail. Its compact brand icon remains
@@ -708,8 +730,10 @@ Swift, Kotlin and C++; both platforms implement the same resolver
 
 ### 6.5 Dot companion across surfaces
 
-Dot uses an AgentDeck-original light orb with paired eyes. It is separate from
-provider-derived session creatures and never increases agent counts. The
+Use the personal portrait selected in AgentDeck first. Otherwise show
+[Blossie](https://chatgpt.com/dots/), one of OpenAI’s Dot characters.
+Keep the pale, lobed silhouette and two eyes on small displays. A shared
+Dot report never increases session counts. The
 [Dot Creature Surface Design](docs/dot-creature-surfaces.md) defines the adopted
 3D, 2D, paper, LCD-key, TFT, LED-matrix and text adaptations, their implementation
 status, and the shared relationship grammar. Direction, kind, stage, report age

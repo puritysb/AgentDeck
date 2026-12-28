@@ -1,34 +1,30 @@
 #if os(macOS)
 import Foundation
 
-struct DotPresentation: Equatable, Sendable {
-    enum Phase: String, Sendable { case offline, unlinked, idle, waiting, working, attention, completed, failed, stale }
-    var phase: Phase
-    var label: String
-    static func resolve(hosting: Bool, connected: Bool, request: DotBriefing?, now: Int) -> Self {
-        guard hosting else { return .init(phase: .offline, label: "Hosting stopped · last report retained") }
-        guard connected else { return .init(phase: .unlinked, label: "Awaiting a connection") }
-        guard let request else { return .init(phase: .idle, label: "Connected · no work reported") }
-        if let report = request.report {
-            guard report.receivedAt <= now else { return .init(phase: .stale, label: "Report time is in the future · activity unknown") }
-            if report.state == "completed" {
-                return .init(phase: now >= report.receivedAt && now - report.receivedAt < DotLimits.completionReactionMs ? .completed : .idle, label: "Last request completed")
+enum DotPresentation {
+    /// The Node and Swift hosts replay shared/dot-report-priority-vectors.json.
+    /// A newly prepared request has no evidence of work and cannot hide a wait.
+    static func prioritized(_ requests: [DotBriefing], now: Int) -> [DotBriefing] {
+        func priority(_ request: DotBriefing) -> Int {
+            guard let report = request.report else { return 3 }
+            let frame = DotSurfaceSnapshot(configured: true, hosting: true, reportState: report.state,
+                                           reportedAt: report.receivedAt, expiresAt: request.expiresAt)
+            switch frame.phase(at: now) {
+            case 3: return 0
+            case 2: return 1
+            default: return 2
             }
-            if report.state == "failed" { return .init(phase: .failed, label: "Last request reported failure") }
-            guard request.expiresAt > now, report.receivedAt <= now, now - report.receivedAt < DotLimits.reportFreshMs else {
-                return .init(phase: .stale, label: "Report is old · current activity unknown")
-            }
-            if report.state == "working" { return .init(phase: .working, label: "Working · reported by Dot") }
-            if report.state == "needs_attention" { return .init(phase: .attention, label: "Dot reported an issue") }
-            return .init(phase: .stale, label: "Activity unknown")
         }
-        guard request.expiresAt > now else { return .init(phase: .stale, label: "Request expired · activity unknown") }
-        if ["failed", "cancelled", "expired"].contains(request.delivery) { return .init(phase: .failed, label: "Delivery \(request.delivery) · no report") }
-        return .init(phase: .waiting, label: "Waiting for a report")
+        return requests.sorted { a, b in
+            let left = priority(a), right = priority(b)
+            if left != right { return left < right }
+            let aTime = a.report?.receivedAt ?? 0, bTime = b.report?.receivedAt ?? 0
+            if aTime != bTime { return aTime > bTime }
+            if a.createdAt != b.createdAt { return a.createdAt > b.createdAt }
+            return a.id.utf8.lexicographicallyPrecedes(b.id.utf8)
+        }
     }
-}
 
-extension DotPresentation {
     static func resultCards(_ requests: [DotBriefing], now: Int) -> [[String: Any]] {
         requests.filter { ($0.report != nil || !($0.interactions ?? []).isEmpty) && $0.createdAt + DotLimits.retentionMs > now }
             .sorted { max($0.report?.receivedAt ?? 0, $0.interactions?.last?.receivedAt ?? 0) > max($1.report?.receivedAt ?? 0, $1.interactions?.last?.receivedAt ?? 0) }.prefix(DotLimits.feedReports).map { request in

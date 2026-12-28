@@ -51,7 +51,7 @@ final class PixooTideTests: XCTestCase {
             reportState: "needs_attention", reportedAt: Int(nowMs), expiresAt: Int(nowMs) + 60_000)
         let withDot = frames(built)
         // Pinned in the Node Tide suite too: companion, caption, overflow and HUD.
-        XCTAssertEqual(withDot.map(digest), ["96df8232c200eeb1", "4d374c019f327afe", "e13f16324ae1e6b5", "414321d4e4a25c37", "194658d131cbf545", "9eba7d1dbe3a54c4"])
+        XCTAssertEqual(withDot.map(digest), ["9d3d00ec3bf50c84", "1e003dd92b9898cc", "11937df74f12cb17", "8c09442b0d3b1ca4", "742806d6ea84bd50", "64f3d8dacd605bc6"])
         let bottom = (64 - TerrariumRules.pixooUsageRowHeight) * 64 * 3
         for (a, b) in zip(plain, withDot) {
             XCTAssertNotEqual(a, b)

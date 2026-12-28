@@ -1,4 +1,6 @@
+#include "../companion/assistant_status.h"
 #if defined(BOARD_T_DISPLAY_PRO)
+#include "../companion/assistant_panel_lvgl.h"
 #include "../companion/dot_badge.h"
 #endif
 #include "../companion/session_glance.h"
@@ -58,6 +60,14 @@ static uint32_t s_activityHash = 0, s_activityObservedMs = 0;
 // Bounded, device-lifetime retained result for the one visible task.
 static char s_resultSession[32]{}, s_completedText[100]{}, s_completedHm[6]{};
 static bool s_waitingFilter = false;
+// Match the touch targets and rocker hints to the current, visible board.
+// A previously pinned result stays accessible until the user unpins it.
+static bool s_reportsOnly = false;
+static uint8_t adjacentPage(bool next) {
+    const uint8_t n = pageCount();
+    const uint8_t page = (s_page + (next ? 1 : n - 1)) % n;
+    return s_reportsOnly && !page ? (next ? 1 : n - 1) : page;
+}
 static uint8_t s_sessionOffset = 0, s_sessionTotal = 0;
 static Companion::WaitingQueue<10> s_waiting;
 static Companion::Request<SESSION_OPTIONS_CAP> s_visibleRequest, s_frameRequest;
@@ -217,14 +227,17 @@ static void updateKeyHints(uint32_t now) {
     static const char* const shortNames[4] = {"FOCUS", "USAGE", "SESS", "CAM"};
     static uint8_t lastPage = 0xFF;
     static bool lastPin = false;
-    if (lastPage != s_page || lastPin != bool(s_pinId[0])) {
+    static bool lastReports = false;
+    if (lastPage != s_page || lastPin != bool(s_pinId[0]) || lastReports != s_reportsOnly) {
+        lastReports = s_reportsOnly;
         lastPin = bool(s_pinId[0]);
         lastPage = s_page;
-        uint8_t n = pageCount();
-        lv_label_set_text_static(s_hintPrev, shortNames[(s_page + n - 1) % n]);
-        lv_label_set_text_static(s_hintNext, shortNames[(s_page + 1) % n]);
+        auto hint = [&](uint8_t page) { return s_reportsOnly && page == 2 ? "TASKS" : shortNames[page]; };
+        const uint8_t prev = adjacentPage(false), next = adjacentPage(true);
+        lv_label_set_text_static(s_hintPrev, prev == next ? "PREV" : hint(prev));
+        lv_label_set_text_static(s_hintNext, prev == next ? "NEXT" : hint(next));
         // The lower-right capsule doubles as the shutter on the CAM page.
-        lv_label_set_text_static(s_hintPrimary, s_page == PAGE_CAM ? "SNAP" : s_page == 0 ? (s_pinId[0] ? "UNPIN" : "PIN") : "FOCUS");
+        lv_label_set_text_static(s_hintPrimary, s_page == PAGE_CAM ? "SNAP" : s_reportsOnly ? "TASKS" : s_page == 0 ? (s_pinId[0] ? "UNPIN" : "PIN") : "FOCUS");
     }
 
     static bool lastActive[3] = {false, false, false};
@@ -393,7 +406,9 @@ static void renderSessionsPage() {
         char line[100];
         bool focused;
         bool dotPeer;
-    } rows[LANES];
+        const Assistants::Peer* assistant;
+    } rows[LANES] = {};
+    Assistants::Snapshot assistants = {};
     uint8_t n = 0;
     s_sessionRowCount = 0;
     memset(s_sessionRowIds, 0, sizeof(s_sessionRowIds));
@@ -417,10 +432,20 @@ static void renderSessionsPage() {
     }
     const bool dotPresent=g_state.dot && g_state.dot->configured;
     if(dotPresent && !s_waitingFilter && orderCount<11) order[orderCount++]=g_state.sessionCount;
+    if (g_state.assistants && !s_waitingFilter) assistants = *g_state.assistants;
+    const uint8_t firstAssistant = orderCount;
+    orderCount += assistants.count;
     s_sessionTotal = orderCount;
     if (s_sessionOffset >= orderCount) s_sessionOffset = 0;
 
     for (uint8_t oi = s_sessionOffset; oi < orderCount && n < LANES; oi++) {
+        if (oi >= firstAssistant) {
+            auto& row = rows[n++];
+            row.assistant = &assistants.items[oi-firstAssistant];
+            Companion::copy(row.projectName, row.assistant->name());
+            Companion::copy(row.line, row.assistant->label());
+            continue; // No row ID: pin, voice and decision paths cannot target this lane.
+        }
         if(order[oi]==g_state.sessionCount && dotPresent) {
             const uint8_t code=g_state.dot->effectiveCode(millis());
             memset(&rows[n],0,sizeof(rows[n]));rows[n].dotPeer=true;
@@ -458,7 +483,7 @@ static void renderSessionsPage() {
         Utf8::sanitizeLvglText(rows[i].projectName);
         Utf8::sanitizeLvglText(rows[i].line);
         const bool awaiting = strstr(rows[i].state, "awaiting") != nullptr;
-        const uint32_t stateColor = stateColorOf(rows[i].state);
+        const uint32_t stateColor = rows[i].assistant ? Assistants::color(rows[i].assistant->phase) : stateColorOf(rows[i].state);
         const int x = i * s_laneWidth, w = s_laneWidth - 2;
 
         lv_obj_t* lane = lv_obj_create(s_body);
@@ -478,6 +503,18 @@ static void renderSessionsPage() {
         lv_obj_set_style_bg_color(band, lv_color_hex(stateColor), 0);
         lv_obj_set_style_bg_opa(band, LV_OPA_COVER, 0);
 
+        if (rows[i].assistant) {
+            // No session id, pin indicator, or repeated "APP / Report" heading.
+            // Reuse the space for the actual service and its latest state.
+            auto* icon = Assistants::addPanelImage(lane, rows[i].assistant->id);
+            if (icon) lv_obj_align(icon, LV_ALIGN_CENTER, 0, -26);
+            const auto* font = w >= 150 ? &font_kr_16 : &font_kr_12;
+            auto* name = makeLabel(lane, font, Theme::HUDText, rows[i].projectName);
+            auto* status = makeLabel(lane, font, stateColor, rows[i].line);
+            lv_obj_align(name, LV_ALIGN_CENTER, 0, icon ? 8 : -12);
+            lv_obj_align(status, LV_ALIGN_CENTER, 0, icon ? 32 : 12);
+            continue;
+        }
         const char* rowStatus = awaiting ? "INPUT"
                               : strcmp(rows[i].state, "error") == 0 ? "ERROR"
                               : strcmp(rows[i].state, "processing") == 0 ? "WORK"
@@ -666,12 +703,11 @@ void create() {
 }
 
 void nextPage() {
-    s_page = (uint8_t)((s_page + 1) % pageCount());
+    s_page = adjacentPage(true);
 }
 
 void prevPage() {
-    uint8_t n = pageCount();
-    s_page = (uint8_t)((s_page + n - 1) % n);
+    s_page = adjacentPage(false);
 }
 
 // Capture one frame and hand it to the network task, aimed at the strip's
@@ -719,6 +755,7 @@ void primaryAction() {
         snapPhoto();
         return;
     }
+    if (s_reportsOnly) { s_page = 2; return; }
     if (s_page != 0) {
         s_page = 0;
         flash("focus");
@@ -763,6 +800,7 @@ void onTouch(const Input::TouchEvent& event) {
     if (event.gesture != Input::TouchGesture::TAP) return;
 
     if (event.y < KEY_RAIL_H && event.x < 240) {
+        if (s_reportsOnly) return;
         if (event.x < 90) { if (s_page == 0) primaryAction(); else s_page = 0; }
         else { s_waitingFilter = true; s_sessionOffset = 0; s_page = 2; }
         s_lastSig[0] = 0;
@@ -770,6 +808,11 @@ void onTouch(const Input::TouchEvent& event) {
     }
     // Header tabs are direct, generously spaced targets.
     if (event.y < BODY_Y) {
+        if (s_reportsOnly && (!Camera::present() || event.x < 240)) {
+            if (event.x < 74) s_page = 2;
+            else if (event.x < 148) s_page = 1;
+            return;
+        }
         if (event.x >= 240 && event.x < 350 && !Camera::present()) {
             s_page = 2; s_waitingFilter = true; s_sessionOffset = 0; s_lastSig[0] = 0; return;
         }
@@ -854,7 +897,6 @@ void onTouch(const Input::TouchEvent& event) {
 void update(float dt) {
     (void)dt;
     uint32_t now = millis();
-    updateKeyHints(now);
 
     // Camera power follows the page: acquire on entry, release on leave.
     // Keeping the sensor powered around the clock tripped the brownout
@@ -882,6 +924,9 @@ void update(float dt) {
 
     lockState();
     if (g_state.wsConnected) s_waiting.refresh(g_state.sessions, g_state.sessionCount);
+    const bool reportsOnly = g_state.wsConnected && !s_pinId[0] && !g_state.sessionCount
+        && Assistants::count(g_state.assistants);
+    const unsigned hidden = reportsOnly ? g_state.assistants->hidden : 0;
     const SessionInfo* pending = nullptr;
     for (uint8_t i = 0; i < g_state.sessionCount; ++i)
         if (!strcmp(g_state.sessions[i].id, s_pendingReply.request.id)) pending = &g_state.sessions[i];
@@ -890,15 +935,26 @@ void update(float dt) {
     if (receipt == Companion::Receipt::StateUpdated) flash("state updated");
     else if (receipt == Companion::Receipt::RequestChanged) flash("request changed - review again");
     else if (receipt == Companion::Receipt::Unconfirmed) flash("not confirmed - check host");
-    char waitingText[24];
-    snprintf(waitingText, sizeof(waitingText), "%u WAIT >", s_waiting.count);
+    if (s_reportsOnly != reportsOnly) {
+        s_reportsOnly = reportsOnly;
+        if (reportsOnly) {
+            s_waitingFilter = false;
+            s_sessionOffset = 0;
+            if (s_page == 0) s_page = 2;
+        }
+        lv_label_set_text_static(s_tabs[0], reportsOnly ? "" : "FOCUS");
+        lv_label_set_text_static(s_tabs[2], reportsOnly ? "TASKS" : "SESSIONS");
+        lv_obj_set_x(s_tabs[2], reportsOnly ? 10 : 158);
+        s_lastSig[0] = 0;
+    }
+    char waitingText[24] = {};
+    if (!reportsOnly) snprintf(waitingText, sizeof(waitingText), "%u WAIT >", s_waiting.count);
+    else if (hidden) snprintf(waitingText, sizeof(waitingText), "+%u MORE", hidden);
     if (strcmp(waitingText, s_waitingText)) {
         Companion::copy(s_waitingText, waitingText);
         lv_label_set_text_static(s_waitingLabel, s_waitingText);
     }
     lv_obj_set_style_text_color(s_waitingLabel, lv_color_hex(s_waiting.count ? Theme::StatusAmber : Theme::HUDDim), 0);
-    lv_label_set_text_static(s_pinLabel, s_pinId[0] ? "PINNED" : "PIN");
-    lv_obj_set_style_text_color(s_pinLabel, lv_color_hex(s_pinId[0] ? Theme::StatusCyan : Theme::HUDDim), 0);
     // Navigation is owned by the user. New waits update the rail without
     // taking away Usage, a Sessions list, or a result someone is reading.
 
@@ -969,6 +1025,12 @@ void update(float dt) {
         Utf8::sanitizeLvglText(focus.caption);
     }
 
+    // The first session can be pinned while the focus snapshot is built.
+    // Draw both the pin and its key hint from that same frame.
+    updateKeyHints(now);
+    lv_label_set_text_static(s_pinLabel, reportsOnly ? "READ ONLY" : s_pinId[0] ? "PINNED" : "PIN");
+    lv_obj_set_style_text_color(s_pinLabel, lv_color_hex(s_pinId[0] ? Theme::StatusCyan : Theme::HUDDim), 0);
+
     if (focus.have && !focus.ended && (serialUp || wsUp)) {
         uint32_t observedHash = Companion::textHash(focus.id);
         observedHash = Companion::textHash(focus.caption, observedHash);
@@ -1028,6 +1090,11 @@ void update(float dt) {
         lockState();
         const uint8_t dotPhase=g_state.dot && g_state.dot->configured ? g_state.dot->effectiveCode(millis()) : 255;
         full=(full^dotPhase)*16777619u;
+        for (uint8_t i=0; i<Assistants::count(g_state.assistants); ++i) {
+            const auto& peer = g_state.assistants->items[i];
+            full = Companion::textHash(peer.name(), full);
+            full = Companion::textHash(peer.label(), full);
+        }
         for (uint8_t i = 0; i < g_state.sessionCount; ++i) {
             const auto& row = g_state.sessions[i];
             full = Companion::textHash(row.id, full);

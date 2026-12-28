@@ -181,8 +181,13 @@ describe('Session Registry Logic', () => {
     });
 
     it('distinguishes failed health from a released socket during takeover', async () => {
-      const { port, close } = await listen();
-      expect(await waitForDaemonExit(port, 400)).toBe(true);
+      const { port, close, server } = await listen();
+      const response = vi.fn();
+      server.once('request', response);
+      // Give the real local owner check the production polling window. An
+      // unanswered probe is deliberately inconclusive until a 404 arrives.
+      expect(await waitForDaemonExit(port)).toBe(true);
+      expect(response).toHaveBeenCalledOnce();
       expect(await waitForPortBindable(port, 400)).toBe(false);
       await close();
       expect(await waitForPortBindable(port)).toBe(true);

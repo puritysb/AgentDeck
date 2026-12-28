@@ -43,10 +43,10 @@
 // credits tile (the preview only draws credits for a known balance).
 // 2026-11-03: Node peer-receipt subtitles affect detail VOICE tiles only; the
 // Swift device previews consume list mode, whose geometry/content is unchanged.
-// The preview mirrors report-only mode. The local launcher preference belongs to the deck host.
-// SYNC-HASH shared/src/d200h-layout.ts 0af0bf06e4a4cb4ada2f65d49f735af91887d187
+// The preview omits deck-local shortcuts. A daemon report cannot identify the configured keys.
+// SYNC-HASH shared/src/d200h-layout.ts c0b7047ebe5356f54ae05c26ced2255d6c11f1f6
 // SYNC-HASH shared/src/session-utils.ts b0274ff249f2705cc7fce39752d74a46b25f6b87
-// SYNC-HASH shared/src/dot-deck.ts 32f2bc2673197f92dbb73e3d55848787408a5741
+// SYNC-HASH shared/src/deck-prompts.ts ca080f679220510c8e59e5c19917234f3f57070a
 // SYNC-HASH shared/src/session-labels.ts 1ded82007f125237d79393428adb101f9a62e93f
 //
 // INTENTIONALLY OMITTED (not needed by a read-only preview):
@@ -313,12 +313,9 @@ public struct D200HUsage: Equatable, Sendable {
 public struct D200HDeckInput: Sendable {
     public var state: String
     public var sessions: [D200HSession]
-    #if AGENTDECK_DOT_PREVIEW
-    public var dotLabel: String?
-    #endif
-    #if AGENTDECK_DOT_PREVIEW
-    var dotAppearance: DotAppearance? = nil
-    #endif
+    /// Linked tasks from a live, connected dashboard. Legacy launcher preferences
+    /// remain on the physical deck and are never inferred from app presence.
+    var linkedTasks: [DeckAssistant] = []
     public var usage: D200HUsage?
     /// When set and equal to the open session id, that session's options are
     /// treated as navigable (TUI ❯ cursor) → `select_option`; otherwise a
@@ -334,8 +331,7 @@ public struct D200HDeckInput: Sendable {
         usage: D200HUsage? = nil,
         focusedSessionId: String? = nil,
         question: String? = nil,
-        navigable: Bool = false,
-        dotLabel: String? = nil
+        navigable: Bool = false
     ) {
         self.state = state
         self.sessions = sessions
@@ -343,9 +339,6 @@ public struct D200HDeckInput: Sendable {
         self.focusedSessionId = focusedSessionId
         self.question = question
         self.navigable = navigable
-        #if AGENTDECK_DOT_PREVIEW
-        self.dotLabel = dotLabel
-        #endif
     }
 }
 
@@ -402,6 +395,7 @@ public enum D200HDeckAction: Equatable, Sendable {
 /// Semantic kind of a rendered key. Each mirrors a shared `svg-renderers`
 /// function; the preview view maps a `Kind` to its SwiftUI drawing.
 public enum D200HSlotKind: Equatable, Sendable {
+    case externalTask(provider: String)
     /// A session tile (renderSessionSlot). `stateLabel` is RUNNING/PERMIT?/IDLE.
     case session(agentType: String, state: String, stateLabel: String)
     /// Quiet/empty tile (renderEmptySlot).
@@ -458,9 +452,6 @@ public struct D200HUsagePairWindow: Equatable, Sendable {
 
 /// One key of the deck, addressed by `col`/`row` (index == row*GRID_COLS+col).
 public struct D200HKeySlot: Equatable, Sendable {
-    #if AGENTDECK_DOT_PREVIEW
-    var dotAppearance: DotAppearance? = nil
-    #endif
     public let position: String        // "col_row"
     public let col: Int
     public let row: Int
@@ -468,6 +459,9 @@ public struct D200HKeySlot: Equatable, Sendable {
     public let label: String
     public let subtitle: String?
     public let action: D200HDeckAction
+    // Preview-only copy of the displayed tab. A preview never gains an action.
+    var task: ExternalTaskObservation? = nil
+    var taskTag: String? = nil
 }
 
 // MARK: - Layout engine
@@ -512,7 +506,7 @@ public enum D200HLayoutModel {
         // OFFLINE gate: the daemon reports `disconnected` whenever no managed /
         // focused session is active — but observed sessions still arrive via
         // sessions_list. So OFFLINE is reserved for a genuinely EMPTY list.
-        if isDisconnected(input.state) && input.sessions.isEmpty {
+        if isDisconnected(input.state) && input.sessions.isEmpty && input.linkedTasks.isEmpty {
             let parsed = slots.map { pos -> (String, Int, Int) in
                 let (col, row) = parse(pos)
                 return (pos, col, row)
@@ -541,14 +535,20 @@ public enum D200HLayoutModel {
         let sessions = sortSessions(foldCodexSessionsForDisplay(input.sessions))
         let labels = sessionDeckLabels(sessions)
 
-        // Same sparse-grid guard as shared/src/dot-deck.ts; no synthetic session.
-        #if AGENTDECK_DOT_PREVIEW
-        let dotHere = input.dotLabel != nil && (slots.count >= 3 || sessions.count <= slots.count - 1)
-        let dotPosition = dotHere ? slots.first : nil
-        let slots = dotHere ? Array(slots.dropFirst()) : slots
-        #else
-        let dotHere = false
-        #endif
+        // Reserve the session and MORE keys before positioning usage gauges.
+        let room = max(0, slots.count - min(2, sessions.count))
+        var out: [D200HKeySlot] = []
+        let visible = DeckAssistant.stableTabPositions(Array(input.linkedTasks.prefix(room)))
+        for (position, app) in zip(slots, visible) {
+            guard let task = app.task, task.valid else { continue }
+            let (col, row) = parse(position)
+            out.append(D200HKeySlot(position: position, col: col, row: row,
+                                    kind: .externalTask(provider: task.provider),
+                                    label: app.name, subtitle: app.label, action: .none, task: task,
+                                    taskTag: app.taskTag(in: input.linkedTasks)))
+        }
+        let slots = Array(slots.dropFirst(out.count))
+        if slots.isEmpty { return out }
 
         // Reserve keys for the global usage gauges (opt-in) on the bottom-row
         // strip left of the clock widget, filled from its right end; fall back to
@@ -561,7 +561,7 @@ public enum D200HLayoutModel {
         var usageHere: [String: (D200HSlotKind, String, String)] = [:]
         if view.showUsage, let usage = input.usage {
             let stripTiles = buildUsageTiles(usage)
-            let sessionFloor = dotHere && sessions.count > 1 ? 2 : 1
+            let sessionFloor = sessions.count > 1 ? 2 : 1
             let maxReserve = max(0, slots.count - sessionFloor)
             let preferred = sortPositions(usagePreferredPositions.filter { slots.contains($0) })
             let stripCount = min(stripTiles.count, usagePreferredPositions.count, maxReserve)
@@ -581,16 +581,6 @@ public enum D200HLayoutModel {
         }
 
         let freeSlots = slots.filter { usageHere[$0] == nil }
-        var out: [D200HKeySlot] = []
-        #if AGENTDECK_DOT_PREVIEW
-        if let pos = dotPosition {
-            let (col, row) = parse(pos)
-            var cell = D200HKeySlot(position: pos, col: col, row: row, kind: .info(icon: "dot", tone: "info"), label: "DOT", subtitle: input.dotLabel, action: .none)
-            cell.dotAppearance = input.dotAppearance
-            out.append(cell)
-        }
-        #endif
-
         func appendUsage() {
             for pos in slots where usageHere[pos] != nil {
                 let (kind, label, subtitle) = usageHere[pos]!
@@ -600,16 +590,10 @@ public enum D200HLayoutModel {
         }
 
         if sessions.isEmpty {
-            let ready: [(D200HSlotKind, String, String)] = [
-                (.info(icon: "hub", tone: "ready"), "HUB READY", "connected"),
-                (.info(icon: "no-session", tone: "idle"), "NO SESSION", "waiting"),
-                (.info(icon: "agentdeck", tone: "agent"), "AgentDeck", "idle"),
-            ]
             for (i, pos) in freeSlots.enumerated() {
                 let (col, row) = parse(pos)
-                if i < ready.count {
-                    let card = ready[i]
-                    out.append(D200HKeySlot(position: pos, col: col, row: row, kind: card.0, label: card.1, subtitle: card.2, action: .none))
+                if i == 0 {
+                    out.append(D200HKeySlot(position: pos, col: col, row: row, kind: .info(icon: "hub", tone: "ready"), label: "HUB READY", subtitle: "NO SESSION", action: .none))
                 } else {
                     out.append(D200HKeySlot(position: pos, col: col, row: row, kind: .info(icon: "no-session", tone: "muted"), label: "OPEN SLOT", subtitle: "next session", action: .none))
                 }
@@ -619,7 +603,8 @@ public enum D200HLayoutModel {
         }
 
         let overflow = sessions.count > freeSlots.count
-        let sessionSlots = overflow ? freeSlots.count - 1 : freeSlots.count
+        let cycle = overflow && freeSlots.count == 1
+        let sessionSlots = overflow && !cycle ? freeSlots.count - 1 : freeSlots.count
         let pages = max(1, Int(ceil(Double(sessions.count) / Double(max(1, sessionSlots)))))
         let page = ((view.page % pages) + pages) % pages
         let pageStart = page * sessionSlots
@@ -627,17 +612,18 @@ public enum D200HLayoutModel {
 
         for (i, pos) in freeSlots.enumerated() {
             let (col, row) = parse(pos)
-            if overflow && i == freeSlots.count - 1 {
+            if overflow && !cycle && i == freeSlots.count - 1 {
                 out.append(D200HKeySlot(position: pos, col: col, row: row, kind: .nextPage, label: "MORE", subtitle: "\(page + 1)/\(pages)", action: .page(delta: 1)))
                 continue
             }
             if i < pageSessions.count {
                 let sess = pageSessions[i]
+                let name = deckLabel(labels[sess.id], projectName: sess.projectName, max: cycle ? 18 : 13)
                 out.append(D200HKeySlot(
                     position: pos, col: col, row: row,
                     kind: .session(agentType: sess.agentType, state: sess.state, stateLabel: sessionStateLabel(sess.state)),
-                    label: deckLabel(labels[sess.id], projectName: sess.projectName, max: 13), subtitle: sessionSubtitle(sess),
-                    action: .open(sessionId: sess.id)
+                    label: cycle ? "NEXT \(page + 1)/\(pages) · \(name)" : name, subtitle: sessionSubtitle(sess),
+                    action: cycle ? .page(delta: 1) : .open(sessionId: sess.id)
                 ))
             } else {
                 out.append(D200HKeySlot(position: pos, col: col, row: row, kind: .info(icon: "no-session", tone: "muted"), label: "OPEN SLOT", subtitle: "next session", action: .none))
@@ -678,8 +664,8 @@ public enum D200HLayoutModel {
         )
         out.append(D200HKeySlot(position: first, col: fc, row: fr, kind: .back, label: "BACK", subtitle: backTitle.isEmpty ? "sessions" : backTitle, action: .back))
 
-        // INFO header (slots[1], or first if only one slot)
-        let infoPos = slots.count > 1 ? slots[1] : first
+        guard slots.count > 1 else { return out }
+        let infoPos = slots[1]
         let (ic, ir) = parse(infoPos)
         out.append(D200HKeySlot(
             position: infoPos, col: ic, row: ir,
@@ -701,6 +687,7 @@ public enum D200HLayoutModel {
             action: .none
         ))
 
+        guard slots.count > 2 else { return out }
         // Preview the same delivery boundary as the physical controller.
         let observed = sess?.controlMode == "observed"
         let inputAvailable = sess?.controllerInput != false && (sess?.controlMode == "managed" || agentType == "openclaw"
@@ -708,14 +695,18 @@ public enum D200HLayoutModel {
         let (lc, lr) = parse(last)
         if isProcessing(sState) && inputAvailable {
             out.append(D200HKeySlot(position: last, col: lc, row: lr, kind: .stop(active: true), label: "STOP", subtitle: "interrupt", action: .command(type: "interrupt", payload: [:])))
-        } else if isAwaiting(sState) && !observed {
+        } else if isAwaiting(sState) && !observed && agentType != "openclaw" {
             out.append(D200HKeySlot(position: last, col: lc, row: lr, kind: .esc(active: true), label: "ESC", subtitle: "cancel", action: .command(type: "escape", payload: [:])))
         } else {
             out.append(D200HKeySlot(position: last, col: lc, row: lr, kind: .stop(active: false), label: "", subtitle: nil, action: .none))
         }
 
         // Content slots between INFO and STOP.
-        let content = slots.count >= 3 ? Array(slots[2..<(slots.count - 1)]) : []
+        var content = Array(slots[2..<(slots.count - 1)])
+        let handoff = Cell(kind: .info(icon: "status", tone: "warning"),
+                           label: sState == "awaiting_option" ? "QUESTION" : "PERMIT?",
+                           subtitle: agentType == "hermes" ? "answer in Hermes" : agentType == "openclaw" ? "check Gateway" : "answer in terminal",
+                           action: .none)
 
         // Build the content cells (kind + label + subtitle + action).
         var cells: [Cell] = []
@@ -756,11 +747,11 @@ public enum D200HLayoutModel {
                         kind: .option(index: i),
                         label: optionLabel(opt, index: i),
                         subtitle: nil,
-                        action: (isObserved && !answerable) ? .none : action))
+                        action: ((isObserved || agentType == "openclaw") && !answerable) ? .none : action))
                 }
             } else {
                 // Awaiting but no real options — don't fabricate Allow/Deny.
-                cells.append(Cell(kind: .info(icon: "status", tone: "warning"), label: "PERMIT?", subtitle: "answer in terminal", action: .none))
+                cells.append(handoff)
             }
         } else {
             if agentType == "openclaw" && !observed {
@@ -781,6 +772,23 @@ public enum D200HLayoutModel {
             } else {
                 cells.append(Cell(kind: .info(icon: "status", tone: "info"), label: "IDLE", subtitle: "no pending request", action: .none))
             }
+        }
+
+        if slots.count == 3 && isAwaiting(sState) {
+            let cell = cells.count == 1 ? cells[0] : handoff
+            out.removeLast()
+            out.append(D200HKeySlot(position: last, col: lc, row: lr, kind: cell.kind,
+                                   label: cell.label, subtitle: cell.subtitle, action: cell.action))
+            return sortSlots(out)
+        }
+        if slots.count == 3 || (slots.count == 4 && cells.count > 1) {
+            let tail = out.removeLast()
+            if tail.action != .none {
+                let control = Cell(kind: tail.kind, label: tail.label, subtitle: tail.subtitle, action: tail.action)
+                cells.insert(control, at: isProcessing(sState) ? 0 : cells.count)
+            }
+            if slots.count == 3 { out.removeLast() }
+            content = Array(slots.suffix(2))
         }
 
         // Paginate cells into content slots; reserve last content slot for MORE.
@@ -1014,6 +1022,7 @@ public enum D200HLayoutModel {
     /// Session-tile state label (renderSessionSlot): RUNNING / PERMIT? / IDLE.
     static func sessionStateLabel(_ state: String) -> String {
         if isProcessing(state) { return "RUNNING" }
+        if state == "awaiting_option" { return "QUESTION" }
         if isAwaiting(state) { return "PERMIT?" }
         return "IDLE"
     }

@@ -27,6 +27,7 @@ struct AquariumPreview: View {
 
 @available(iOS 18.0, macOS 15.0, *)
 struct LivingAquariumScene: View {
+    var assistants: [DeckAssistant] = []
     var renderingEnabled = true
     var viewingMode = false
     var showsResidentLabels = true
@@ -59,6 +60,10 @@ struct LivingAquariumScene: View {
                             #if AGENTDECK_DOT_PREVIEW
                             if DotAquariumResident.contains(value.entity) { showDot = true; return }
                             #endif
+                            if value.entity.name.hasPrefix("assistant|") {
+                                if viewingMode { onBackgroundTapped?() }
+                                return
+                            }
                             if let id = AquariumResidents.sessionID(for: value.entity) { onCreatureTapped?(id) }
                             else if value.entity.name == "aquarium-background" { onBackgroundTapped?() }
                         })
@@ -93,10 +98,10 @@ struct LivingAquariumScene: View {
         }
         #if AGENTDECK_DOT_PREVIEW
         .sheet(isPresented: $showDot) {
-            VStack {
-                HStack { Text("Dot requests and relationships").font(.headline); Spacer(); Button("Done") { showDot = false } }
-                if let dotSnapshot { DotSurfaceView(snapshot: dotSnapshot) }
-            }.padding().frame(width: 580, height: 650)
+            if let dotSnapshot { DotCompanionView(snapshot: dotSnapshot) }
+        }
+        .onChange(of: dotSnapshot == nil) { _, cleared in
+            if cleared { showDot = false }
         }
         #endif
         .onAppear { rendererLifetime.appear(); updatePlayback() }
@@ -127,9 +132,12 @@ struct LivingAquariumScene: View {
             onFirstFrame: { lifetime.wrappedValue.receivedFirstFrame(for: identity) },
             onFailure: { assets.reportSceneFailure($0, templateCount: residents.templateCount) }
         )
-        #if AGENTDECK_DOT_PREVIEW
-        surface.updateResidents = { residents.syncDot(dotSnapshot) }
-        #endif
+        surface.updateResidents = {
+            residents.assistants = assistants
+            #if AGENTDECK_DOT_PREVIEW
+            residents.syncDot(dotSnapshot)
+            #endif
+        }
         return surface
     }
 

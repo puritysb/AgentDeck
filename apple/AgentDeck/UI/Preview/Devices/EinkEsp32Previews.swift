@@ -11,6 +11,95 @@
 
 import SwiftUI
 
+extension DevicePreviewSelection {
+    var boardReports: CompactAssistantPreview {
+        CompactAssistantPreview(liveReports)
+    }
+}
+
+private extension DeckAssistant {
+    var reportTint: Color {
+        switch phase {
+        case "working", "opening", "waiting": DesignTokens.UI.cyan
+        case "input_requested", "blocked", "unknown": DesignTokens.UI.attn
+        case "error", "failed": DesignTokens.UI.error
+        case "answered": DesignTokens.UI.ok
+        default: DesignTokens.UI.hudSubtext
+        }
+    }
+}
+
+/// Mirror the 8×8 local portrait on one-bit firmware, including the eyes.
+enum PaperAssistantMark {
+    static func mask(_ tile: String?) -> UInt64 {
+        guard let tile, let data = Data(base64Encoded: tile), data.count == 64 else { return 0 }
+        let values = [UInt8](data)
+        var mask: UInt64 = 0
+        for (i, byte) in values.enumerated() where byte != 0 {
+            let rgb = Int(byte)
+            let edge = i < 8 || i >= 56 || i % 8 == 0 || i % 8 == 7 ||
+                values[i - 1] == 0 || values[i + 1] == 0 || values[i - 8] == 0 || values[i + 8] == 0
+            let brightness = 3 * (rgb >> 5) + 6 * ((rgb >> 2) & 7) + 2 * (rgb & 3)
+            if edge || brightness < 16 { mask |= 1 << i }
+        }
+        return mask
+    }
+}
+
+struct PreviewReportMark: View {
+    let app: DeckAssistant
+    let side: CGFloat
+    var paper = false
+
+    var body: some View {
+        VStack(spacing: 2) {
+            let ink = paper && app.task == nil ? PaperAssistantMark.mask(app.tile) : 0
+            if ink != 0 {
+                Canvas { context, bounds in
+                    let cell = bounds.width / 8
+                    for i in 0..<64 where (ink >> i) & 1 != 0 {
+                        let rect = CGRect(x: CGFloat(i % 8) * cell, y: CGFloat(i / 8) * cell,
+                                          width: cell, height: cell)
+                        context.fill(Path(rect), with: .foreground)
+                    }
+                }
+                .frame(width: side, height: side)
+            } else if let image = DashboardTaskMarks.portrait(for: app, paper: paper) {
+                Image(decorative: image, scale: 1).resizable()
+                    .renderingMode(paper ? .template : .original)
+                    .interpolation(paper ? .none : .medium)
+                    .frame(width: side, height: side)
+            } else {
+                Text(verbatim: String(app.name.prefix(1)))
+                    .font(.system(size: side * 0.7, weight: .bold))
+            }
+            if !paper { Rectangle().fill(app.reportTint).frame(width: side * 0.85, height: 2) }
+        }
+        .accessibilityLabel(Text(verbatim: app.name + " " + app.label))
+    }
+}
+
+private struct PreviewReportLines: View {
+    let reports: CompactAssistantPreview
+    let paper: Bool
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(reports.rows) { app in
+                HStack(spacing: 7) {
+                    PreviewReportMark(app: app, side: 20, paper: paper)
+                    VStack(alignment: .leading) {
+                        Text(verbatim: CompactAssistantPreview.name(app)).font(.system(size: 11, weight: .bold))
+                        Text(verbatim: app.label).font(.system(size: 9))
+                    }
+                    .lineLimit(1)
+                }
+            }
+            if reports.hidden > 0 { Text("+\(reports.hidden)").font(.caption) }
+        }
+        .foregroundStyle(paper ? Color.black : DesignTokens.UI.hudText)
+    }
+}
+
 // MARK: - E-ink Mono
 
 struct EinkMonoPreview: View {
@@ -75,40 +164,65 @@ private struct EinkScreenLayout: View {
                 }
                 .foregroundStyle(.black.opacity(0.86))
 
-                HStack(alignment: .top, spacing: 7) {
-                    PreviewMiniSessionList(selection: selection, dark: false, compact: true)
-                        .frame(width: 70, height: 112)
+                let reports = selection.liveReports
+                if selection.live != nil && sessionTotal == 0 {
+                    if reports.isEmpty {
+                        Text(selection.live?.source.bridgeConnected == true ? "No sessions" : "Offline")
+                            .foregroundStyle(.black)
+                    }
+                } else {
+                    HStack(alignment: .top, spacing: 7) {
+                        PreviewMiniSessionList(selection: selection, dark: false, compact: true)
+                            .frame(width: 70, height: 112)
 
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack(alignment: .center, spacing: 5) {
-                            PreviewCreatureGlyph(
-                                agent: focusAgent,
-                                state: focusState,
-                                size: 54,
-                                tintOverride: creatureTint
-                            )
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(focusSession?.projectName ?? focusAgent.displayName)
-                                    .font(.system(size: 13, weight: .bold))
-                                    .foregroundStyle(creatureTint)
-                                    .lineLimit(1)
-                                Text("STATE \(focusState.displayName.uppercased())")
-                                    .font(.system(size: 7, weight: .semibold, design: .monospaced))
-                                    .foregroundStyle(.black.opacity(0.58))
-                                Text("\(sessionTotal) SESSION\(sessionTotal == 1 ? "" : "S")")
-                                    .font(.system(size: 7, design: .monospaced))
-                                    .foregroundStyle(.black.opacity(0.45))
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack(alignment: .center, spacing: 5) {
+                                PreviewCreatureGlyph(
+                                    agent: focusAgent,
+                                    state: focusState,
+                                    size: 54,
+                                    tintOverride: creatureTint
+                                )
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(focusSession?.projectName ?? focusAgent.displayName)
+                                        .font(.system(size: 13, weight: .bold))
+                                        .foregroundStyle(creatureTint)
+                                        .lineLimit(1)
+                                    Text(verbatim: focusSession?.compactStatus ?? focusState.displayName.uppercased())
+                                        .font(.system(size: 7, weight: .semibold, design: .monospaced))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.8)
+                                        .foregroundStyle(.black.opacity(0.58))
+                                    Text("\(sessionTotal) SESSION\(sessionTotal == 1 ? "" : "S")")
+                                        .font(.system(size: 7, design: .monospaced))
+                                        .foregroundStyle(.black.opacity(0.45))
+                                }
+                                Spacer(minLength: 0)
                             }
-                            Spacer(minLength: 0)
+                            usageStrip
                         }
-                        usageStrip
                     }
                 }
 
-                Divider()
-                    .overlay(Color.black.opacity(0.28))
-
-                PreviewTimelineMini(selection: selection, dark: false, compact: true)
+                if !reports.isEmpty {
+                    if sessionTotal > 0 { Divider().overlay(Color.black.opacity(0.28)) }
+                    let limit = sessionTotal > 0 ? 3 : 7
+                    ForEach(DeckAssistant.stableTabPositions(Array(reports.prefix(limit)))) { app in
+                        HStack(spacing: 6) {
+                            PreviewReportMark(app: app, side: 20, paper: true)
+                            Text(verbatim: app.name).bold()
+                            Spacer(minLength: 0)
+                            Text(verbatim: app.status(in: reports))
+                        }
+                        .font(.system(size: 9)).lineLimit(1).foregroundStyle(.black)
+                    }
+                    if reports.count > limit {
+                        Text("+\(reports.count - limit)").font(.caption).foregroundStyle(.black)
+                    }
+                } else if selection.live == nil {
+                    Divider().overlay(Color.black.opacity(0.28))
+                    PreviewTimelineMini(selection: selection, dark: false, compact: true)
+                }
                 Spacer(minLength: 0)
             }
             .padding(9)
@@ -131,7 +245,7 @@ private struct EinkScreenLayout: View {
 
     // Focused session (real in live-follow, else the synthesized primary) — the
     // large creature + name reflect it; the mini list beside it shows the rest.
-    private var focusSession: PreviewDisplaySession? { selection.displaySessions.first }
+    private var focusSession: PreviewDisplaySession? { selection.focusedDisplaySession }
     private var focusAgent: PixooPreviewAgent { focusSession?.agent ?? selection.agent }
     private var focusState: PixooPreviewState { focusSession?.state ?? selection.state }
     private var sessionTotal: Int {
@@ -142,12 +256,12 @@ private struct EinkScreenLayout: View {
         isColor ? StateColors.brand(agent: focusAgent.rawValue) : .black.opacity(0.82)
     }
 
-    private var usageStrip: some View {
-        // Real Claude window in live-follow mode, else the placeholder gauge.
-        let usage = selection.displayUsageRows.first
-        return HStack(spacing: 4) {
-            if (usage?.p5 ?? 0.42) >= 0 { einkGauge("5h", fill: CGFloat(usage?.p5 ?? 0.42)) }
-            if usage?.secondaryLabel != "MCP", (usage?.p7 ?? 0.68) >= 0 { einkGauge("7d", fill: CGFloat(usage?.p7 ?? 0.68)) }
+    @ViewBuilder private var usageStrip: some View {
+        if let usage = selection.focusedUsage {
+            HStack(spacing: 4) {
+                if usage.p5 >= 0 { einkGauge("5h", fill: CGFloat(usage.p5)) }
+                if usage.secondaryLabel != "MCP", usage.p7 >= 0 { einkGauge("7d", fill: CGFloat(usage.p7)) }
+            }
         }
     }
 
@@ -242,6 +356,22 @@ private struct Esp32TerrariumScene<Content: View>: View {
                 }
             }
 
+            if !selection.boardReports.rows.isEmpty {
+                GeometryReader { geo in
+                    let small = hudHeight == 0
+                    let side: CGFloat = small ? 32 : isRound ? 21 : min(24, geo.size.width * 0.07)
+                    let alone = selection.displaySessions.isEmpty
+                    let y = alone ? geo.size.height * (isRound ? 0.42 : 0.5) : (geo.size.height - hudHeight) * 0.72
+                    HStack(spacing: small ? 18 : side) {
+                        ForEach(selection.boardReports.rows) { app in
+                            PreviewReportMark(app: app, side: side)
+                        }
+                    }
+                    .position(x: geo.size.width * 0.5, y: y)
+                }
+                .allowsHitTesting(false)
+            }
+
             // Bottom HUD bar — matches hud_bar.cpp layout direction.
             // hudHeight <= 0 means the board has no HUD bar at all (TTGO's
             // metric panel replaces it) — skip entirely, a 0-height frame
@@ -294,7 +424,13 @@ private struct Esp32HudBar: View {
                     .fill(TerrariumColors.tetraNeon.opacity(0.55))
                     .frame(width: 46, height: 1)
                 let sessions = selection.displaySessions
-                if sessions.isEmpty {
+                if sessions.isEmpty && !selection.boardReports.rows.isEmpty {
+                    ForEach(selection.boardReports.rows) { app in
+                        Text(verbatim: CompactAssistantPreview.name(app) + " " + app.label)
+                            .font(.system(size: 8, design: .monospaced))
+                            .foregroundStyle(TerrariumHUD.text).lineLimit(1)
+                    }
+                } else if sessions.isEmpty {
                     Text("no sessions")
                         .font(.system(size: 9, design: .monospaced))
                         .foregroundStyle(TerrariumHUD.subtext)
@@ -456,7 +592,7 @@ struct Esp32RoundPreview: View {
             .clipShape(Circle())
             .overlay(
                 Circle()
-                    .stroke(Color(white: 0.14), lineWidth: 10)
+                    .strokeBorder(Color(white: 0.14), lineWidth: 10)
             )
             Text("ESP32 round AMOLED 1.8\" • 360×360")
                 .font(.system(size: 11, design: .monospaced))
@@ -490,8 +626,10 @@ struct Esp32TtgoPreview: View {
                     ttgoMetricPanel
                         .frame(height: 80 * 1.5)
                 }
+                // Size the LCD itself. The housing adds its own inset.
+                .frame(width: 135 * 1.5, height: 240 * 1.5)
             }
-            .frame(width: 135 * 1.5, height: 240 * 1.5)
+            .fixedSize()
             Text("ESP32 TTGO T-Display • 135×240")
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(.secondary)
@@ -503,28 +641,51 @@ struct Esp32TtgoPreview: View {
     private var ttgoMetricPanel: some View {
         // Focused session (real in live-follow, else the synthesized primary) +
         // its provider's usage on the mini gauge line.
-        let session = selection.displaySessions.first
+        let session = selection.focusedDisplaySession
         let state = session?.state ?? selection.state
-        let agent = session?.agent ?? selection.agent
-        let model = session?.modelName ?? (agent == .codex ? "gpt-5" : "opus-4-7")
-        let usage = selection.displayUsageRows.first
+        let usage = selection.focusedUsage
+        let reports = selection.boardReports
         return VStack(alignment: .leading, spacing: 3) {
-            Text(state.displayName.uppercased())
-                .font(.system(size: 13, weight: .heavy, design: .monospaced))
-                .foregroundStyle(StateColors.color(for: state.sessionStateStringForUI))
-            Text(session?.projectName ?? "\(agent.displayName.lowercased())-project")
-                .font(.system(size: 10, design: .monospaced))
-                .foregroundStyle(Color(red: 0xE2 / 255.0, green: 0xE8 / 255.0, blue: 0xF0 / 255.0))
-                .lineLimit(1)
-            Text(model)
-                .font(.system(size: 9, design: .monospaced))
-                .foregroundStyle(Color(red: 0x94 / 255.0, green: 0xA3 / 255.0, blue: 0xB8 / 255.0))
+            if session == nil && !reports.rows.isEmpty {
+                // The firmware shows one report every four seconds. The
+                // preview clock uses tenths of a second on every surface.
+                let page = (selection.animationFrame / 40) % reports.rows.count
+                let app = reports.rows[page]
+                Text(verbatim: CompactAssistantPreview.name(app))
+                    .font(.system(size: 13, weight: .bold)).lineLimit(1)
+                    .foregroundStyle(app.reportTint)
+                Text(verbatim: app.label).font(.system(size: 11))
+                    .foregroundStyle(DesignTokens.UI.hudText)
+                if reports.rows.count > 1 || reports.hidden > 0 {
+                    let more = reports.hidden > 0 ? "  +\(reports.hidden)" : ""
+                    Text(verbatim: "\(page + 1) / \(reports.rows.count)" + more)
+                        .font(.system(size: 9, design: .monospaced))
+                        .foregroundStyle(DesignTokens.UI.hudSubtext)
+                }
+            } else {
+                let empty = selection.live?.source.bridgeConnected == false ? "OFFLINE" : "NO SESSIONS"
+                Text(verbatim: session?.compactStatus ?? empty)
+                    .font(.system(size: 13, weight: .heavy, design: .monospaced))
+                    .foregroundStyle(StateColors.color(for: state.sessionStateStringForUI))
+                if let session {
+                    Text(verbatim: session.projectName)
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(DesignTokens.UI.hudText)
+                        .lineLimit(1)
+                    if let model = selection.previewModel, !model.isEmpty {
+                        Text(verbatim: model)
+                            .font(.system(size: 9, design: .monospaced))
+                            .foregroundStyle(DesignTokens.UI.hudSubtext)
+                            .lineLimit(1)
+                    }
+                }
+            }
             Spacer(minLength: 0)
             if let usage {
                 Text([usage.p5 >= 0 ? "5h \(Int(usage.p5 * 100))%" : nil,
                       usage.secondaryLabel != "MCP" && usage.p7 >= 0 ? "7d \(Int(usage.p7 * 100))%" : nil].compactMap { $0 }.joined(separator: " · "))
                     .font(.system(size: 9, design: .monospaced))
-                    .foregroundStyle(Color(red: 0x94 / 255.0, green: 0xA3 / 255.0, blue: 0xB8 / 255.0))
+                    .foregroundStyle(DesignTokens.UI.hudSubtext)
             }
         }
         .padding(.horizontal, 10)
@@ -557,8 +718,8 @@ struct Esp32Ips10Preview: View {
     private let carpetEdge = Color(red: 0x0E / 255.0, green: 0x2A / 255.0, blue: 0x25 / 255.0)
     private let deskTop = Color(red: 0x34 / 255.0, green: 0x57 / 255.0, blue: 0x4F / 255.0)
     private let cardBg = Color(red: 0x0D / 255.0, green: 0x27 / 255.0, blue: 0x23 / 255.0)
-    private let hudText = Color(red: 0xE2 / 255.0, green: 0xE8 / 255.0, blue: 0xF0 / 255.0)
-    private let hudDim = Color(red: 0x94 / 255.0, green: 0xA3 / 255.0, blue: 0xB8 / 255.0)
+    private let hudText = DesignTokens.UI.hudText
+    private let hudDim = DesignTokens.UI.hudSubtext
     private let d1Cyan = Color(red: 0x3E / 255.0, green: 0xD6 / 255.0, blue: 0xE8 / 255.0)
     private let d1Amber = Color(red: 0xFF / 255.0, green: 0xA9 / 255.0, blue: 0x3D / 255.0)
     private let d1Idle = Color(red: 0x7A / 255.0, green: 0x8A / 255.0, blue: 0x9C / 255.0)
@@ -731,7 +892,10 @@ struct Esp32Ips10Preview: View {
     private var cardsPane: some View {
         let sessions = selection.displaySessions
         return VStack(spacing: 6) {
-            if sessions.isEmpty {
+            if !selection.boardReports.rows.isEmpty {
+                PreviewReportLines(reports: selection.boardReports, paper: false)
+            }
+            if sessions.isEmpty && selection.boardReports.rows.isEmpty {
                 Text("no active sessions")
                     .font(.system(size: 9, design: .monospaced))
                     .foregroundStyle(hudDim)
@@ -761,7 +925,7 @@ struct Esp32Ips10Preview: View {
                     .foregroundStyle(hudText)
                     .lineLimit(1)
                 // Live-follow adds the real model line; manual stays state-only.
-                Text(session.modelName ?? state.displayName.uppercased())
+                Text(verbatim: session.modelName ?? session.compactStatus)
                     .font(.system(size: 6.5, weight: .semibold, design: .monospaced))
                     .foregroundStyle(session.modelName != nil ? hudDim : accent)
             }

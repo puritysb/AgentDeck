@@ -266,15 +266,19 @@ final class DotDirectHostingTests: XCTestCase {
     @MainActor
     func testCompanionPreviewRendersReportedStates() throws {
         let now = Int(Date().timeIntervalSince1970 * 1000)
-        func snapshot(_ status: String, age: Int = 0) -> DotHostSnapshot {
-            var row = DotBriefing(id: "preview", owner: "owner", profile: "desk", key: "key", fingerprint: "hash", context: "", capturedAt: now, createdAt: now, expiresAt: now + DotLimits.requestMs, eventId: "event", subscriptionId: "sub", delivery: "accepted", attempts: 1, nextAttemptAt: now)
-            row.report = DotReport(sequence: 1, state: status, summary: "검증된 브리핑 결과", receivedAt: now - age)
-            return DotHostSnapshot(hosting: true, available: true, status: "Listening", origin: "https://preview.example", clientID: "preview", consents: [], grants: [DotGrant(id: "owner", scopes: ["agentdeck:report"], expiresAt: now + 1000, revoked: false)], reports: [row])
+        func snapshot(_ status: String, age: Int = 0) -> DotSurfaceSnapshot {
+            DotSurfaceSnapshot(configured: true, hosting: true, authorized: true,
+                               reportState: status, reportedAt: now - age, expiresAt: now + DotLimits.requestMs)
         }
+        XCTAssertEqual(DotAppearanceRules.displayLabels, [
+            "Awaiting activity", "Host stopped", "Working", "Needs you", "Completed",
+            "Failed", "Old report", "Unknown", "Not linked",
+        ])
+        XCTAssertEqual(DotAppearanceRules.displayLabels.map { $0.uppercased() }, DotAppearanceRules.labels)
         let view = VStack(alignment: .leading, spacing: 12) {
-            DotCompanionView(snapshot: snapshot("working"))
-            DotCompanionView(snapshot: snapshot("needs_attention"))
-            DotCompanionView(snapshot: snapshot("working", age: DotLimits.reportFreshMs))
+            DotSurfaceView(snapshot: snapshot("working"))
+            DotSurfaceView(snapshot: snapshot("needs_attention"))
+            DotSurfaceView(snapshot: snapshot("working", age: DotLimits.reportFreshMs))
         }.padding(24).background(DesignTokens.Ink.s900).environment(\.colorScheme, .dark)
         let renderer = ImageRenderer(content: view); renderer.scale = 2
         let image = try XCTUnwrap(renderer.cgImage)
@@ -290,7 +294,7 @@ final class DotDirectHostingTests: XCTestCase {
             HStack(spacing: 32) {
                 ForEach(["working", "needs_attention", "completed", "failed"], id: \.self) { state in
                     let dot = DotSurfaceSnapshot(configured: true, hosting: true, reportState: state, reportedAt: now)
-                    DotSurfaceView(snapshot: dot, style: .habitat).frame(width: 44, height: 60)
+                    DotHabitatView(snapshot: dot, animationPaused: true).frame(width: 70, height: 76)
                 }
             }
             Text("TIMELINE").font(.custom("JetBrainsMono-Regular", size: 10)).foregroundStyle(.secondary)
@@ -376,36 +380,103 @@ final class DotDirectHostingTests: XCTestCase {
         XCTAssertEqual(snapshot.deckSnapshot(now: now)?["hosting"] as? Bool, false)
         snapshot.origin = ""; XCTAssertNil(snapshot.deckSnapshot(now: now))
     }
-    func testNativeDeckPreviewReservesDotWithoutCreatingASession() {
-        let sessions = [D200HSession(id: "oc", agentType: "openclaw", state: "idle", projectName: "A"), D200HSession(id: "h", agentType: "hermes", state: "idle", projectName: "B")]
-        let original = D200HLayoutModel.buildSessionDeck(.init(state: "idle", sessions: sessions), view: .init(mode: .list))
-        let dot = D200HLayoutModel.buildSessionDeck(.init(state: "idle", sessions: sessions, dotLabel: "NO REPORT"), view: .init(mode: .list))
-        XCTAssertEqual(dot.first?.label, "DOT")
-        XCTAssertEqual(dot[1].label, original[0].label); XCTAssertEqual(dot[2].label, original[1].label)
+    @MainActor
+    func testNativeDeckPreviewDoesNotInferAPluginKeyFromHosting() throws {
+        var state = DashboardState()
+        state.bridgeConnected = true
+        state.state = .idle
+        state.siblingSessions = [SessionInfo(id: "s", port: 0, projectName: "Chat", agentType: "hermes", state: "idle")]
+        var selection = DevicePreviewSelection(agent: .claudeCode, state: .processing, sessionCount: 1, device: .d200hDeck)
+        func layout(_ source: DashboardState) throws -> [String] {
+            selection.live = LivePreviewData.from(source)
+            let input = try XCTUnwrap(liveD200HInput(for: selection))
+            return D200HLayoutModel.buildSessionDeck(input, view: .init(mode: .list)).map(\.label)
+        }
+        let original = try layout(state)
+        state.dot = DotSurfaceSnapshot(configured: true, hosting: true, authorized: true)
+        XCTAssertEqual(try layout(state), original)
     }
+
+    func testRequestDraftIsBoundToExplicitlySelectedGrantAndNeedsBothScopes() {
+        let now = 1800000000000
+        let a = DotGrant(id: "A", scopes: ["agentdeck:read", "agentdeck:report"], expiresAt: now + 1, revoked: false)
+        let b = DotGrant(id: "B", scopes: ["agentdeck:read"], expiresAt: now + 1, revoked: false)
+        var host = DotHostSnapshot(hosting: true, available: true, status: "Listening", origin: "local",
+                                   clientID: "", consents: [], grants: [a,b], reports: [])
+        var draft = DotRequestDraft()
+        draft.reconcile(host.grants)
+        XCTAssertEqual(draft.grantID, "")
+        draft.grantID = "A"
+        draft.context = "private A"
+        draft.profile = "profile A"
+        XCTAssertTrue(draft.canSend(host, now: now))
+        XCTAssertFalse(draft.canSend(host, now: now + 1))
+        host.hosting = false
+        XCTAssertFalse(draft.canSend(host, now: now))
+        host.hosting = true
+        draft.grantID = "B"
+        XCTAssertEqual(draft.context, "")
+        XCTAssertEqual(draft.profile, "desk")
+        draft.context = "private B"
+        XCTAssertFalse(draft.canSend(host, now: now))
+        draft.grantID = "A"
+        XCTAssertEqual(draft.context, "private A")
+        draft.reconcile([b])
+        XCTAssertEqual(draft.grantID, "")
+        XCTAssertEqual(draft.context, "")
+        draft.grantID = "A"
+        XCTAssertEqual(draft.context, "")
+    }
+
+    func testDotDeckAndNodeUseSamePriorityAcrossOverlappingRequests() throws {
+        struct Report: Decodable { let state: String; let receivedAt: Int }
+        struct Request: Decodable { let id: String; let createdAt, expiresAt: Int; let report: Report? }
+        struct Vector: Decodable { let name: String; let now: Int; let requests: [Request]; let expected: [String] }
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("shared/dot-report-priority-vectors.json")
+        let vectors = try JSONDecoder().decode([Vector].self, from: Data(contentsOf: url))
+        XCTAssertFalse(vectors.isEmpty)
+        for vector in vectors {
+            let requests = vector.requests.map { item in
+                DotBriefing(id: item.id, owner: "owner", profile: "desk", key: "key", fingerprint: "hash",
+                            context: "", capturedAt: item.createdAt, createdAt: item.createdAt, expiresAt: item.expiresAt,
+                            eventId: "event", subscriptionId: "sub", delivery: "local", attempts: 0, nextAttemptAt: item.createdAt,
+                            report: item.report.map { DotReport(sequence: 1, state: $0.state, summary: "private", receivedAt: $0.receivedAt) })
+            }
+            let ordered = DotPresentation.prioritized(requests, now: vector.now)
+            XCTAssertEqual(ordered.map(\.id), vector.expected, vector.name)
+            let host = DotHostSnapshot(hosting: true, available: true, status: "", origin: "local", clientID: "",
+                                       consents: [], grants: [], reports: requests)
+            let surface = try XCTUnwrap(host.deckSnapshot(now: vector.now))
+            XCTAssertEqual(surface["reportedAt"] as? Int, ordered.first?.report?.receivedAt, vector.name)
+            XCTAssertNil(surface["summary"])
+        }
+    }
+
     func testCompanionNeverInfersWorkFromDeliveryOrAppPresence() {
         let now = 1800000000000
         var request = DotBriefing(id: "request", owner: "owner", profile: "desk", key: "key", fingerprint: "hash", context: "", capturedAt: now, createdAt: now, expiresAt: now + DotLimits.requestMs, eventId: "event", subscriptionId: "sub", delivery: "accepted", attempts: 1, nextAttemptAt: now)
-        func phase(_ hosting: Bool = true, _ connected: Bool = true, _ time: Int = now) -> DotPresentation.Phase {
-            DotPresentation.resolve(hosting: hosting, connected: connected, request: request, now: time).phase
-        }
-        XCTAssertEqual(phase(), .waiting)
-        XCTAssertEqual(phase(false), .offline)
-        XCTAssertEqual(phase(true, false), .unlinked)
-        request.report = DotReport(sequence: 1, state: "working", summary: "", receivedAt: now)
-        XCTAssertEqual(phase(), .working)
-        XCTAssertEqual(phase(true, true, now + DotLimits.reportFreshMs), .stale)
-        request.report?.receivedAt = now + 1
-        XCTAssertEqual(phase(), .stale)
-        request.report?.receivedAt = now
-        request.report?.state = "needs_attention"
-        XCTAssertEqual(phase(), .attention)
-        request.report?.state = "completed"
-        request.report?.receivedAt = now + 1
-        XCTAssertEqual(phase(), .stale)
-        request.report?.receivedAt = now
-        XCTAssertEqual(phase(), .completed)
-        XCTAssertEqual(phase(true, true, now + DotLimits.completionReactionMs), .idle)
+        var frame = DotSurfaceSnapshot(configured: true, hosting: true, authorized: true, expiresAt: request.expiresAt)
+        XCTAssertEqual(frame.phase(at: now), 0)
+        frame.hosting = false
+        XCTAssertEqual(frame.phase(at: now), 1)
+        frame.hosting = true
+        frame.authorized = false
+        XCTAssertEqual(frame.phase(at: now), 8)
+        frame.authorized = true
+        frame.reportedAt = now
+        frame.reportState = "working"
+        XCTAssertEqual(frame.phase(at: now), 2)
+        XCTAssertEqual(frame.phase(at: now + DotLimits.reportFreshMs), 6)
+        XCTAssertEqual(frame.phase(at: now - 1), 7)
+        frame.reportState = "needs_attention"
+        XCTAssertEqual(frame.phase(at: now), 3)
+        frame.reportState = "completed"
+        XCTAssertEqual(frame.phase(at: now), 4)
+        request.report = DotReport(sequence: 1, state: "completed", summary: "private", receivedAt: now)
+        XCTAssertTrue(frame.matches(request))
+        frame.expiresAt = now + 1
+        XCTAssertFalse(frame.matches(request))
         let cards = DotPresentation.resultCards([request], now: now)
         XCTAssertEqual(cards.count, 1)
         XCTAssertEqual(cards[0]["actionClass"] as? String, "info")
@@ -413,8 +484,8 @@ final class DotDirectHostingTests: XCTestCase {
         XCTAssertEqual(module["module"] as? String, "dot")
         XCTAssertNil(module["choices"]); XCTAssertNil(cards[0]["session"])
         XCTAssertTrue(DotPresentation.resultCards([request], now: now + DotLimits.retentionMs).isEmpty)
-        request.report?.state = "future-state"
-        XCTAssertEqual(phase(), .stale)
+        frame.reportState = "future-state"
+        XCTAssertEqual(frame.phase(at: now), 7)
     }
     func testStrictHTTPFramingRejectsSmugglingAndOversizedBodies() {
         for text in ["POST /mcp HTTP/1.1\r\nHost: a\r\nContent-Length: 0\r\nContent-Length: 1\r\n\r\n",
@@ -542,6 +613,39 @@ final class DotDirectHostingTests: XCTestCase {
             XCTAssertThrowsError(try DotSchema.validate(["requestId": "x", "extra": 1], ["type": "object", "properties": ["requestId": ["type": "string"]], "required": ["requestId"], "additionalProperties": false]))
         }.value
     }
+    @MainActor
+    func testAquariumUsesOneFaceWhenTheFullPortraitFollowsTheCompactAsset() async throws {
+        let source = try XCTUnwrap(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAFElEQVR4nGO4JMn1nwEEGRj+gwEASPEJ7YV4WrYAAAAASUVORK5CYII="))
+        let asset = try await DotAppearanceStore.normalizeImage(source)
+        var compact = asset
+        compact.png = nil
+        let aquarium = AquariumResidents()
+        aquarium.animate = false
+        var frame = DotSurfaceSnapshot(configured: true, hosting: true, appearance: compact)
+        aquarium.syncDot(frame)
+        aquarium.sync(TerrariumState(), aspect: 1.6)
+        func verify(portrait: Bool) throws {
+            let pearl = try XCTUnwrap(aquarium.root.findEntity(named: "resident_dot"))
+            XCTAssertEqual(try XCTUnwrap(pearl.findEntity(named: "pearl-portrait")).isEnabled, portrait)
+            XCTAssertEqual(try XCTUnwrap(pearl.findEntity(named: "pearl")).isEnabled, !portrait)
+            XCTAssertEqual(DotAppearanceRules.contour.count, 64)
+            XCTAssertLessThan(try XCTUnwrap(DotAppearanceRules.contour.min()), 0.91)
+            XCTAssertNotNil(Data(base64Encoded: DotAppearanceRules.defaultPngBase64))
+            let eyes = pearl.children.filter { $0.name == "pearl-eye" }
+            XCTAssertEqual(eyes.count, 2)
+            XCTAssertTrue(eyes.allSatisfy { $0.isEnabled != portrait })
+        }
+        XCTAssertEqual(try XCTUnwrap(compact.dashboardImage).width, DotAppearanceRules.glyphSize)
+        try verify(portrait: true)
+        frame.appearance = asset
+        aquarium.syncDot(frame)
+        XCTAssertNotNil(asset.dashboardImage)
+        try verify(portrait: true)
+        frame.appearance = nil
+        aquarium.syncDot(frame)
+        try verify(portrait: false)
+    }
+
     func testCharacterNormalizationIsBoundedAndPreservesTopLeftOrientation() async throws {
         let source = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAFElEQVR4nGO4JMn1nwEEGRj+gwEASPEJ7YV4WrYAAAAASUVORK5CYII=")!
         let asset = try await DotAppearanceStore.normalizeImage(source)
@@ -574,6 +678,19 @@ final class DotDirectHostingTests: XCTestCase {
         XCTAssertNotEqual(DotPixelOverlay.paint(Data(repeating: 13, count: 11 * 11 * 3), width: 11, dot: event.dot,anchorX:5,anchorY:5,bodySize:9,beacon:true), Data(repeating: 13, count: 11 * 11 * 3))
         let legacy = try JSONDecoder().decode(SessionsListEvent.self, from: Data("{\"type\":\"sessions_list\",\"sessions\":[]}".utf8))
         XCTAssertNil(legacy.dot)
+    }
+
+    func testDefaultPortraitKeepsTwoSymmetricEyesOnSmallPanels() throws {
+        for side in 5...DotAppearanceRules.panelGlyphSize {
+            let rgba = try XCTUnwrap(DotPixelOverlay.glyphs[side])
+            let eyes = Set((0..<(side * side)).filter { rgba[$0 * 4 + 3] != 0 && rgba[$0 * 4] < 60 })
+            XCTAssertFalse(eyes.isEmpty)
+            for i in eyes {
+                let x = i % side
+                XCTAssertGreaterThan(abs(2 * x - side + 1), 1)
+                XCTAssertTrue(eyes.contains(i - x + side - 1 - x))
+            }
+        }
     }
 
     func testMatrixPearlUsesResidentHomeAndRetainsClosedShell() throws {

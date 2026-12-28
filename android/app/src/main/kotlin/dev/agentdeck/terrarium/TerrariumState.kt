@@ -62,6 +62,7 @@ data class TerrariumState(
     val environment: EnvironmentVisualState,
     val focusedSessionId: String? = null,
     val dot: dev.agentdeck.net.DotSurfaceSnapshot? = null,
+    val aquariumAssistants: List<dev.agentdeck.net.DeckAssistant> = emptyList(),
     val ciWaits: Map<String, dev.agentdeck.net.CiWaitStatus> = emptyMap(),
     val ciWaitLabels: Map<String, String> = emptyMap(),
     val backgroundTaskCounts: Map<String, Int> = emptyMap(),

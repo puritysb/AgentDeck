@@ -220,6 +220,40 @@ observed controls (approve/deny, AskUserQuestion answers, a queued prompt, a
 stop at the next tool, terminal injection where the worker has a rung); details
 in [daemon.md § Daemon relay](daemon.md#daemon-relay-worker-daemon-to-hub).
 
+### External tasks
+
+Use `agentdeck tasks` to observe Copilot CLI or link a specific Chrome tab. Each connection is optional. Use a daemon and a display that support external tasks. Older clients can continue to use the existing sessions, Dot, Muse and Pickle integrations.
+
+The daemon keeps up to eight tab and CLI observations in memory. These entries leave the session list, approvals and voice target unchanged. Handle approvals in the original service. The local Mac Dashboard and [deck keys](streamdeck-layout.md#linked-tabs-and-copilot-cli) can bring a tab forward or open an empty editor in Chrome. Mobile dashboards, the terminal and small displays show status only. Boards with two slots and paged LED displays group work by service, giving priority to input requests, then failures and active work. Public Surface clients, portable readers, relay peers and cloud projections receive no task list.
+
+#### Copilot CLI
+
+1. Run `agentdeck tasks copilot-hooks` to preview the [personal hooks](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/use-hooks) and the absolute paths of the Node runtime and reporter. This prints the configuration without changing any files.
+2. Run `agentdeck tasks install-copilot`. It creates `$COPILOT_HOME/hooks/agentdeck.json`, normally `~/.copilot/hooks/agentdeck.json`. It refuses to overwrite an existing file.
+3. Start a new Copilot CLI session. The reporter receives each hook payload locally and forwards only an opaque session key, provider, state and timestamp. AgentDeck needs no GitHub credentials. The [Copilot plan](https://docs.github.com/en/copilot/get-started/plans) or [model provider you configure in Copilot CLI](https://docs.github.com/en/copilot/concepts/copilot-surfaces/copilot-cli) determines the available models and usage limits.
+
+**Working** starts on prompt submission. **Input request** means Copilot sent a [permission or clarification notification](https://docs.github.com/en/copilot/reference/hooks-reference#notification). Check Copilot for the current question. The notification clears on the next signal or after three minutes, even if the question is still open. A turn end or failure also stays visible for three minutes. After 30 minutes without a new signal, **Working** becomes **Unknown** and disappears three minutes later.
+
+On Unix the shell passes each event to a short-lived reporter over stdin and exits immediately. Copilot gives all session-end hooks a shared 1.5 seconds. If the stop hook is lost, a normal session close can supply a **Turn ended** receipt. It cannot refresh an existing receipt or change a failure into a success.
+
+To disconnect, remove only the file printed by the installer and start a new CLI session. Register the hooks again if you move the package or the Node runtime.
+
+#### Gemini and Claude Duet tabs
+
+1. On macOS or Linux, run `agentdeck tasks browser-path`. Open `chrome://extensions` in Chrome, enable Developer mode and choose **Load unpacked**. Select the folder the command printed.
+2. Copy the extension ID. Run `agentdeck tasks install-browser EXTENSION_ID` with that ID. Keep the two paths the installer prints. It registers a native messaging host for this extension and refuses to replace existing files. Keep the package in place. On macOS choose a location outside protected folders such as Documents or Downloads so Chrome can launch the host.
+3. Open a [Gemini](https://gemini.google.com/app) conversation or [Claude Duet](https://claude.ai/duet) in a regular window. Click the extension once the conversation has its own address. The badge shows **ON** for a linked tab, **…** during a reply and **END** when the reply signal disappears. If the same service has several tabs, match the four-character badge to the code beside the status or action. A question mark means the tab is unsupported. An exclamation mark means the native host or daemon could not accept the link.
+
+**Tab linked** confirms the connection. **Working** appears when the tab shows a recognized stop button, such as Gemini’s “대답 생성 중지”, or when Duet reports that Claude is typing. The extension recognizes English and Korean signals. **Turn ended** means the signal disappeared. Work may continue in the background. Check the service for results. Changes to the site can prevent detection. The extension checks the document inside Chrome. It sends no conversation text, title, URL or cookies to the daemon.
+
+On the same Mac, select the agent on the Dashboard or tap its deck key to return to the original conversation. If you switch tabs or windows during the check, your selection takes priority.
+
+When the linked tab is idle, select the pencil next to its name on the Mac Dashboard. On a deck that reports both press and release, hold the key for at least 600 ms. Writing requires a compatible daemon, native host and Chrome extension.
+
+Chrome checks whether the original conversation has a draft or an attachment before enabling the editor. If it does, finish editing in that tab first. Otherwise, confirm the destination, enter one line of up to 500 characters and select **Send**. The extension checks the same document and its input again, inserts the message and verifies the exact draft before clicking the service’s Send button. If it cannot confirm the draft or the button, check the original tab. AgentDeck never retries a send. The daemon receives no message text. Your model settings stay in place.
+
+Click the extension again to unlink. Navigation, reload, freezing or discarding a tab, closing it or losing the host connection also ends the link. To uninstall, remove the Chrome extension and the two files printed by `install-browser`. Register again after moving the package or Node runtime.
+
 ### Daemon
 
 | Command | Description |

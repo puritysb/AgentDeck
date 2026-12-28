@@ -46,6 +46,26 @@ The upgrade story exists in README, web, and developer documentation only. App S
 | --- | --- | --- | --- |
 | TLS device listener and individually revocable read-only credentials | Native Security and Network APIs; no helper process | Dedicated HTTPS listener alongside legacy transport | Opt-in owner configuration. Both TLS listeners, cross-profile custody and Vobot RAM transport are verified; installed rollout and Gallery publication require separate evidence. Legacy pairing remains intact during migration. |
 
+## External task status
+
+Both daemons accept bounded, opt-in observations from a local program owned by the
+same OS user. The private roster separates external work from sessions. It carries
+opaque identifiers, a provider, a state, a revision and local capabilities
+for tab focus and opening a message editor. It carries no tab address,
+conversation, prompt, account, tool arguments or permission to execute. Existing
+Dot reports and Muse/Pickle receipts retain their original fields. Independent
+Surface profiles do not receive the private roster.
+
+The optional command-line tools observe Copilot CLI hooks and selected Gemini
+or Claude Duet browser tabs. A local Mac can ask the extension to reveal an
+existing linked tab or open the extension’s editor for that exact document.
+The extension requires a separate **Send** click in Chrome. Neither a message
+nor a send command passes through the Mac app. The app never launches a
+helper, browser or agent. A navigation or disconnect retires the document.
+Remote dashboards and Copilot input notifications are read-only.
+
+App Store builds retain the existing Dot exclusion.
+
 ## Node-only Hermes attention pilot
 
 The Node receiver can project top-level Hermes human-input hooks into the
@@ -1102,6 +1122,10 @@ quota source in parallel without promising a quota release before evidence exist
 - Rendering steering buttons without real session options.
 
 Dashboard subscription presentation: plan names and reported subscription dates appear once in the owning upstream row. The full reported list remains available in Dashboard settings, including hidden providers.
+
+### Local deck assistant indicators
+
+On first-party dashboards, connected Mac decks may advertise enabled Muse and Pickle shortcuts and their latest input or reply phase. These read-only indicators use bounded static portraits and disappear when the deck disconnects. They expose neither saved task text nor a control route and are excluded from session counts. All app lookup and foreground interaction remain in the opt-in deck plugins. Apple builds do not install or launch another application for this feature.
 
 ### Dot character and portable companion (DotPreview only)
 

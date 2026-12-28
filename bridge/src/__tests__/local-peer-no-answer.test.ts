@@ -55,6 +55,39 @@ describe('a local ownership lookup without an answer', () => {
       expect(logged).toEqual([]);
     });
 
+    it.each([3_800, 5_128])('accepts a conclusive %i ms lookup on a busy Mac', async delay => {
+      const slow = async (_path: string, _args: string[], { timeout }: { timeout: number }) =>
+        timeout < delay ? timeLimit() : ownedBy(uid)();
+      lsof.mockImplementation(slow);
+      expect(await peer.isCurrentUserTCPPeer(connection())).toBe(true);
+      expect(lsof).toHaveBeenCalledOnce();
+      expect(lsof.mock.calls[0][2].timeout).toBeLessThan(6_000);
+    });
+
+    it('bounds a delayed retry by the remaining time and still requires proof', async () => {
+      const clock = vi.spyOn(performance, 'now').mockReturnValueOnce(100).mockReturnValue(5_600);
+      try {
+        lsof.mockImplementation(timeLimit);
+        expect(await peer.isCurrentUserTCPPeer(connection())).toBe(false);
+        expect(lsof).toHaveBeenCalledTimes(2);
+        expect(lsof.mock.calls[1][2].timeout).toBeGreaterThan(0);
+        expect(lsof.mock.calls[1][2].timeout).toBeLessThanOrEqual(250);
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
+    it('does not start a stale second probe after the entire budget has elapsed', async () => {
+      const clock = vi.spyOn(performance, 'now').mockReturnValueOnce(100).mockReturnValue(6_100);
+      try {
+        lsof.mockImplementation(timeLimit);
+        expect(await peer.isCurrentUserTCPPeer(connection())).toBe(false);
+        expect(lsof).toHaveBeenCalledOnce();
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
     it('leaves the mounted volumes alone, so a slow disk cannot hold it up', async () => {
       lsof.mockImplementation(ownedBy(uid));
       await peer.isCurrentUserTCPPeer(connection());
@@ -84,6 +117,94 @@ describe('a local ownership lookup without an answer', () => {
       expect(await peer.isCurrentUserTCPPeer(socket)).toBe(false);
       expect(lsof).toHaveBeenCalledTimes(1);
       expect(logged).toEqual([]);
+    });
+
+    it('gives an explicit status check time for both socket owners, keeping discovery short', async () => {
+      const { probeDaemonHealth } = await import('../session-registry.js');
+      const server = createServer((_req, res) => {
+        setTimeout(() => res.end('{"mode":"daemon"}'), 5_128);
+      });
+      server.listen(0, '127.0.0.1');
+      await once(server, 'listening');
+      const { port } = server.address() as AddressInfo;
+      // Only the OS lookup is simulated. Use a real connected socket and a
+      // separate response delay, since the daemon checks the caller too.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const verified = vi.spyOn(peer, 'endAfterOwnerCheck').mockImplementation(req => {
+          setTimeout(() => { if (!req.destroyed) req.end(); }, 5_128);
+        });
+        const discovery = probeDaemonHealth(port);
+        await vi.advanceTimersByTimeAsync(2_000);
+        expect(await discovery).toBeNull();
+        const received = once(server, 'request');
+        const status = probeDaemonHealth(port, 'status');
+        await vi.advanceTimersByTimeAsync(5_128);
+        expect(verified.mock.calls[1][0].destroyed).toBe(false);
+        await received;
+        await vi.advanceTimersByTimeAsync(5_128);
+        expect(await status).toMatchObject({ mode: 'daemon' });
+        expect(verified).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+        server.closeAllConnections();
+        server.close();
+      }
+    });
+
+    it('requires a fresh negative health response after an inconclusive ownership check', async () => {
+      const { waitForDaemonExit } = await import('../session-registry.js');
+      const served = vi.fn();
+      const server = createServer((_req, res) => {
+        served();
+        res.writeHead(404).end();
+      });
+      server.listen(0, '127.0.0.1');
+      await once(server, 'listening');
+      const { port } = server.address() as AddressInfo;
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+      try {
+        const verify = vi.spyOn(peer, 'endAfterOwnerCheck')
+          .mockImplementationOnce(() => {})
+          .mockImplementation(req => { req.end(); });
+        const exit = waitForDaemonExit(port);
+        await vi.advanceTimersByTimeAsync(2_001);
+        expect(verify.mock.calls[0][0].destroyed).toBe(true);
+        expect(served).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(250);
+        expect(verify).toHaveBeenCalledTimes(2);
+        expect(await exit).toBe(true);
+        expect(served).toHaveBeenCalledOnce();
+        expect(server.listening).toBe(true);
+      } finally {
+        vi.useRealTimers();
+        server.closeAllConnections();
+        server.close();
+      }
+    });
+
+    it('does not announce daemon exit while the socket owner is still being checked', async () => {
+      const { waitForDaemonExit } = await import('../session-registry.js');
+      const server = createServer((_req, res) => res.end('{"mode":"daemon"}'));
+      server.listen(0, '127.0.0.1');
+      await once(server, 'listening');
+      const { port } = server.address() as AddressInfo;
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+      try {
+        const verify = vi.spyOn(peer, 'endAfterOwnerCheck').mockImplementation(req => {
+          setTimeout(() => { if (!req.destroyed) req.end(); }, 5_128);
+        });
+        const exit = waitForDaemonExit(port, 600);
+        await vi.advanceTimersByTimeAsync(2_001);
+        expect(await exit).toBe(false);
+        expect(verify).toHaveBeenCalledOnce();
+        expect(verify.mock.calls[0][0].destroyed).toBe(true);
+        expect(server.listening).toBe(true);
+      } finally {
+        vi.useRealTimers();
+        server.closeAllConnections();
+        server.close();
+      }
     });
 
     it('keeps a client quiet, because its line would stay on the terminal dashboard', async () => {

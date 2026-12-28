@@ -1,5 +1,6 @@
 // MonitorScreen.swift — Single screen: terrarium + HUD + timeline + settings gear
 
+import ImageIO
 import SwiftUI
 
 /// Shared Monitor overlay layout metrics. The timeline strip is sized to
@@ -162,6 +163,9 @@ struct MonitorScreen: View {
             } message: {
                 Text(sessionOpenError ?? "")
             }
+            .onChange(of: showsSessionList) { _, visible in
+                if !visible { showsSessions = false }
+            }
             .onChange(of: inspection.sessionId) { _, id in
                 showsSessions = false
                 if id != nil {
@@ -177,7 +181,7 @@ struct MonitorScreen: View {
                 guard readsCommunications else { return }
                 await communications.observe(port: communicationPort, connected: stateHolder.state.bridgeConnected)
             }
-            .modifier(KeyboardShortcutsModifier(stateHolder: stateHolder))
+            .modifier(KeyboardShortcutsModifier(stateHolder: stateHolder, inspectedID: inspection.sessionId))
             #endif
     }
 
@@ -285,11 +289,38 @@ struct MonitorScreen: View {
         #endif
     }
 
+    @ScaledMetric(relativeTo: .caption2) private var captionSpace: CGFloat = 34
+
+
+    private var assistantHeight: CGFloat {
+        guard dashboardIsVisible, stateHolder.state.bridgeConnected, !showsAttentionCard,
+              stateHolder.state.hasAgentSummary else { return 0 }
+        if hudHidden {
+            if preferences.effectiveDashboardType == .aquarium3D { return 0 }
+            return stateHolder.state.assistants.contains(where: \.personal) ? 84 : 0
+        }
+        return 64 + captionSpace
+    }
+
+    private var showsSessionList: Bool {
+        preferences.showSessionList && stateHolder.state.shouldShowSessionList(besideAgents: assistantHeight > 0)
+    }
+
     private func dashboardContent(
         geo: GeometryProxy, disconnected: Bool, compactTimelineControls: Bool, fold: DashboardFoldFrames?
     ) -> some View {
         ZStack {
             hudLayer(geo: geo, disconnected: disconnected, compactTimelineControls: compactTimelineControls, fold: fold)
+            if assistantHeight > 0 {
+                let frame = DashboardHUDLayout.assistantFrame(
+                    size: geo.size, fold: fold, height: assistantHeight,
+                    sessions: showsSessionList,
+                    system: preferences.showTankStatus || preferences.showDeviceDiagnostic, hiddenHUD: hudHidden)
+                AssistantStrip(assistants: stateHolder.state.assistants, labelsVisible: !hudHidden,
+                               availableWidth: frame.width, controls: stateHolder,
+                               onInspect: { inspection.toggle($0, state: stateHolder.state) })
+                    .position(x: frame.midX, y: frame.midY)
+            }
             #if AGENTDECK_DOT_PREVIEW
             if preferences.effectiveDashboardType != .aquarium3D && stateHolder.state.bridgeConnected,
                let dot = stateHolder.state.dot {
@@ -318,6 +349,7 @@ struct MonitorScreen: View {
     private var shouldShowEmptyGuide: Bool {
         stateHolder.state.bridgeConnected
             && stateHolder.state.siblingSessions.isEmpty
+            && !stateHolder.state.hasAgentSummary
             && !preferences.hasSeenMonitorEmptyGuide
     }
 
@@ -412,7 +444,7 @@ struct MonitorScreen: View {
                 .contentShape(Rectangle())
                 .gesture(WindowDragGesture())
                 .accessibilityHidden(true)
-            if !showsWork && preferences.showSessionList && !DashboardHUDLayout.showsDashboardRails(availableWidth: width) {
+            if !showsWork && showsSessionList && !DashboardHUDLayout.showsDashboardRails(availableWidth: width) {
                 Button { showsSessions.toggle() } label: {
                     Label("Sessions", systemImage: "list.bullet").labelStyle(.iconOnly)
                 }
@@ -450,7 +482,8 @@ struct MonitorScreen: View {
 
     @available(iOS 18.0, macOS 15.0, *)
     private func livingAquariumScene() -> LivingAquariumScene {
-        var scene = LivingAquariumScene(viewingMode: hudHidden, terrariumState: terrariumState,
+        let assistants = stateHolder.state.bridgeConnected ? stateHolder.state.assistants : []
+        var scene = LivingAquariumScene(assistants: assistants, viewingMode: hudHidden, terrariumState: terrariumState,
                                         onCreatureTapped: handleCreatureTap, onBackgroundTapped: backgroundTapHandler)
         #if os(macOS)
         scene.renderingEnabled = aquariumRenderingEnabled
@@ -536,7 +569,9 @@ struct MonitorScreen: View {
     private func hudLayer(
         geo: GeometryProxy, disconnected: Bool, compactTimelineControls: Bool, fold: DashboardFoldFrames?
     ) -> some View {
-        MonitorHUD(fold: fold)
+        let reserveTop = fold == nil && !hudHidden && geo.size.height >= geo.size.width
+        MonitorHUD(fold: fold, assistantHeaderHeight: reserveTop ? assistantHeight : 0,
+                   showsSessionList: showsSessionList)
             .onPreferenceChange(AquariumReadingKey.self) { skyReading = $0 }
             #if os(macOS)
             .onPreferenceChange(DashboardWeatherKey.self) { dashboardWeather = $0 }
@@ -651,7 +686,7 @@ struct MonitorScreen: View {
                 } else {
                     let placement = DashboardHUDLayout.landscapeAttentionPlacement(
                         availableWidth: geo.size.width,
-                        showsSessions: preferences.showSessionList,
+                        showsSessions: showsSessionList,
                         showsSystem: preferences.showTankStatus || preferences.showDeviceDiagnostic)
                     VStack {
                         card
@@ -714,7 +749,7 @@ struct MonitorScreen: View {
                 let setupLeadingInset = DashboardHUDLayout.setupCardLeadingInset(
                     availableWidth: geo.size.width,
                     isLandscape: geo.size.width > geo.size.height,
-                    showsSessionList: preferences.showSessionList
+                    showsSessionList: showsSessionList
                 )
                 VStack {
                     Spacer()
@@ -779,7 +814,8 @@ struct MonitorScreen: View {
         // Per-session question (observed gated PreToolUse / Notification message)
         // wins — it's attached to the SessionInfo, not the aggregate state.
         if let q = session.question, !q.isEmpty { return q }
-        if session.id == effectiveFocusedSessionId {
+        if session.controlMode != "observed", session.id == effectiveFocusedSessionId,
+           session.id == stateHolder.state.sessionId, stateHolder.state.state.isAwaiting {
             return stateHolder.state.question
         }
         return nil
@@ -962,12 +998,15 @@ struct MonitorScreen: View {
     /// composition: the habitat alone may span the crease.
     private func foldFrames(geo: GeometryProxy, disconnected: Bool) -> DashboardFoldFrames? {
         guard !hudHidden, !disconnected else { return nil }
+        let posture = DashboardFoldGeometry.posture(of: geo)
+        let reportSpace: CGFloat
+        if case .sideBySide = posture { reportSpace = assistantHeight } else { reportSpace = 0 }
         return DashboardFoldLayout.frames(
-            posture: DashboardFoldGeometry.posture(of: geo),
+            posture: posture,
             bounds: geo.size,
             sandFraction: MonitorLayout.sandFraction,
-            attentionHeight: showsAttentionCard ? attentionHeight : 0,
-            showsSessions: preferences.showSessionList,
+            attentionHeight: showsAttentionCard ? attentionHeight : reportSpace,
+            showsSessions: showsSessionList,
             showsSystem: preferences.showTankStatus || preferences.showDeviceDiagnostic)
     }
 
@@ -1100,8 +1139,6 @@ private struct StateChangeModifier: ViewModifier {
 
         if oldState == .processing && newState.isAwaiting {
             toastManager.show(message: "Attention needed", icon: "exclamationmark.triangle")
-        } else if oldState == .processing && newState == .idle {
-            toastManager.show(message: "Task complete", icon: "checkmark.circle")
         } else if oldState == .idle && newState == .processing {
             toastManager.show(message: "Working...", icon: "bolt.fill")
         }
@@ -1111,70 +1148,57 @@ private struct StateChangeModifier: ViewModifier {
 // MARK: - Keyboard Shortcuts (macOS only)
 
 #if os(macOS)
+/// Only an explicit selection may receive a keyboard command. The last
+/// state_update is activity attribution and can change without a user gesture.
+enum MonitorShortcut {
+    static func command(_ key: String, state: DashboardState, inspectedID: String?) -> PluginCommand? {
+        guard state.bridgeConnected, let id = inspectedID ?? state.focusedSessionId, !id.isEmpty,
+              let row = state.siblingSessions.first(where: { $0.id == id && $0.alive }),
+              row.agentType != "hermes", row.controllerInput != false,
+              let phase = AgentConnectionState(rawValue: row.state ?? "") else { return nil }
+        if key == "." {
+            guard phase == .processing, row.stopRequested != true else { return nil }
+            if row.agentType == "openclaw" {
+                guard id == "openclaw-gateway", state.gatewayConnected == true else { return nil }
+            } else if row.controlMode == "observed" {
+                guard DeviceControllerRules.observedInputAgents.contains(row.agentType ?? ""),
+                      row.agentType != "opencode" || row.controllerInput == true else { return nil }
+            } else {
+                guard row.controlMode == "managed" || row.port > 0 && row.controlMode == nil,
+                      ["claude-code", "codex-cli", "opencode"].contains(row.agentType ?? "") else { return nil }
+            }
+            return .interruptSession(sessionId: id)
+        }
+        guard phase.isAwaiting, AttentionAnswer.canAnswer(row) else { return nil }
+        let ownsAggregate = row.controlMode != "observed" && id == state.sessionId && state.state.isAwaiting
+        let options = AttentionAnswer.rowOptions(row) ?? row.options ?? (ownsAggregate ? state.options : [])
+        let question = row.question ?? (ownsAggregate ? state.question : nil)
+        guard question?.isEmpty == false, !options.isEmpty else { return nil }
+        var matches = options.filter { $0.shortcut?.lowercased() == key }
+        if matches.isEmpty, let digit = Int(key), (1...9).contains(digit) {
+            matches = options.filter { $0.index == digit - 1 }
+        }
+        guard matches.count == 1, let option = matches.first, !option.isFreeformInput else { return nil }
+        return AttentionAnswer.command(option.index, for: row, question: question)
+    }
+}
+
 private struct KeyboardShortcutsModifier: ViewModifier {
     @ObservedObject var stateHolder: AgentStateHolder
+    let inspectedID: String?
 
     func body(content: Content) -> some View {
         content
             .focusable()
-            // The focusable spans the whole window; without this macOS
-            // draws a window-sized accent focus ring whose layer ghosts
-            // at the old edge during live resize.
             .focusEffectDisabled()
             .onKeyPress(phases: .down) { keyPress in
-                guard keyPress.modifiers.contains(.command) else { return .ignored }
-                return handleCommandKey(keyPress.key)
-            }
-    }
-
-    private func handleCommandKey(_ key: KeyEquivalent) -> KeyPress.Result {
-        // Non-awaiting shortcuts: always live regardless of prompt state.
-        switch key {
-        case KeyEquivalent("."):
-            stateHolder.sendCommand(.interrupt)
-            return .handled
-        default:
-            break
-        }
-
-        // Awaiting-only shortcuts: dispatch against the actual options the
-        // bridge is surfacing. Matches by explicit `option.shortcut` first
-        // (e.g. "y"/"n"/"a"/"v"/"d" parsed from labels), then falls back
-        // to index positions 1..9 so long multi-select lists stay
-        // keyboard-drivable even without per-option shortcuts.
-        guard stateHolder.state.state.isAwaiting else { return .ignored }
-        let options = stateHolder.state.options
-        guard !options.isEmpty else {
-            // Defensive legacy fallback — Yes/No only when parser produced
-            // no options (so the old ⌘Y/⌘N muscle memory keeps working).
-            if key == KeyEquivalent("y") {
-                stateHolder.sendCommand(.selectOption(index: 0))
+                guard keyPress.modifiers == .command,
+                      let command = MonitorShortcut.command(String(keyPress.key.character).lowercased(),
+                                                            state: stateHolder.state, inspectedID: inspectedID)
+                else { return .ignored }
+                stateHolder.sendCommand(command)
                 return .handled
             }
-            if key == KeyEquivalent("n") {
-                stateHolder.sendCommand(.selectOption(index: 1))
-                return .handled
-            }
-            return .ignored
-        }
-
-        // Match by declared shortcut (case-insensitive single char).
-        let keyChar = String(key.character).lowercased()
-        if keyChar.count == 1 {
-            if let hit = options.first(where: { ($0.shortcut ?? "").lowercased() == keyChar }) {
-                stateHolder.sendCommand(.selectOption(index: hit.index))
-                return .handled
-            }
-            // Match by index digit ⌘1..⌘9.
-            if let digit = Int(keyChar), digit >= 1 && digit <= 9 {
-                let target = digit - 1
-                if options.contains(where: { $0.index == target }) {
-                    stateHolder.sendCommand(.selectOption(index: target))
-                    return .handled
-                }
-            }
-        }
-        return .ignored
     }
 }
 #endif
@@ -1247,4 +1271,389 @@ private struct MonitorEmptyGuideOverlay: View {
     private var bodyText: Text {
         Text("Sessions appear automatically once the bridge picks one up — each one shows up here as a creature in the terrarium.")
     }
+}
+
+extension DashboardState {
+    /// Keep the setup panel when no agent strip is visible. A daemon or an
+    /// OpenClaw gateway has no primary row of its own in SessionListPanel.
+    func shouldShowSessionList(besideAgents: Bool) -> Bool {
+        guard besideAgents else { return true }
+        if (workerSessionCount ?? 0) > 0 || siblingSessions.contains(where: { $0.agentType != "daemon" }) {
+            return true
+        }
+        if agentType == "daemon" || agentType == "openclaw" { return false }
+        return agentType != nil || sessionId != nil || projectName != nil || (state != .idle && state != .disconnected)
+    }
+
+    var hasAgentSummary: Bool {
+        if !assistants.isEmpty { return true }
+        #if AGENTDECK_DOT_PREVIEW
+        if dot?.configured == true { return true }
+        #endif
+        return !PersonalAgentSummary.make(siblingSessions).isEmpty
+    }
+}
+
+/// A provider summary, never a task or a fabricated session. The roster retains
+/// each real session's project, activity, model, inspector and permission UI.
+struct PersonalAgentSummary: Identifiable {
+    let id: String
+    let name: String
+    let phase: String
+    let label: String
+    let sessionID: String?
+
+    static func make(_ sessions: [SessionInfo]) -> [Self] {
+        ExternalTaskArt.sessionMarks.compactMap { mark in
+            let live = sessions.filter { $0.alive && !$0.id.isEmpty && $0.agentType == mark.id }
+            let ids = Set(live.map(\.id))
+            guard !ids.isEmpty else { return nil }
+            let states = live.map { AgentConnectionState(rawValue: $0.state ?? "idle") }
+            let phase: String
+            let label: String
+            if states.contains(where: { $0?.isAwaiting == true }) {
+                (phase, label) = ("input_requested", "Needs you")
+            } else if states.contains(.processing) {
+                (phase, label) = ("working", "Working")
+            } else if states.contains(.idle) {
+                (phase, label) = ("idle", "Idle")
+            } else if states.contains(nil) {
+                (phase, label) = ("unknown", "Unknown")
+            } else {
+                (phase, label) = ("offline", "Offline")
+            }
+            return Self(id: mark.id, name: mark.name + (ids.count > 1 ? " ×\(ids.count)" : ""),
+                        phase: phase, label: label, sessionID: ids.count == 1 ? ids.first : nil)
+        }
+    }
+}
+
+/// The status ring ripples once on arrival or a new receipt.
+/// Keep session inspection, report details and linked-tab focus separate. Display
+/// summaries never affect the session count. Show tabs before idle launchers.
+struct AssistantStrip: View {
+    let assistants: [DeckAssistant]
+    let labelsVisible: Bool
+    let availableWidth: CGFloat
+    // Previews reuse the live presentation without gaining access to commands.
+    var controls: AgentStateHolder? = nil
+
+    var onInspect: ((String) -> Void)? = nil
+    var previewState: DashboardState? = nil
+    private var state: DashboardState? { controls?.state ?? previewState }
+
+    @ViewBuilder private func heading(_ title: String) -> some View {
+        if labelsVisible {
+            Text(verbatim: title)
+                .font(.caption2.weight(.bold))
+                .multilineTextAlignment(.center)
+                .foregroundStyle(DesignTokens.UI.hudText)
+                .fixedSize()
+                .padding(6)
+                .background(DesignTokens.Ink.s900.opacity(0.84), in: RoundedRectangle(cornerRadius: 6))
+                .accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    @ViewBuilder private func linked(_ assistant: DeckAssistant) -> some View {
+        if let task = assistant.task, let controls, controls.canFocusTask(task) {
+            let button = Button { controls.focusTask(task) } label: {
+                AssistantBubble(assistant: assistant, snapshot: assistants, labelsVisible: labelsVisible, actionable: true)
+            }
+            .buttonStyle(.plain)
+            .help("Return to the linked tab")
+            .accessibilityHint("Return to the linked tab")
+            if task.offersComposer && labelsVisible {
+                button.overlay(alignment: .topTrailing) {
+                    Button { controls.focusTask(task, compose: true) } label: {
+                        Image(systemName: "square.and.pencil").font(.caption)
+                            .frame(width: 23, height: 23)
+                            .foregroundStyle(DesignTokens.UI.hudText)
+                            .background(DesignTokens.Ink.s900.opacity(0.8), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .offset(x: 4, y: -2)
+                    .accessibilityLabel("Write to " + assistant.name + (assistant.taskTag(in: assistants).map { " · " + $0 } ?? ""))
+                    .help("Write a message in Chrome")
+                }
+            } else { button }
+        } else {
+            AssistantBubble(assistant: assistant, snapshot: assistants, labelsVisible: labelsVisible)
+                .allowsHitTesting(false)
+        }
+    }
+
+    #if AGENTDECK_DOT_PREVIEW
+    @State private var showingReport = false
+    private var dot: DotSurfaceSnapshot? {
+        guard let dot = state?.dot, dot.configured else { return nil }
+        return dot
+    }
+    private var hasReport: Bool { dot != nil }
+    #else
+    private var hasReport: Bool { false }
+    #endif
+
+    private var swimming: some View {
+        let rows = DeckAssistant.stableTabPositions(assistants.filter(\.personal))
+        let width = min(104, availableWidth / CGFloat(max(1, rows.count)))
+        return HStack(spacing: 0) {
+            ForEach(rows) { agent in
+                AgentBubble(name: agent.name, phase: agent.phase, label: agent.status(in: rows),
+                            labelsVisible: false, provider: agent.task?.provider ?? agent.id,
+                            berth: width) {
+                    if let portrait = DashboardTaskMarks.portrait(for: agent) {
+                        Image(decorative: portrait, scale: 1).resizable().scaledToFit()
+                    } else {
+                        Text(agent.name.prefix(1).uppercased()).foregroundStyle(DesignTokens.UI.hudText)
+                    }
+                }
+                .frame(width: width)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private var bubbles: some View {
+        let residents = PersonalAgentSummary.make(state?.siblingSessions ?? [])
+        let personal = DeckAssistant.stableTabPositions(assistants.filter(\.personal))
+        let cli = assistants.filter { !$0.personal }
+        return HStack(spacing: 12) {
+            if !residents.isEmpty || !personal.isEmpty || hasReport { heading("Personal\nagents") }
+            ForEach(personal.filter { $0.task != nil }) { linked($0) }
+            ForEach(residents) { row in
+                let badge = AgentBubble(name: row.name, phase: row.phase, label: row.label,
+                                        labelsVisible: labelsVisible, provider: row.id) {
+                    if let image = DashboardTaskMarks.sessionImage(for: row.id) {
+                        Image(decorative: image, scale: 1).resizable().scaledToFit()
+                    }
+                }
+                if let id = row.sessionID, let onInspect {
+                    Button { onInspect(id) } label: { badge }
+                        .buttonStyle(.plain).help("Inspect session").accessibilityHint("Inspect session")
+                } else {
+                    badge.allowsHitTesting(false)
+                }
+            }
+            #if AGENTDECK_DOT_PREVIEW
+            if let dot {
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    let code = dot.effectiveCode
+                    let phase = switch code {
+                    case 2: "working"
+                    case 3: "input_requested"
+                    case 4: "answered"
+                    case 5: "failed"
+                    default: "inactive"
+                    }
+                    let badge = AgentBubble(name: "Dot", phase: phase, label: DotAppearanceRules.displayLabels[code],
+                                            labelsVisible: labelsVisible, provider: "dot") {
+                        DotCharacterImage(appearance: dot.appearance)
+                    }
+                    if controls != nil {
+                        Button { showingReport = true } label: { badge }.buttonStyle(.plain)
+                            .help("Open Dot report").accessibilityHint("Open Dot report")
+                            .sheet(isPresented: $showingReport) { DotCompanionView(snapshot: dot) }
+                    } else { badge }
+                }
+            }
+            #endif
+            ForEach(personal.filter { $0.task == nil }) { linked($0) }
+            if !cli.isEmpty {
+                heading("Coding\nCLI")
+                ForEach(cli) { linked($0) }
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 10)
+    }
+
+    var body: some View {
+        if labelsVisible {
+            ViewThatFits(in: .horizontal) {
+                bubbles.fixedSize()
+                ScrollView(.horizontal) { bubbles }
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(width: availableWidth)
+        } else {
+            swimming.frame(width: availableWidth)
+        }
+    }
+}
+
+private struct AssistantBubble: View {
+    let assistant: DeckAssistant
+    let snapshot: [DeckAssistant]
+    @ScaledMetric(relativeTo: .caption2) private var minimumWidth: CGFloat = 88
+    let labelsVisible: Bool
+    var actionable = false
+
+    var body: some View {
+        AgentBubble(name: assistant.name, phase: assistant.phase, label: assistant.status(in: snapshot),
+                    labelsVisible: labelsVisible, provider: assistant.task?.provider ?? assistant.id,
+                    actionable: actionable) {
+            if let portrait = DashboardTaskMarks.portrait(for: assistant) {
+                Image(decorative: portrait, scale: 1).resizable().scaledToFit()
+            } else {
+                Text(assistant.name.prefix(1).uppercased()).foregroundStyle(DesignTokens.UI.hudText)
+            }
+        }
+        .frame(minWidth: assistant.task == nil ? nil : minimumWidth)
+    }
+}
+
+// Interpolate the closed path through each key without stopping between
+// keys. The same Catmull-Rom curve is used for the Android dashboard.
+extension ExternalTaskArt.Motion {
+    func pose(at cycle: Double) -> ExternalTaskArt.Pose {
+        let n = keys.count
+        let step = max(0, cycle).truncatingRemainder(dividingBy: 1) * Double(n)
+        let i = Int(step)
+        let t = step - Double(i)
+        let a = keys[(i + n - 1) % n], b = keys[i], c = keys[(i + 1) % n], d = keys[(i + 2) % n]
+        func sample(_ a: Double, _ b: Double, _ c: Double, _ d: Double) -> Double {
+            let quadratic = 2 * a - 5 * b + 4 * c - d
+            let cubic = 3 * (b - c) + d - a
+            return b + 0.5 * t * (c - a + t * (quadratic + t * cubic))
+        }
+        return .init(x: sample(a.x, b.x, c.x, d.x), y: sample(a.y, b.y, c.y, d.y),
+                     tilt: sample(a.tilt, b.tilt, c.tilt, d.tilt),
+                     scale: sample(a.scale, b.scale, c.scale, d.scale))
+    }
+}
+
+private struct AgentBubble<Portrait: View>: View {
+    let name: String
+    let phase: String
+    let label: String
+    let labelsVisible: Bool
+    let provider: String
+    var berth: CGFloat? = nil
+    var actionable = false
+    @ViewBuilder let portrait: () -> Portrait
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var ripple: CGFloat = 1
+    @State private var arrived = Date()
+
+    private var tint: Color {
+        switch phase {
+        case "waiting", "opening", "working": DesignTokens.UI.cyan
+        case "answered": DesignTokens.UI.ok
+        case "unknown", "blocked", "input_requested": DesignTokens.UI.attn
+        case "error", "failed": DesignTokens.UI.error
+        default: DesignTokens.UI.hudSubtext
+        }
+    }
+
+    private var floating: Bool {
+        ExternalTaskArt.motion[provider] != nil && (phase == "working" || phase == "waiting")
+            && scenePhase == .active && !reduceMotion
+    }
+
+    var body: some View {
+        // Decode a changed receipt once, outside the motion clock.
+        let face = portrait()
+        VStack(spacing: 5) {
+            TimelineView(.animation(minimumInterval: 1.0 / 24, paused: !floating)) { frame in
+                let motion = ExternalTaskArt.motion[provider]
+                let side: CGFloat = berth.map { min(48, $0 * 0.76) } ?? 36
+                let pose: ExternalTaskArt.Pose = if floating, let motion {
+                    motion.pose(at: frame.date.timeIntervalSince(arrived) * 1000 / motion.period)
+                } else {
+                    .rest
+                }
+                let distance = berth.map { min(3, Double($0) / 32) } ?? 0.9
+                let entry = reduceMotion ? 0 : 1 - ripple
+                ZStack {
+                    if labelsVisible {
+                        Circle().fill(DesignTokens.Ink.s900.opacity(0.72))
+                    } else if floating {
+                        Circle().fill(tint.opacity(0.18)).scaleEffect(1.24)
+                        Circle().fill(tint.opacity(0.3)).scaleEffect(1.04)
+                    }
+                    face.padding(labelsVisible ? 3 : 0)
+                    if labelsVisible { Circle().stroke(tint, lineWidth: 1.5) }
+                    if !reduceMotion && scenePhase == .active {
+                        Circle().stroke(tint, lineWidth: 1).scaleEffect(1 + ripple * 0.85)
+                            .opacity(Double(1 - ripple))
+                    }
+                }
+                .frame(width: side, height: side)
+                .rotationEffect(.degrees(pose.tilt))
+                .scaleEffect(CGFloat(pose.scale) - entry * 0.2)
+                .offset(x: CGFloat(pose.x * distance),
+                        y: entry * (labelsVisible ? 4 : 10) + CGFloat(pose.y * distance))
+            }
+            if labelsVisible {
+                VStack(spacing: 1) {
+                    HStack(spacing: 3) {
+                        Text(verbatim: name)
+                        if actionable { Image(systemName: "arrow.up.forward").accessibilityHidden(true) }
+                    }
+                    .foregroundStyle(DesignTokens.UI.hudText)
+                    Text(verbatim: label).foregroundStyle(tint)
+                }
+                .font(.caption2.weight(.medium)).lineLimit(1).fixedSize()
+                .padding(.horizontal, 7).padding(.vertical, 3)
+                .background(DesignTokens.Ink.s900.opacity(0.88), in: RoundedRectangle(cornerRadius: 6))
+            }
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(name + " · " + label)
+        .task(id: phase) {
+            arrived = Date()
+            guard !reduceMotion && scenePhase == .active else {
+                ripple = 1
+                return
+            }
+            ripple = 0
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.68)) { ripple = 1 }
+        }
+    }
+}
+
+/// Bundled service marks are fixed. Desktop apps use only bounded raw
+/// pixels from the local launcher, never an image URL or remote PNG.
+@MainActor
+enum DashboardTaskMarks {
+    private static func decode(_ encoded: String) -> CGImage? {
+        guard let png = Data(base64Encoded: encoded),
+              let source = CGImageSourceCreateWithData(png as CFData, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
+    }
+
+    private static let images = ExternalTaskArt.providers.compactMapValues { decode($0.png) }
+    private static let paperImages = ExternalTaskArt.providers.compactMapValues { decode($0.paperPng) }
+    private static let sessionImages = Dictionary(uniqueKeysWithValues: ExternalTaskArt.sessionMarks.map {
+        ($0.id, $0.png)
+    }).compactMapValues { decode($0) }
+
+    static func sessionImage(for provider: String) -> CGImage? { sessionImages[provider] }
+    static func image(for provider: String) -> CGImage? { images[provider] }
+
+    static func portrait(for app: DeckAssistant, paper: Bool = false) -> CGImage? {
+        if let task = app.task {
+            return paper ? paperImages[task.provider] : image(for: task.provider)
+        }
+        if let full = app.portrait2x, let data = Data(base64Encoded: full),
+           let image = dashboardPortrait(data, side: 32) { return image }
+        guard let encoded = app.portrait, let data = Data(base64Encoded: encoded) else { return nil }
+        return dashboardPortrait(data)
+    }
+}
+
+/// The wire format is straight-alpha RGBA. An empty tile has no usable portrait.
+func dashboardPortrait(_ data: Data, side: Int = 16) -> CGImage? {
+    guard side == 16 || side == 32, data.count == side * side * 4,
+          stride(from: 3, to: data.count, by: 4).contains(where: { data[$0] != 0 }),
+          let provider = CGDataProvider(data: data as CFData) else { return nil }
+    return CGImage(width: side, height: side, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: side * 4,
+                   space: CGColorSpaceCreateDeviceRGB(),
+                   bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue),
+                   provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
 }

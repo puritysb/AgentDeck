@@ -116,7 +116,7 @@ describe('daemon status output', () => {
     const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
     try {
       await program.parseAsync(['node', 'agentdeck', 'daemon', 'status']);
-      expect(mocks.probe).toHaveBeenCalledWith(19522);
+      expect(mocks.probe).toHaveBeenCalledWith(19522, 'status');
       const output = [...stdout.mock.calls, ...stderr.mock.calls].map(([chunk]) => String(chunk)).join('');
       expect(output).toContain('Daemon status (port 19522)');
       expect(output).toContain('"pid": 21');

@@ -8,6 +8,12 @@ struct DotHostConfiguration: Codable, Sendable {
     var oauth: DotOAuthConfiguration
     var resumeOnLaunch: Bool?
 }
+extension DotGrant {
+    func canShareRequest(now: Int) -> Bool {
+        !revoked && expiresAt > now && scopes.contains("agentdeck:read") && scopes.contains("agentdeck:report")
+    }
+}
+
 struct DotHostSnapshot: Sendable {
     var resumeOnLaunch: Bool = false; var hosting: Bool = false; var available: Bool; var status: String; var origin: String; var clientID: String
     var appearance: DotAppearance? = nil
@@ -15,9 +21,10 @@ struct DotHostSnapshot: Sendable {
     func deckSnapshot(now: Int) -> [String: Any]? {
         let value = self
         guard !value.origin.isEmpty else { return nil }
-        let latest = value.reports.first
+        let latest = DotPresentation.prioritized(value.reports, now: now).first
         var reportState = latest?.report?.state
         if let latest, let report = latest.report, !["completed", "failed"].contains(report.state),
+           report.receivedAt >= 0, report.receivedAt <= now,
            (latest.expiresAt <= now || now - report.receivedAt >= DotLimits.reportFreshMs) { reportState = "stale" }
         let authorized = value.grants.contains { !$0.revoked && $0.expiresAt > now && $0.scopes.contains("agentdeck:report") }
         var result: [String: Any] = ["configured": true, "hosting": value.hosting, "authorized": authorized,
@@ -163,6 +170,9 @@ final class DotHost {
     func revoke(_ id: String) throws { try oauth?.revokeGrant(id); try store?.revoke(id) }
     func request(grant: String, profile: String, context: String, key: String) throws {
         guard active, listener.isReady, let store else { throw DotFailure.message("Start the connection before sharing a request.") }
+        guard let target = oauth?.grant(grant), target.canShareRequest(now: Int(Date().timeIntervalSince1970 * 1000)) else {
+            throw DotFailure.message("Choose a connection with permission to read requests and report results.")
+        }
         try store.create(owner: grant, profile: profile, context: context, key: key, local: config?.oauth.local == true)
     }
     nonisolated static func parameters(_ value: String) throws -> [String: String] {

@@ -7,6 +7,8 @@ const root = new URL('../', import.meta.url);
 export async function outputs() {
   const result = await build({ entryPoints: [fileURLToPath(new URL('bridge/src/pixoo/pixoo-baked-entry.ts', root))],
     absWorkingDir: fileURLToPath(root), bundle: true, platform: 'browser', target: 'es2020', format: 'iife',
+    // Escape embedded control characters so patch tools preserve the whitespace tables.
+    supported: { 'template-literal': false },
     minify: true, write: false, metafile: true, external: ['node:*', ...builtinModules],
     // Dot is painted outside this fixed profile by the explicitly gated host.
     // Do not bundle its optional rendering implementation into a Store resource.

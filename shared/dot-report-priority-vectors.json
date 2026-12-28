@@ -1,0 +1,37 @@
+[
+  {
+    "name": "A new request or a recent completion cannot erase an outstanding wait",
+    "now": 2000000,
+    "requests": [
+      {"id":"pending","createdAt":1999999,"expiresAt":3600000,"report":null},
+      {"id":"done","createdAt":1900000,"expiresAt":3600000,"report":{"state":"completed","receivedAt":1999998}},
+      {"id":"work","createdAt":1890000,"expiresAt":3600000,"report":{"state":"working","receivedAt":1990000}},
+      {"id":"wait","createdAt":1810000,"expiresAt":3600000,"report":{"state":"needs_attention","receivedAt":1820001}}
+    ],
+    "expected": ["wait","work","done","pending"]
+  },
+  {
+    "name": "Expired, future and old waits do not outrank a live turn",
+    "now": 2000000,
+    "requests": [
+      {"id":"old","createdAt":1700000,"expiresAt":3600000,"report":{"state":"needs_attention","receivedAt":1820000}},
+      {"id":"expired","createdAt":300000,"expiresAt":2000000,"report":{"state":"needs_attention","receivedAt":1999999}},
+      {"id":"future","createdAt":1900000,"expiresAt":3600000,"report":{"state":"needs_attention","receivedAt":2000001}},
+      {"id":"working","createdAt":1810000,"expiresAt":3600000,"report":{"state":"working","receivedAt":1850000}}
+    ],
+    "expected": ["working","future","expired","old"]
+  },
+  {
+    "name": "Receipt time precedes creation time, then ID ascending",
+    "now": 2000000,
+    "requests": [
+      {"id":"B","createdAt":1710000,"expiresAt":3600000,"report":{"state":"failed","receivedAt":1990000}},
+      {"id":"A","createdAt":1710000,"expiresAt":3600000,"report":{"state":"completed","receivedAt":1990000}},
+      {"id":"late","createdAt":1690000,"expiresAt":3600000,"report":{"state":"completed","receivedAt":2000000}},
+      {"id":"recent","createdAt":1720000,"expiresAt":3600000,"report":{"state":"failed","receivedAt":1990000}},
+      {"id":"u1","createdAt":1980000,"expiresAt":3600000,"report":null},
+      {"id":"u2","createdAt":1990000,"expiresAt":3600000,"report":null}
+    ],
+    "expected": ["late","recent","A","B","u2","u1"]
+  }
+]

@@ -161,6 +161,12 @@ struct PreviewDisplaySession: Identifiable {
     var subagentCount: Int = 0
     var ciWait: CiWaitStatus? = nil
     var activity: String? = nil
+    var reportedState: AgentConnectionState? = nil
+
+    var compactStatus: String {
+        let fallback = AgentConnectionState(rawValue: state.sessionStateStringForUI) ?? .disconnected
+        return (reportedState ?? fallback).sessionWords.short
+    }
 }
 
 /// Providers without a session creature use their official brand mark.
@@ -218,6 +224,61 @@ extension PixooPreviewState {
 }
 
 extension DevicePreviewSelection {
+    var liveReports: [DeckAssistant] {
+        guard let source = live?.source, source.bridgeConnected else { return [] }
+        return source.assistants
+    }
+
+    /// Live tablets list every active session. The manual preview uses a
+    /// small set of sample counts and should keep its empty setup screen.
+    var tabletSessionCount: Int? {
+        guard let live else { return sessionCount }
+        guard live.source.bridgeConnected else { return nil }
+        if live.sessions.isEmpty && live.source.hasAgentSummary { return nil }
+        return live.sessions.count
+    }
+
+    var focusedSession: SessionInfo? {
+        guard let live else { return nil }
+        if let id = live.focusedSessionId, let match = live.sessions.first(where: { $0.id == id }) {
+            return match
+        }
+        return live.sessions.first
+    }
+
+    var focusedDisplaySession: PreviewDisplaySession? {
+        guard let id = focusedSession?.id else { return displaySessions.first }
+        return displaySessions.first { $0.id == id }
+    }
+
+    var focusedUsage: PreviewDisplayUsageRow? {
+        guard let session = focusedDisplaySession else { return nil }
+        return displayUsageRows.first { $0.agentType == session.agent.rawValue }
+    }
+
+    var previewModel: String? {
+        if live != nil { return focusedSession?.modelName }
+        switch agent {
+        case .claudeCode:  return "opus-4-7"
+        case .codex:       return "gpt-5"
+        case .opencode, .openclaw: return "router"
+        case .antigravity: return "gemini-3"
+        case .kiro, .hermes: return "auto"
+        }
+    }
+
+    static let serviceLimit = 5
+
+    var liveServiceNames: [String] {
+        guard live?.source.bridgeConnected == true else { return [] }
+        var seen = Set<String>()
+        let sessions = displaySessions.map { $0.agent.displayName }.filter { seen.insert($0).inserted }
+        let reports = liveReports.filter { $0.phase != "ready" && seen.insert($0.name).inserted }
+        let room = max(0, Self.serviceLimit - sessions.count)
+        let visible = DeckAssistant.stableTabPositions(Array(reports.prefix(room)))
+        return sessions + visible.map(\.name) + reports.dropFirst(room).map(\.name)
+    }
+
     /// Sessions to render: the real daemon sessions in live-follow mode, else
     /// the synthetic palette with the `<agent>-project` labels the schematic
     /// previews already used.
@@ -230,13 +291,13 @@ extension DevicePreviewSelection {
                     projectName: (s.projectName?.isEmpty == false) ? s.projectName! : "session",
                     modelName: s.modelName,
                     state: PixooPreviewState.from(sessionState: s.state),
-                    // Live subagent counts live in TimelineStore, not in the
-                    // DashboardState this snapshot is built from, so live-follow
-                    // draws no satellites yet. Plumbing them through
-                    // LivePreviewData is a separate change; leaving it at 0 is
-                    // honest (nothing drawn) rather than invented.
                     backgroundTaskCount: s.state == "error" ? nil : s.backgroundTaskCount,
-                    backgroundStandbyCount: s.state == "error" ? nil : s.backgroundStandbyCount, subagentCount: 0, ciWait: s.waitingOn, activity: (s.waitingOn != nil || s.state == "error" || (s.state ?? "").hasPrefix("awaiting")) ? s.activity : BackgroundDevicePolicy.compact(s.backgroundTaskCount, standby: s.backgroundStandbyCount) ?? s.activity
+                    backgroundStandbyCount: s.state == "error" ? nil : s.backgroundStandbyCount,
+                    ciWait: s.waitingOn,
+                    activity: (s.waitingOn != nil || s.state == "error" || (s.state ?? "").hasPrefix("awaiting"))
+                        ? s.activity
+                        : BackgroundDevicePolicy.compact(s.backgroundTaskCount, standby: s.backgroundStandbyCount) ?? s.activity,
+                    reportedState: s.state.flatMap(AgentConnectionState.init(rawValue:))
                 )
             }
         }
@@ -404,7 +465,7 @@ struct PreviewMiniSessionList: View {
                             Text(session.projectName)
                                 .font(.system(size: compact ? 7 : 9, weight: index == 0 ? .semibold : .regular))
                                 .lineLimit(1)
-                            Text(session.state.displayName.uppercased())
+                            Text(verbatim: session.compactStatus)
                                 .font(.system(size: compact ? 6 : 7, design: .monospaced))
                                 .foregroundStyle(rowStateColor(session.state, index: index))
                                 .lineLimit(1)
@@ -440,9 +501,19 @@ struct PreviewTopologyMini: View {
             Text("UPSTREAM")
                 .font(.system(size: 8, weight: .heavy, design: .monospaced))
                 .foregroundStyle(.white.opacity(0.56))
-            topologyRow("Claude", active: selection.agent == .claudeCode)
-            topologyRow("Codex", active: selection.agent == .codex)
-            topologyRow("OpenClaw", active: selection.agent == .openclaw)
+            if selection.live != nil {
+                let names = selection.liveServiceNames
+                let limit = DevicePreviewSelection.serviceLimit
+                ForEach(names.prefix(limit), id: \.self) { name in
+                    topologyRow(name, active: true)
+                }
+                if names.count > limit { topologyRow("+\(names.count - limit)", active: false) }
+                if names.isEmpty { topologyRow("None", active: false) }
+            } else {
+                topologyRow("Claude", active: selection.agent == .claudeCode)
+                topologyRow("Codex", active: selection.agent == .codex)
+                topologyRow("OpenClaw", active: selection.agent == .openclaw)
+            }
 
             Rectangle()
                 .fill(TerrariumColors.tetraNeon.opacity(0.55))
@@ -460,7 +531,7 @@ struct PreviewTopologyMini: View {
                 .font(.system(size: 8, weight: .heavy, design: .monospaced))
                 .foregroundStyle(.white.opacity(0.56))
                 .padding(.top, 2)
-            topologyRow("This device", active: selection.sessionCount > 0)
+            topologyRow("This device", active: selection.live?.source.bridgeConnected ?? (selection.sessionCount > 0))
         }
         .padding(7)
         .background(
@@ -485,7 +556,6 @@ struct PreviewTopologyMini: View {
 
 struct PreviewAquariumScene: View {
     let selection: DevicePreviewSelection
-    var showBottomHUD: Bool = true
 
     var body: some View {
         ZStack {
@@ -524,7 +594,9 @@ struct PreviewAquariumScene: View {
                 }
             }
 
-            if showBottomHUD {
+            // Live tablets already show the actual project and status in the rail.
+            // The toolbar agent can be a default unrelated to any of those rows.
+            if selection.live == nil {
                 VStack {
                     Spacer()
                     PreviewHUD(
@@ -536,6 +608,23 @@ struct PreviewAquariumScene: View {
                     .padding(.horizontal, 8)
                     .padding(.vertical, 5)
                     .background(Color.black.opacity(0.38))
+                }
+            }
+        }
+        .overlay(alignment: .top) {
+            if selection.live?.source.bridgeConnected == false {
+                Label("Offline", systemImage: "wifi.slash")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(DesignTokens.UI.hudText)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let state = selection.live?.source, state.hasAgentSummary {
+                GeometryReader { geo in
+                    let scale: CGFloat = 0.72
+                    AssistantStrip(assistants: selection.liveReports, labelsVisible: true,
+                                   availableWidth: geo.size.width / scale, previewState: state)
+                        .scaleEffect(scale)
+                        .position(x: geo.size.width / 2,
+                                  y: selection.tabletSessionCount == nil ? geo.size.height * 0.42 : 42)
                 }
             }
         }

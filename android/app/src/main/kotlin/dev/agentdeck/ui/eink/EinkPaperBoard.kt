@@ -26,6 +26,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -54,6 +56,10 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.agentdeck.net.CiWaitStatus
+import dev.agentdeck.net.DeckAssistant
+import dev.agentdeck.net.ExternalTaskArt
+import dev.agentdeck.net.DotSurfaceRules
+import dev.agentdeck.net.DotSurfaceSnapshot
 import dev.agentdeck.terrarium.ciCompanionLabel
 import dev.agentdeck.net.AgentState
 import dev.agentdeck.state.DashboardState
@@ -61,6 +67,8 @@ import dev.agentdeck.state.TimelineEntry
 import dev.agentdeck.state.groupConsecutive
 import dev.agentdeck.terrarium.renderer.einkColorEnabled
 import dev.agentdeck.ui.component.BrandIcon
+import dev.agentdeck.ui.monitor.DeckAssistantPortrait
+import dev.agentdeck.ui.monitor.DotPaperGlyph
 import dev.agentdeck.ui.screen.EinkLimitLine
 import dev.agentdeck.ui.screen.EinkUsageGroup
 import dev.agentdeck.util.SessionTone
@@ -69,6 +77,7 @@ import dev.agentdeck.util.sessionWords
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 /**
  * Paper Board (DESIGN.md §5.14) — the e-ink Dashboard as a board of ranked
@@ -85,20 +94,39 @@ internal data class BoardSession(
     val activity: String?,
     val question: String?,
     val ciWait: CiWaitStatus? = null,
-    val dot: dev.agentdeck.net.DotSurfaceSnapshot? = null,
 )
+
+/** Reports have no session ID, focus action or permission controls. */
+internal data class PaperDot(val snapshot: DotSurfaceSnapshot, val code: Int, val refreshAt: Long?) {
+    val label get() = DotSurfaceRules.labels[code]
+}
+
+private fun paperDot(snapshot: DotSurfaceSnapshot, now: Long): PaperDot {
+    val code = snapshot.effectiveCode(now)
+    // Only wake the display when the generated state will actually change.
+    // Completed and failed reports, for example, have no freshness countdown.
+    val refreshAt = snapshot.reportedAt?.takeIf { it >= 0 }?.let { stamp ->
+        val deadline = if (stamp > now) stamp else minOf(
+            snapshot.expiresAt ?: Long.MAX_VALUE, stamp + DotSurfaceRules.reportFreshMs,
+        )
+        deadline.takeIf { it > now && snapshot.effectiveCode(it) != code }
+    }
+    return PaperDot(snapshot, code, refreshAt)
+}
 
 internal data class PaperBoard(
     val needsYou: List<BoardSession>,
     val working: List<BoardSession>,
     val quiet: List<BoardSession>,
     val offline: Int,
+    val dot: PaperDot?,
+    val assistants: List<DeckAssistant>,
 ) {
     val total get() = needsYou.size + working.size + quiet.size + offline
 }
 
 /** Ranks every session of [state] into the board's zones. Pure, for tests. */
-internal fun buildPaperBoard(state: DashboardState): PaperBoard {
+internal fun buildPaperBoard(state: DashboardState, now: Long = System.currentTimeMillis()): PaperBoard {
     data class Raw(val s: BoardSession, val weight: Int?, val startedAt: String?)
     val raw = mutableListOf<Raw>()
     val isAggregate = state.agentType == "daemon" || state.agentType == "openclaw" ||
@@ -116,12 +144,6 @@ internal fun buildPaperBoard(state: DashboardState): PaperBoard {
             raw += Raw(BoardSession(it.id, it.projectName ?: "Agent", it.agentType, it.modelName,
                 einkBoardState(state,it), dev.agentdeck.terrarium.BackgroundWorkPolicy.label(it.backgroundTaskCount, it.backgroundStandbyCount)?.takeUnless { _ -> it.state == "error" || einkBoardState(state, it).isAwaiting() } ?: it.activity, it.question, it.waitingOn?.takeUnless { _ -> einkBoardState(state,it).isAwaiting() }), it.weight, it.startedAt)
         }
-    state.dot?.takeIf { it.configured }?.let { dot ->
-        val code=dot.effectiveCode(System.currentTimeMillis())
-        raw += Raw(BoardSession(null,"Dot",null,null,
-            if(code==2) AgentState.PROCESSING else if(code==3 || code==5) AgentState.AWAITING_OPTION else AgentState.IDLE,
-            dev.agentdeck.net.DotSurfaceRules.labels[code],null,dot=dot),null,null)
-    }
     // Same project and agent twice: number them so a row names one session.
     val counts = raw.groupingBy { it.s.name to it.s.agentType }.eachCount()
     val seen = mutableMapOf<Pair<String, String?>, Int>()
@@ -138,6 +160,8 @@ internal fun buildPaperBoard(state: DashboardState): PaperBoard {
         working = sessions.filter { it.state == AgentState.PROCESSING },
         quiet = sessions.filter { it.state == AgentState.IDLE },
         offline = sessions.count { it.state == AgentState.DISCONNECTED },
+        dot = state.dot?.takeIf { it.configured }?.let { paperDot(it, now) },
+        assistants = state.assistants,
     )
 }
 
@@ -226,13 +250,30 @@ internal fun paperHeadline(summary: String, detail: String?): String? {
 
 /** Masthead summary: counts by state, in the reader's words. */
 internal fun paperMastheadSummary(board: PaperBoard): String = buildList {
-    if (board.needsYou.isNotEmpty()) add("${board.needsYou.size} need you")
-    if (board.working.isNotEmpty()) add("${board.working.size} working")
+    // Count visible work, including concurrent replies. A launcher or a
+    // pending desktop receipt is not evidence that an agent is working.
+    // Keep session totals and action targets unchanged.
+    val needs = board.needsYou.size + board.assistants.count { it.phase == "input_requested" } +
+        if (board.dot?.code == 3) 1 else 0
+    val working = board.working.size + board.assistants.count { it.phase == "working" } +
+        if (board.dot?.code == 2) 1 else 0
+    if (needs > 0) add(if (needs == 1) "1 needs you" else "$needs need you")
+    if (working > 0) add("$working working")
     val ci = board.quiet.count { it.ciWait?.agentWaiting == true }
     if (ci > 0) add("$ci CI wait")
     if (board.quiet.size > ci) add("${board.quiet.size-ci} idle")
     if (board.offline > 0) add("${board.offline} offline")
-}.ifEmpty { listOf("No sessions") }.joinToString(" · ")
+}.ifEmpty {
+    val (agents, cli) = board.assistants.partition { it.personal }
+    // Multiple conversations with one service remain distinct rows but
+    // should not be presented as that many installed agents.
+    val count = agents.distinctBy { it.taskProvider ?: it.id }.size + if (board.dot == null) 0 else 1
+    buildList {
+        if (count > 0) add(if (count == 1) "1 personal agent" else "$count personal agents")
+        if (cli.isNotEmpty()) add(if (cli.size == 1) "1 CLI task" else "${cli.size} CLI tasks")
+        if (isEmpty()) add("No sessions")
+    }
+}.joinToString(" · ")
 
 internal fun einkBoardState(state: DashboardState, session: dev.agentdeck.net.SessionInfo): AgentState =
     if (session.id == state.sessionId && state.agentType == session.agentType && state.agentState.isAwaiting()) state.agentState else mapSessionState(session)
@@ -267,13 +308,31 @@ private fun ZoneLabel(text: String, scale: EinkLayoutScale, color: Color = Ink) 
 }
 
 /** One working (or waiting) session: glyph · name · state, then its live activity. */
+private val BoardSession.residentName: String?
+    get() = ExternalTaskArt.sessionMarks.firstOrNull { it.id == agentType }?.name
+
 @Composable
 private fun BoardRow(session: BoardSession, scale: EinkLayoutScale, onFocus: (String) -> Unit) {
     val waiting = session.state.isAwaiting()
     val fg = if (waiting) Paper else Ink
     // Colour e-ink: the band is the needs-you hue; on grey panels it is ink (DESIGN.md §5.14).
     val band = if (einkColorEnabled) Color(SessionTone.AWAITING.paper) else Ink
-    val nameSize: TextUnit = scale.sessionTitleFont * 1.25f
+    val resident = session.residentName
+    val personal = resident != null && !waiting
+    val title = when {
+        resident == null -> session.name
+        waiting -> "Agent · " + session.name
+        else -> {
+            val name = if (session.name == "Agent" || session.name == resident) resident else "$resident · ${session.name}"
+            val state = when {
+                session.state == AgentState.PROCESSING -> "Working"
+                session.ciWait?.agentWaiting == true -> "CI wait"
+                else -> "Idle"
+            }
+            "$name · $state"
+        }
+    }
+    val nameSize: TextUnit = if (personal) scale.sessionTitleFont else scale.sessionTitleFont * 1.25f
     val bodySize: TextUnit = scale.sessionTitleFont
     Column(
         modifier = Modifier
@@ -283,10 +342,10 @@ private fun BoardRow(session: BoardSession, scale: EinkLayoutScale, onFocus: (St
             .padding(horizontal = if (waiting) 8.dp else 0.dp, vertical = 5.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if(session.dot != null) dev.agentdeck.ui.monitor.DotPaperGlyph(session.dot,Modifier.size(20.dp))
-            else BrandIcon(agentType = session.agentType, isEink = !einkColorEnabled, size = 20.dp, tint = markTint(onInk = waiting,agentType=session.agentType))
+            BrandIcon(agentType = session.agentType, isEink = !einkColorEnabled, size = if (personal) 24.dp else 20.dp,
+                tint = markTint(onInk = waiting, agentType = session.agentType))
             Text(
-                text = session.name,
+                text = title,
                 fontSize = nameSize,
                 lineHeight = nameSize * 1.15f,
                 fontWeight = FontWeight.Bold,
@@ -316,7 +375,7 @@ private fun BoardRow(session: BoardSession, scale: EinkLayoutScale, onFocus: (St
                 color = fg,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 28.dp, top = 2.dp),
+                modifier = Modifier.padding(start = if (personal) 32.dp else 28.dp, top = 2.dp),
             )
         }
     }
@@ -325,29 +384,64 @@ private fun BoardRow(session: BoardSession, scale: EinkLayoutScale, onFocus: (St
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NowZones(board: PaperBoard, scale: EinkLayoutScale, onFocus: (String) -> Unit) {
-    val active = board.needsYou + board.working
+    // A request for intervention keeps its priority and original action.
+    // The rest of each personal agent's sessions stay together with its portrait.
+    val (workingAgents, working) = board.working.partition { it.residentName != null }
+    val (idleAgents, quiet) = board.quiet.partition { it.residentName != null }
+    val residents = workingAgents + idleAgents
+    val active = board.needsYou + working
     if (active.isNotEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(scale.rowSpacing + 2.dp)) {
             active.forEach { BoardRow(it, scale, onFocus) }
         }
     }
-    if (board.quiet.isNotEmpty() || board.offline > 0) {
+    if (quiet.isNotEmpty() || board.offline > 0) {
         if (active.isNotEmpty()) BoardDivider()
         val label = buildList {
-            val ci = board.quiet.count { it.ciWait?.agentWaiting == true }
+            val ci = quiet.count { it.ciWait?.agentWaiting == true }
             if (ci > 0) add("CI WAIT · $ci")
-            if (board.quiet.size > ci) add("IDLE · ${board.quiet.size-ci}")
+            if (quiet.size > ci) add("IDLE · ${quiet.size-ci}")
             if (board.offline > 0) add("OFFLINE · ${board.offline}")
         }.joinToString("   ")
         ZoneLabel(label, scale)
-        if (board.quiet.isNotEmpty()) {
+        if (quiet.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(scale.rowSpacing)) {
-                board.quiet.forEach { BoardRow(it, scale, onFocus) }
+                quiet.forEach { BoardRow(it, scale, onFocus) }
             }
         }
     }
-    if (board.total == 0) {
-        Text("No sessions", fontSize = scale.sessionTitleFont * 1.25f, color = Ink)
+    val (personal, cli) = board.assistants.partition { it.personal }
+    val hasSessions = active.isNotEmpty() || quiet.isNotEmpty() || board.offline > 0
+    val hasPersonal = board.dot != null || personal.isNotEmpty() || residents.isNotEmpty()
+    if (hasPersonal) {
+        if (hasSessions) BoardDivider()
+        if (hasSessions || residents.isNotEmpty() || cli.isNotEmpty()) ZoneLabel("PERSONAL AGENTS", scale)
+        residents.forEach { BoardRow(it, scale, onFocus) }
+        board.dot?.let { dot ->
+            AssistantRow("Dot", dot.label.lowercase().replaceFirstChar { it.uppercaseChar() }, scale) { DotPaperGlyph(dot.snapshot, it, monochrome = !einkColorEnabled) }
+        }
+        personal.forEach { assistant ->
+            AssistantRow(assistant.name, assistant.status(board.assistants), scale) { DeckAssistantPortrait(assistant, it, monochrome = !einkColorEnabled) }
+        }
+    }
+    if (cli.isNotEmpty()) {
+        if (hasSessions || hasPersonal) {
+            BoardDivider()
+            ZoneLabel("CODING CLI", scale)
+        }
+        cli.forEach { assistant ->
+            AssistantRow(assistant.name, assistant.status(board.assistants), scale) { DeckAssistantPortrait(assistant, it, monochrome = !einkColorEnabled) }
+        }
+    }
+}
+
+@Composable
+private fun AssistantRow(name: String, label: String, scale: EinkLayoutScale, portrait: @Composable (Modifier) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        portrait(Modifier.size(24.dp))
+        Text("$name · $label", color = Ink, fontSize = scale.sessionTitleFont,
+            lineHeight = scale.sessionTitleFont * 1.3f, fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f).padding(start = 8.dp))
     }
 }
 
@@ -729,7 +823,6 @@ internal fun EinkPaperBoard(
     tank: (@Composable (Modifier) -> Unit)? = null,
 ) {
     val scale = rememberEinkLayoutScale()
-    val board = remember(state) { buildPaperBoard(state) }
     val sessionsScroll = rememberScrollState()
     val usageScroll = rememberScrollState()
     val historyScroll = key(inspectionSessionId ?: inspectionLabel) { rememberScrollState() }
@@ -746,6 +839,17 @@ internal fun EinkPaperBoard(
             tank(Modifier.fillMaxSize())
         }
         return
+    }
+    var refreshedAt by remember(state.dot) { mutableLongStateOf(0L) }
+    val board = remember(state, refreshedAt) {
+        buildPaperBoard(state, maxOf(System.currentTimeMillis(), refreshedAt))
+    }
+    val refreshAt = board.dot?.refreshAt
+    if (refreshAt != null && showSessionList && !historyMode && !sleepSnapshotMode) {
+        LaunchedEffect(refreshAt) {
+            delay(refreshAt - System.currentTimeMillis())
+            refreshedAt = refreshAt
+        }
     }
     EinkRefreshZone(
         mode = Zone.CONTEXT_FAST.mode, debounceMs = Zone.CONTEXT_FAST.debounceMs,

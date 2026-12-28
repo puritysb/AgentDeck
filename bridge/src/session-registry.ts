@@ -7,6 +7,7 @@ import { join } from 'path';
 import { homedir } from 'os';
 import { randomUUID } from 'crypto';
 import http from 'http';
+import { localHandshakeTimeout } from '@agentdeck/shared/mac-owner-socket';
 import { endAfterOwnerCheck, markOwnerVerifiedHealth, socketOwnerProofSupported, swiftOwnerSocketPath } from './local-peer.js';
 import { debug, log, logError } from './logger.js';
 import { localPeerOwnership, type LocalPeerOwnership } from './auth.js';
@@ -457,17 +458,40 @@ export function readDaemonInfo(): DaemonInfo | null {
   return null;
 }
 
+type DaemonHealth = {
+  mode?: string;
+  pid?: number;
+  isSwift?: boolean;
+  build?: string;
+  sameSocketControl?: boolean;
+  pairingToken?: string;
+  pairingRetirement?: unknown;
+  pairingRotation?: boolean;
+  posture?: { loopbackOnly?: boolean; noDeviceModules?: boolean };
+};
+
 /**
  * Probe a port's /health endpoint to check if a daemon is already running there.
  * Returns the health JSON if it's a daemon, null otherwise.
- * Timeout: 2s.
+ * Discovery and exit probes stop after 2 s. An explicit status
+ * query over macOS TCP waits for the two sequential account checks.
  *
  * The Swift App Store daemon serves its HTTP endpoints (including `/health`)
  * on a dedicated port that may differ from the WS port. Callers should pass
  * `httpPort` from `DaemonInfo` when available; otherwise the same `port` is
  * used (Node daemon unifies HTTP + WS on one port).
  */
-export async function probeDaemonHealth(port: number): Promise<{ mode?: string; pid?: number; isSwift?: boolean; build?: string; sameSocketControl?: boolean; pairingToken?: string; pairingRetirement?: unknown; pairingRotation?: boolean; posture?: { loopbackOnly?: boolean; noDeviceModules?: boolean } } | null> {
+export async function probeDaemonHealth(port: number, purpose: 'discovery' | 'status' = 'discovery'): Promise<DaemonHealth | null> {
+  return (await readDaemonHealth(port, purpose)) ?? null;
+}
+
+// Discovery may ignore a slow listener. During handover an unfinished
+// ownership check or a timed-out HTTP request is no evidence of exit.
+// Keep that uncertainty private to the poller and preserve the public API.
+async function readDaemonHealth(
+  port: number,
+  purpose: 'discovery' | 'status',
+): Promise<DaemonHealth | null | undefined> {
   if (process.platform === 'win32') await warmWindowsPeerOwner();
   return new Promise((resolve) => {
     const socketPath = swiftOwnerSocketPath(port);
@@ -478,7 +502,7 @@ export async function probeDaemonHealth(port: number): Promise<{ mode?: string; 
         finish(null);
         return;
       }
-      res.on('error', () => finish(null));
+      res.on('error', () => finish(undefined));
       res.on('data', (chunk: Buffer) => {
         bytes += chunk.length;
         if (bytes > 1024 * 1024) finish(null);
@@ -495,13 +519,18 @@ export async function probeDaemonHealth(port: number): Promise<{ mode?: string; 
         }
       });
     });
-    const timeout = setTimeout(() => finish(null), 2000);
+    // On a busy Mac the client can spend over 5 s identifying the listener
+    // before sending GET. The server then identifies the client independently.
+    const timeoutMs = purpose === 'status' ? localHandshakeTimeout(2_000, socketPath, 2) : 2_000;
+    const timeout = setTimeout(() => finish(undefined), timeoutMs);
     function finish(result: Parameters<typeof resolve>[0]) {
       clearTimeout(timeout);
       req.destroy();
       resolve(result);
     }
-    req.on('error', () => finish(null));
+    req.on('error', (error: NodeJS.ErrnoException) => {
+      finish(error.code === 'ECONNREFUSED' || error.code === 'ENOENT' ? null : undefined);
+    });
     if (socketPath) req.end();
     else endAfterOwnerCheck(req);
   });
@@ -542,8 +571,11 @@ export async function scanDaemonPortWindow(
  */
 export async function waitForDaemonExit(port: number, timeoutMs = 5000): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
+  // timeoutMs bounds polling. Let an in-flight probe finish its normal
+  // check so a short polling interval cannot hide an actual HTTP response.
   for (;;) {
-    if (!(await probeDaemonHealth(port))) return true;
+    const result = await readDaemonHealth(port, 'discovery');
+    if (result === null) return true;
     if (Date.now() >= deadline) return false;
     await new Promise((resolve) => setTimeout(resolve, 250));
   }

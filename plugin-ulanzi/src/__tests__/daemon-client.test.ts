@@ -23,7 +23,8 @@ it('registers the Ulanzi surface after health discovery and bounds the handshake
   vi.mocked(discoverDaemonPort).mockResolvedValue(9120);
   const client = new DaemonClient(); client.start();
   await Promise.resolve();
-  expect(WebSocket).toHaveBeenCalledWith('ws://127.0.0.1:9120', { handshakeTimeout: 3000 });
+  const timeout = process.platform === 'darwin' ? 6_750 : 3_000;
+  expect(WebSocket).toHaveBeenCalledWith('ws://127.0.0.1:9120', { handshakeTimeout: timeout });
   const socket = vi.mocked(WebSocket).mock.results[0].value;
   socket.emit('open');
   expect(JSON.parse(socket.send.mock.calls[0][0]).clientType).toBe('ulanzi-plugin');

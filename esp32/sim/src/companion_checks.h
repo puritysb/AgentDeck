@@ -31,6 +31,33 @@ static bool verifyCompanionInteractions(const char* outdir) {
         const std::string path = std::string(outdir) + "/" + name + ".png";
         assert(SimPng::writeRgb565(path.c_str(), SimDisplay::framebuffer(), SimDisplay::width(), SimDisplay::height()));
     };
+    // A hook notification is not an answerable permission request. Start
+    // without sessions, exercise the real controls, then restore a real roster.
+    assert(SimScenes::apply("task-input"));
+    tick();
+    SimCommands::reset();
+    assert(visibleText(lv_screen_active(), "Copilot CLI"));
+    assert(visibleText(lv_screen_active(), "Input request"));
+    assert(visibleText(lv_screen_active(), "Working"));
+#if defined(BOARD_T_EMBED)
+    assert(visibleText(lv_screen_active(), "Read only  +2 more"));
+    assert(Knob::selectedSessionIdx() == -1);
+    shot("knob-task-input");
+    Knob::onKey(Input::KeyEvent::SHORT_PRESS); tick();
+#else
+    assert(visibleText(lv_screen_active(), "READ ONLY") && visibleText(lv_screen_active(), "+2 MORE"));
+    assert(!visibleText(lv_screen_active(), "PIN") && !visibleText(lv_screen_active(), "WAIT"));
+    shot("ticker-task-input");
+    Ticker::onTouch({Input::TouchGesture::TAP, 280, 27}); tick();
+    Ticker::onTouch({Input::TouchGesture::TAP, 350, 140}); tick();
+    assert(Ticker::currentPage() == 2 && !Ticker::isPinned());
+    assert(visibleText(lv_screen_active(), "Copilot CLI"));
+    Ticker::nextPage(); tick(); assert(Ticker::currentPage() == 1);
+    Ticker::primaryAction(); tick(); assert(Ticker::currentPage() == 2);
+    assert(SimScenes::apply("task-tabs"));
+    tick(); assert(!visibleText(lv_screen_active(), "+2 MORE"));
+#endif
+    assert(g_state.sessionCount == 0 && SimCommands::count() == 0);
     SimScenes::apply("attention");
     g_state.sessions[2] = g_state.sessions[1]; g_state.sessionCount = 3;
     Companion::copy(g_state.sessions[2].id, "second-wait");
@@ -103,6 +130,7 @@ static bool verifyCompanionInteractions(const char* outdir) {
     result("The previous result stays readable");
     // The strip rests on the session board; one lane per session.
     tick(); assert(Ticker::currentPage() == 2);
+    assert(visibleText(lv_screen_active(), "PINNED") && !visibleText(lv_screen_active(), "READ ONLY"));
     assert(visibleText(lv_screen_active(), "Pinned project") && visibleText(lv_screen_active(), "WORK"));
     shot("ticker-board");
     Ticker::onTouch({Input::TouchGesture::TAP, 30, 27}); // FOCUS tab

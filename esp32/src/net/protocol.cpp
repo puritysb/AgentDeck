@@ -455,10 +455,60 @@ static void readDot(JsonVariantConst value) {
     }
 }
 
+static void readAssistants(JsonVariantConst value, JsonVariantConst snapshot) {
+    // Reuse at most 136 bytes after first opt-in. TTGO has no spare static
+    // DRAM and the snapshot must outlive this stack frame.
+    static std::unique_ptr<Assistants::Snapshot> storage;
+    if (g_state.assistants) g_state.assistants->clear();
+    const auto items = value.as<JsonArrayConst>();
+    const bool legacy = items.size() && items.size() <= Assistants::Capacity;
+    const auto tasks = snapshot["items"].as<JsonArrayConst>();
+    const bool current = snapshot["version"].is<int>() && snapshot["version"].as<int>() == 1
+        && tasks.size() && tasks.size() <= ExternalTaskArt::Limit;
+    if (!legacy && !current) return;
+    if (!storage) {
+        storage = makeUniqueNoThrow<Assistants::Snapshot>();
+        if (!storage) { Serial.println("[Assistants] snapshot unavailable"); return; }
+        logHeap("assistant-state");
+    }
+    storage->clear();
+    g_state.assistants = storage.get();
+    if (legacy) for (JsonVariantConst item : items) {
+        if (!item.is<JsonObjectConst>()) continue;
+        const auto id = item["id"].as<JsonString>();
+        const auto phase = item["phase"].as<JsonString>();
+        if (!id.c_str() || !phase.c_str() || id.size() != strlen(id.c_str()) || phase.size() != strlen(phase.c_str())) continue;
+        auto* peer = storage->add(id.c_str(), phase.c_str());
+        if (!peer) continue;
+        const auto tile = item["tile"].as<JsonString>();
+        peer->readTile(tile.c_str(), tile.size(), [](const char* text, size_t len, uint8_t* buffer, size_t cap) {
+            size_t decoded = 0;
+            return mbedtls_base64_decode(buffer, cap, &decoded,
+                reinterpret_cast<const unsigned char*>(text), len) == 0 && decoded == cap;
+        });
+    }
+    if (!current) return;
+    Assistants::TaskBatch pending;
+    for (JsonVariantConst item : tasks) {
+        if (!item.is<JsonObjectConst>() || !item["canFocus"].is<bool>() || !item["revision"].is<uint64_t>()) continue;
+        const uint64_t revision = item["revision"].as<uint64_t>();
+        const auto id = item["id"].as<JsonString>();
+        if (!revision || revision > 9007199254740991ULL || !id.c_str() || id.size() != 16 ||
+            strspn(id.c_str(), "0123456789abcdef") != 16) continue;
+        const auto provider = item["provider"].as<JsonString>();
+        const auto state = item["state"].as<JsonString>();
+        if (!provider.c_str() || provider.size() != strlen(provider.c_str()) ||
+            !state.c_str() || state.size() != strlen(state.c_str())) continue;
+        pending.add(id.c_str(), provider.c_str(), state.c_str(), item["canFocus"].as<bool>());
+    }
+    pending.apply(*storage);
+}
+
 static void handleSessionsList(JsonObject& obj) {
     lockState();
     g_state.dataReceived = true;
     readDot(obj["dot"]);
+    readAssistants(obj["assistants"], obj["externalTasks"]);
     g_state.dotPanel = obj["dotPanel"].is<bool>() && obj["dotPanel"].as<bool>();
 
     JsonArray sessions = obj["sessions"].as<JsonArray>();

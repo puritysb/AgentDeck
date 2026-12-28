@@ -5,7 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Bitmap
 import android.graphics.Paint
 import android.graphics.RectF
-import android.util.Base64
+import dev.agentdeck.net.DotAppearance
 import dev.agentdeck.net.DotSurfaceSnapshot
 import dev.agentdeck.net.DotSurfaceRules
 import android.opengl.Matrix
@@ -35,7 +35,8 @@ internal fun dotAquariumResident(dot: DotSurfaceSnapshot, now: Long): AquariumRe
 
 /** Uses the canonical state projection, including its observed child census. */
 internal data class AquariumResident(val id: String, val kind: String, val title: String,
-    val state: OctopusVisualState, val helpers: Int = 0, val backgroundTaskCount: Int? = null, val backgroundAttention: Boolean = false, val ciWaitLabel: String? = null, val ciWait: dev.agentdeck.net.CiWaitStatus? = null, val dot: DotSurfaceSnapshot? = null, val habitatActive: Boolean? = null)
+    val state: OctopusVisualState, val helpers: Int = 0, val backgroundTaskCount: Int? = null, val backgroundAttention: Boolean = false, val ciWaitLabel: String? = null, val ciWait: dev.agentdeck.net.CiWaitStatus? = null, val dot: DotSurfaceSnapshot? = null, val habitatActive: Boolean? = null,
+    val observation: String? = null, val failed: Boolean = false)
 
 internal fun aquariumResidents(state: TerrariumState): List<AquariumResident> {
     fun project(item: AgentCreatureState, kind: String) = AquariumResident(
@@ -65,7 +66,8 @@ internal fun aquariumResidents(state: TerrariumState): List<AquariumResident> {
             CrayfishVisualState.WAITING -> OctopusVisualState.ASKING
             else -> OctopusVisualState.FLOATING
         }, state.workerCrayfishCount))
-    return (result + claw + listOfNotNull(state.dot?.takeIf { it.configured }?.let { dotAquariumResident(it,System.currentTimeMillis()) })).distinctBy { it.id }.map { it.copy(backgroundTaskCount = state.backgroundTaskCounts[it.id], backgroundAttention = it.id in state.backgroundAttentionIds, ciWaitLabel = state.ciWaitLabels[it.id], ciWait = state.ciWaits[it.id]) }
+    return (result + claw + listOfNotNull(state.dot?.takeIf { it.configured }?.let { dotAquariumResident(it,System.currentTimeMillis()) })).distinctBy { it.id }.map { it.copy(backgroundTaskCount = state.backgroundTaskCounts[it.id], backgroundAttention = it.id in state.backgroundAttentionIds, ciWaitLabel = state.ciWaitLabels[it.id], ciWait = state.ciWaits[it.id]) } +
+        personalSwimmers(state.aquariumAssistants)
 }
 
 /** Keep readable models bounded; every session remains accessible in the roster. */
@@ -102,7 +104,8 @@ internal class AquariumResidents(private val context: Context, private val viewe
     private data class Joint(val entity: Int, val name: String, val rest: FloatArray)
     private data class Body(val asset: FilamentAsset, val support: FilamentAsset?, val joints: List<Joint>, val shellLid: Joint?, val pedestal: FilamentAsset?, val lids: IntArray, val alwaysHidden: IntArray,
         var item: AquariumResident, var phase: Float,
-        var portraitID: String? = null, var portrait: Bitmap? = null,
+        val swimmer: SwimmerPose? = if (item.observation == null) null else SwimmerPose(),
+        var appearance: DotAppearance? = null, var portrait: Bitmap? = null,
         val hermes: HermesHomeMotion = HermesHomeMotion(phase), var hermesVisible: Boolean = true, var homeX: Float = 0f, var shellY: Float = 0f, var homeZ: Float = 0f, var effort: Float = 0f,
         var attention: Float = 0f, var initialized: Boolean = false, var companion: FilamentAsset? = null, var ciMotion: CiCompanionMotion = CiCompanionMotion(item.id), var size: Float = .78f, val footHeight: Float = 0f, var x: Float = 0f, var y: Float = 0f, var z: Float = 0f,
         /** Model-space silhouette bounds, for keeping tags off other residents. */
@@ -242,7 +245,7 @@ internal class AquariumResidents(private val context: Context, private val viewe
 
     fun step(delta: Float, aspect: Float, animate: Boolean = true) {
         val dt = delta.coerceIn(0f, .05f)
-        val blend = 1f - exp(-dt * 3f)
+        val blend = if (animate) 1f - exp(-dt * 3f) else 1f
         val columns = if (aspect < 1f) 2 else 4
         val width = min(6f, max(2f, aspect * 4f))
         val baseScale = if (aspect < 1f) .60f else .78f
@@ -262,22 +265,24 @@ internal class AquariumResidents(private val context: Context, private val viewe
         bodies.values.forEach { body ->
             body.item.dot?.let { body.item=dotAquariumResident(it,System.currentTimeMillis()) }
             val appearance=body.item.dot?.appearance
-            if (appearance?.id != body.portraitID) {
-                body.portraitID=appearance?.id
-                body.portrait=if(appearance?.validGlyph()==true) runCatching {
-                    val bytes=Base64.decode(appearance.rgba,Base64.DEFAULT)
-                    require(bytes.size==16*16*4)
-                    val colors=IntArray(256) { i -> android.graphics.Color.argb(bytes[i*4+3].toInt() and 255,bytes[i*4].toInt() and 255,bytes[i*4+1].toInt() and 255,bytes[i*4+2].toInt() and 255) }
-                    Bitmap.createBitmap(colors,16,16,Bitmap.Config.ARGB_8888)
-                }.getOrNull() else null
+            if (appearance != body.appearance) {
+                body.appearance = appearance
+                body.portrait = appearance?.decodePortrait()
             }
             val oldX = body.x; val oldY = body.y; val oldZ = body.z
             body.effort += ((if (body.item.state == OctopusVisualState.WORKING) 1f else 0f) - body.effort) * blend
             body.attention += ((if (body.item.state == OctopusVisualState.ASKING) 1f else 0f) - body.attention) * blend
-            body.phase += dt * (TerrariumRules.NATIVE_ACTIVITY_IDLE_RATE + body.effort * TerrariumRules.NATIVE_ACTIVITY_WORK_RATE)
+            val speed = body.swimmer?.let { dev.agentdeck.net.ExternalTaskArt.motion[body.item.kind]?.period }
+            val idle = TerrariumRules.NATIVE_ACTIVITY_IDLE_RATE
+            val rate = if (speed == null) idle + body.effort * TerrariumRules.NATIVE_ACTIVITY_WORK_RATE
+                else idle + (2000f * PI.toFloat() / speed - idle) * max(body.effort, body.attention)
+            body.phase += dt * rate
             val grounded = body.item.kind in setOf("claudecode", "openclaw", "hermes", "dot")
             var scale = if (grounded) min(baseScale, 1.8f / sqrt(groundedCount.toFloat())) else baseScale
             val isHermes = body.item.kind == "hermes"
+            val swimmer = body.swimmer
+            swimmer?.update(body.item, dt, body.phase, body.effort, body.attention, animate)
+            if (!grounded) scale = min(scale, width / columns * .44f)
             val hasShell = hasShell(body.item.kind)
             val floatingBerth=hasShell && body.item.kind!="openclaw"
             if (isHermes) scale *= 1.35f
@@ -301,7 +306,7 @@ internal class AquariumResidents(private val context: Context, private val viewe
                 else sin(body.phase * .5f) * .18f + swing * TerrariumRules.NATIVE_ACTIVITY_WATER_TRAVEL
             val waterRows = (bodies.size - groundedCount + columns - 1) / columns
             body.y = if (grounded) body.footHeight * scale + surfaceY
-                else (if (waterRows <= 1) 2.8f else 4.0f - row * 1.6f) + sin(body.phase * .7f) * .06f
+                else swimmingHeight(row, waterRows) + sin(body.phase * .7f) * .06f
             body.z = if (grounded) berth?.let { it.z+scale*.35f } ?: neighbour?.z ?: (1.8f - row * 1.1f) else .9f - row * .65f
             val homeY = body.footHeight * scale + surfaceY + if (floatingBerth) .12f else 0f
             val homeZ = body.z
@@ -313,8 +318,10 @@ internal class AquariumResidents(private val context: Context, private val viewe
                     berthX=homeX,berthY=homeY,berthZ=homeZ+(if(floatingBerth) TerrariumRules.HERMES_HOME_BERTH_FRONT else 0f),grounded=body.item.kind=="openclaw",aperture=sharedOpening,effort=body.effort)
                 body.homeX=TerrariumRules.HERMES_HOME_SHARED_X;body.shellY=TerrariumRules.HERMES_HOME_SHARED_FLOOR;body.homeZ=TerrariumRules.HERMES_HOME_SHARED_Z
                 body.x = body.hermes.x; body.y = body.hermes.y; body.z = body.hermes.z
-                if (body.hermesVisible != body.hermes.visible) {
-                    body.hermesVisible = body.hermes.visible
+                // Hide the stock mesh when a profile supplies its own silhouette and eyes.
+                val showMesh = body.hermes.visible && body.portrait == null
+                if (body.hermesVisible != showMesh) {
+                    body.hermesVisible = showMesh
                     if (body.hermesVisible) viewer.scene.addEntities(body.asset.entities) else viewer.scene.removeEntities(body.asset.entities)
                 }
             }
@@ -360,6 +367,13 @@ internal class AquariumResidents(private val context: Context, private val viewe
             val breath = if (grounded) 0f else sin(body.phase * 1.3f) * .009f + swing * TerrariumRules.NATIVE_ACTIVITY_WORK_BREATH
             val visibleScale=scale*(if(hasShell) body.hermes.dockScale else 1f)
             Matrix.scaleM(matrix, 0, visibleScale * (1f + breath), visibleScale * (1f - breath * .6f), visibleScale * (1f + breath))
+            if (swimmer != null) {
+                Matrix.translateM(matrix, 0, 0f, swimmer.lift, swimmer.depth)
+                Matrix.rotateM(matrix, 0, Math.toDegrees(swimmer.roll.toDouble()).toFloat(), 0f, 0f, 1f)
+                Matrix.rotateM(matrix, 0, Math.toDegrees(swimmer.pitch.toDouble()).toFloat(), 1f, 0f, 0f)
+                val widthScale = swimmer.scale * (1f - swimmer.stretch / 2f)
+                Matrix.scaleM(matrix, 0, widthScale, swimmer.scale * (1f + swimmer.stretch), widthScale)
+            }
             transforms.setTransform(transforms.getInstance(body.asset.root), matrix)
             body.item.ciWait?.let { wait ->
                 body.ciMotion.update(wait,dt)
@@ -380,7 +394,14 @@ internal class AquariumResidents(private val context: Context, private val viewe
             val limbEffort=if(body.item.kind=="openclaw") max(body.effort,min(1f,sqrt(body.hermes.vx.pow(2)+body.hermes.vy.pow(2)+body.hermes.vz.pow(2))*2f)) else body.effort
             for ((i, joint) in body.joints.withIndex()) {
                 joint.rest.copyInto(pose)
-                if (isHermes) {
+                if (swimmer != null) {
+                    if (joint.name.startsWith("joint_eye")) {
+                        Matrix.scaleM(pose, 0, 1f, 1f - .88f * swimmer.blink, 1f)
+                    } else {
+                        val direction = if (joint.name == "joint_wingL") -1f else 1f
+                        Matrix.rotateM(pose, 0, direction * Math.toDegrees(swimmer.detail.toDouble()).toFloat(), 0f, 0f, 1f)
+                    }
+                } else if (isHermes) {
                     val phase = body.hermes.elapsed * (1.1f + body.effort * 1.4f) + body.phase * .1f
                     val stroke = .08f + min(1f, sqrt(body.hermes.vx.pow(2)+body.hermes.vy.pow(2)+body.hermes.vz.pow(2))*2f)*.1f + body.effort*.03f
                     val angle = when(joint.name) {
@@ -463,7 +484,7 @@ internal class AquariumResidents(private val context: Context, private val viewe
         }
         Matrix.multiplyMM(viewProjection, 0, floatProjection, 0, floatView, 0)
         val onScreen = bodies.values.mapNotNull { body ->
-            if (hasShell(body.item.kind) && !body.hermesVisible) return@mapNotNull null
+            if (hasShell(body.item.kind) && !body.hermes.visible) return@mapNotNull null
             if (!project(canvas, body.x, body.y, body.z)) return@mapNotNull null
             val bodyX = screenX; val bodyY = screenY
             if (!project(canvas, body.x + body.size, body.y, body.z)) return@mapNotNull null
@@ -477,7 +498,7 @@ internal class AquariumResidents(private val context: Context, private val viewe
             if (!project(canvas, body.x, body.y + .75f, body.z)) return@mapNotNull null
             Projected(body, bodyX, bodyY, unit, screenX, screenY, box)
         }
-        hitRegions = onScreen.map { p ->
+        hitRegions = onScreen.filter { it.body.swimmer == null }.map { p ->
             project(canvas, p.body.x, p.body.y, p.body.z)
             ResidentHitRegion(p.body.item.id, p.box, projected[3])
         }
@@ -489,8 +510,9 @@ internal class AquariumResidents(private val context: Context, private val viewe
             ResidentHitRegion(body.item.id,LabelBox(min(left,screenX),min(top,screenY),max(left,screenX),max(top,screenY)),depth)
         }
         for (p in onScreen) {
-            if(p.body.item.kind=="dot" && p.body.hermes.emergence>.8f) p.body.portrait?.let { portrait ->
-                val half=p.unit*.19f
+            p.body.portrait?.let { portrait ->
+                val half = p.unit * dev.agentdeck.net.DotHabitatRules.pearlRadius.toFloat() * p.body.hermes.dockScale
+                portraitPaint.alpha = (p.body.hermes.emergence * 255).toInt().coerceIn(0, 255)
                 portraitRect.set(p.bodyX-half,p.bodyY-half,p.bodyX+half,p.bodyY+half)
                 canvas.drawBitmap(portrait,null,portraitRect,portraitPaint)
             }

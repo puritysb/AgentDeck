@@ -156,19 +156,21 @@ struct ControlTowerPanel: View {
 
             sessionsPane
                 .frame(maxHeight: .infinity)
-            #if AGENTDECK_DOT_PREVIEW
-            if let dot = stateHolder.state.dot, dot.configured && stateHolder.state.bridgeConnected {
-                DotSurfaceView(snapshot: dot, style: .compact).padding(.horizontal, 10).padding(.bottom, 8)
-            }
-            #endif
-
         }
     }
+
 
     private var overviewPanel: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
                 activitySummaryPanel
+
+                let observed = stateHolder.state.assistants
+                if stateHolder.state.bridgeConnected && stateHolder.state.hasAgentSummary {
+                    AssistantStrip(assistants: observed, labelsVisible: true,
+                                   availableWidth: MenuBarDensityPolicy.overviewColumnWidth - 16, controls: stateHolder)
+                        .padding(.horizontal, 8)
+                }
 
                 Divider()
                     .overlay(DesignTokens.Tide.s50.opacity(0.08))
@@ -215,7 +217,8 @@ struct ControlTowerPanel: View {
     /// generic "needs input" tag.
     private func questionFor(_ session: SessionInfo) -> String? {
         if let own = session.question, !own.isEmpty { return own }
-        if session.id == effectiveFocusedSessionId {
+        if session.controlMode != "observed", session.id == effectiveFocusedSessionId,
+           session.id == stateHolder.state.sessionId, stateHolder.state.state.isAwaiting {
             return stateHolder.state.question
         }
         return nil

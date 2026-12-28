@@ -163,16 +163,26 @@ async function stopDaemon(daemon: Daemon): Promise<{ selfExited: boolean }> {
 }
 
 /** A dashboard client (or, with `?clientType=esp32`, a board): collects every frame the hub pushes. */
-async function connect(port: number, path = ''): Promise<{ frames: Frame[]; send: (msg: Record<string, unknown>) => void; close: () => void }> {
+async function connect(port: number, path = '', retries = 2): Promise<{ frames: Frame[]; send: (msg: Record<string, unknown>) => void; close: () => void }> {
   const ws = new WebSocket(`ws://127.0.0.1:${port}${path}`);
   const frames: Frame[] = [];
-  ws.addEventListener('message', (ev) => {
-    try { frames.push(JSON.parse(String(ev.data)) as Frame); } catch { /* binary frames are not part of this contract */ }
-  });
-  await new Promise<void>((ok, fail) => {
-    ws.addEventListener('open', () => ok(), { once: true });
+  // Even a rejected socket fires 'open'. As in the real dashboard, require
+  // the daemon's welcome. Retry only a temporary refusal before any frame.
+  const admitted = await new Promise<boolean>((ok, fail) => {
+    ws.addEventListener('message', (ev) => {
+      try {
+        const frame = JSON.parse(String(ev.data)) as Frame;
+        frames.push(frame);
+        if (frame.type === 'connection' && frame.status === 'connected') ok(true);
+      } catch { /* binary frames are not part of this contract */ }
+    });
+    ws.addEventListener('close', ev => {
+      if (ev.code === 1013 && !frames.length && retries > 0) ok(false);
+      else fail(new Error('WS closed before admission: ' + ev.code));
+    }, { once: true });
     ws.addEventListener('error', () => fail(new Error('WS connect failed')), { once: true });
   });
+  if (!admitted) return connect(port, path, retries - 1);
   return { frames, send: (msg) => ws.send(JSON.stringify(msg)), close: () => ws.close() };
 }
 
@@ -183,6 +193,12 @@ function postHook(port: number, event: string, body: Record<string, unknown>): P
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(15_000),
   });
+}
+
+// A temporary HOME does not exclude processes the daemon discovers on this
+// machine. Check the fixture by identity without dumping unrelated rows.
+function listsSession(frame: Frame, id: string): boolean {
+  return frame.type === 'sessions_list' && Array.isArray(frame.sessions) && frame.sessions.some(row => row?.id === id);
 }
 
 function states(frames: Frame[]): string[] {
@@ -233,6 +249,348 @@ describe.skipIf(DARWIN_BLOCKED)('daemon hub (real CLI process)', () => {
     expect(info).toMatchObject({ port: daemon.port, pid: daemon.child.pid });
     expect(existsSync(join(dataDir, 'auth-token'))).toBe(true);
     expect(daemon.log()).toMatch(/Loopback-only posture/);
+  });
+
+  it('keeps the first snapshot private until a dashboard registers, even with live tabs', async () => {
+    const native = await connect(daemon.port);
+    const deck = await connect(daemon.port);
+    const peers = [native, deck];
+    const id = '0000000000000dda', revision = Date.now();
+    const focus = { type: 'external_task_focus', version: 1, id, revision };
+    const registered = (clientType: string) => ({ type: 'client_register', clientType, devices: [] });
+    const task = (f: Frame) => (f.externalTasks as {items: Frame[]}|undefined)?.items.find(t => t.id === id);
+    const late = async () => {
+      const peer = await connect(daemon.port);
+      peers.push(peer);
+      await waitFor('first roster before the client declares its role', () => peer.frames.find(f => f.type === 'sessions_list'));
+      expect(peer.frames.some(f => 'externalTasks' in f || 'assistants' in f)).toBe(false);
+      return peer;
+    };
+    try {
+      deck.send({ ...registered('streamdeck-plugin'), assistants: [{ id: 'muse', phase: 'waiting' }] });
+      native.send({ type: 'external_task_update', version: 1, id, revision, provider: 'gemini', state: 'working' });
+      await waitFor('live task and receipt', () => deck.frames.find(f => task(f) && f.assistants));
+      const surface = await late();
+      surface.send(focus);
+      surface.send({ type: 'client_register', surface: { protocol: 1, productId: 'agentdeck-test',
+        clientId: 'late-panel', clientVersion: '1', profiles: [{ id: 'display-only/v1', capabilities: ['sessions.read'] }] } });
+      await waitFor('profile', () => surface.frames.find(f => f.type === 'surface_welcome'));
+      const relay = await late();
+      const hello = { type: 'relay_hello', v: 1, instanceId: 'late-relay-e2e', host: 'late-worker' };
+      relay.send(hello);
+      await waitFor('worker', () => relay.frames.find(f => f.type === 'relay_ack'));
+      // A replacement may have registered while its old socket is still open.
+      // The old one is no longer in the relay roster. It is still a relay.
+      const replacement = await late();
+      replacement.send(hello);
+      await waitFor('replacement', () => replacement.frames.find(f => f.type === 'relay_ack'));
+      relay.send(registered('streamdeck-plugin'));
+      relay.send(focus);
+      relay.send({ type: 'external_task_update', version: 1, id: '0000000000000ddb',
+        revision: Date.now(), provider: 'claude-duet', state: 'watching' });
+      // Force another real roster after the swap, including a second provider.
+      const second = await connect(daemon.port);
+      peers.push(second);
+      second.send({ type: 'external_task_update', version: 1, id: '0000000000000ddc',
+        revision: Date.now(), provider: 'claude-duet', state: 'watching' });
+      await waitFor('second local tab', () => second.frames.find(f => f.type === 'external_task_ack' && f.accepted));
+      const mobile = await late();
+      mobile.send(registered('ios-dashboard'));
+      expect(task(await waitFor('read-only late dashboard', () =>
+        mobile.frames.find(f => task(f) && f.assistants)))?.canFocus).toBe(false);
+      mobile.send(focus);
+      const mac = await late();
+      mac.send(registered('mac-dashboard'));
+      expect(task(await waitFor('interactive late dashboard', () =>
+        mac.frames.find(f => task(f) && f.assistants)))?.canFocus).toBe(true);
+      mac.send(focus);
+      await waitFor('the current dashboard alone can return to the tab', () =>
+        native.frames.find(f => f.type === 'external_task_focus'));
+      expect(native.frames.filter(f => f.type === 'external_task_focus')).toEqual([focus]);
+      expect(relay.frames.some(f => f.type === 'external_task_ack')).toBe(false);
+      expect([...surface.frames, ...relay.frames, ...replacement.frames, ...native.frames, ...second.frames]
+        .some(f => 'externalTasks' in f || 'assistants' in f)).toBe(false);
+    } finally {
+      for (const peer of peers) peer.close();
+    }
+  }, 60_000);
+
+  it('opens a blank editor only on an idle local tab and revokes it on the next revision', async () => {
+    const native = await connect(daemon.port);
+    const deck = await connect(daemon.port);
+    const mobile = await connect(daemon.port);
+    const id = '0000000000deca11', revision = Date.now();
+    const update = { type: 'external_task_update', version: 1, provider: 'claude-duet',
+      state: 'watching', canCompose: true, id, revision };
+    const focus = { type: 'external_task_focus', version: 1, id, revision };
+    const compose = { ...focus, intent: 'compose' };
+    const task = (f: Frame) => (f.externalTasks as {items: Frame[]}|undefined)?.items.find(t => t.id === id);
+    const requests = () => native.frames.filter(f => f.type === 'external_task_focus');
+    try {
+      deck.send({ type: 'client_register', clientType: 'streamdeck-plugin', devices: [] });
+      mobile.send({ type: 'client_register', clientType: 'android-dashboard', devices: [] });
+      native.send(update);
+      const readOnly = task(await waitFor('read-only linked tab', () => mobile.frames.find(f => task(f))));
+      expect(readOnly).toMatchObject({ id, revision, canFocus: false });
+      expect(readOnly).not.toHaveProperty('canCompose');
+      expect(task(await waitFor('local linked tab', () => deck.frames.find(f => task(f)))))
+        .toMatchObject({ id, revision, canFocus: true, canCompose: true });
+      mobile.send(compose);
+      deck.send({ ...compose, text: 'never forward message text' });
+      await waitFor('one directed blank editor', () => requests()[0]);
+      expect(requests()).toEqual([compose]);
+      const next = revision + 1;
+      native.send({ ...update, revision: next, state: 'working' });
+      const running = task(await waitFor('active reply', () => deck.frames.find(f => task(f)?.revision === next)));
+      expect(running).not.toHaveProperty('canCompose');
+      deck.send(compose);
+      deck.send({ ...compose, revision: next });
+      // On the same ordered connection a valid focus fences the two ignored requests.
+      deck.send({ ...focus, revision: next });
+      await waitFor('ordinary focus while working', () => requests()[1]);
+      expect(requests()).toEqual([compose, { ...focus, revision: next }]);
+    } finally {
+      native.close(); deck.close(); mobile.close();
+    }
+  }, 60_000);
+
+  it('relays external tasks to dashboards and directs only the current focus to the pinned tab', async () => {
+    const deck = await connect(daemon.port);
+    const native = await connect(daemon.port);
+    const observer = await connect(daemon.port);
+    observer.send({ type: 'client_register', clientType: 'mac-dashboard', devices: [] });
+    const board = await connect(daemon.port, '/?clientType=esp32');
+    const session = { ...SESSION, session_id: 'e2e0aa01-0a00-4f01-8b12-0123456789ab' };
+    const sessionId = `observed:codex:${session.session_id}`;
+    const id = '000000000000aa01', revision = Date.now();
+    const update = { type:'external_task_update',version:1,provider:'gemini',id,revision,state:'working',
+      url:'https://private.invalid',prompt:'never include this' };
+    const focus = { type:'external_task_focus',version:1,id,revision };
+    try {
+      expect((await postHook(daemon.port, 'codex_session_start', session)).ok).toBe(true);
+      await waitFor('existing session', () => observer.frames.find(f => listsSession(f, sessionId)));
+      deck.send({type:'client_register',clientType:'streamdeck-plugin',assistants:[
+        {id:'muse',phase:'ready'},{id:'pickle',phase:'waiting'},
+      ]});
+      native.send(update);
+      await waitFor('local acknowledgement', () => native.frames.find(f => f.type === 'external_task_ack' && f.accepted === true));
+      const packet = await waitFor('mixed external snapshot', () => observer.frames.find(f =>
+        f.type === 'sessions_list' && f.externalTasks && (f.assistants as unknown[])?.length === 2));
+      expect(packet.externalTasks).toEqual({version:1,items:[{id,provider:'gemini',state:'working',revision,canFocus:true}]});
+      expect(listsSession(packet, sessionId)).toBe(true);
+      expect(listsSession(packet, id)).toBe(false);
+      expect(JSON.stringify(packet)).not.toMatch(/private.invalid|never include this/);
+      board.send(focus);
+      deck.send({...focus,revision:revision-1});
+      deck.send({...focus,url:'https://private.invalid'});
+      const directed = await waitFor('tab focus', () => native.frames.find(f => f.type === 'external_task_focus'));
+      expect(directed).toEqual(focus);
+      expect(native.frames.filter(f => f.type === 'external_task_focus')).toHaveLength(1);
+      expect(observer.frames.some(f => f.type === 'external_task_focus')).toBe(false);
+      const offset = observer.frames.length;
+      native.close();
+      await waitFor('tab detached', () => observer.frames.slice(offset).find(f => f.type === 'sessions_list' && !f.externalTasks));
+    } finally {
+      native.close(); deck.close(); board.close(); observer.close();
+      await postHook(daemon.port, 'codex_session_end', session);
+    }
+  });
+
+  it.each(['device_info', 'ios-dashboard', 'android-dashboard', 'eink-device', 'tui'])(
+    'retires external tasks and receipts when a local publisher becomes a %s display', async role => {
+      const monitor = await connect(daemon.port);
+      monitor.send({ type: 'client_register', clientType: 'mac-dashboard', devices: [] });
+      const publisher = await connect(daemon.port);
+      const update = { type: 'external_task_update', version: 1, revision: Date.now(),
+        id: '000000000000aa08', provider: 'gemini', state: 'working' };
+      const registration = { type: 'client_register', clientType: 'streamdeck-plugin',
+        assistants: [{ id: 'muse', phase: 'waiting' }] };
+      const display = role === 'device_info'
+        ? { type: 'device_info', board: 'TTGO', version: 'fixture' }
+        : { type: 'client_register', clientType: role, devices: [] };
+      try {
+        publisher.send(registration);
+        publisher.send(update);
+        await waitFor('initial acknowledgement', () =>
+          publisher.frames.find(f => f.type === 'external_task_ack' && f.accepted));
+        await waitFor('both reports', () => monitor.frames.find(f =>
+          f.type === 'sessions_list' && f.externalTasks && f.assistants));
+        const start = monitor.frames.length;
+        const offset = publisher.frames.length;
+        publisher.send(display);
+        const withdrawn = await waitFor('reports withdrawn on display registration', () =>
+          monitor.frames.slice(start).find(f => f.type === 'sessions_list' && !f.externalTasks && !f.assistants));
+        // The two original reports can have multiple snapshots in flight on
+        // the independent monitor. The first cleared snapshot is the boundary.
+        const cleared = monitor.frames.indexOf(withdrawn);
+        publisher.send(registration);
+        publisher.send({ ...update, revision: Date.now() });
+        publisher.send(display);
+        publisher.send({ type: 'deck_slot_map', slots: [] });
+        await waitFor('ordered refresh after registration', () =>
+          monitor.frames.slice(cleared).find(f => f.type === 'deck_slot_map'));
+        expect(publisher.frames.slice(offset).some(f => f.type === 'external_task_ack')).toBe(false);
+        expect(monitor.frames.slice(cleared).filter(f => f.type === 'sessions_list')
+          .some(f => f.externalTasks || f.assistants)).toBe(false);
+
+        // Loopback is shared by independent publishers and local simulators.
+        const other = await connect(daemon.port);
+        try {
+          const id = '000000000000aa09', revision = Date.now();
+          other.send({ ...update, id, revision });
+          await waitFor('independent local tab after a display connection', () =>
+            other.frames.find(f => f.type === 'external_task_ack' && f.accepted));
+          const row = await waitFor('display receives a read-only observation', () =>
+            publisher.frames.slice(offset).flatMap(f =>
+              (f.externalTasks as { items?: Frame[] } | undefined)?.items ?? []).find(t => t.id === id));
+          expect(row.canFocus).toBe(false);
+          const focus = { type: 'external_task_focus', version: 1, id, revision };
+          const marker = monitor.frames.length;
+          publisher.send(focus);
+          publisher.send({ type: 'deck_slot_map', slots: [] });
+          await waitFor('display focus barrier', () =>
+            monitor.frames.slice(marker).find(f => f.type === 'deck_slot_map'));
+          monitor.send(focus);
+          await waitFor('desktop focus', () => other.frames.find(f => f.type === 'external_task_focus'));
+          expect(other.frames.filter(f => f.type === 'external_task_focus')).toEqual([focus]);
+        } finally {
+          other.close();
+        }
+      } finally {
+        publisher.close(); monitor.close();
+      }
+    });
+
+  it('keeps external tasks private without bypassing the board-specific frame shape', async () => {
+    const viewer = await connect(daemon.port);
+    const owner = await connect(daemon.port);
+    const session = { ...SESSION, session_id: 'e2e0aa0a-0a00-4f01-8b12-0123456789ab' };
+    const sessionId = `observed:codex:${session.session_id}`;
+    try {
+      viewer.send({ type: 'client_register', surface: {
+        protocol: 1, productId: 'fixture', clientId: 'public-display', clientVersion: '1',
+        profiles: [{ id: 'display-only/v1', capabilities: ['sessions.read'] }],
+      } });
+      await waitFor('display negotiation', () => viewer.frames.find(f => f.type === 'surface_welcome'));
+      viewer.send({ type: 'device_info', board: 'ips_10', version: 'fixture' });
+      // Obtain the board-specific roster once before sending any private work.
+      owner.send({ type: 'deck_slot_map', slots: [] });
+      await waitFor('display registered', () => viewer.frames.find(f => f.type === 'sessions_list'
+        && typeof f.dotPanel === 'boolean'));
+      const start = viewer.frames.length;
+      owner.send({ type: 'client_register', clientType: 'streamdeck-plugin', assistants: [{ id: 'muse', phase: 'waiting' }] });
+      owner.send({ type: 'external_task_update', version: 1, id: '000000000000aa0a',
+        provider: 'gemini', revision: Date.now(), state: 'working' });
+      await waitFor('local publisher', () => owner.frames.find(f => f.type === 'external_task_ack' && f.accepted));
+      await waitFor('roster with private work', () => owner.frames.find(f =>
+        f.type === 'sessions_list' && f.externalTasks && f.assistants));
+      // The hook runs after publication. An older roster in flight cannot
+      // satisfy these checks. Both clients must see the same real session.
+      expect((await postHook(daemon.port, 'codex_session_start', session)).ok).toBe(true);
+      await waitFor('private roster with the session', () => owner.frames.find(f =>
+        listsSession(f, sessionId) && f.externalTasks && f.assistants));
+      await waitFor('board-sized session id', () =>
+        viewer.frames.slice(start).find(f => listsSession(f, sessionId.slice(0, 31))));
+      for (const frame of viewer.frames.slice(start).filter(f => f.type === 'sessions_list')) {
+        expect(typeof frame.dotPanel).toBe('boolean');
+        expect('externalTasks' in frame || 'assistants' in frame).toBe(false);
+      }
+    } finally {
+      owner.close(); viewer.close();
+      await postHook(daemon.port, 'codex_session_end', session);
+    }
+  });
+
+  it('detaches external tasks on a role change and rejects a relay as publisher and controller', async () => {
+    const monitor = await connect(daemon.port);
+    monitor.send({ type: 'client_register', clientType: 'mac-dashboard', devices: [] });
+    const producer = await connect(daemon.port);
+    const worker = await connect(daemon.port);
+    const revision = Date.now(), id = '000000000000aa04';
+    const update = {type:'external_task_update', version:1, revision, provider:'claude-duet', state:'watching', id};
+    try {
+      worker.send(update);
+      await waitFor('first tab', () => worker.frames.find(f => f.type === 'external_task_ack' && f.accepted));
+      const before = monitor.frames.length;
+      worker.send({type:'relay_hello',v:1,instanceId:'task-test-remote',host:'test-worker'});
+      await waitFor('relay role', () => worker.frames.find(f => f.type === 'relay_ack'));
+      await waitFor('detached after relay registration', () => monitor.frames.slice(before).find(f =>
+        f.type === 'sessions_list' && !f.externalTasks));
+      const offset = worker.frames.length;
+      worker.send({...update,id:'000000000000aa07'});
+      producer.send({...update,revision:revision+1});
+      await waitFor('second tab', () => producer.frames.find(f => f.type === 'external_task_ack' && f.accepted));
+      const focus = {type:'external_task_focus',version:1,id,revision:revision+1};
+      worker.send(focus);
+      // A second acknowledged hello is a barrier on this ordered socket.
+      worker.send({type:'relay_hello',v:1,instanceId:'task-test-remote',host:'test-worker'});
+      await waitFor('relay barrier', () => worker.frames.slice(offset).find(f => f.type === 'relay_ack'));
+      monitor.send(focus);
+      await waitFor('local focus', () => producer.frames.find(f => f.type === 'external_task_focus'));
+      expect(producer.frames.filter(f => f.type === 'external_task_focus')).toEqual([focus]);
+      expect(worker.frames.slice(offset).some(f => f.type === 'external_task_ack' || f.externalTasks)).toBe(false);
+    } finally {
+      worker.close(); producer.close(); monitor.close();
+    }
+  });
+
+  it('accepts external tasks through real native framing and short-lived Copilot hook processes', async () => {
+    const binary = join(ROOT, 'bridge/dist/agentdeck-tasks.mjs');
+    const env = { ...process.env, HOME:home, USERPROFILE:home, AGENTDECK_DATA_DIR:dataDir };
+    const ext = 'a'.repeat(32);
+    const deck = await connect(daemon.port);
+    deck.send({ type: 'client_register', clientType: 'mac-dashboard', devices: [] });
+    const host = spawn(process.execPath,[binary,'native',ext,'chrome-extension://' + ext + '/'],{cwd:home,env});
+    let buffer = Buffer.alloc(0);
+    const replies: Frame[] = [];
+    host.stdout.on('data',(chunk:Buffer) => {
+      buffer = Buffer.concat([buffer,chunk]);
+      while (buffer.length >= 4) {
+        const size = buffer.readUInt32LE(0);
+        if (buffer.length < size + 4) return;
+        replies.push(JSON.parse(buffer.subarray(4,4+size).toString()));
+        buffer = buffer.subarray(4+size);
+      }
+    });
+    const hook = async (event: string, reason?: string) => {
+      const cli = spawn(process.execPath,[binary,'hook','copilot',event],{cwd:home,env});
+      let text = '';
+      cli.stdout.on('data',chunk => { text += chunk; });
+      cli.stdin.end(JSON.stringify({sessionId:'private-copilot-id',prompt:'sensitive',cwd:'/private',
+        reason,notification_type:'elicitation_dialog',message:'sensitive',timestamp:Date.now()}));
+      const code = await new Promise(resolve => cli.once('close',resolve));
+      expect(code).toBe(0);
+      expect(text).toBe('');
+    };
+    const latest = () => deck.frames.filter(f => f.type === 'sessions_list').at(-1);
+    const tasks = () => (latest()?.externalTasks as {items:Frame[]}|undefined)?.items ?? [];
+    try {
+      const id = 'aaaaaaaabbbbbbbb', revision = Date.now();
+      const content = Buffer.from(JSON.stringify({provider:'claude-duet',id,state:'watching',revision,url:'sensitive'}));
+      const size = Buffer.alloc(4);
+      size.writeUInt32LE(content.length);
+      host.stdin.write(size);
+      host.stdin.write(content);
+      await waitFor('native ack',() => replies.find(f => f.type === 'linked'));
+      await waitFor('Duet badge', () => tasks().find(t => t.id === id));
+      deck.send({type:'external_task_focus',version:1,id,revision});
+      await waitFor('focus returned to native host',() => replies.find(f => f.type === 'external_task_focus'));
+      expect(replies).toEqual([{type:'linked',revision},{type:'external_task_focus',version:1,id,revision}]);
+      await hook('userPromptSubmitted');
+      const reported = await waitFor('hook retained after process exit', () => tasks().find(t => t.provider === 'copilot-cli'));
+      expect(reported).toMatchObject({state:'working',canFocus:false});
+      await hook('notification');
+      const request = await waitFor('input request', () => tasks().find(t => t.state === 'input_requested'));
+      expect(request).toMatchObject({id:reported.id,provider:'copilot-cli',canFocus:false});
+      expect(JSON.stringify(latest())).not.toMatch(/sensitive|private-copilot-id/);
+      await hook('sessionEnd','abort');
+      await waitFor('hook dismissed',() => tasks().length === 1 ? true : undefined);
+      host.stdin.end();
+      await waitFor('host disconnected',() => latest() && !latest()?.externalTasks ? true : undefined);
+    } finally {
+      host.kill();
+      deck.close();
+    }
   });
 
   it('restricts host firmware paths to trusted local OTA requests', async () => {

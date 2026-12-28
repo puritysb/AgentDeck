@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { SessionSlotButtonAction, setAgentKeys, setPanelMode } from '../actions/session-slot-button.js';
+import { SessionSlotButtonAction, setAgentKeys, setPanelMode, setDaemonConnected, setDaemonStale, setExternalTasks, updateSessionSlotSessions } from '../actions/session-slot-button.js';
 import { LauncherDialAction, setLauncherPanel } from '../actions/launcher-dial.js';
 
 const { invokePanel, offline } = vi.hoisted(() => ({
@@ -14,6 +14,7 @@ vi.mock('@elgato/streamdeck', () => ({
 }));
 
 afterEach(() => {
+  setDaemonConnected(false);
   setAgentKeys([]);
   setPanelMode('off');
   setLauncherPanel(false);
@@ -92,6 +93,60 @@ it('keeps Dot first and drops a release if the second offline key changed agents
   await slot.onKeyUp(event);
   expect(invokePanel).not.toHaveBeenCalled();
   expect(event.action.showAlert).not.toHaveBeenCalled();
+  expect(offline).not.toHaveBeenCalled();
+  slot.onWillDisappear(event);
+});
+
+it('drops a TEST release after a binding change and keeps UNKNOWN read-only across expiry', async () => {
+  vi.useFakeTimers();
+  const slot = new SessionSlotButtonAction();
+  const event = { action: { id: 'change', isKey: () => true, setImage: vi.fn() }, payload: { settings: {} } } as any;
+  setPanelMode('launcher', 'TEST', 'dot/old');
+  await slot.onWillAppear(event);
+  await slot.onKeyDown(event);
+  setPanelMode('launcher', 'RUN', 'dot/new');
+  await slot.onKeyUp(event);
+  expect(invokePanel).not.toHaveBeenCalled();
+  setPanelMode('launcher', 'TIMEOUT', 'dot/new/id');
+  await slot.onKeyDown(event);
+  setPanelMode('launcher', 'RUN', 'dot/new/id');
+  await slot.onKeyUp(event);
+  expect(invokePanel).toHaveBeenCalledExactlyOnceWith('check', [], 'dot/new/id');
+  slot.onWillDisappear(event);
+});
+
+it('routes a current tab press only, drops stale, replaced and disconnected task keys', async () => {
+  const slot = new SessionSlotButtonAction();
+  const event = { action: { id:'task', isKey:() => true, setImage:vi.fn(), showAlert:vi.fn() }, payload:{settings:{}} } as any;
+  const focus = vi.fn();
+  const task = { id:'0011223344556677', provider:'claude-duet', state:'watching', revision:1, canFocus:true };
+  function publish(row: typeof task) {
+    setExternalTasks({version:1,items:[row]},focus);
+    updateSessionSlotSessions([]);
+  }
+  setDaemonConnected(true);
+  publish(task);
+  await slot.onWillAppear(event);
+  await slot.onKeyDown(event);
+  await slot.onKeyUp(event);
+  expect(focus).toHaveBeenCalledWith({type:'external_task_focus',version:1,id:task.id,revision:1});
+  for (const changed of [{...task,revision:2}, {...task,id:'2222222222222222'}, {...task,provider:'copilot-cli',state:'working',canFocus:false}]) {
+    await slot.onKeyDown(event);
+    publish(changed);
+    await slot.onKeyUp(event);
+  }
+  await slot.onKeyDown(event);
+  await slot.onKeyUp(event);
+  publish(task);
+  await slot.onKeyDown(event);
+  setDaemonStale(true);
+  await slot.onKeyUp(event);
+  setDaemonStale(false);
+  await slot.onKeyDown(event);
+  setDaemonConnected(false);
+  await slot.onKeyUp(event);
+  expect(focus).toHaveBeenCalledOnce();
+  expect(invokePanel).not.toHaveBeenCalled();
   expect(offline).not.toHaveBeenCalled();
   slot.onWillDisappear(event);
 });

@@ -3,6 +3,35 @@ import SwiftUI
 import UniformTypeIdentifiers
 import AppKit
 
+/// A grant owns the entire draft, including the profile. Changing the picker
+/// never carries a message into a different account.
+struct DotRequestDraft {
+    private struct Content {
+        var profile = "desk"
+        var context = ""
+    }
+    private var drafts: [String: Content] = [:]
+    var grantID = ""
+    var profile: String {
+        get { drafts[grantID]?.profile ?? "desk" }
+        set { if !grantID.isEmpty { drafts[grantID, default: Content()].profile = newValue } }
+    }
+    var context: String {
+        get { drafts[grantID]?.context ?? "" }
+        set { if !grantID.isEmpty { drafts[grantID, default: Content()].context = newValue } }
+    }
+    mutating func reconcile(_ grants: [DotGrant]) {
+        let live = Set(grants.map(\.id))
+        drafts = drafts.filter { live.contains($0.key) }
+        if !live.contains(grantID) { grantID = "" }
+    }
+    func canSend(_ snapshot: DotHostSnapshot, now: Int) -> Bool {
+        snapshot.available && snapshot.hosting && !context.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && context.unicodeScalars.count <= DotLimits.contextCharacters
+            && snapshot.grants.contains { $0.id == grantID && $0.canShareRequest(now: now) }
+    }
+}
+
 struct DotSettingsView: View {
     @State private var snapshot = DotHostSnapshot(available: false, status: "Stopped", origin: "", clientID: "", consents: [], grants: [], reports: [])
     @State private var origin = ""
@@ -17,9 +46,7 @@ struct DotSettingsView: View {
     @State private var replacing = false
     @State private var message: String?
     @State private var busy = false
-    @State private var profile = "desk"
-    @State private var context = ""
-    @State private var grantID = ""
+    @State private var draft = DotRequestDraft()
     @State private var verifiedConsent: Set<String> = []
 
     var body: some View {
@@ -101,18 +128,25 @@ struct DotSettingsView: View {
                         }
                     }
                     if !snapshot.grants.isEmpty {
-                        Picker("Connected account", selection: $grantID) {
+                        Picker("Connected account", selection: $draft.grantID) {
+                            Text("Choose a connection").tag("")
                             ForEach(snapshot.grants) { grant in Text(String(grant.id.prefix(8))).tag(grant.id) }
                         }
-                        TextField("Integration profile", text: $profile)
+                        .disabled(busy)
+                        if let selected = snapshot.grants.first(where: { $0.id == draft.grantID }),
+                           !selected.canShareRequest(now: Int(Date().timeIntervalSince1970 * 1000)) {
+                            Text("This connection needs both read and report permissions to handle requests.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        TextField("Integration profile", text: $draft.profile).disabled(busy || draft.grantID.isEmpty)
                         Text("Share only the context you want Dot to receive. Context expires after 30 minutes; results are kept for seven days while AgentDeck runs.").font(.caption)
-                        TextEditor(text: $context).frame(minHeight: 70, maxHeight: 130)
+                        TextEditor(text: $draft.context).frame(minHeight: 70, maxHeight: 130).disabled(busy || draft.grantID.isEmpty)
                         HStack {
                             Button(snapshot.origin.hasPrefix("http://") ? "Prepare shared request" : "Ask Dot for a briefing") {
-                                let key = UUID().uuidString, shared = context, profile = profile, grant = grantID
+                                let key = UUID().uuidString, shared = draft.context, profile = draft.profile, grant = draft.grantID
                                 perform { try await DotHost.shared.request(grant: grant, profile: profile, context: shared, key: key) }
-                            }.disabled(busy || context.isEmpty || context.unicodeScalars.count > DotLimits.contextCharacters || grantID.isEmpty)
-                            Button("Disconnect", role: .destructive) { let grant = grantID; perform { try await DotHost.shared.revoke(grant) } }.disabled(busy || grantID.isEmpty)
+                            }.disabled(busy || !draft.canSend(snapshot, now: Int(Date().timeIntervalSince1970 * 1000)))
+                            Button("Disconnect", role: .destructive) { let grant = draft.grantID; perform { try await DotHost.shared.revoke(grant) } }.disabled(busy || draft.grantID.isEmpty)
                         }
                         Text(snapshot.origin.hasPrefix("http://") ? "Copy the request ID below and ask a connected local agent to read, claim and report it. Preparing a request does not wake Dot." : "In Dot, subscribe to agentdeck.briefing.requested for this profile and ask it to read, claim and report each request. Delivery is separate from completion.")
                             .font(.caption).foregroundStyle(.secondary)
@@ -166,7 +200,7 @@ struct DotSettingsView: View {
             while !Task.isCancelled {
                 snapshot = await DotHost.shared.snapshot()
                 if origin.isEmpty { origin = snapshot.origin }
-                if !snapshot.grants.contains(where: { $0.id == grantID }) { grantID = snapshot.grants.first?.id ?? "" }
+                draft.reconcile(snapshot.grants)
                 verifiedConsent.formIntersection(Set(snapshot.consents.map(\.id)))
                 try? await Task.sleep(for: .seconds(1))
             }
@@ -192,7 +226,11 @@ struct DotSettingsView: View {
         guard !busy else { return }; busy = true; message = nil
         Task { @MainActor in
             defer { busy = false }
-            do { try await operation(); snapshot = await DotHost.shared.snapshot() }
+            do {
+                try await operation()
+                snapshot = await DotHost.shared.snapshot()
+                draft.reconcile(snapshot.grants)
+            }
             catch { message = error.localizedDescription }
         }
     }

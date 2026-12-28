@@ -767,7 +767,9 @@
         "bridge/src/__tests__/usage-api-recovery.test.ts",
         "bridge/src/__tests__/wifi-config.test.ts",
         "bridge/src/__tests__/apme-async-probes.test.ts",
-        "scripts/__tests__/codex-shared-login.test.ts"
+        "scripts/__tests__/codex-shared-login.test.ts",
+        "bridge/src/__tests__/external-task-socket.test.ts",
+        "plugin-ulanzi/src/__tests__/daemon-discovery.test.ts"
       ],
       "proves": [
         "the Node rules and their generated Swift mirrors execute the same vectors and agree: daemon policies, the CI-wait command classifier, the IPS10 roster kernel, matrix expressions (including iDotMatrix creature ownership, attention preemption, background lower bounds and CI/child separation) and the native TUI samples; pairing retirement vectors and concurrent Node/Swift rotations preserve the durable fence",

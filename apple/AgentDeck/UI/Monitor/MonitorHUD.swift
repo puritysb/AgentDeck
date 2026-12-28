@@ -174,6 +174,38 @@ enum DashboardHUDLayout {
         return (gap, (leading - trailing) / 2)
     }
 
+    /// The strip never covers another touch target. On phones in portrait
+    /// it gets a row above the rails. A book uses the leading pane only.
+    static func assistantFrame(size: CGSize, fold: DashboardFoldFrames?, height: CGFloat,
+                               sessions: Bool, system: Bool, hiddenHUD: Bool) -> CGRect {
+        let water = fold?.notice ?? CGRect(origin: .zero, size: size)
+        if let fold, case .sideBySide = fold.posture {
+            var row = fold.attention
+            row.size.height = height
+            return row
+        }
+        var left = edgePadding
+        var right = edgePadding
+        var centerY = water.minY + water.height * 0.42
+        if fold == nil && !hiddenHUD {
+            #if os(macOS)
+            let rails = showsDashboardRails(availableWidth: size.width)
+            if rails && sessions { left += sessionPanelWidth(availableWidth: size.width) + timelineClearance }
+            if rails && system { right += usageWidth(availableWidth: size.width) + timelineClearance }
+            centerY = max(centerY, headerHeight + height / 2)
+            #else
+            if size.width > size.height {
+                if sessions { left += sessionPanelWidth(availableWidth: size.width) + timelineClearance }
+                if system { right += rightRailWidth(availableWidth: size.width) + timelineClearance }
+            } else {
+                centerY = height / 2
+            }
+            #endif
+        }
+        return CGRect(x: water.minX + left, y: max(water.minY, centerY - height / 2),
+                      width: max(1, water.width - left - right), height: height)
+    }
+
     static func usesCompactSessionRows(sessionCount: Int) -> Bool {
         sessionCount > 6
     }
@@ -195,6 +227,8 @@ struct MonitorHUD: View {
     @EnvironmentObject private var preferences: AppPreferences
     /// Folded-display frames (iPhone Duo); nil keeps the form-factor layouts.
     var fold: DashboardFoldFrames? = nil
+    var assistantHeaderHeight: CGFloat = 0
+    let showsSessionList: Bool
     @State private var compactPage: CompactDashboardHUDPage = .sessions
     #if os(macOS)
     @EnvironmentObject private var daemonService: DaemonService
@@ -238,7 +272,7 @@ struct MonitorHUD: View {
                 ZStack(alignment: .topLeading) {
                     // Top-left: bounded session roster. Unlike the previous
                     // natural-height card, this can never paint into Timeline.
-                    if preferences.showSessionList {
+                    if showsSessionList {
                         if panelMaxHeight >= DashboardHUDLayout.minimumPanelHeight {
                             SessionListPanel(maxHeight: panelMaxHeight)
                                 .frame(width: DashboardHUDLayout.sessionPanelWidth(
@@ -289,17 +323,17 @@ struct MonitorHUD: View {
                     }
 
                     HStack(alignment: .top, spacing: 8) {
-                        if preferences.showSessionList {
-                            SessionListPanel(maxHeight: panelMaxHeight)
+                        if showsSessionList {
+                            SessionListPanel(maxHeight: max(0, panelMaxHeight - assistantHeaderHeight))
                                 .frame(maxWidth: .infinity)
                         }
                         if showsRightPanel {
-                            dashboardRightRail(maxHeight: panelMaxHeight)
+                            dashboardRightRail(maxHeight: max(0, panelMaxHeight - assistantHeaderHeight))
                                 .frame(maxWidth: .infinity)
                         }
                     }
                     .padding(.horizontal, 8)
-                    .padding(.top, 8)
+                    .padding(.top, 8 + assistantHeaderHeight)
 
                     Spacer()
                 }
@@ -329,7 +363,7 @@ struct MonitorHUD: View {
         let brandClearance = DashboardHUDLayout.brandClearance
         let hasRails = DashboardHUDLayout.showsDashboardRails(availableWidth: size.width)
         let showsUsage = hasRails && showsRightPanel
-        let showSessions = hasRails && preferences.showSessionList
+        let showSessions = hasRails && showsSessionList
         let maxHeight = DashboardHUDLayout.landscapePanelMaxHeight(
             availableHeight: size.height, showsTimeline: preferences.showTimeline
         ) - DashboardHUDLayout.headerHeight
@@ -371,9 +405,9 @@ struct MonitorHUD: View {
             availableHeight: geo.size.height,
             showsTimeline: preferences.showTimeline
         )
-        switchedRail(contentMaxHeight: contentMaxHeight)
+        switchedRail(contentMaxHeight: contentMaxHeight - assistantHeaderHeight)
             .frame(width: DashboardHUDLayout.compactPanelWidth(availableWidth: geo.size.width))
-            .padding(.top, 8)
+            .padding(.top, 8 + assistantHeaderHeight)
             .frame(maxWidth: .infinity, alignment: .top)
     }
 
@@ -381,7 +415,7 @@ struct MonitorHUD: View {
     /// own bounded scroll. Shared by compact portrait and the folded deck.
     @ViewBuilder
     private func switchedRail(contentMaxHeight: CGFloat) -> some View {
-        let showsSessions = preferences.showSessionList
+        let showsSessions = showsSessionList
         let pages: [CompactDashboardHUDPage] = [
             showsSessions ? .sessions : nil,
             showsRightPanel ? .system : nil,
@@ -418,7 +452,7 @@ struct MonitorHUD: View {
     private func foldHUD(_ fold: DashboardFoldFrames) -> some View {
         ZStack(alignment: .topLeading) {
             if fold.sharesRail, let rail = fold.sessions {
-                let pageCount = (preferences.showSessionList ? 1 : 0) + (showsRightPanel ? 1 : 0)
+                let pageCount = (showsSessionList ? 1 : 0) + (showsRightPanel ? 1 : 0)
                 let switcher = pageCount > 1
                     ? DashboardHUDLayout.compactSwitcherHeight + DashboardHUDLayout.compactSwitcherGap : 0
                 switchedRail(contentMaxHeight: rail.height - switcher)
