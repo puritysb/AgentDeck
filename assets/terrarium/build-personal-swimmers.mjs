@@ -53,6 +53,24 @@ function cord() {
   return {points,faces};
 }
 
+// The last digit of ** comes from the platform's math library, so a model built
+// on macOS and one built on Linux differ by a few float bits. Compare numbers
+// within a tolerance far below a visible change, and everything else exactly.
+function sameModel(x,y) {
+  const near=(a,b)=>typeof a==='number'&&typeof b==='number' ? Math.abs(a-b)<=1e-5
+    : a&&b&&typeof a==='object'&&typeof b==='object' ? Object.keys(a).length===Object.keys(b).length
+      && Object.keys(a).every(k=>k in b&&near(a[k],b[k])) : a===b;
+  const open=file=>{
+    const end=20+file.readUInt32LE(12), gltf=JSON.parse(file.toString('utf8',20,end)), bin=file.subarray(end+8);
+    const floats=new Set(gltf.accessors.filter(a=>a.componentType===5126).map(a=>a.bufferView));
+    return {gltf,views:gltf.bufferViews.map(({byteOffset,byteLength},i)=>{
+      const bytes=Buffer.from(bin.subarray(byteOffset,byteOffset+byteLength));
+      return floats.has(i) ? Array.from({length:byteLength/4},(_,j)=>bytes.readFloatLE(j*4)) : bytes.toString('base64');
+    })};
+  };
+  return near(open(x),open(y));
+}
+
 function model(kind) {
   const scene={nodes:[]};
   const gltf={asset:{version:'2.0'},scene:0,scenes:[scene],nodes:[],meshes:[],materials:[],accessors:[],bufferViews:[]};
@@ -125,7 +143,7 @@ function model(kind) {
     header(offset,0x004e4942),...chunks]);
   const path=resolve(root,'android/app/src/main/assets/residents/'+kind+'.glb');
   if(process.argv.includes('--check')) {
-    if(!readFileSync(path).equals(file)) throw Error('Regenerate '+kind);
+    if(!sameModel(readFileSync(path),file)) throw Error('Regenerate '+kind);
   } else writeFileSync(path,file);
 }
 for(const kind of ['gemini','claude-duet','muse','pickle']) model(kind);

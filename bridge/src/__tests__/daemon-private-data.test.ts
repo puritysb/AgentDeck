@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  chmodSync, closeSync, existsSync, fstatSync, linkSync, mkdirSync, mkdtempSync, readFileSync,
+  chmodSync, closeSync, existsSync, fstatSync, linkSync, mkdirSync, mkdtempSync, openSync, readFileSync,
   rmSync, statSync, symlinkSync, truncateSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -43,9 +43,14 @@ describe.skipIf(process.platform === 'win32')('daemon private profile on POSIX',
         expect(mode(join(data, name))).toBe(0o700);
       }
       files.forEach((path, index) => {
-        expect(mode(path)).toBe(0o600);
-        expect(statSync(path).ino).toBe(ids[index]);
-        expect(readFileSync(path, 'utf8')).toBe('keep');
+        // One descriptor, so mode, identity and content describe the same file.
+        const fd = openSync(path, 'r');
+        try {
+          const info = fstatSync(fd);
+          expect(info.mode & 0o777).toBe(0o600);
+          expect(info.ino).toBe(ids[index]);
+          expect(readFileSync(fd, 'utf8')).toBe('keep');
+        } finally { closeSync(fd); }
       });
       expect(mode(other)).toBe(0o644);
     }
