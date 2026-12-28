@@ -11,6 +11,18 @@ final class PairingCredentialTests: XCTestCase {
     private let paired = "ws://192.168.1.10:9120?token=abcdef0123456789abcdef0123456789"
     private let discovered = "ws://192.168.1.10:9120"
 
+    func testTransportRefusesPlaintextRemoteAndUnboundSecureEndpoints() throws {
+        for raw in [paired, discovered, "ws://127.0.0.1.example.org:9120", "ws://localhost@192.0.2.2:9120",
+                    "wss://192.0.2.2:9443/device/control", "wss://192.0.2.2:9443/device/control?token=legacy"] {
+            XCTAssertNil(DashboardTransport.request(raw, load: { _ in nil }))
+        }
+        let local = try XCTUnwrap(DashboardTransport.request("ws://localhost:9120?token=local", load: { _ in nil }))
+        XCTAssertNil(local.0.url?.query)
+        XCTAssertEqual(local.0.url?.host, "127.0.0.1")
+        XCTAssertEqual(local.0.value(forHTTPHeaderField: "Authorization"), "Bearer local")
+        XCTAssertNil(local.1)
+    }
+
     // MARK: - Endpoint identity
 
     func testCredentialIsNotPartOfDaemonIdentity() {

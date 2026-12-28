@@ -15,15 +15,17 @@ final class ApmeStorageModel: ObservableObject {
     private let transport: @Sendable (URLRequest) async throws -> (Data, URLResponse)
 
     init(endpoint: URL, token: String,
-         transport: @escaping @Sendable (URLRequest) async throws -> (Data, URLResponse) = { try await URLSession.shared.data(for: $0) }) {
+         transport: @escaping @Sendable (URLRequest) async throws -> (Data, URLResponse) = { try await ApmeLoopbackHTTP.data(for: $0) }) {
         self.endpoint = endpoint; self.token = token; self.transport = transport
     }
 
     private func request<T: Decodable>(_ path: String, body: Data? = nil) async throws -> T {
-        var components = URLComponents(url: endpoint.appendingPathComponent("apme/storage" + path), resolvingAgainstBaseURL: false)!
-        components.queryItems = [URLQueryItem(name: "token", value: token)]
-        if path == "/preview" { components.queryItems?.append(URLQueryItem(name: "days", value: String(days))) }
-        var request = URLRequest(url: components.url!)
+        guard var components = URLComponents(url: endpoint.appendingPathComponent("apme/storage" + path),
+                                             resolvingAgainstBaseURL: false),
+              components.query == nil else { throw URLError(.badURL) }
+        if path == "/preview" { components.queryItems = [URLQueryItem(name: "days", value: String(days))] }
+        guard let url = components.url else { throw URLError(.badURL) }
+        var request = try ApmeLoopbackHTTP.request(url, token: token)
         request.timeoutInterval = 40
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.httpMethod = body == nil ? "GET" : "POST"

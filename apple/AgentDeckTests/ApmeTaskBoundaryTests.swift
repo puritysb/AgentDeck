@@ -76,8 +76,8 @@ final class ApmeTaskBoundaryTests: XCTestCase {
         let http = HTTPServer()
         await ApmeHttpRoutes.register(on: http, store: tmp.store)
         func request(_ body: [String: Any], token: String) throws -> HTTPServer.HTTPRequest {
-            HTTPServer.HTTPRequest(method: "POST", path: "/apme/task-feedback", headers: [:],
-                                   body: try JSONSerialization.data(withJSONObject: body), queryParams: ["token": token], remoteIP: "127.0.0.1")
+            HTTPServer.HTTPRequest(method: "POST", path: "/apme/task-feedback", headers: ["authorization": "Bearer \(token)"],
+                                   body: try JSONSerialization.data(withJSONObject: body), queryParams: [:], remoteIP: "127.0.0.1")
         }
         let unauthorized = await http.route(try request(["taskId": "p1-api-task", "verdict": "completed"], token: ""))
         XCTAssertEqual(unauthorized.status, 401)
@@ -90,7 +90,10 @@ final class ApmeTaskBoundaryTests: XCTestCase {
         XCTAssertEqual(invalid.status, 400)
         let missing = await http.route(try request(["taskId": "missing", "verdict": "completed"], token: token))
         XCTAssertEqual(missing.status, 404)
-        let detail = await http.route(HTTPServer.HTTPRequest(method: "GET", path: "/apme/tasks/p1-api-task", headers: [:], body: nil, queryParams: ["token": token], remoteIP: "127.0.0.1"))
+        let queryOnly = await http.route(HTTPServer.HTTPRequest(method: "GET", path: "/apme/tasks/p1-api-task",
+            headers: [:], body: nil, queryParams: ["token": token], remoteIP: "127.0.0.1"))
+        XCTAssertEqual(queryOnly.status, 401)
+        let detail = await http.route(HTTPServer.HTTPRequest(method: "GET", path: "/apme/tasks/p1-api-task", headers: [:], body: nil, queryParams: [:], remoteIP: "127.0.0.1", peerOwnedByUser: true))
         XCTAssertEqual(detail.status, 200)
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(detail.body)) as? [String: Any])
         XCTAssertNotNil(json["evaluation"])

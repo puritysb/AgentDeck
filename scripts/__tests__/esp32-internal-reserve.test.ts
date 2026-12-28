@@ -124,12 +124,11 @@ describe('ESP32 internal RAM reserve', () => {
     expect([...caps]).toEqual(expect.arrayContaining(['MALLOC_CAP_INTERNAL', 'MALLOC_CAP_DMA']));
     const counting = queriesCounting(caps).filter((query) => query.file !== 'esp32/src/util/internal_reserve.cpp');
     // Diagnostics built only for the IPS10, which has no pool: its display
-    // path, its voice upload and its opt-in frame profiler. The pool's gate is
+    // path and its opt-in frame profiler. The pool's gate is
     // pinned to t_embed below; a board added there has to answer for these.
     const ips10Only: Record<string, [gate: string, count: number]> = {
       'esp32/src/main.cpp': ['defined(IPS10_PERF_PROFILE)', 1],
       'esp32/src/ui/display.cpp': ['defined(BOARD_IPS10)', 1],
-      'esp32/src/net/ws_client.cpp': ['defined(BOARD_VOICE_HTTP_UPLOAD)', 2],
     };
     for (const [file, [gate, count]] of Object.entries(ips10Only)) {
       const here = counting.filter((query) => query.file === file);

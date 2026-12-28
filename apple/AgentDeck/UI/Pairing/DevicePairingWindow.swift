@@ -1,27 +1,11 @@
 #if os(macOS)
-// DevicePairingWindow.swift — the Mac side of "get this device a credential".
-//
-// Two paths, because devices differ in what they can do, and for a long time
-// only one of them was here:
-//
-//   • WITH A CAMERA (iPad / iPhone) — a QR of `ws://<lan-ip>:<port>?token=…`,
-//     plus the same URL as selectable text for copy-paste. This is what the
-//     window used to be, and all it was.
-//   • NO CAMERA (e-ink readers, Android tablets) — a six-digit code from the
-//     daemon's pairing window, typed on the device. The daemon and the Android
-//     client have both implemented this the whole time; the only thing that
-//     could open a window was `agentdeck pair`, a CLI the App Store build does
-//     not ship. So a standalone user's reader had exactly one option left:
-//     hand-typing a 32-hex-character token off the QR card. That is the gap
-//     this half closes.
-//
-// QR payload = `AuthManager.getWsUrl(port:)` output, i.e.
-//   ws://<lan-ip>:<port>?token=<token>
-
+// QR contains only public TLS trust material. The pairing secret is
+// displayed separately and expires under the daemon's global guess budget.
 import SwiftUI
 import CoreImage
 import CoreImage.CIFilterBuiltins
 import AppKit
+import UniformTypeIdentifiers
 
 struct DevicePairingWindow: View {
     @EnvironmentObject private var daemonService: DaemonService
@@ -29,8 +13,8 @@ struct DevicePairingWindow: View {
     @Environment(\.dismiss) private var dismiss
 
     @StateObject private var pairing = PairingCodeController()
+    @State private var selectingIdentity = false
 
-    @State private var showCopiedToast: Bool = false
     /// Long enough to walk to a reader on the other side of the room and type
     /// six digits on an e-ink keyboard. The daemon's own default is 120s, which
     /// is sized for a CLI user standing at the device.
@@ -41,29 +25,33 @@ struct DevicePairingWindow: View {
         daemonService.port > 0 ? Int(daemonService.port) : preferences.daemonPort
     }
 
-    /// Current daemon WebSocket URL with auth token. Re-evaluated whenever
-    /// `daemonService.port` or the auth token changes so the QR keeps
-    /// matching the live daemon state.
-    private var pairingURL: String {
-        AuthManager.shared.getWsUrl(port: port)
-    }
-
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
                 Text("Pair a device")
                     .font(HUDFont.title)
 
-                Text("Approve a device that is already asking, or hand it a code.")
+                Text("Share this Mac’s secure profile with your device, then enter a pairing code on that device.")
                     .font(HUDFont.body)
                     .foregroundStyle(TerrariumHUD.subtext)
                     .multilineTextAlignment(.center)
 
-                knockSection
-                Divider().opacity(0.25)
                 cameraSection
                 Divider().opacity(0.25)
-                codeSection
+                if pairing.tlsReady { codeSection }
+                if !pairing.devices.isEmpty {
+                    DisclosureGroup("Paired devices") {
+                        ForEach(pairing.devices) { device in
+                            HStack {
+                                Text(device.name).lineLimit(1)
+                                Text(String(device.id.prefix(8))).font(HUDFont.monoSmall)
+                                Spacer()
+                                Button("Revoke") { Task { await pairing.revoke(device.id) } }
+                                    .disabled(pairing.busy)
+                            }
+                        }
+                    }
+                }
                 Divider().opacity(0.25)
                 PairingRotationSettings(port: port)
 
@@ -78,8 +66,12 @@ struct DevicePairingWindow: View {
         }
         .frame(width: 440, height: 720)
         .aquariumSurface()
+        .fileImporter(isPresented: $selectingIdentity, allowedContentTypes: [.json]) { selection in
+            Task { await pairing.importIdentity(from: selection, service: daemonService) }
+        }
         .onAppear { pairing.bind(portProvider: { port }) }
-        .task {
+        .task(id: port) {
+            await pairing.refreshIdentity()
             // Polls whether or not this window opened the pairing window, so a
             // window opened from `agentdeck pair` in a terminal shows up here
             // too. Loopback, once a second — cheaper than the QR re-render.
@@ -90,141 +82,51 @@ struct DevicePairingWindow: View {
         }
     }
 
-    // MARK: - Approval path
-
-    /// The path that asks nothing of the device. The daemon already refuses an
-    /// unauthenticated peer and knows its address; this turns that refusal into
-    /// a prompt. It is also the stronger trust model of the two on this window:
-    /// a code trusts whoever knows a secret, an approval trusts a peer the
-    /// operator pointed at, and an attacker cannot approve themselves.
-    private var knockSection: some View {
-        VStack(spacing: 10) {
-            HUDSectionHeader(title: "WAITING TO CONNECT")
-
-            if pairing.knocks.isEmpty {
-                Text("Nothing is asking right now. A device appears here within seconds of trying to connect.")
-                    .font(HUDFont.caption)
-                    .foregroundStyle(TerrariumHUD.subtext)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                ForEach(pairing.knocks) { knock in
-                    HStack(spacing: 8) {
-                        VStack(alignment: .leading, spacing: 1) {
-                            // The address, never a name the device chose for
-                            // itself: at handshake time the IP is the only fact
-                            // the daemon has, and a claimed name is attacker
-                            // -controlled text.
-                            Text(knock.ip)
-                                .font(HUDFont.mono)
-                                .foregroundStyle(.white)
-                            Text(knock.detail)
-                                .font(HUDFont.monoSmall)
-                                .foregroundStyle(TerrariumHUD.subtext)
-                        }
-                        Spacer()
-                        Button("Approve") { Task { await pairing.approve(knock.key) } }
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.small)
-                            .disabled(pairing.busy)
-                        Button("Dismiss") { Task { await pairing.dismiss(knock.key) } }
-                            .buttonStyle(.borderless)
-                            .controlSize(.small)
-                            .tint(TerrariumHUD.subtext)
-                            .disabled(pairing.busy)
-                    }
-                    .padding(.vertical, 4)
-                    .padding(.horizontal, 8)
-                    .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
-                }
-            }
-
-            if !pairing.approvedPeers.isEmpty {
-                DisclosureGroup("Approved (\(pairing.approvedPeers.count))") {
-                    VStack(alignment: .leading, spacing: 4) {
-                        // An approval keys on the address, so a DHCP lease change
-                        // retires it and the device knocks again. Say so here
-                        // rather than letting the row imply it follows the device.
-                        Text("These connect without a token. A device-scoped grant follows the device; an address-scoped one retires when its DHCP address changes.")
-                            .font(HUDFont.monoSmall)
-                            .foregroundStyle(TerrariumHUD.subtext)
-                            .fixedSize(horizontal: false, vertical: true)
-                        ForEach(pairing.approvedPeers) { peer in
-                            HStack {
-                                Text(peer.label)
-                                    .font(HUDFont.monoSmall)
-                                    .foregroundStyle(peer.isAddressScoped ? TerrariumHUD.ledAmber : TerrariumHUD.subtext)
-                                Spacer()
-                                Button("Revoke") { Task { await pairing.revoke(peer.key) } }
-                                    .buttonStyle(.borderless)
-                                    .controlSize(.small)
-                                    .tint(TerrariumHUD.ledAmber)
-                                    .disabled(pairing.busy)
-                            }
-                        }
-                    }
-                    .padding(.top, 4)
-                }
-                .font(HUDFont.caption)
-                .foregroundStyle(TerrariumHUD.subtext)
-            }
-        }
-    }
-
-    // MARK: - Camera path
-
     private var cameraSection: some View {
         VStack(spacing: 10) {
-            HUDSectionHeader(title: "WITH A CAMERA")
-
-            Text("On your iPad or iPhone, open AgentDeck and tap **Scan QR**.")
-                .font(HUDFont.caption)
-                .foregroundStyle(TerrariumHUD.subtext)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-
-            // QR card keeps a white fill so iPad cameras can scan it — an
-            // aquarium-tinted QR would lower contrast and break pairing.
-            qrImage
-                .frame(width: 220, height: 220)
-                .background(
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(Color.white)
-                )
-
-            Text(pairingURL)
-                .font(HUDFont.monoSmall)
-                .foregroundStyle(TerrariumHUD.subtext)
-                .textSelection(.enabled)
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .padding(.horizontal, 12)
-
-            Button {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(pairingURL, forType: .string)
-                showCopiedToast = true
-                Task { @MainActor in
-                    try? await Task.sleep(for: .seconds(1.5))
-                    showCopiedToast = false
-                }
-            } label: {
-                Label(showCopiedToast ? "Copied" : "Copy URL",
-                      systemImage: showCopiedToast ? "checkmark.circle.fill" : "doc.on.doc")
-                    .font(HUDFont.caption)
+            HUDSectionHeader(title: "SECURE PROFILE")
+            if let profile = pairing.enrollment, let data = try? JSONEncoder().encode(profile),
+               let image = renderQR(content: String(decoding: data, as: UTF8.self), size: 580) {
+                Text("Scan this QR code directly from this Mac. Verify the fingerprint before entering the pairing code.")
+                Image(nsImage: image).interpolation(.none).resizable().scaledToFit()
+                    .padding(12).frame(width: 300, height: 300)
+                    .background(DesignTokens.Tide.s50, in: RoundedRectangle(cornerRadius: 12))
+                    .accessibilityLabel("Secure pairing profile for \(profile.hostname)")
+                Text(profile.hostname)
+                Text(profile.trust.sha256).font(HUDFont.monoSmall).textSelection(.enabled)
+            } else if pairing.tlsReady {
+                Text("Import the public profile exported by this host. Check the certificate fingerprint with the operator.")
+            } else if pairing.importingIdentity {
+                Text("Checking the identity and starting secure pairing…")
+            } else if daemonService.isSelfDaemon, pairing.identityImportPort == port {
+                Text("Choose this Mac’s private TLS identity JSON file. Only your account should have access. Keep it separate from the public profile you share with devices.")
+                    .multilineTextAlignment(.center)
+                Button("Import TLS identity") { selectingIdentity = true }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(pairing.busy)
+            } else {
+                Text("The secure profile is unavailable. Refresh it when the host is ready.")
             }
-            .buttonStyle(.borderless)
-            .tint(showCopiedToast ? TerrariumHUD.ledGreen : TerrariumColors.tetraNeon)
+            if let error = pairing.identityImportError {
+                Text(error)
+                    .foregroundStyle(TerrariumHUD.ledAmber)
+                    .multilineTextAlignment(.center)
+            }
+            Button("Refresh profile") { Task { await pairing.refreshIdentity() } }
+                .disabled(pairing.importingIdentity)
         }
+        .font(HUDFont.caption)
+        .foregroundStyle(TerrariumHUD.subtext)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: - Code path
 
     private var codeSection: some View {
         VStack(spacing: 10) {
-            HUDSectionHeader(title: "NO CAMERA")
+            HUDSectionHeader(title: "PAIRING CODE")
 
-            Text("For e-ink readers and Android tablets: enter this code on the device, in Settings → Pairing.")
+            Text("Only share this code with devices you trust to control sessions.")
                 .font(HUDFont.caption)
                 .foregroundStyle(TerrariumHUD.subtext)
                 .multilineTextAlignment(.center)
@@ -268,7 +170,6 @@ struct DevicePairingWindow: View {
                     Picker("", selection: $ttlSeconds) {
                         Text("2 min").tag(120.0)
                         Text("10 min").tag(600.0)
-                        Text("30 min").tag(1800.0)
                     }
                     .labelsHidden()
                     .frame(width: 90)
@@ -320,24 +221,6 @@ struct DevicePairingWindow: View {
             line += " · \(pairing.failureCount) wrong"
         }
         return line
-    }
-
-    /// Render a QR code for `pairingURL`. The CIImage is produced without blur
-    /// so the result stays crisp when the iPad camera scans it;
-    /// `interpolation(.none)` preserves pixel edges.
-    @ViewBuilder
-    private var qrImage: some View {
-        if let nsImage = renderQR(content: pairingURL, size: 220) {
-            Image(nsImage: nsImage)
-                .interpolation(.none)
-                .resizable()
-                .scaledToFit()
-                .padding(10)
-        } else {
-            Text("QR render failed")
-                .font(HUDFont.caption)
-                .foregroundStyle(TerrariumHUD.subtext)
-        }
     }
 
     private func renderQR(content: String, size: CGFloat) -> NSImage? {

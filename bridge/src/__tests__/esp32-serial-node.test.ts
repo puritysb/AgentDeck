@@ -39,11 +39,7 @@ import {
   serialOpenFailureBackoffMs,
   TIMELINE_HISTORY_BYTE_BUDGET,
   shouldSendWifiProvision,
-  shouldSendAuthProvision,
-  shouldSendLegacyRearm,
   sendWifiProvisionToAll,
-  sendAuthProvisionToAll,
-  sendLegacyRearmProvision,
   __setConnectionsForTest,
   esp32DeviceInfoRow,
   shouldRetryDeviceInfoIdentify,
@@ -1082,52 +1078,6 @@ describe('WiFi provision protocol', () => {
     expect(shouldSendWifiProvision(conn({ ...persisted, wifiCredId: '7de137f03d5a8983' }), null)).toBe(false);
   });
 
-  it('re-arms the pairing token on boards the WiFi gate skips', () => {
-    // The case that broke the fleet: an online board holding a credential the
-    // daemon stopped accepting. `shouldSendWifiProvision` refuses it on purpose
-    // (re-injecting credentials fights the firmware's radio policy), so the
-    // token would never reach it if the two shared a gate.
-    const online = {
-      connected: true,
-      deviceInfoFresh: true,
-      deviceInfo: { board: 'ttgo_t_display', wifiConfigured: true, wifiConnected: true },
-    } as any;
-    expect(shouldSendWifiProvision({ ...online, provisionSent: false })).toBe(false);
-    expect(shouldSendAuthProvision(online, 'token-1')).toBe(true);
-  });
-
-  it('costs one write per board per token, not one per device_info frame', () => {
-    const conn = {
-      connected: true,
-      deviceInfoFresh: true,
-      deviceInfo: { board: '86box', wifiConfigured: true, wifiConnected: true },
-      authTokenSent: 'token-1',
-    } as any;
-    expect(shouldSendAuthProvision(conn, 'token-1')).toBe(false);
-    // …but a handover that changed the served token must reach the board.
-    expect(shouldSendAuthProvision(conn, 'token-2')).toBe(true);
-  });
-
-  it('never writes a credential to an unidentified or empty peer', () => {
-    expect(shouldSendAuthProvision({
-      connected: true, deviceInfo: null,
-    } as any, 'token-1')).toBe(false);
-
-    // A record seeded from the device cache describes an earlier connection:
-    // the tty may belong to another device now, or to a board still booting.
-    expect(shouldSendAuthProvision({
-      connected: true, deviceInfoFresh: false, deviceInfo: { board: '86box' },
-    } as any, 'token-1')).toBe(false);
-
-    expect(shouldSendAuthProvision({
-      connected: false, deviceInfo: { board: '86box' },
-    } as any, 'token-1')).toBe(false);
-
-    // An absent token means "no information" — never "clear it".
-    expect(shouldSendAuthProvision({
-      connected: true, deviceInfo: { board: '86box' },
-    } as any, '')).toBe(false);
-  });
 });
 
 describe('serial provisioning fan-out over the live connection list', () => {
@@ -1183,41 +1133,13 @@ describe('serial provisioning fan-out over the live connection list', () => {
     });
     expect(sentTypes(holds)).toEqual([]);
     expect(sentTypes(differs)).toEqual(['wifi_provision']);
+    expect(JSON.parse(differs.writeQueue[0])).toEqual({type:'wifi_provision',ssid:msg.ssid,password:msg.password,credId:msg.credId});
+    expect(differs.writeQueue[0]).not.toContain(msg.authToken);
     expect(JSON.parse(differs.writeQueue[0]).credId).toBe(msg.credId);
     expect(sentTypes(cached)).toEqual([]);
   });
 
-  it('arms the token only on a board that identified on this connection', () => {
-    const live = fakeConn('/dev/cu.fanout-live', { board: '86box', ...parked }, true);
-    const cached = fakeConn('/dev/cu.fanout-cached-auth', { board: '86box', ...parked }, false);
-    let armed: string[] = [];
-    withConnections([live, cached], () => {
-      armed = sendAuthProvisionToAll({ type: 'auth_provision', authToken: 'fanout-token', bridgeIp: '192.168.1.50', bridgePort: 9120 });
-    });
-    expect(armed).toEqual([live.port]);
-    expect(sentTypes(live)).toEqual(['auth_provision']);
-    expect(sentTypes(cached)).toEqual([]);
-  });
-
-  it('sends the legacy re-arm only to identified firmware that reports no credential id', () => {
-    const old = fakeConn('/dev/cu.fanout-old', { board: '86box', wifiConfigured: true, wifiConnected: false }, true);
-    const knowsId = fakeConn('/dev/cu.fanout-new', { board: '86box', ...parked, wifiCredId: '' }, true);
-    const cached = fakeConn('/dev/cu.fanout-cached-legacy', { board: '86box', wifiConfigured: true, wifiConnected: false }, false);
-    withConnections([old, knowsId, cached], () => {
-      expect(sendLegacyRearmProvision(old.port, msg)).toBe(true);
-      // Firmware that reports the id also understands auth_provision: its
-      // silence is a lost frame, and a full provision would wake its radio.
-      expect(sendLegacyRearmProvision(knowsId.port, msg)).toBe(false);
-      expect(sendLegacyRearmProvision(cached.port, msg)).toBe(false);
-    });
-    expect(sentTypes(old)).toEqual(['wifi_provision']);
-    expect(sentTypes(knowsId)).toEqual([]);
-    expect(sentTypes(cached)).toEqual([]);
-    expect(shouldSendLegacyRearm({ connected: true, deviceInfoFresh: true, deviceInfo: { board: '86box', wifiCredId: '4fbb066b2801b4ae' } } as any)).toBe(false);
-  });
 });
-
-// ─── Buffer overflow protection ─────────────────────────────────────
 
 describe('serial buffer management', () => {
   it('line splitting handles multiple lines in one chunk', () => {

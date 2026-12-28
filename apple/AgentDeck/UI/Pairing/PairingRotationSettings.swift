@@ -9,7 +9,7 @@ struct PairingRotationSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Pairing security").font(HUDFont.body)
-            Text("Renew the active host’s pairing token. Its devices will disconnect and need to pair again. Offline, unreachable or older hosts may still accept the previous token; global revocation remains incomplete.")
+            Text("Renew this host’s legacy token. Older hosts may still accept previous tokens. To disconnect a secure LAN device, open Devices › Pair Device and revoke it under Paired devices.")
                 .font(HUDFont.caption).foregroundStyle(TerrariumHUD.subtext)
             HStack {
                 Button("Renew pairing token…") { confirmation = true }
@@ -21,10 +21,10 @@ struct PairingRotationSettings: View {
         .onAppear { controller.bind(portProvider: { port }) }
         .onChange(of: port) { _, value in controller.bind(portProvider: { value }) }
         .confirmationDialog("Renew the active host’s pairing token?", isPresented: $confirmation) {
-            Button("Renew token and disconnect devices", role: .destructive) {
+            Button("Renew legacy token", role: .destructive) {
                 Task { await controller.renewPairingToken() }
             }
-        } message: { Text("This renews only the active host. Global revocation is incomplete until every other host’s credentials are checked.") }
+        } message: { Text("This renews only the active host’s legacy token. Secure LAN devices keep their individual credentials.") }
     }
 }
 #endif

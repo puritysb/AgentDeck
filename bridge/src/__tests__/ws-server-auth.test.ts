@@ -42,10 +42,10 @@ afterAll(() => {
 
 // A rejected socket also fires open. Require a frame sent by the server's
 // authenticated callback instead of assuming a delayed close means success.
-function attempt(query: string): Promise<{ ok: boolean; code?: number }> {
+function attempt(query: string, headers?: Record<string,string>): Promise<{ ok: boolean; code?: number }> {
   server.onClientConnect(client => client.send('admitted'));
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}${query}`);
+    const ws = new WebSocket(`ws://127.0.0.1:${port}${query}`, { headers });
     const timeout = setTimeout(() => {
       ws.terminate();
       reject(new Error('No admission or rejection received'));
@@ -68,8 +68,9 @@ it('distinguishes a slow local lookup from a bad credential without admitting an
   trust.local = true;
   trust.owner = undefined;
   expect(await attempt('')).toEqual({ ok: false, code: 1013 });
-  expect(await attempt('?token=invalid')).toEqual({ ok: false, code: 4001 });
-  expect(await attempt('?token=machine-token')).toEqual({ ok: true });
+  expect(await attempt('?token=machine-token')).toEqual({ ok: false, code: 4001 });
+  expect(await attempt('', { Authorization: 'Bearer invalid' })).toEqual({ ok: false, code: 4001 });
+  expect(await attempt('', { Authorization: 'Bearer machine-token' })).toEqual({ ok: true });
   trust.verdict = 'untrusted-host';
   expect(await attempt('')).toEqual({ ok: false, code: 4001 });
   trust.verdict = 'trusted';
@@ -86,12 +87,12 @@ describe('WsServer remote auth', () => {
     expect(r.code).toBe(4001);
   });
 
-  it('accepts the machine token', async () => {
+  it('rejects even a valid fleet token over plaintext LAN', async () => {
     const r = await attempt('?token=machine-token');
-    expect(r.ok).toBe(true);
+    expect(r).toEqual({ok:false, code:4001});
   });
 
-  it('rejects any non-machine token — the machine token is the ONLY accepted credential', async () => {
+  it('also rejects an unknown credential', async () => {
     // The dial-back ephemeral-token surface was removed with the dial-back
     // fallback itself: same-socket reverse control needs no inbound auth.
     const r = await attempt('?token=ephemeral-xyz');
@@ -112,7 +113,7 @@ describe('WsServer request URL isolation', () => {
     });
     const req = { url: target, headers: { host }, socket: { remoteAddress } } as IncomingMessage;
     const connect = () => (server as unknown as { wss: WebSocketServer }).wss.emit('connection', ws, req);
-    return { ws, connect };
+    return { ws, connect, req };
   }
 
   it.each([false, true])('rejects scoped credentials before snapshot or legacy approval (local=%s)', (local) => {
@@ -120,7 +121,7 @@ describe('WsServer request URL isolation', () => {
     const snapshot = vi.fn();
     const record = vi.fn();
     server.onClientConnect(snapshot);
-    server.setPairingApprovalHooks({ isApproved: () => true, record });
+    server.setPairingApprovalHooks({ record });
     try {
       for (const token of ['addev1.malformed', `addev1.${'a'.repeat(32)}.${'b'.repeat(64)}`]) {
         const { ws, connect } = syntheticConnection(`/?token=${token}`, 'localhost');
@@ -136,19 +137,22 @@ describe('WsServer request URL isolation', () => {
     const { ws, connect } = syntheticConnection('/?token=wrong-token', 'invalid host');
     expect(connect).not.toThrow();
     expect(ws.close).toHaveBeenCalledWith(4001, 'Unauthorized');
-    // The same listener still admits an ordinary paired client afterward.
-    expect((await attempt('/?token=machine-token')).ok).toBe(true);
+    // Verified local transport remains usable after a malformed LAN attempt.
+    trust.local = true;
+    expect((await attempt('/?token=machine-token')).code).toBe(4001);
+    expect((await attempt('/', { Authorization: 'Bearer machine-token' })).ok).toBe(true);
   });
 
-  it.each([
-    { address: '127.0.0.1', local: true, inherit: false },
-    { address: '192.0.2.19', local: false, inherit: true },
-  ])('scopes a late board announcement correctly for $address', ({ address, local, inherit }) => {
-    trust.local = local;
+  it('scopes a late board announcement to its own local connection', () => {
+    trust.local = true;
     const admitted = vi.fn();
     server.onClientConnect(admitted);
     admitted.mockClear();
-    const peer = () => syntheticConnection('/?token=machine-token', 'localhost', address);
+    const peer = () => {
+      const connection = syntheticConnection('/', 'localhost', '127.0.0.1');
+      connection.req.headers.authorization = 'Bearer machine-token';
+      return connection;
+    };
     const board = peer();
     const next = peer();
     try {
@@ -159,7 +163,7 @@ describe('WsServer request URL isolation', () => {
       expect(next.ws.close).not.toHaveBeenCalled();
       expect(admitted).toHaveBeenCalledTimes(2);
       expect(server.isEsp32Client(board.ws as unknown as WebSocket)).toBe(true);
-      expect(server.isEsp32Client(next.ws as unknown as WebSocket)).toBe(inherit);
+      expect(server.isEsp32Client(next.ws as unknown as WebSocket)).toBe(false);
     } finally {
       board.ws.emit('close');
       next.ws.emit('close');
@@ -170,7 +174,9 @@ describe('WsServer request URL isolation', () => {
     const snapshot = vi.fn();
     server.onClientConnect(snapshot);
     snapshot.mockClear();
-    const { ws, connect } = syntheticConnection('/?token=machine-token&clientType=esp32', 'invalid host');
+    trust.local = true;
+    const { ws, connect, req } = syntheticConnection('/?clientType=esp32', 'localhost');
+    req.headers.authorization = 'Bearer machine-token';
     try {
       expect(connect).not.toThrow();
       expect(ws.close).not.toHaveBeenCalled();
@@ -188,7 +194,7 @@ describe('WsServer request URL isolation', () => {
     const record = vi.fn();
     server.onClientConnect(snapshot);
     snapshot.mockClear();
-    server.setPairingApprovalHooks({ isApproved: () => true, record });
+    server.setPairingApprovalHooks({ record });
     const { ws, connect } = syntheticConnection('http://[', 'localhost');
     try {
       expect(connect).not.toThrow();
@@ -203,10 +209,11 @@ describe('WsServer request URL isolation', () => {
 
 
 it('disconnects existing sockets when credentials require reauthentication', async () => {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/?token=machine-token`);
+  trust.local = true;
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/`, {headers:{Authorization:'Bearer machine-token'}});
   await new Promise<void>((resolve,reject) => {ws.once('open',resolve);ws.once('error',reject);});
   const closed = new Promise<number>(resolve => ws.once('close',resolve));
   server.reauthenticateClients();
   expect(await closed).toBe(1006);
-  expect((await attempt('?token=machine-token')).ok).toBe(true);
+  expect((await attempt('/', { Authorization: 'Bearer machine-token' })).ok).toBe(true);
 });

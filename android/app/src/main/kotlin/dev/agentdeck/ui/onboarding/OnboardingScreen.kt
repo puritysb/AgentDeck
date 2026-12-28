@@ -99,18 +99,18 @@ fun OnboardingScreen(displayPrefs: DisplayPreferences, connection: BridgeConnect
                         1 -> {
                             Text("Connect your computer", style = MaterialTheme.typography.titleLarge)
                             Text("Open AgentDeck on your computer and use the same Wi-Fi or local network. Choose that computer below.")
-                            Text("If approval is needed, open Devices → Pair Device on your Mac and approve this screen, then retry here. You can also enter its six-digit pairing code; no camera is required.")
+                            Text("Import its trust file, then enter the six-digit pairing code. You can also use USB.")
                             if (searchElapsed && bridges.isEmpty() && status != ConnectionStatus.CONNECTED) {
                                 Text("No computer found yet. Check that AgentDeck is open and both devices are on the same network. You can enter its address below, or look around and connect later.")
                             }
                             ConnectionPanel(
                                 connectionStatus = status, currentUrl = url, lastError = error,
                                 discoveredBridges = bridges, retryUrl = url ?: connection.selectedUrl,
-                                onConnectToBridge = { connection.connect(it.wsUrl(), it.fallbackWsUrl()) },
+                                onConnectToBridge = { connection.connectDiscovered(it) },
                                 onConnectLocalhost = { connection.connect(BridgeConstants.LOCALHOST_WS_URL) },
                                 onConnectManualUrl = { connection.connect(it) },
                                 onDisconnect = { connection.disconnect() },
-                                onPaired = { scope.launch { adoptPairedUrl(connection, displayPrefs, it) } },
+                                onPaired = { adoptLanPairing(connection, displayPrefs, it) },
                             )
                         }
                         else -> {

@@ -267,7 +267,7 @@ export interface StateUpdateEvent {
   modelCatalog?: ModelCatalogEntry[];
   sessionStatus?: OcSessionStatus;
   remoteUrl?: string;
-  /** Authenticated WS URL for remote pairing (ws://ip:port?token=hex) */
+  /** Legacy field for decoding only. Never emit a credential or enroll from a discovered URL. */
   pairingUrl?: string;
   /** Number of OpenClaw backend worker sessions (multi-agent) */
   workerSessionCount?: number;

@@ -44,7 +44,7 @@ import dev.agentdeck.net.BridgeDiscovery
 import dev.agentdeck.net.ConnectionStatus
 import dev.agentdeck.net.DiscoveredBridge
 import dev.agentdeck.net.PairingCredential
-import dev.agentdeck.net.adoptPairedUrl
+import dev.agentdeck.net.adoptLanPairing
 import dev.agentdeck.state.DashboardState
 import dev.agentdeck.state.AgentStateHolder
 import dev.agentdeck.ui.common.ConnectionPanel
@@ -150,13 +150,11 @@ fun TabletSettingsDialog(
                             retryUrl = currentUrl ?: connection.selectedUrl,
                             lastError = lastError,
                             discoveredBridges = discoveredBridges,
-                            onConnectToBridge = { bridge -> connection.connect(bridge.wsUrl(), bridge.fallbackWsUrl()) },
+                            onConnectToBridge = { bridge -> connection.connectDiscovered(bridge) },
                             onConnectLocalhost = { connection.connect(BridgeConstants.LOCALHOST_WS_URL) },
                             onConnectManualUrl = { url -> connection.connect(url) },
                             onDisconnect = { connection.disconnect() },
-                            onPaired = { url ->
-                                coroutineScope.launch { adoptPairedUrl(connection, displayPrefs, url) }
-                            },
+                            onPaired = { adoptLanPairing(connection, displayPrefs, it) },
                         )
                     }
                 }

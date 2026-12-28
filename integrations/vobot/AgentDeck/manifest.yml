@@ -1,7 +1,7 @@
 application:
   name: AgentDeck
   version: 2.3.0
-  description: See coding sessions and usage on the Vobot Mini Dock. Use only on trusted, isolated local networks. Legacy Wi-Fi pairing sends unencrypted traffic. Protect stored credentials. Never expose the daemon port to the internet or use public or untrusted networks.
+  description: See coding sessions and usage on the Vobot Mini Dock. Requires a device TLS configuration transferred over trusted USB. Protect stored credentials. Never expose the daemon port to the internet or use public or untrusted networks.
   author: SerendipityBound
   repository: https://github.com/puritysb/AgentDeck
   bugs: https://github.com/puritysb/AgentDeck/issues
@@ -17,7 +17,6 @@ files:
     - __init__.py
     - pairing.py
     - palette.py
-    - transport.py
     - tls_peer.py
     - tls_transport.py
     - usage.py

@@ -5,7 +5,7 @@
  * AgentDeck ESP32 Display Client
  *
  * FreeRTOS dual-core architecture:
- *   Core 0: WiFi + mDNS + WebSocket (network task)
+ *   Core 0: WiFi + pinned WebSocket (network task)
  *   Core 1: UI rendering (LVGL or LED matrix)
  *
  * LVGL boards (ESP32-S3): Splash → Aquarium ↔ Timeline, Settings
@@ -24,7 +24,6 @@
 #include "state/agent_state.h"
 #include "net/serial_client.h"
 #include "net/wifi_manager.h"
-#include "net/mdns_discovery.h"
 #include "net/ws_client.h"
 #include "net/radio_park_policy.h"
 #if defined(BOARD_IPS10) || defined(BOARD_WAVESHARE_P4_86)
@@ -103,19 +102,9 @@ static void networkTask(void* param) {
     // 2. Connect WiFi (non-blocking attempt)
     Net::wifiInit();
 
-    // 3. mDNS starts on the first poll that has an STA address (mdnsPoll),
-    //    not here, and radio-off stops it: a responder left running across a
-    //    radio park crashed on the next join (mdns_discovery.cpp).
-
-    // 4. Init WebSocket
+    // Boot accepts only a complete operator-provisioned TLS identity.
+    // The public discovery port is not the device control port.
     Net::wsInit();
-
-    Net::BridgeInfo bridge;
-    char currentBridgeIp[16] = {0};  // IP we're currently trying to connect to
-    uint16_t currentBridgePort = 0;
-    char pairedBridgeIp[16] = {};
-    uint16_t pairedBridgePort = 0;
-    uint32_t lastMdnsRefreshMs = 0;
 
 #if defined(BOARD_T_DISPLAY_PRO)
     // Brownout ladder, stage 3 (stages 1-2 live in wifiInit/handleWifiProvision):
@@ -128,48 +117,6 @@ static void networkTask(void* param) {
     }
     uint32_t lastDeferredJoinMs = 0;
 #endif
-
-    // Restore the pairing token on EVERY board, before any connect attempt.
-    // The daemon closes an unauthenticated peer 4001 (#145) and discovery stopped
-    // carrying a credential (#149), so a board that boots without its token has
-    // no way back onto the daemon at all — it dials, gets closed, and retries
-    // forever, which is exactly what a WiFi-only 86 Box did once its RAM-only
-    // copy was gone. The saved endpoint below stays board-specific; the
-    // credential is not.
-    {
-        char savedToken[sizeof(g_state.authToken)] = {0};
-        if (Net::wifiLoadAuthToken(savedToken, sizeof(savedToken))) {
-            lockState();
-            strncpy(g_state.authToken, savedToken, sizeof(g_state.authToken) - 1);
-            g_state.authToken[sizeof(g_state.authToken) - 1] = '\0';
-            unlockState();
-            Serial.println("[Net] Restored provisioned pairing token from NVS");
-        }
-    }
-
-    {
-        char savedBridgeIp[sizeof(g_state.bridgeIp)] = {};
-        char savedToken[sizeof(g_state.authToken)] = {};
-        uint16_t savedBridgePort = 0;
-        if (Net::wifiLoadProvisionedBridge(savedBridgeIp,sizeof(savedBridgeIp),&savedBridgePort,savedToken,sizeof(savedToken))) {
-            lockState();
-            snprintf(g_state.bridgeIp,sizeof(g_state.bridgeIp),"%s",savedBridgeIp);
-            g_state.bridgePort=savedBridgePort;
-            snprintf(g_state.authToken,sizeof(g_state.authToken),"%s",savedToken);
-            unlockState();
-            snprintf(currentBridgeIp,sizeof(currentBridgeIp),"%s",savedBridgeIp);
-            currentBridgePort=savedBridgePort;
-#if defined(BOARD_IPS10)
-            if (Net::wifiConnected()) Net::wsConnect(savedBridgeIp,savedBridgePort,savedToken);
-#endif
-        } else {
-            lockState(); const bool unboundCredential=g_state.authToken[0] != '\0'; unlockState();
-            if (unboundCredential || Net::wifiPairingStoreUnavailable()) {
-                Serial.println("[Net] Pairing endpoint unavailable; connect USB to re-pair");
-                Net::wsRequirePairing();
-            }
-        }
-    }
 
     while (true) {
         // === Always poll serial (USB JSON from bridge) ===
@@ -189,13 +136,8 @@ static void networkTask(void* param) {
         Net::wifiLoop();
 
 #if defined(BOARD_T_DISPLAY_PRO)
-        // Deferred WiFi join — wifiInit left the radio off (joining during
-        // boot bring-up browned out the camera unit; an idle-time join on the
-        // same supply succeeds). After the 25 s grace the board goes dual-home
-        // like the rest of the fleet: serial stays the primary state
-        // transport, and the WS socket carries what HWCDC cannot — photo
-        // blobs (64-byte FIFO holes tore ~half the base64 chunk lines) and
-        // WiFi OTA.
+        // Joining during display bring-up browned out the camera unit.
+        // Respect the existing delay before starting the secure dashboard.
         {
             uint32_t nowDj = millis();
             // This unit has a measured display+radio brownout history. USB is
@@ -230,87 +172,9 @@ static void networkTask(void* param) {
                 Serial.println("[WiFi] IPS10 STA restored - serial inactive");
             }
         }
-#elif defined(BOARD_IPS10)
-        // The CH340 link really runs at 115200 baud. PCM16 mono at 16 kHz is
-        // 32 KB/s raw and ~43 KB/s after the serial JSON/base64 envelope, far
-        // beyond that link's ~11 KB/s payload ceiling. Keep the hosted C6 STA
-        // and WS alive on voice-capable IPS10 builds: daemon transport dedup
-        // leaves serial as the state path, WiFi carries what serial cannot —
-        // spoken-reply PCM (WS binary downlink) and the captured utterance,
-        // which now buffers whole in PSRAM and POSTs once to /esp32/voice.
-        // Live WS uplink streaming was tried and lost ~half its frames to
-        // hosted-C6 TX stalls (2026-07-30); see BOARD_VOICE_HTTP_UPLOAD.
 #endif
 
-        // === Continuous mDNS discovery ===
-        // Only perform mDNS polling if we are NOT connected. 
-        // Constant mDNS querying while connected consumes CPU, Wi-Fi bandwidth,
-        // and induces severe packet jitter/latency spikes on ESP32, leading to disconnects.
-        // Keep WS available even when USB serial is attached. Serial remains
-        // the primary state transport, but WiFi OTA needs an addressable WS
-        // socket while boards are still on the bench.
-        if (!Net::wsConnected() && !Net::wsConnecting()) {
-            lockState();
-            snprintf(pairedBridgeIp, sizeof(pairedBridgeIp), "%s", g_state.bridgeIp);
-            pairedBridgePort = g_state.bridgePort;
-            unlockState();
-        }
-        lockState(); const bool needsPairing=g_state.pairingRequired; unlockState();
-        if (!needsPairing && !Net::wifiRadioParked() && Net::wifiConnected() && !Net::wsConnected() && !Net::wsConnecting() && Net::mdnsPoll(bridge, pairedBridgeIp, pairedBridgePort)) {
-            bool ipChanged = (strcmp(currentBridgeIp, bridge.ip) != 0) || (currentBridgePort != bridge.port);
-            if (ipChanged || !Net::wsConnected()) {
-                // Discovery supplies endpoint hints, never pairing credentials.
-                char authToken[sizeof(g_state.authToken)] = {};
-                lockState();
-                snprintf(authToken,sizeof(authToken),"%s",g_state.authToken);
-                unlockState();
-
-                if (ipChanged) {
-                    Serial.printf("[Net] Bridge (re)discovered via mDNS: %s:%d\n", bridge.ip, bridge.port);
-                    strncpy(currentBridgeIp, bridge.ip, sizeof(currentBridgeIp) - 1);
-                    currentBridgePort = bridge.port;
-                    // Bind the selected endpoint on every board before dialing.
-                    // Selection never moves an existing preference to another
-                    // host; address changes require trusted re-provisioning.
-                    if (!Net::wifiSaveProvisionedBridge(bridge.ip, bridge.port, authToken)) {
-                        Net::wsRequirePairing();
-                        continue;
-                    }
-                    // New endpoint: tear down old WS so wsConnect rebinds cleanly
-                    if (Net::wsConnected()) Net::wsDisconnect();
-                }
-                lockState();
-                strncpy(g_state.bridgeIp, bridge.ip, sizeof(g_state.bridgeIp) - 1);
-                g_state.bridgePort = bridge.port;
-                strncpy(g_state.authToken, authToken, sizeof(g_state.authToken) - 1);
-                g_state.authToken[sizeof(g_state.authToken) - 1] = '\0';
-                unlockState();
-
-                static uint32_t lastConnectTimeMs = 0;
-                uint32_t now = millis();
-                if (!Net::wsConnecting() && (ipChanged || (now - lastConnectTimeMs > 10000))) {
-                    lastConnectTimeMs = now;
-                    Net::wsConnect(bridge.ip, bridge.port, authToken);
-                }
-            }
-        }
-
-        // === Long-disconnect recovery: kick mDNS cache when WS has been
-        //     stuck at max backoff for >15s. This handles the case where the
-        //     cached bridge IP is gone (daemon moved, mDNS advertiser is
-        //     stale) and we need a fresh query to find the new endpoint. ===
-        if (!Net::wifiRadioParked() && !Net::wsConnected() && Net::wifiConnected()) {
-            uint32_t now = millis();
-            uint32_t sinceLastAttempt = now - Net::wsLastAttemptMs();
-            bool saturated = (Net::wsBackoffMs() >= WS_RECONNECT_MAX_MS);
-            if (saturated && sinceLastAttempt > 15000 && (now - lastMdnsRefreshMs) > 20000) {
-                Serial.println("[Net] Long disconnect — forcing mDNS refresh");
-                Net::mdnsRefresh();
-                lastMdnsRefreshMs = now;
-            }
-        }
-
-        // Process WebSocket events
+        // The secure socket reconnects to its USB-provisioned address only.
         if (!Net::wifiRadioParked()) {
             Net::wsLoop();
         }

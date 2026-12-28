@@ -332,10 +332,10 @@ function isActivityRow(value: unknown): value is ApmeActivityRow {
  * Failure is deliberately non-blocking: activity sync must never prevent the
  * CLI daemon from taking over the port. */
 export function capturePeerActivity(port: number, token: unknown): Promise<boolean> {
-  const query = typeof token === 'string' && token ? `?token=${encodeURIComponent(token)}` : '';
+  const headers = typeof token === 'string' && token ? { Authorization: `Bearer ${token}` } : undefined;
   return new Promise((resolve) => {
     const req = request({
-      hostname: '127.0.0.1', port, path: `/apme/activity${query}`, method: 'GET', timeout: 2500,
+      hostname: '127.0.0.1', port, headers, path: '/apme/activity', method: 'GET', timeout: 2500,
     }, (res) => {
       if ((res.statusCode ?? 500) >= 300) { res.resume(); resolve(false); return; }
       const chunks: Buffer[] = [];

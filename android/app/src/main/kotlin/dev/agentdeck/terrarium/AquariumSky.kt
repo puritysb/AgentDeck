@@ -23,8 +23,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import dev.agentdeck.net.DeviceIdentity
-import dev.agentdeck.net.PairingCodeRules
-import dev.agentdeck.net.PairingCredential
+import dev.agentdeck.net.UsbControl
 import dev.agentdeck.ui.theme.DesignTokens
 import java.time.Instant
 import java.time.ZoneId
@@ -135,22 +134,17 @@ internal class AquariumSky(now: Long, reading: SkyReading, zone: ZoneId = ZoneId
 internal object SkyWeather {
     private val json = Json { ignoreUnknownKeys = true }
     private val client by lazy {
-        OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+        OkHttpClient.Builder().proxy(java.net.Proxy.NO_PROXY).followRedirects(false).followSslRedirects(false)
             .callTimeout(TerrariumRules.SKY_TIMEOUT_MS, TimeUnit.MILLISECONDS).build()
     }
 
     fun request(endpoint: String, device: String?): Request {
-        require(endpoint.startsWith("ws://", true) || endpoint.startsWith("wss://", true))
-        val base = Request.Builder().url(endpoint).build().url
-        require(base.username.isEmpty() && base.password.isEmpty())
-        return Request.Builder().url(base.newBuilder().encodedPath(TerrariumRules.SKY_PATH)
-            .query(null).fragment(null).build()).apply {
-            PairingCredential.tokenIn(endpoint)?.let { header("Authorization", "Bearer $it") }
-            device?.let { header(PairingCodeRules.DEVICE_ID_HEADER, it) }
-        }.build()
+        val local = UsbControl.request(endpoint, device)
+        return local.newBuilder().url(local.url.newBuilder().encodedPath(TerrariumRules.SKY_PATH).build()).build()
     }
 
     suspend fun fetch(endpoint: String): SkyReading = withContext(Dispatchers.IO) {
+        if (!UsbControl.accepts(endpoint)) return@withContext SkyReading()
         client.newCall(request(endpoint, DeviceIdentity.current)).execute().use { response ->
             if (!response.isSuccessful) return@withContext SkyReading()
             val bytes = response.peekBody(4096).bytes()

@@ -62,7 +62,7 @@ struct DeviceCredentialFixture {
             do {
                 switch row["operation"] as? String {
                 case "snapshot":
-                    return DeviceSnapshotRules.build(scopes: row["scopes"] as! [String], sessions: row["sessions"]!, usage: row["usage"]!, display: row["display"] as? [String: Any])
+                    return DeviceSnapshotRules.build(scopes: row["scopes"] as! [String], sessions: row["sessions"]!, usage: row["usage"]!, display: row["display"] as? [String: Any], control: row["control"] as? Bool ?? false)
                 case "parse":
                     let state = try DeviceCredentialRules.decode(JSONSerialization.data(withJSONObject: row["value"]!))
                     return try JSONSerialization.jsonObject(with: JSONEncoder().encode(state))
@@ -70,6 +70,7 @@ struct DeviceCredentialFixture {
                     let local = try DeviceCredentialRules.decode(JSONSerialization.data(withJSONObject: row["local"]!))
                     let peer = try DeviceCredentialRules.decode(JSONSerialization.data(withJSONObject: row["peer"]!))
                     return try JSONSerialization.jsonObject(with: JSONEncoder().encode(DeviceCredentialRules.merge(local, peer)))
+                case "control": return (DeviceControlRules.command(row["value"] as! [String: Any]) as Any?) ?? NSNull()
                 case "message": return DeviceCredentialRules.messageAllowed(row["value"] as! [String: Any])
                 default: return NSNull()
                 }

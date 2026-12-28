@@ -321,19 +321,16 @@ private final class SkyRequestDelegate: NSObject, URLSessionTaskDelegate {
 
 extension AquariumReading {
     static func request(_ endpoint: String) -> URLRequest? {
-        guard var parts = URLComponents(string: endpoint), let scheme = parts.scheme?.lowercased(),
-              ["ws", "wss"].contains(scheme), parts.host != nil,
-              parts.user == nil, parts.password == nil else { return nil }
-        parts.scheme = scheme == "wss" ? "https" : "http"
+        // Weather is a local hub route. A LAN device credential cannot
+        // authorize this request, including for legacy URLs saved in defaults.
+        guard let (local, profile) = DashboardTransport.request(endpoint), profile == nil,
+              let url = local.url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        parts.scheme = "http"
         parts.path = TerrariumRules.skyPath
-        parts.query = nil
-        parts.fragment = nil
-        guard let url = parts.url else { return nil }
-        var request = URLRequest(url: url)
+        guard let weatherURL = parts.url else { return nil }
+        var request = local
+        request.url = weatherURL
         request.timeoutInterval = Double(TerrariumRules.skyTimeoutMs) / 1000
-        if let token = PairingCredential.token(in: endpoint) {
-            request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
-        }
         request.setValue(DeviceIdentity.current, forHTTPHeaderField: PairingCodeRules.DEVICE_ID_HEADER)
         return request
     }

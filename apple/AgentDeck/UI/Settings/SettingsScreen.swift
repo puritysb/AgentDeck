@@ -103,7 +103,6 @@ struct SettingsScreen: View {
     @EnvironmentObject private var daemonService: DaemonService
     #endif
     @Environment(\.dismiss) private var dismiss
-    @State private var manualUrl = ""
     @State private var showRemoveAntigravityConfirm = false
     @State private var showRemoveCodexUsageConfirm = false
     @State private var showRemoveKiroConfirm = false
@@ -141,14 +140,6 @@ struct SettingsScreen: View {
     /// rewrite settings.json + re-broadcast a brightness command on every tick.
     @State private var dimLevelDraft: Double = 10
     #endif
-    #if os(iOS)
-    /// iOS QR pairing scanner modal presentation flag.
-    @State private var showQRScanner: Bool = false
-    /// User-facing error message shown below the Scan QR button when a
-    /// scanned payload isn't a valid AgentDeck pairing URL.
-    @State private var scanError: String?
-    #endif
-
     var body: some View {
         #if os(macOS)
         macOSSettings
@@ -181,7 +172,7 @@ struct SettingsScreen: View {
                     // integrations and display panels follow.
                     settingsCard(
                         title: "Connection",
-                        subtitle: "How this device pairs with your Mac. mDNS auto-discovery + manual URL + QR scan."
+                        subtitle: "Scan a secure profile or import it from your Mac, then enter its pairing code."
                     ) {
                         connectionContent
                     }
@@ -367,7 +358,7 @@ struct SettingsScreen: View {
             case .daemon:
                 "Port the local server listens on. Leave at 9120 unless something else already uses it."
             case .pairing:
-                "How iPad or iPhone discovers this Mac. Usually automatic over Wi-Fi."
+                "Pair an iPad or iPhone using this Mac’s secure profile and a separate code."
             case .display:
                 "Sleep and wake behaviour for the Mac display."
             case .hardware:
@@ -547,7 +538,7 @@ struct SettingsScreen: View {
 
             if stateHolder.connection.status == .connected {
                 if let url = stateHolder.connection.url {
-                    Text(url)
+                    Text(PairingCredential.redacted(url))
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(TerrariumHUD.subtext)
                 }
@@ -558,33 +549,9 @@ struct SettingsScreen: View {
                 .buttonStyle(.bordered)
                 .tint(.red)
             } else {
-                // Manual address input. No token in the hint: an address alone
-                // is enough now — the daemon refuses it, records the knock, and
-                // the operator approves the device on the Mac. That path asks
-                // nothing of whoever is holding this device, which is the whole
-                // point on a screen with an awkward keyboard. A full
-                // `ws://host:port?token=…` still works if one is pasted.
-                HStack {
-                    TextField("192.168.1.5:9120", text: $manualUrl)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(size: 12, design: .monospaced))
-                        #if os(iOS)
-                        .autocapitalization(.none)
-                        .keyboardType(.URL)
-                        #endif
-
-                    Button("Connect") {
-                        guard !manualUrl.isEmpty else { return }
-                        stateHolder.connectTo(url: manualUrl)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Color(red: 0.231, green: 0.51, blue: 0.965))
-                    .disabled(manualUrl.isEmpty)
-                }
-
-                Text("Then approve this device on the Mac: Devices \u{203a} Pair Device.")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
+                #if os(iOS)
+                SecurePairingForm()
+                #endif
 
                 if stateHolder.connection.isReconnecting {
                     HStack(spacing: 6) {
@@ -610,72 +577,13 @@ struct SettingsScreen: View {
                 }
 
                 #if os(iOS)
-                // QR scan pairing — secondary path when mDNS can't find the
-                // Mac (different Wi-Fi networks, Local Network permission
-                // denied, etc.). Shows a camera view that decodes the URL
-                // printed by `QRPairingWindow` on the Mac side.
-                Button {
-                    showQRScanner = true
-                } label: {
-                    Label("Scan QR to Pair", systemImage: "qrcode.viewfinder")
-                        .font(.system(size: 13, weight: .medium))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(Color(red: 0.231, green: 0.51, blue: 0.965))
-                .padding(.top, 4)
-
-                if let scanError {
-                    Text(scanError)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.orange)
-                }
-
-                // mDNS auto-discovery is the primary pairing path on iOS —
-                // promote it inline under Connection rather than burying it
-                // in an Advanced section. Only shown while disconnected so
-                // the card stays clean once paired.
                 Divider()
                     .padding(.vertical, 4)
                 discoveryContent
                 #endif
             }
         }
-        #if os(iOS)
-        .fullScreenCover(isPresented: $showQRScanner) {
-            QRScannerView(
-                onScan: { payload in
-                    showQRScanner = false
-                    handleQRScan(payload)
-                },
-                onCancel: {
-                    showQRScanner = false
-                }
-            )
-        }
-        #endif
     }
-
-    #if os(iOS)
-    /// Validate the QR payload and feed it to the connection state holder.
-    /// Expected format: `ws://<host>:<port>?token=<token>` (produced by
-    /// `QRPairingWindow` on the Mac). Reject anything else so a malformed
-    /// or random QR never silently hijacks the connection.
-    private func handleQRScan(_ payload: String) {
-        let trimmed = payload.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: trimmed),
-              let scheme = url.scheme?.lowercased(),
-              scheme == "ws" || scheme == "wss",
-              url.host != nil
-        else {
-            scanError = "That QR doesn't look like an AgentDeck pairing link."
-            return
-        }
-        scanError = nil
-        stateHolder.connectTo(url: trimmed)
-    }
-    #endif
 
     // MARK: - Daemon Content (macOS)
 
@@ -1542,8 +1450,8 @@ struct SettingsScreen: View {
             .buttonStyle(.bordered)
             .controlSize(.small)
             Text(openClawGatewayCertificateMessage ?? (openClawGatewayCertificateSaved
-                ? "The app trusts this certificate at localhost:18789."
-                : "Choose the public certificate for your local Gateway to use TLS."))
+                ? "AgentDeck checks this certificate at localhost:18789. Import a replacement if the Gateway certificate changes."
+                : "The built-in client requires TLS. Import your Gateway’s public certificate for localhost."))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1650,17 +1558,27 @@ struct SettingsScreen: View {
             Text("Troubleshoot")
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(TerrariumHUD.subtext)
-            openClawRepairButtons(prominentImport: true)
-            if let openClawIdentityResetMessage {
-                Text(openClawIdentityResetMessage)
-                    .font(.system(size: 10))
-                    .foregroundStyle(openClawIdentityResetSucceeded ? .green : .red)
+            if let message = stateHolder.state.gatewayAuthMessage,
+               !daemonService.isUsingExternalDaemon,
+               [OpenClawGatewayTrust.certificateRequired, OpenClawGatewayTrust.certificateUnverified].contains(message) {
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                openClawGatewayCertificateEditor
             } else {
-                Text(openClawTroubleshootHint)
-                    .font(.system(size: 10))
-                    .foregroundStyle(TerrariumHUD.subtext.opacity(0.75))
-                    .fixedSize(horizontal: false, vertical: true)
+                openClawRepairButtons(prominentImport: true)
+                if let openClawIdentityResetMessage {
+                    Text(openClawIdentityResetMessage)
+                        .font(.system(size: 10))
+                        .foregroundStyle(openClawIdentityResetSucceeded ? .green : .red)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text(openClawTroubleshootHint)
+                        .font(.system(size: 10))
+                        .foregroundStyle(TerrariumHUD.subtext.opacity(0.75))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         #else
@@ -1687,7 +1605,8 @@ struct SettingsScreen: View {
 
             HStack(spacing: 8) {
                 Button {
-                    if let url = URL(string: "http://localhost:18789") {
+                    let scheme = daemonService.isUsingExternalDaemon ? "http" : "https"
+                    if let url = URL(string: "\(scheme)://localhost:18789") {
                         NSWorkspace.shared.open(url)
                     }
                 } label: {

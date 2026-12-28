@@ -43,7 +43,7 @@ the supported hook baselines. All same-major AgentDeck clients remain wire-compa
 older agent CLIs can still run in the managed terminal, but their lifecycle
 monitoring is not guaranteed.
 
-> **Security:** The daemon binds to `0.0.0.0` for LAN access (multi-surface monitoring). Local connections bypass authentication. Remote connections require the auth token from the AgentDeck data directory (`~/.agentdeck/auth-token` on Node CLI builds, `~/Library/Containers/bound.serendipity.agent.deck/Data/Library/Application Support/AgentDeck/auth-token` on Mac App Store).
+> **Security** · The default hub offers only minimal health to LAN peers. Configure a dedicated [device TLS listener](daemon.md#lan-security-model-issue-145) for remote pairing and control. Keep profiles and credentials outside the repository.
 
 ## CLI Reference
 
@@ -94,7 +94,15 @@ sessions should use the normal agent commands; keep this path when one of these
 capabilities is required.
 
 **Flags:** `-p <port>`, `-c <command>`, `-d` (debug), `--no-update-check`, `--weight <n>`
-**Remote attach flags:** `--remote-daemon`, `--daemon-host <host[:port]>`, `--daemon-token <token>` (pairing token of the remote hub — from `~/.agentdeck/auth-token` there, or `agentdeck token show`; env `AGENTDECK_DAEMON_TOKEN`). Required for a current hub: since issue #145 daemons no longer hand their token to unauthenticated LAN peers. Specify `--daemon-host` when attaching to a hub on another machine.
+**Remote attach** uses `--remote-daemon` with `AGENTDECK_DAEMON_PROFILE` set to a private file from the Node hub. A host hint must match the file. `--daemon-token` is for loopback compatibility only.
+
+```sh
+# On the hub, write a new file and transfer it privately to this worker.
+agentdeck device-security worker Laptop --role attach --output /private/path/attach.json
+# On the worker, use its own private copy.
+AGENTDECK_DAEMON_PROFILE=/private/path/attach.json agentdeck claude --remote-daemon
+```
+
 The daemon owns device modules, including the ADB reverse tunnel used by Android dashboards. Managed session commands still accept `--local` and, for Claude Code, Codex and OpenCode, `--no-adb` for compatibility with existing scripts.
 
 **Port window (`--port-window <lo-hi>` / `AGENTDECK_PORT_WINDOW`).** The daemon's singleton guard sweeps the documented 9120–9139 window and concedes to any live daemon it finds, which is why an isolated daemon could not be started beside the real one — neither a separate `AGENTDECK_DATA_DIR` nor an explicit `-p` moved the sweep. Override the window to run a throwaway daemon for testing (`daemon start -p 9200 --port-window 9200-9209 --loopback --local`). A daemon outside the default window is invisible to clients that scan it, so `daemon start` prints the window whenever it is not the default, and an unparseable value falls back to the default rather than disabling the guard.
@@ -201,14 +209,17 @@ with identical behaviour, so pins survive a daemon handover in either
 direction. Only a daemon build older than the feature answers 404 — update
 and restart it.
 
-#### Relaying observed sessions to another machine with `agentdeck relay`
+#### Relaying observed sessions to another machine with agentdeck relay
 
 Experimental and additive to `--remote-daemon` (#273). Run on the **worker**
 machine — the one where you run agents — to publish its observed sessions to a
 hub daemon whose Stream Deck you use:
 
 ```bash
-agentdeck relay set mainnode.lan --token <hub token>   # token: ~/.agentdeck/auth-token on the hub
+# On the Node hub, issue a separate grant and transfer this file privately.
+agentdeck device-security worker Observer --role relay --output /private/path/relay.json
+# On the worker, use the TLS address recorded in that file.
+agentdeck relay set 192.168.1.10:9443 --profile /private/path/relay.json
 agentdeck relay set 127.0.0.1:19120                     # through ssh -L 19120:127.0.0.1:9120 — no token
 agentdeck daemon restart                                # relay.json is read at daemon start
 agentdeck relay status                                  # configured hub + what the daemon reports
@@ -291,8 +302,8 @@ Enterprise and shared-network posture](daemon.md#enterprise-and-shared-network-p
 |---------|-------------|
 | `agentdeck dashboard` | TUI monitoring dashboard (alias: `dash`): sessions with state, model/effort/permission, CI waits and subagents; per-provider usage; aquarium; activity feed. Sessions that need you are listed first. Keys: `n` next request, `↑↓` select, `tab` switch focus (narrow: next panel), `⏎` detail, `f` follow the selected session, `z` reef view (aquarium fills the screen), `1-9` switch managed session, `?` help. Both aquarium views follow local time and seasonal colors. Fresh MET Norway data from the connected daemon adds weather at the surface. Animates at 20 fps (10 over SSH); `AGENTDECK_TUI_FPS` overrides |
 | `agentdeck devices` | Connected devices (WS, ESP32, Pixoo, Timebox, ADB) |
-| `agentdeck qr` | Pairing QR code + URL |
-| `agentdeck pair` | Pair a device with a one-time code — no camera, no cable (`-t <seconds>`, `-n <devices>`) |
+| `agentdeck qr` | Show the public TLS identity as a QR code. It contains no code or bearer. |
+| `agentdeck pair` | Open a code window after transferring TLS trust (`-t <seconds>`, `-n <devices>`) |
 | `agentdeck token [show\|rotate]` | Print the local profile token, or rotate the confirmed active daemon and re-pair its clients; no restart required. Offline/older daemons remain unconfirmed; see [rotation scope](daemon.md#lan-security-model-issue-145) |
 | `agentdeck diag` | Daemon diagnostic dump (`-a` for AI analysis) |
 | `agentdeck diag agents [--json]` | Privacy-safe version, compatibility and registration-file evidence for normal Claude/Codex/OpenCode launches; activation and event reception are explicitly unverified; no daemon or paid probe required |
@@ -341,34 +352,38 @@ an `agentdeck kiro` wrapper.
 
 ### Pairing a device with no camera and no cable
 
-`agentdeck qr` assumes a camera and `wifi_provision` assumes USB serial. An
-e-ink reader has neither, which left `adb reverse` as its only path — a
-developer tunnel that dies on reboot. `agentdeck pair` opens a short window and
-prints a six-digit code to type on the device (Settings → Connection → *Pair
-with code*):
+Install the [owner TLS identity](../integrations/vobot/README.md#device-tls-transport)
+once. Export the public trust file for this host. Give it to the intended
+device over a trusted channel and import it before entering a code. The LAN
+address must belong to this machine. The output path must be absolute and new.
 
-```bash
-agentdeck pair              # 120s, one device
-agentdeck pair -n 3         # pair three readers from one window
-agentdeck pair -t 300       # a longer walk to the shelf
+```sh
+agentdeck device-security install /private/path/identity.json
+agentdeck device-security export --host 192.168.1.10 --output /private/path/host.json
+agentdeck pair
+agentdeck device-security status
 ```
 
-An ESP32 has no keyboard, so it cannot type a code. Name its address instead —
-copy it from the daemon's `Rejected <ip> (esp32)` line — and the credential is
-pushed down the socket the board opens next, no cable involved:
+A code expires after 120 seconds by default. Five wrong guesses close the
+window. Use `-t 300` for a longer window or `-n 3` to enroll three devices.
+Each receives its own credential. A lost device can be revoked independently.
 
-```bash
-agentdeck pair --adopt 192.168.68.54 192.168.68.76
+```sh
+agentdeck device-security revoke DEVICE_ID
 ```
 
-See [daemon.md § Re-arming an ESP32 without a cable](daemon.md) for the
-authorization model and the firmware floor this needs.
+For an ESP32, create a **private** single-board USB input file and deliver
+its one line to that board over trusted USB serial. Confirm a successful
+`device_provision_ack`, then remove the private transfer copy. If delivery
+fails, revoke the printed credential ID. A board also needs Wi-Fi settings
+and a synchronized clock. Legacy IP adoption no longer distributes tokens.
 
-The command then watches the window and reports each device as it pairs — and
-each wrong code as it arrives, which is the point of a short window somebody is
-standing in front of. The window closes on success, on expiry, or after five
-wrong codes. See [daemon.md § Pairing codes](daemon.md) for why this does not
-widen the LAN boundary.
+```sh
+agentdeck device-security provision Desk --host 192.168.1.10 --output /private/path/desk.json
+```
+
+See [the LAN protocol and migration checklist](daemon.md#migrating-lan-devices-to-authenticated-transport).
+A snapshot-only dock uses `device-security pair` instead.
 
 `inject-test` reproduces what the daemon does when a device answers an
 observed session's prompt: it drives the host's own UI rather than the bridge.

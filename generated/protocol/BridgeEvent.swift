@@ -69,7 +69,7 @@ struct ADBridgeEvent: Codable {
     /// Ollama process status + running models
     var ollamaStatus: ADOllamaStatus?
     var options: [ADPromptOption]?
-    /// Authenticated WS URL for remote pairing (ws://ip:port?token=hex)
+    /// Legacy field for decoding only. Never emit a credential or enroll from a discovered URL.
     var pairingUrl: String?
     var permissionMode: ADPermissionMode?
     var projectName: String?

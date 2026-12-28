@@ -1,71 +1,15 @@
 #if os(macOS)
-// PairingCodeController.swift — host side of the pairing-code flow.
-//
-// The daemon has served `POST /pair/open`, `GET /pair/status` and
-// `POST /pair/close` since the pairing window shipped, and the Android client
-// has redeemed against them for just as long (`PairingCodeClient.redeem`). The
-// only caller on THIS side was `agentdeck pair` — a CLI the App Store build
-// does not ship and a standalone user does not have. So the one credential path
-// meant for a device with no camera and no cable was reachable from every
-// surface except the app that owns the daemon, and an e-ink reader's only
-// remaining option was hand-typing a 32-hex-character token off the QR window
-// next door.
-//
-// This talks HTTP over loopback rather than reaching PairingWindowStore
-// directly, so one path opens a window on whichever daemon owns the port: the
-// in-process Swift one, or an external Node daemon this app is merely a client
-// of. The store is @DaemonActor state of ONE daemon; the port is the thing both
-// answer for.
-
+// The owner opens a code window over loopback. The code is redeemed
+// separately on the configured TLS listener and is never embedded in a QR.
 import Foundation
+import Darwin
 
 @MainActor
 final class PairingCodeController: ObservableObject {
 
-    struct Knock: Identifiable, Equatable {
-        var id: String { key }
-        let key: String
-        let ip: String
-        let deviceId: String?
-        let attempts: Int
-        let staleToken: Bool
-
-        /// What the approval will actually be recorded against. An operator
-        /// approving a row deserves to know whether the grant follows the
-        /// device or merely its current address — behind NAT those are very
-        /// different promises.
-        var scope: String {
-            deviceId.map { "device \(PairingCodeRules.shortDeviceId($0))" } ?? "address only"
-        }
-
-        /// A device that presented a token we no longer accept is a different
-        /// story from one that presented nothing, and the operator's next move
-        /// differs — so never collapse the two into "unknown device".
-        var detail: String {
-            let tries = attempts == 1 ? "1 attempt" : "\(attempts) attempts"
-            let base = "\(tries) · \(scope)"
-            return staleToken ? "\(base) · stale credential" : base
-        }
-    }
-
-    struct ApprovedPeer: Identifiable, Equatable {
-        var id: String { key }
-        let key: String
-        let deviceId: String?
-        let lastIP: String
-
-        var label: String {
-            if let deviceId {
-                let suffix = lastIP.isEmpty ? "" : " · \(lastIP)"
-                return "device \(PairingCodeRules.shortDeviceId(deviceId))\(suffix)"
-            }
-            return lastIP.isEmpty ? key : lastIP
-        }
-
-        /// An address-scoped grant is the legacy shape and carries the caveats a
-        /// device-scoped one escapes; the row says which it is rather than
-        /// letting the two read alike.
-        var isAddressScoped: Bool { deviceId == nil }
+    struct Device: Identifiable, Equatable {
+        let id: String
+        let name: String
     }
 
     struct Redemption: Identifiable, Equatable {
@@ -88,12 +32,12 @@ final class PairingCodeController: ObservableObject {
     @Published private(set) var failureCount = 0
     @Published private(set) var busy = false
 
-    /// Peers the daemon refused and the operator has not answered yet. This is
-    /// the primary path now: the device does nothing, and the operator approves
-    /// an address they can see. See PairingKnockStore for why the identity is
-    /// an IP and what that costs (a DHCP lease change retires an approval).
-    @Published private(set) var knocks: [Knock] = []
-    @Published private(set) var approvedPeers: [ApprovedPeer] = []
+    @Published private(set) var devices: [Device] = []
+    @Published private(set) var enrollment: DashboardEnrollment?
+    @Published private(set) var tlsReady = false
+    @Published private(set) var identityImportPort: Int?
+    @Published private(set) var identityImportError: String?
+    @Published private(set) var importingIdentity = false
     @Published private(set) var error: String?
 
     /// Resolved per call rather than stored: the daemon can move ports under
@@ -157,50 +101,104 @@ final class PairingCodeController: ObservableObject {
             )
         }
         failureCount = (json["failures"] as? [[String: Any]] ?? []).count
-        await refreshKnocks()
+        await refreshDevices()
     }
 
-    private func refreshKnocks() async {
-        guard let json = try? await get("/pair/knocks") else { return }
-        knocks = (json["knocks"] as? [[String: Any]] ?? []).map {
-            let rawId = $0["deviceId"] as? String ?? ""
-            return Knock(
-                key: $0["key"] as? String ?? "",
-                ip: $0["ip"] as? String ?? "",
-                deviceId: rawId.isEmpty ? nil : rawId,
-                attempts: ($0["attempts"] as? NSNumber)?.intValue ?? 0,
-                staleToken: $0["staleToken"] as? Bool ?? false
-            )
-        }.filter { !$0.key.isEmpty }
-        approvedPeers = (json["approved"] as? [[String: Any]] ?? []).map {
-            let rawId = $0["deviceId"] as? String ?? ""
-            return ApprovedPeer(
-                key: $0["key"] as? String ?? "",
-                deviceId: rawId.isEmpty ? nil : rawId,
-                lastIP: $0["lastIP"] as? String ?? ""
-            )
-        }.filter { !$0.key.isEmpty }
+    func refreshIdentity() async {
+        let currentPort = portProvider()
+        enrollment = nil
+        tlsReady = false
+        identityImportPort = nil
+        identityImportError = nil
+        guard let status = try? await get("/device-security/status"), !Task.isCancelled,
+              currentPort == portProvider(), let state = status["state"] as? String else { return }
+        if state == "disabled" { identityImportPort = currentPort }
+        guard state == "listening", let identity = try? await get("/device-security/identity"),
+              !Task.isCancelled, currentPort == portProvider() else { return }
+        tlsReady = true
+        guard let host = AuthManager.getLanIP(), let hostname = identity["hostname"] as? String,
+              let port = identity["port"] as? Int, let ca = identity["caDER"] as? String,
+              let pin = identity["sha256"] as? String else { return }
+        let profile = DashboardEnrollment(version: 1, host: host, hostname: hostname, port: port,
+                                          ca_der: ca, trust: .init(version: 1, sha256: pin))
+        if profile.valid { enrollment = profile }
     }
 
-    func approve(_ key: String) async {
+    /// The picker grants temporary access to a single file. Inspect the same
+    /// descriptor we read and cap the read even if the file grows after fstat.
+    nonisolated static func readIdentity(_ url: URL) throws -> Data {
+        guard url.isFileURL else { throw DeviceSecurityRules.Failure.invalidConfiguration }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let fd = Darwin.open(url.path, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW)
+        guard fd >= 0 else { throw DeviceSecurityRules.Failure.invalidConfiguration }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? file.close() }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+              info.st_uid == getuid(), info.st_mode & 0o077 == 0,
+              info.st_size > 0, info.st_size <= DeviceSecurityRules.maxBytes,
+              let data = try file.read(upToCount: DeviceSecurityRules.maxBytes + 1),
+              data.count == info.st_size else { throw DeviceSecurityRules.Failure.invalidConfiguration }
+        return data
+    }
+
+    func importIdentity(from selection: Result<URL, Error>, service: DaemonService) async {
+        guard !importingIdentity, !busy else { return }
+        guard let expectedPort = identityImportPort, expectedPort == portProvider(),
+              service.isSelfDaemon, Int(service.port) == expectedPort else {
+            identityImportError = "The active host changed. Refresh the profile before importing."
+            return
+        }
+        importingIdentity = true
+        identityImportError = nil
+        defer { importingIdentity = false }
+        let data: Data
+        do {
+            let url = try selection.get()
+            data = try await Task.detached(priority: .userInitiated) { try Self.readIdentity(url) }.value
+        } catch {
+            if (error as? CocoaError)?.code != .userCancelled {
+                identityImportError = "Choose an identity JSON file only your account can read."
+            }
+            return
+        }
+        guard !Task.isCancelled else { return }
+        do {
+            try await service.installDeviceIdentity(data, expectedPort: expectedPort)
+            await refreshIdentity()
+        } catch {
+            // Never surface a file path, JSON decoder detail or PKCS#12 error.
+            await refreshIdentity()
+            switch error {
+            case DeviceSecurityManager.InstallationError.savedButUnavailable:
+                identityImportError = "Identity saved. The secure listener could not start. Check the TLS port and restart the host."
+            case DeviceSecurityRules.Failure.alreadyConfigured:
+                identityImportError = "This Mac already has a TLS identity. It was left unchanged."
+            default:
+                identityImportError = "Could not import the identity. Check the private JSON file, certificate and host."
+            }
+        }
+    }
+
+    private func refreshDevices() async {
+        guard let json = try? await get("/device-security/devices"),
+              let rows = json["devices"] as? [[String: Any]] else { return }
+        devices = rows.compactMap { row in
+            guard row["revokedAt"] is NSNull, let id = row["id"] as? String,
+                  let name = row["name"] as? String else { return nil }
+            return Device(id: id, name: name)
+        }
+    }
+
+    func revoke(_ id: String) async {
         busy = true
         defer { busy = false }
-        _ = try? await post("/pair/approve", body: ["key": key])
-        await refreshKnocks()
-    }
-
-    func dismiss(_ key: String) async {
-        busy = true
-        defer { busy = false }
-        _ = try? await post("/pair/dismiss", body: ["key": key])
-        await refreshKnocks()
-    }
-
-    func revoke(_ key: String) async {
-        busy = true
-        defer { busy = false }
-        _ = try? await post("/pair/revoke", body: ["key": key])
-        await refreshKnocks()
+        do {
+            let result = try await post("/device-security/revoke", body: ["id": id])
+            guard result["revoked"] as? Bool == true else { throw PairingError.badPayload }
+            await refreshDevices()
+        } catch { self.error = Self.describe(error) }
     }
 
     @Published private(set) var renewalBusy = false
@@ -228,7 +226,7 @@ final class PairingCodeController: ObservableObject {
             let observed = try PairingCredentialRules.metadata(current["pairingRetirement"])
             guard current["pid"] as? Int == pid, observed.revision >= receipt.revision,
                   observed.revision != receipt.revision || observed.eventId == receipt.eventId else { throw PairingError.badPayload }
-            renewalStatus = "Active host token renewed. Pair its devices again. Global revocation is incomplete: offline or older hosts may still accept previous tokens."
+            renewalStatus = "Active host token renewed. Global revocation is incomplete because offline or older hosts may still accept previous tokens. Revoke secure devices individually."
         } catch {
             renewalStatus = "Renewal could not be confirmed. Check the active host before trying again."
         }
@@ -242,7 +240,6 @@ final class PairingCodeController: ObservableObject {
         comps.host = "127.0.0.1"   // never "localhost": the daemon binds IPv4
         comps.port = portProvider()
         comps.path = path
-        comps.queryItems = [URLQueryItem(name: "token", value: AuthManager.shared.token)]
         return comps.url
     }
 
@@ -265,7 +262,11 @@ final class PairingCodeController: ObservableObject {
     }
 
     private func send(_ req: URLRequest) async throws -> [String: Any] {
-        let (data, response) = try await URLSession.shared.data(for: req)
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForResource = 5
+        let session = DashboardTransport.session(config, profile: nil)
+        defer { session.invalidateAndCancel() }
+        let (data, response) = try await session.data(for: req)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else { throw PairingError.http(status) }
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {

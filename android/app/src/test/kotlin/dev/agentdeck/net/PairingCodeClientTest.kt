@@ -23,11 +23,8 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class PairingCodeClientTest {
 
-    private val host = "192.168.1.10"
-    private val port = 9120
-
     private fun interpret(status: Int, body: String?) =
-        PairingCodeClient.interpret(status, body, host, port)
+        PairingCodeClient.interpret(status, body)
 
     // ── shape rules ───────────────────────────────────────────────────────
 
@@ -66,12 +63,16 @@ class PairingCodeClientTest {
     // ── status mapping ────────────────────────────────────────────────────
 
     @Test
-    fun `200 with a token pairs, using the endpoint we actually reached`() {
-        val result = interpret(200, """{"token":"abc123","port":9120}""")
+    fun `only a device credential pairs and no server supplied destination is followed`() {
+        val token = "addev1." + "a".repeat(32) + "." + "b".repeat(64)
+        val result = interpret(200, """{"token":"$token","port":9120,"host":"other"}""")
         assertTrue(result is PairingCodeClient.Result.Paired)
         result as PairingCodeClient.Result.Paired
-        assertEquals("ws://192.168.1.10:9120?token=abc123", result.wsUrl)
-        assertEquals("abc123", result.token)
+        assertEquals(token, result.token)
+        assertTrue(!result.toString().contains(token))
+        for (invalid in listOf("legacy", "a".repeat(32), "addev1.", token + "x")) {
+            assertTrue(interpret(200, """{"token":"$invalid"}""") is PairingCodeClient.Result.Unreachable)
+        }
     }
 
     @Test

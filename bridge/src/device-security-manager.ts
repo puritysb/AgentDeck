@@ -1,7 +1,8 @@
+import { inspectDeviceTLS } from './device-tls-identity.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { DEVICE_SECURITY, parseDeviceSecurityConfiguration, type DeviceScope } from '@agentdeck/shared';
 import { DeviceSecurityStore } from './device-security-store.js';
-import { DeviceTLSServer } from './device-tls-server.js';
+import { DeviceTLSServer, type DeviceControl, type WorkerFrame } from './device-tls-server.js';
 
 /** Local operator API and lifecycle for the optional scoped TLS listener. */
 export class DeviceSecurityManager {
@@ -14,7 +15,7 @@ export class DeviceSecurityManager {
     this.operations=next.catch(()=>{});return next;
   }
   private state:'disabled'|'replica'|'starting'|'listening'|'unavailable'='disabled';
-  constructor(directory:string,private snapshot:()=>Promise<{sessions:unknown;usage:unknown;display?:unknown}>,private host='0.0.0.0') {this.store=new DeviceSecurityStore(directory);}
+  constructor(directory:string,private snapshot:()=>Promise<{sessions:unknown;usage:unknown;display?:unknown}>,private host='0.0.0.0', private control?:DeviceControl, private worker?:WorkerFrame) {this.store=new DeviceSecurityStore(directory);}
   status(){return {version:1,state:this.state};}
   start():Promise<void>{return this.mutate(()=>this.open());}
   private async open():Promise<void>{
@@ -24,7 +25,7 @@ export class DeviceSecurityManager {
       if(!config){this.state='disabled';return;}
       if(config.role!=='owner'){this.state='replica';return;}
       this.state='starting';
-      const listener=new DeviceTLSServer({pfx:Buffer.from(config.pfx,'base64'),passphrase:config.password},this.store.credentials,this.snapshot);
+      const listener=new DeviceTLSServer({pfx:Buffer.from(config.pfx,'base64'),passphrase:config.password},this.store.credentials,this.snapshot,this.control,this.worker);
       // Network.framework can retain the old bind briefly after stand-down.
       // Wait only for EADDRINUSE; never stop the process holding that port.
       const deadline=Date.now()+DEVICE_SECURITY.bindTimeoutMs;
@@ -67,7 +68,22 @@ export class DeviceSecurityManager {
     if(!localOwner){send(403,{error:'local-owner-required'});return true;}
     if(req.method==='GET'&&req.url==='/device-security/status'){send(200,this.status());return true;}
     if(req.method==='GET'&&req.url==='/device-security/identity'){
-      try{const config=this.store.read();send(config?200:404,config?{hostname:config.hostname,port:config.port,caDER:config.caDER}:{error:'not-configured'});}catch{send(503,{error:'device-security-unavailable'});}return true;
+      const listener = this.listener;
+      const unavailable = () => send(503, {error:'device-security-unavailable'});
+      try {
+        const config = this.store.read();
+        if (!config) send(404, {error:'not-configured'});
+        else if (!listener || config.role !== 'owner' || this.state !== 'listening') unavailable();
+        else {
+          // The Mac in client mode needs the same verified leaf as the CLI QR.
+          // A handover during this probe must never publish stale trust.
+          void inspectDeviceTLS(config).then(({sha256}) => {
+            if (this.listener !== listener || this.closed) return unavailable();
+            send(200, {hostname:config.hostname, port:config.port, caDER:config.caDER, sha256});
+          }).catch(unavailable);
+        }
+      } catch { unavailable(); }
+      return true;
     }
     if(req.method==='GET'&&req.url==='/device-security/devices'){
       try{send(200,{devices:this.store.credentials.list()});}catch{send(503,{error:'device-security-unavailable'});}return true;
@@ -91,7 +107,9 @@ export class DeviceSecurityManager {
       }
       if(req.url==='/device-security/revoke'){
         if(typeof body.id!=='string'){send(400,{error:'invalid-device'});return;}
-        send(200,{revoked:this.store.credentials.revoke(body.id)});return;
+        const revoked=this.store.credentials.revoke(body.id);
+        if(revoked)this.listener?.disconnect(body.id);
+        send(200,{revoked});return;
       }
       if(typeof body.nonce!=='string'||!/^[a-f0-9]{32}$/.test(body.nonce)){send(400,{error:'invalid-nonce'});return;}
       await this.closeListener();const transfer=this.store.seal(body.nonce);this.state='replica';send(200,{pid:process.pid,transfer});

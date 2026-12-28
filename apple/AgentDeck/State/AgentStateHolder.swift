@@ -1374,7 +1374,7 @@ final class AgentStateHolder: ObservableObject, @unchecked Sendable {
                     clearRelayedUsageState()
                 }
                 credentials = PairingCredential.remembering(url, in: credentials)
-                savedUrl = PairingCredential.resolve(discoveredUrl: url, credentials: credentials)
+                savedUrl = url.hasPrefix("wss://") ? url : PairingCredential.resolve(discoveredUrl: url, credentials: credentials)
             }
         case "disconnected":
             resetToDisconnected()
@@ -1494,7 +1494,10 @@ final class AgentStateHolder: ObservableObject, @unchecked Sendable {
         endForegroundSearch()
         waterfallStage = .idle
         connection.disconnect()
-        connection.connect(to: PairingCredential.resolve(discoveredUrl: url, credentials: credentials))
+        // An explicitly enrolled WSS endpoint always outranks a historical
+        // ws URL for that host, including credentials cached by older builds.
+        let target = url.hasPrefix("wss://") ? url : PairingCredential.resolve(discoveredUrl: url, credentials: credentials)
+        connection.connect(to: target)
     }
 
     func setPreferredLocalBridge(url: String?) {

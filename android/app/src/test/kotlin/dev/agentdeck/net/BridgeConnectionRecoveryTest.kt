@@ -31,6 +31,9 @@ class BridgeConnectionRecoveryTest {
         ShadowLog.setLoggable("BridgeConnection", Log.DEBUG)
         Fixture().use { f ->
             f.connection.connect("${f.server.url}/?token=test-credential")
+            assertNull(f.connection.url.value)
+            assertEquals(0, f.server.requests.get())
+            f.connection.connect(f.server.url)
             f.awaitRefusal { f.connection.status.value == ConnectionStatus.DISCONNECTED }
             f.server.approved = true
             f.clock.advanceTimeBy(1_000)
@@ -38,18 +41,6 @@ class BridgeConnectionRecoveryTest {
             val logs = ShadowLog.getLogsForTag("BridgeConnection")
             assertTrue(logs.any { it.type == Log.DEBUG })
             assertFalse(logs.any { it.msg.contains("test-credential") || it.msg.contains("token=") })
-        }
-    }
-
-    @Test fun `pairing refuses a redirect without contacting its destination`() = runBlocking {
-        Peer(host = "127.0.0.1").use { destination ->
-            Peer(code = 302, host = "127.0.0.1").use { source ->
-                source.location = "http://127.0.0.1:${destination.port}/pair"
-                val result = PairingCodeClient.redeem("127.0.0.1", source.port, "482913", "Test", "android")
-                assertEquals(1, source.requests.get())
-                assertEquals(0, destination.requests.get())
-                assertEquals(PairingCodeClient.Result.Unreachable("daemon answered 302"), result)
-            }
         }
     }
 

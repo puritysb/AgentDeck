@@ -34,13 +34,16 @@ describe('Swift timeline handover', () => {
     const newer = { ts: 2000.5, type: 'chat_response', raw: 'Swift done', sessionId: 'codex:two' };
     writeFileSync(join(dir, 'timeline.json'), JSON.stringify([old]));
     let receivedUrl = '';
+    let receivedAuth: string | undefined;
     server.on('connection', (socket, request) => {
       receivedUrl = request.url!;
+      receivedAuth = request.headers.authorization;
       socket.send(JSON.stringify({ type: 'timeline_history', sessionId: 'unrelated', entries: [] }));
       socket.send(JSON.stringify({ type: 'timeline_history', entries: [newer] }));
     });
     expect(await capturePeerTimeline(port, 'test token')).toBe(true);
-    expect(receivedUrl).toBe('/?token=test+token');
+    expect(receivedUrl).toBe('/');
+    expect(receivedAuth).toBe('Bearer test token');
     expect(JSON.parse(readFileSync(join(dir, 'timeline.json'), 'utf8'))).toEqual([old]);
     const store = new BridgeTimelineStore();
     store.loadPersistedEntries(loadHandoverTimeline());

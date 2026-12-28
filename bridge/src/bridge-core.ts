@@ -506,7 +506,6 @@ export class BridgeCore {
       suggestedPrompt: snapshot.suggestedPrompt ?? undefined,
       modelCatalog: this.cachedModelCatalog ?? undefined,
       remoteUrl: snapshot.remoteUrl ?? undefined,
-      pairingUrl: this.wsUrl,
       ollamaStatus: this.cachedOllamaStatus ?? undefined,
       mlxModels: this.cachedMlxModels ?? [],
       mlxResidency: this.cachedMlxResidency,

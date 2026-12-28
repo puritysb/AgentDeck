@@ -1,21 +1,103 @@
 #if os(iOS)
 // QRScannerView.swift — iOS QR code scanner for AgentDeck pairing.
 //
-// Wraps AVCaptureSession in a UIViewControllerRepresentable so the SwiftUI
-// `Settings` scan button can present it as a full-screen modal. On a
-// successful scan the decoded string is delivered via `onScan` — callers
-// validate the payload (expected `ws://ip:port?token=xxx`) and feed it to
-// `AgentStateHolder.connectTo(url:)`.
-//
-// Permission handling: requests AVCaptureDevice authorization on first
-// appearance. If the user has previously denied, shows an explanatory
-// placeholder with a "Open Settings" button rather than an empty preview.
-// Matches the NSCameraUsageDescription in Info.plist ("AgentDeck uses the
-// camera to scan QR codes for bridge pairing.").
+// Only a public enrollment profile is accepted. A scanned URL, credential
+// or discovery response cannot replace a trusted device binding.
 
 import SwiftUI
 @preconcurrency import AVFoundation
 import UIKit
+
+import UniformTypeIdentifiers
+
+/// Shared by onboarding, the connection overlay and Settings. The operator
+/// confirms the public fingerprint out of band before entering the code.
+struct SecurePairingForm: View {
+    @EnvironmentObject private var stateHolder: AgentStateHolder
+    @State private var scanning = false
+    @State private var importing = false
+    @State private var profile: DashboardEnrollment?
+    @State private var code = ""
+    @State private var message: String?
+    @State private var attempt: Task<Void, Never>?
+    @State private var generation = UUID()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Button("Scan QR") { scanning = true }
+                Button("Import profile") { importing = true }
+            }
+            .buttonStyle(.bordered)
+            .disabled(attempt != nil)
+            if let profile {
+                Text(profile.hostname).font(.headline)
+                Text("Check this certificate fingerprint against the one on your Mac.")
+                Text(profile.trust.sha256).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                HStack {
+                    SecureField("Pairing code", text: $code)
+                        .keyboardType(.numberPad)
+                        .textFieldStyle(.roundedBorder)
+                        .disabled(attempt != nil)
+                    Button("Pair") { pair(profile) }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(attempt != nil || !PairingCodeRules.isPairingCode(code))
+                }
+            }
+            if let message { Text(message).font(.caption).foregroundStyle(DesignTokens.UI.error) }
+        }
+        .font(.callout)
+        .fullScreenCover(isPresented: $scanning) {
+            QRScannerView(onScan: { payload in
+                scanning = false
+                select(Data(payload.utf8))
+            }, onCancel: { scanning = false })
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
+            do {
+                let url = try result.get()
+                let access = url.startAccessingSecurityScopedResource()
+                defer { if access { url.stopAccessingSecurityScopedResource() } }
+                let input = try FileHandle(forReadingFrom: url)
+                defer { try? input.close() }
+                select(try input.read(upToCount: DeviceSecurityRules.maxBytes + 1) ?? Data())
+            } catch { message = "Choose a readable public pairing profile." }
+        }
+        .onDisappear {
+            generation = UUID()
+            attempt?.cancel()
+            attempt = nil
+            code = ""
+        }
+    }
+
+    private func select(_ data: Data) {
+        code = ""
+        profile = DashboardEnrollment.parse(data)
+        message = profile == nil ? "Choose the public TLS profile from your Mac." : nil
+    }
+
+    private func pair(_ profile: DashboardEnrollment) {
+        guard attempt == nil else { return }
+        let id = UUID()
+        generation = id
+        message = nil
+        let submitted = code
+        code = ""
+        attempt = Task { @MainActor in
+            defer { if generation == id { attempt = nil } }
+            do {
+                let binding = try await profile.redeem(code: submitted)
+                guard !Task.isCancelled, generation == id else { return }
+                try binding.save()
+                stateHolder.connectTo(url: profile.controlURL)
+            } catch {
+                guard !Task.isCancelled, generation == id else { return }
+                message = "Pairing failed. Check the profile, certificate and active code on your Mac."
+            }
+        }
+    }
+}
 
 struct QRScannerView: View {
     /// Called with the decoded QR payload on first successful scan. The

@@ -18,6 +18,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import java.net.Proxy
 import java.util.concurrent.TimeUnit
 import kotlin.math.min
 
@@ -78,7 +79,8 @@ class BridgeConnection internal constructor(
     // where a dead daemon's sessions lingered on screen as if live.
     private val client = OkHttpClient.Builder()
         // Endpoint changes go through the pairing and recovery rules, never a handshake redirect.
-        .followRedirects(false)
+        .followRedirects(false).followSslRedirects(false)
+        .proxy(Proxy.NO_PROXY)
         .dispatcher(dispatcher)
         .readTimeout(22, TimeUnit.SECONDS)
         .pingInterval(15, TimeUnit.SECONDS)
@@ -87,11 +89,25 @@ class BridgeConnection internal constructor(
     private var webSocket: WebSocket? = null
     private val generation = java.util.concurrent.atomic.AtomicLong()
     @Volatile var selectedUrl: String? = null
-    @Volatile var pairedUrls: Map<String, String> = emptyMap()
+    @Volatile private var lanPairings: Map<String, LanPairing> = emptyMap()
+    internal fun restorePairings(saved: Map<String, LanPairing>) {
+        lanPairings = saved + lanPairings
+    }
+
+    internal fun selectPairing(pairing: LanPairing) {
+        lanPairings = lanPairings + (pairing.wsUrl to pairing)
+        pairedUrl = pairing.wsUrl
+        connect(pairing.wsUrl)
+    }
+
+    /** Discovery is a hint only. Resolve it to the one operator-bound IPv4 address, if any. */
+    internal fun discoveredPairing(bridge: DiscoveredBridge): String? =
+        lanPairings.values.singleOrNull { it.trust.host == bridge.host }?.wsUrl
+
     private var backoffMs = INITIAL_BACKOFF_MS
     private var shouldReconnect = false
     private var allowUsbRecovery = false
-    /** Secondary URL (NSD-resolved host) to try once the primary keeps failing; null when none. */
+    /** Only USB recovery may return to the selected endpoint. TLS never falls back. */
     private var fallbackUrl: String? = null
     /** Whether we've already switched to [fallbackUrl] this connect cycle. */
     private var triedFallback = false
@@ -152,46 +168,47 @@ class BridgeConnection internal constructor(
 
     var onEvent: ((BridgeEvent) -> Unit)? = null
 
-    /**
-     * Connect to [wsUrl]. When [fallbackUrl] is provided (the daemon's NSD-resolved
-     * address, distinct from the TXT-ip primary), the reconnect loop fails over to it
-     * once after [PRIMARY_ATTEMPTS_BEFORE_FALLBACK] failed attempts on the primary,
-     * before clearing the URL for re-discovery.
-     */
-    /**
-     * Last URL known to carry a working pairing token, seeded from persisted
-     * prefs. Discovered bridge URLs have carried no token since #145, so a
-     * rediscovered endpoint we are already paired with re-attaches its
-     * credential here instead of dialing unauthenticated. Set it wherever the
-     * saved URL is read or written; see [PairingCredential].
-     */
+    /** Last selected secure endpoint. The credential never enters a URL or StateFlow. */
     @Volatile
     var pairedUrl: String? = null
 
-    private fun connectionRequest(wsUrl: String): Request {
-        require(wsUrl.startsWith("ws://", ignoreCase = true) || wsUrl.startsWith("wss://", ignoreCase = true))
-        return Request.Builder().url(wsUrl).apply {
-            DeviceIdentity.current?.let { addHeader(PairingCodeRules.DEVICE_ID_HEADER, it) }
-        }.build()
+    private fun resolveUrl(requested: String): String? {
+        if (UsbControl.accepts(requested) || requested in lanPairings) return requested
+        // Manual entry only selects an existing pairing. No URL credentials, DNS or
+        // defaults for a new host. Use the imported IP/port even for an exact name.
+        return lanPairings.values.singleOrNull {
+            val trust = it.trust
+            val address = "${trust.host}:${trust.port}"
+            val name = "${trust.hostname}:${trust.port}"
+            requested == "ws://$address" || requested == "wss://$address" ||
+                requested == "wss://$name" || requested == trust.controlUrl
+        }?.wsUrl
+    }
+
+    fun connectDiscovered(bridge: DiscoveredBridge) {
+        val paired = discoveredPairing(bridge)
+        if (paired == null) {
+            _lastError.value = "Import the trust file from this computer before connecting."
+            return
+        }
+        connect(paired)
     }
 
     fun connect(requestedUrl: String, fallbackUrl: String? = null) =
         connect(requestedUrl, fallbackUrl, allowUsbRecovery = false)
 
     private fun connect(requestedUrl: String, fallbackUrl: String?, allowUsbRecovery: Boolean) {
-        // Reject malformed manual/saved endpoints before replacing a working socket.
-        try {
-            connectionRequest(requestedUrl)
-            fallbackUrl?.let { connectionRequest(it) }
-        } catch (_: IllegalArgumentException) {
-            _lastError.value = "Invalid AgentDeck address. Check the host and port (1-65535)."
+        // Never let a legacy URL replace a working session. A TLS endpoint has
+        // exactly one transport and cannot inherit a discovery/USB fallback.
+        val wsUrl = resolveUrl(requestedUrl)
+        if (wsUrl == null || (fallbackUrl != null &&
+                (!UsbControl.accepts(requestedUrl) || resolveUrl(fallbackUrl) == null))) {
+            _lastError.value = "Use USB or import the trust file from your AgentDeck computer."
             return
         }
         generation.incrementAndGet()
         _userStopped.value = false
         this.allowUsbRecovery = allowUsbRecovery
-        pairedUrls = PairingCredential.remember(pairedUrl, pairedUrls)
-        val wsUrl = PairingCredential.resolveFromStore(requestedUrl, pairedUrls)
         if (!PairingCredential.isLoopback(wsUrl)) selectedUrl = wsUrl
         bridgeDebug { "connect — current status=${_status.value}" }
         // Cancel any existing connection/reconnect loop before starting fresh
@@ -201,7 +218,7 @@ class BridgeConnection internal constructor(
         registrationCoordinator.socketClosed()
 
         // Only keep a fallback that's actually distinct from the primary.
-        this.fallbackUrl = fallbackUrl?.takeIf { it != wsUrl }
+        this.fallbackUrl = fallbackUrl?.let(::resolveUrl)?.takeIf { it != wsUrl }
         triedFallback = false
 
         // A dial that carries a credential is new information about THIS
@@ -210,7 +227,7 @@ class BridgeConnection internal constructor(
         // may now authenticate to a LAN daemon; clearing the whole memory there
         // is how the recovery ladder used to re-arm the hammer once a minute.
         PairingCredential.endpointOf(wsUrl)
-            ?.takeIf { PairingCredential.tokenIn(wsUrl) != null }
+            ?.takeIf { wsUrl in lanPairings }
             ?.let { endpoint -> _unauthorizedEndpoints.update { it - endpoint } }
 
         _url.value = wsUrl
@@ -239,15 +256,19 @@ class BridgeConnection internal constructor(
         onEvent?.invoke(BridgeEvent.Disconnected)
     }
 
-    fun send(message: String) {
-        webSocket?.send(message)
+    private fun send(message: String, scoped: Boolean = false) {
+        val socket = webSocket ?: return
+        if (scoped || UsbControl.accepts(_url.value ?: return)) socket.send(message)
     }
 
     fun sendRespond(value: String) = send(PluginCommands.respond(value))
     fun sendSelectOption(index: Int, sessionId: String? = null, question: String? = null) =
-        send(PluginCommands.selectOption(index, sessionId, question))
-    fun sendPermissionDecision(requestId: String, decision: String) =
-        send(PluginCommands.permissionDecision(requestId, decision))
+        send(PluginCommands.selectOption(index, sessionId, question), scoped = !sessionId.isNullOrBlank())
+    fun sendPermissionDecision(requestId: String, decision: String) {
+        if (requestId.isNotBlank() && decision in setOf("allow", "deny")) {
+            send(PluginCommands.permissionDecision(requestId, decision), scoped = true)
+        }
+    }
     fun sendFocusSession(sessionId: String) = send(PluginCommands.focusSession(sessionId))
     fun sendPrompt(text: String) = send(PluginCommands.sendPrompt(text))
     fun sendInterrupt() = send(PluginCommands.interrupt())
@@ -261,7 +282,7 @@ class BridgeConnection internal constructor(
     }
 
     private fun isLocalhostUrl(url: String): Boolean {
-        return url.contains("127.0.0.1") || url.contains("localhost")
+        return PairingCredential.isLoopback(url)
     }
 
     private fun doConnect(wsUrl: String) {
@@ -270,9 +291,13 @@ class BridgeConnection internal constructor(
             return
         }
         bridgeDebug { "doConnect — opening WebSocket" }
-        val request = try {
-            connectionRequest(wsUrl)
-        } catch (_: IllegalArgumentException) {
+        val transport: OkHttpClient
+        val request: Request
+        try {
+            val pairing = lanPairings[wsUrl]
+            transport = pairing?.trust?.client ?: client
+            request = pairing?.request() ?: UsbControl.request(wsUrl)
+        } catch (_: Exception) {
             shouldReconnect = false
             _isReconnecting.value = false
             _status.value = ConnectionStatus.DISCONNECTED
@@ -282,7 +307,7 @@ class BridgeConnection internal constructor(
         _status.value = ConnectionStatus.CONNECTING
 
         val attempt = generation.incrementAndGet()
-        webSocket = client.newWebSocket(request, object : WebSocketListener() {
+        webSocket = transport.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 if (generation.get() != attempt) return
                 bridgeDebug { "onOpen — WebSocket connected" }
@@ -318,19 +343,19 @@ class BridgeConnection internal constructor(
                     }
                     onEvent?.invoke(event)
                 } else {
-                    Log.w(TAG, "Unparsed WS message: ${text.take(200)}")
+                    Log.w(TAG, "Unparsed WS message")
                 }
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                 if (generation.get() != attempt) return
-                bridgeDebug { "onClosing — code=$code reason=$reason" }
+                bridgeDebug { "onClosing — code=$code" }
                 webSocket.close(1000, null)
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 if (generation.get() != attempt) return
-                bridgeDebug { "onClosed — code=$code reason=$reason" }
+                bridgeDebug { "onClosed — code=$code" }
                 registrationCoordinator.socketClosed()
                 _status.value = ConnectionStatus.DISCONNECTED
                 onEvent?.invoke(BridgeEvent.Disconnected)
@@ -344,19 +369,9 @@ class BridgeConnection internal constructor(
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 if (generation.get() != attempt) return
-                // Prefer HTTP handshake details when the upgrade was rejected — a bare
-                // t.message like "Failed to connect" hides the actual reason (4xx code,
-                // server message). When response is null, fall back to the exception.
-                val msg = if (response != null) {
-                    "HTTP ${response.code} ${response.message} — ${t.message ?: t.javaClass.simpleName}"
-                } else {
-                    "${t.javaClass.simpleName}: ${t.message ?: "unknown"}"
-                }
-                if (VERBOSE_BRIDGE_LOGS || Log.isLoggable(TAG, Log.DEBUG)) {
-                    Log.e(TAG, "onFailure — $msg", t)
-                } else {
-                    Log.w(TAG, "onFailure — $msg")
-                }
+                // Exception text, HTTP reason phrases and WS close reasons can echo input.
+                val msg = response?.let { "HTTP ${it.code}" } ?: t.javaClass.simpleName
+                Log.w(TAG, "onFailure — $msg")
                 if (response?.code == 401) {
                     authenticationRequired(wsUrl)
                     return
@@ -371,7 +386,7 @@ class BridgeConnection internal constructor(
         // A peer may upgrade and then send nothing while answering pings.
         // Bound confirmation independently of WebSocket keepalive.
         scope.launch {
-            delay(client.readTimeoutMillis.toLong())
+            delay(transport.readTimeoutMillis.toLong())
             if (generation.get() == attempt && _status.value == ConnectionStatus.CONNECTING) {
                 generation.incrementAndGet()
                 webSocket?.cancel()
@@ -390,6 +405,13 @@ class BridgeConnection internal constructor(
         _isReconnecting.value = false
         _reconnectAttempt.value = 0
         registrationCoordinator.socketClosed()
+        if (wsUrl in lanPairings) {
+            // Revoked credentials cannot be repaired by IP approval or a USB fallback.
+            _lastError.value = "Device access refused. Pair again with a new code."
+            _status.value = ConnectionStatus.DISCONNECTED
+            onEvent?.invoke(BridgeEvent.Disconnected)
+            return
+        }
         PairingCredential.endpointOf(wsUrl)?.let { endpoint ->
             _unauthorizedEndpoints.update { current ->
                 (current + (endpoint to nowMs())).entries
@@ -436,17 +458,14 @@ class BridgeConnection internal constructor(
         _isReconnecting.value = true
         _reconnectAttempt.value++
 
-        // Dual-homed fallback: when the primary (TXT-ip) URL keeps failing and the
-        // daemon also advertised a distinct NSD-resolved host, switch to it once
-        // before giving up. Covers a multi-NIC same-subnet daemon whose advertised
-        // interface has a broken return path while the resolved address is reachable.
+        // A USB recovery probe may return to the previously selected endpoint.
         val fb = fallbackUrl
         if (fb != null && !triedFallback && fb != currentUrl &&
             _reconnectAttempt.value >= PRIMARY_ATTEMPTS_BEFORE_FALLBACK
         ) {
             Log.w(
                 TAG,
-                "Primary ${PairingCredential.endpointOf(currentUrl)} failing after ${_reconnectAttempt.value} attempts — switching to resolved-host fallback ${PairingCredential.endpointOf(fb)}"
+                "Primary ${PairingCredential.endpointOf(currentUrl)} failing after ${_reconnectAttempt.value} attempts — returning to selected host ${PairingCredential.endpointOf(fb)}"
             )
             triedFallback = true
             _reconnectAttempt.value = 0

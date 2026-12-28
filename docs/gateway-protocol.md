@@ -18,6 +18,16 @@ AgentDeck의 `openclaw` 어댑터가 OpenClaw Gateway(기본 포트 `18789`)에 
 
 타입 단일 소스: [`shared/src/gateway-protocol.ts`](../shared/src/gateway-protocol.ts). `pnpm generate-protocol`로 Swift/Kotlin 바인딩을 `generated/protocol/GatewayFrame.{swift,kt}`에 생성하며, CI가 drift를 차단한다.
 
+## Mac 앱의 연결 조건
+
+Swift 어댑터는 로컬 게이트웨이에도 TLS를 요구한다. 게이트웨이에
+`localhost`용 인증서를 설정하고, 출처를 확인한 서버의 공개 인증서(PEM 또는
+DER)를 앱 설정에서 가져온다. 앱은 `wss://localhost:18789`에 연결할 때 서버가
+제시한 인증서가 등록된 인증서와 일치하는지 확인한 뒤에만 인증 정보를 보낸다.
+인증서를 교체하면 새 인증서를 확인하고 다시 등록해야 한다.
+[Mac 앱 설정 절차](apple-app.md#openclaw-gateway-gateway-native-pairing)를 참고한다.
+Node 어댑터의 연결 설정은 별도로 관리한다.
+
 ## 프레임 포맷
 
 모든 메시지는 JSON으로 인코딩되고 `type` 디스크리미네이터로 구분된다.

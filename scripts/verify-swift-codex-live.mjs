@@ -147,8 +147,8 @@ try {
     if (error.code !== 'ENOENT') throw error;
   }
   report.sandboxed = true;
-  const health = await identity();
-  ws = new WebSocket(`ws://127.0.0.1:${port}/?token=${encodeURIComponent(health.pairingToken)}`);
+  await identity();
+  ws = new WebSocket(`ws://127.0.0.1:${port}/`);
   ws.addEventListener('message', ({ data }) => {
     try {
       const event = JSON.parse(data);

@@ -7,13 +7,18 @@ import Foundation
 enum ApmeHttpRoutes {
     private static let schemaVersion = "agentdeck-eval/v1"
 
-    private static func unauthorizedResponse() -> HTTPServer.HTTPResponse {
-        .json(["error": "Unauthorized — token required for APME routes"], status: 401)
-    }
-
-    private static func requireToken(_ request: HTTPServer.HTTPRequest) -> HTTPServer.HTTPResponse? {
-        let token = request.queryParams["token"] ?? ""
-        return AuthManager.shared.validateToken(token) ? nil : unauthorizedResponse()
+    /// The HTTP server has already checked Host and Origin. WebKit may use
+    /// verified owner access. Native storage maintenance always needs a bearer.
+    private static func requireAccess(_ request: HTTPServer.HTTPRequest, requireBearer: Bool = false) -> HTTPServer.HTTPResponse? {
+        guard AuthManager.isLoopbackPeer(request.remoteIP) else {
+            return .json(["error": "APME is local-only"], status: 403)
+        }
+        if !requireBearer && request.peerOwnedByUser { return nil }
+        guard let auth = request.headers["authorization"], auth.hasPrefix("Bearer "),
+              AuthManager.shared.validateToken(String(auth.dropFirst(7))) else {
+            return .json(["error": "Unauthorized"], status: 401)
+        }
+        return nil
     }
 
     private struct CompactRequest: Decodable { let confirm: Bool }
@@ -22,14 +27,6 @@ enum ApmeHttpRoutes {
         let cutoffMs: Int64
         let fingerprint: String
         let confirm: Bool
-    }
-
-    private static func storageAccess(_ request: HTTPServer.HTTPRequest) -> HTTPServer.HTTPResponse? {
-        if let denied = requireToken(request) { return denied }
-        guard ["127.0.0.1", "::1", "::ffff:127.0.0.1"].contains(request.remoteIP) else {
-            return .json(["error": "Storage maintenance is local-only"], status: 403)
-        }
-        return nil
     }
 
     private static func storageResponse<T: Encodable & Sendable>(
@@ -50,11 +47,11 @@ enum ApmeHttpRoutes {
 
     private static func registerStorage(on http: HTTPServer, store: ApmeStore) async {
         await http.get("/apme/storage") { request in
-            if let denied = storageAccess(request) { return denied }
+            if let denied = requireAccess(request, requireBearer: true) { return denied }
             return await storageResponse { try store.storageStatus() }
         }
         await http.get("/apme/storage/preview") { request in
-            if let denied = storageAccess(request) { return denied }
+            if let denied = requireAccess(request, requireBearer: true) { return denied }
             guard let days = Int64(request.queryParams["days"] ?? ""), (1...36500).contains(days) else {
                 return .json(["error": "days must be an integer from 1 to 36500"], status: 400)
             }
@@ -63,7 +60,7 @@ enum ApmeHttpRoutes {
             return await storageResponse { try store.previewPrune(cutoffMs: cutoff) }
         }
         await http.post("/apme/storage/prune") { request in
-            if let denied = storageAccess(request) { return denied }
+            if let denied = requireAccess(request, requireBearer: true) { return denied }
             let now = Int64(Date().timeIntervalSince1970 * 1000)
             guard let body = request.body, body.count <= 1024,
                   let input = try? JSONDecoder().decode(PruneRequest.self, from: body), input.confirm,
@@ -76,7 +73,7 @@ enum ApmeHttpRoutes {
             }
         }
         await http.post("/apme/storage/compact") { request in
-            if let denied = storageAccess(request) { return denied }
+            if let denied = requireAccess(request, requireBearer: true) { return denied }
             guard let body = request.body, body.count <= 1024,
                   let input = try? JSONDecoder().decode(CompactRequest.self, from: body), input.confirm else {
                 return .json(["error": "Explicit confirmation is required"], status: 400)
@@ -112,7 +109,7 @@ enum ApmeHttpRoutes {
     static func register(on httpServer: HTTPServer, store: ApmeStore) async {
         await registerStorage(on: httpServer, store: store)
         await httpServer.get("/apme/communications") { request in
-            if let denied = Self.requireToken(request) { return denied }
+            if let denied = Self.requireAccess(request) { return denied }
             let capturedAt = Int(Date().timeIntervalSince1970 * 1000)
             let since = capturedAt - CollaborationPresentation.networkHistoryWindowMs
             let limit = CollaborationPresentation.networkEventLimit
@@ -126,7 +123,7 @@ enum ApmeHttpRoutes {
         // Dashboard HTML — same self-contained SPA as Node.js bridge.
         // Fetches data from /apme/* JSON endpoints (relative URLs, so port-agnostic).
         await httpServer.get("/apme") { request in
-            if let denied = Self.requireToken(request) { return denied }
+            if let denied = Self.requireAccess(request) { return denied }
             return HTTPServer.HTTPResponse(
                 status: 200,
                 headers: ["Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store"],
@@ -135,7 +132,7 @@ enum ApmeHttpRoutes {
         }
 
         await httpServer.get("/apme/runs") { request in
-            if let denied = Self.requireToken(request) { return denied }
+            if let denied = Self.requireAccess(request) { return denied }
             let limit = Int(request.queryParams["limit"] ?? "") ?? 50
             let agent = request.queryParams["agent"]
 
@@ -173,20 +170,20 @@ enum ApmeHttpRoutes {
         // Daemon-owner-neutral activity projection. Source SQLite rows remain
         // untouched; cached peer rows are merged only for display/export.
         await httpServer.get("/apme/activity") { request in
-            if let denied = Self.requireToken(request) { return denied }
+            if let denied = Self.requireAccess(request) { return denied }
             return .json(ApmeActivityHistory.snapshot(store: store, includeReply: request.queryParams["recent"] == "1").dictionary)
         }
 
         // Run detail — supports both Node-compatible /apme/run/<id> and the
         // older Swift fallback /apme/run?id=<id>.
         await httpServer.get("/apme/run/*") { request in
-            if let denied = Self.requireToken(request) { return denied }
+            if let denied = Self.requireAccess(request) { return denied }
             let id = String(request.path.dropFirst("/apme/run/".count))
             return Self.runDetailResponse(id: id, store: store)
         }
 
         await httpServer.get("/apme/run") { request in
-            if let denied = Self.requireToken(request) { return denied }
+            if let denied = Self.requireAccess(request) { return denied }
             guard let id = request.queryParams["id"], !id.isEmpty else {
                 return .json(["error": "missing ?id= parameter"], status: 400)
             }
@@ -200,7 +197,7 @@ enum ApmeHttpRoutes {
         // here is what makes the bundled dashboard's Work board reachable
         // when the Swift daemon owns port 9120 (it used to be Node-only).
         await httpServer.get("/apme/tasks") { request in
-            if let denied = Self.requireToken(request) { return denied }
+            if let denied = Self.requireAccess(request) { return denied }
             let q = request.queryParams
             let limit = min(max(Int(q["limit"] ?? "") ?? 50, 1), 500)
             let offset = min(max(Int(q["offset"] ?? "") ?? 0, 0), 1_000_000)
@@ -254,7 +251,7 @@ enum ApmeHttpRoutes {
         // This route is what makes the bundled Graph tab available when the
         // sandboxed Swift daemon, rather than the Node daemon, owns port 9120.
         await httpServer.get("/apme/graph") { request in
-            if let denied = Self.requireToken(request) { return denied }
+            if let denied = Self.requireAccess(request) { return denied }
             let q = request.queryParams
             var options = ApmeGraphProjection.Options()
             options.limit = min(max(Int(q["limit"] ?? "") ?? 60, 1), 400)
@@ -270,7 +267,7 @@ enum ApmeHttpRoutes {
         }
 
         await httpServer.post("/apme/task-feedback") { request in
-            if let denied = Self.requireToken(request) { return denied }
+            if let denied = Self.requireAccess(request) { return denied }
             guard let body = request.body,
                   let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
                   let taskId = json["taskId"] as? String,
@@ -290,18 +287,18 @@ enum ApmeHttpRoutes {
         // Single task detail — mirrors Node bridge `GET /apme/tasks/:id`.
         // Returns the task row, its evals, and the turns belonging to it.
         await httpServer.get("/apme/tasks/*") { request in
-            if let denied = Self.requireToken(request) { return denied }
+            if let denied = Self.requireAccess(request) { return denied }
             let taskId = String(request.path.dropFirst("/apme/tasks/".count))
             return Self.taskDetailResponse(id: taskId, store: store)
         }
 
         await httpServer.get("/apme/scorecard") { request in
-            if let denied = Self.requireToken(request) { return denied }
+            if let denied = Self.requireAccess(request) { return denied }
             return .json(["schema": Self.schemaVersion, "scorecards": store.scorecard()])
         }
 
         await httpServer.get("/apme/categories") { request in
-            if let denied = Self.requireToken(request) { return denied }
+            if let denied = Self.requireAccess(request) { return denied }
             return .json(["schema": Self.schemaVersion, "categories": store.categoryScorecard()])
         }
 
@@ -309,7 +306,7 @@ enum ApmeHttpRoutes {
         // loopback probe — no subprocess, App Store safe. Mirrors the Node
         // GET /apme/judge/detect.
         await httpServer.get("/apme/judge/detect") { request in
-            if let denied = Self.requireToken(request) { return denied }
+            if let denied = Self.requireAccess(request) { return denied }
             let providers = await ApmeJudgeDetect.detect()
             let payload = providers.map { ["provider": $0.provider, "label": $0.label, "endpoint": $0.endpoint, "models": $0.models] as [String: Any] }
             return .json(["schema": Self.schemaVersion, "providers": payload])
@@ -317,19 +314,19 @@ enum ApmeHttpRoutes {
 
         // Sample-granularity scorecard (quality vs cost per agent/model/category).
         await httpServer.get("/apme/samples") { request in
-            if let denied = Self.requireToken(request) { return denied }
+            if let denied = Self.requireAccess(request) { return denied }
             return .json(["schema": Self.schemaVersion, "scorecards": store.sampleScorecard()])
         }
 
         // Pareto frontier (quality vs cost) — the model-orchestration menu.
         await httpServer.get("/apme/pareto") { request in
-            if let denied = Self.requireToken(request) { return denied }
+            if let denied = Self.requireAccess(request) { return denied }
             let category = request.queryParams["category"]
             return Self.paretoResponse(store: store, category: category)
         }
 
         await httpServer.get("/apme/rubric/current") { request in
-            if let denied = Self.requireToken(request) { return denied }
+            if let denied = Self.requireAccess(request) { return denied }
             guard let rubric = store.getCurrentRubric() else {
                 return .json(["error": "no rubric"], status: 404)
             }
@@ -339,7 +336,7 @@ enum ApmeHttpRoutes {
         // Phase 2: model recommendation endpoint backed by v_model_scorecard.
         // Query params: ?budget=<usd>&models=<comma-separated> (both optional)
         await httpServer.get("/apme/recommend") { request in
-            if let denied = Self.requireToken(request) { return denied }
+            if let denied = Self.requireAccess(request) { return denied }
             var input = ApmeRecommendInput()
             if let b = request.queryParams["budget"], let d = Double(b) { input.budgetUsd = d }
             if let models = request.queryParams["models"], !models.isEmpty {
@@ -349,7 +346,7 @@ enum ApmeHttpRoutes {
         }
 
         await httpServer.post("/apme/recommend") { request in
-            if let denied = Self.requireToken(request) { return denied }
+            if let denied = Self.requireAccess(request) { return denied }
             var input = ApmeRecommendInput()
             if let body = request.body,
                let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
@@ -395,7 +392,7 @@ enum ApmeHttpRoutes {
         }
 
         await httpServer.post("/apme/vibe") { request in
-            if let denied = Self.requireToken(request) { return denied }
+            if let denied = Self.requireAccess(request) { return denied }
             guard let body = request.body,
                   let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
                   let runId = json["runId"] as? String,

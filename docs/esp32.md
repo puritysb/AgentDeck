@@ -356,11 +356,11 @@ Before the id, the decision read `wifiConfigured`, which answers neither questio
 
 ## WiFi OTA v1
 
-For P4 displays, check [P4 and C6 compatibility](#p4-and-c6-compatibility) first.
-
-Wi-Fi firmware updates require a board connection with a configured AgentDeck
-credential. Provision a factory-reset board before its first Wi-Fi update, or
-install the firmware over USB. On the daemon, firmware paths are accepted only
+**Legacy deployments only.** The current WSS dashboard cannot start a
+Wi-Fi update or receive firmware. Use the board-specific USB workflow.
+The rest of this section describes the previous implementation.
+For P4 displays, check [P4 and C6 compatibility](#p4-and-c6-compatibility)
+first. Even on older deployments the daemon accepts firmware paths only
 from trusted local requests.
 
 WiFi OTA는 **우리가 직접 AgentDeck 펌웨어를 플래싱하는 ESP32 계열** 중, WiFi WebSocket으로 daemon에 붙고 dual-OTA 파티션을 가진 보드만 대상이다. 상용 펌웨어/비-ESP32/직접 플래싱하지 않는 장치(Pixoo64, iDotMatrix, Timebox Mini 등)는 검토 대상이 아니다.
@@ -424,33 +424,23 @@ OTA 대상 SSOT. **`agentdeck esp32-ota <target>`의 `<target>`은 로컬 Platfo
 
 ## Disconnect 복구 (ESP32 firmware)
 
-시리얼 10초 timeout + WebSocket 지수 backoff (1→8s)를 사용한다. mDNS는 현재
-기기에 설정된 서버 주소(IP와 포트)를 우선하며, 그 주소가 없거나 후보가 모호하면
-다른 호스트에 토큰을 보내지 않는다. 주소가 바뀌면 신뢰할 수 있는 USB 설정
-메시지로 갱신한다. 재시도 간격이 상한에 도달하면 기기 검색 캐시를 갱신하지만
-인증 변경을 추측하지 않는다.
+새 보드와 공유 토큰을 사용하던 보드는 [USB로 기기별 자격 정보를 등록](cli.md#pairing-a-device-with-no-camera-and-no-cable)한다.
+운영자가 `agentdeck device-security provision`으로 생성한 한 줄짜리 JSON을
+대상 보드의 USB 시리얼 포트로 전달한다. 보드가 `device_provision_ack`로
+성공을 알리는지 확인한다. Wi-Fi 네트워크 설정과 서버 인증 정보는 별개다.
 
-HTTP 401 또는 WebSocket 4001을 실제 관찰하면 `pairingRequired`를 유지하고
-반복 재연결을 중단한다. 일반 연결 종료, 시간 초과, HTTP 403은 토큰 실패로
-추측하지 않는다. LCD/e-ink/ticker는 USB 재페어링을 안내하고 TC001은 `USB PAIR`를
-표시한다. 토큰을 지우거나 다른 데몬(백그라운드 서버)으로 자동 이동하지 않는다.
-USB 또는 이미 인증된 연결에서 신뢰할 수 있는 `auth_provision`/`wifi_provision`
-설정 메시지를 받아야 이 상태가 해제된다.
+보드는 저장된 IPv4 주소와 TLS 포트로만 연결한다. 시각이 동기화되고
+인증 기관, DNS 이름, 인증서의 유효기간과 SHA-256 지문이 확인된 뒤에만
+기기 토큰을 WSS 요청 헤더로 전송한다. 인증에 실패하거나 서버 주소가
+바뀌면 USB로 다시 등록한다. 기기 검색 결과나 이전 공유 토큰으로 대체하지 않는다.
 
-모든 보드는 서버 주소·포트·토큰을 하나의 NVS 레코드로 저장하고 재부팅 시 함께
-복원한다. 이전 저장 형식은 완전한 주소가 있을 때만 이관한다. 이관 표시를 저장한
-뒤 레코드가 없거나 읽을 수 없으면 이전 토큰으로 되돌아가지 않고 USB 재페어링을
-요구한다. 주소 없이 토큰만 남아 있는 보드도 같은 안내를 표시한다. mDNS의 이전
-`token` TXT 값은 사용하지 않는다. 저장소 전체 삭제나 임의 복원까지 막는 기능은 아니다.
+전용 제어 연결에서 보드가 수신하는 정보는 연결 상태, 세션 목록, 사용량,
+화면 설정으로 제한된다. 이 경로로 펌웨어 업데이트나 미디어 전송을 할 수 없다.
+기존 무선 업데이트 절차는 이전 펌웨어와 서버에 관한 기록이다.
 
-현재 WebSockets 라이브러리는 종료 코드를 버리므로, PlatformIO 빌드 미들웨어가
-빌드 디렉터리의 소스 사본에 기존 virtual callback 호출 한 줄을 추가한다.
-다운로드한 외부 패키지는 수정하지 않으며 원본 처리 함수가 달라지면 빌드를 거부한다.
-분류 코드는 [shared policy](../shared/transport-auth-policy.json)에서 생성한다.
-실제 TTGO 빌드는 이 사본을 컴파일한다. 보드 설치·재페어링·USB 연결 시 무선
-절전의 실물 검증은 별도이며, 시뮬레이터나 컴파일 성공이 그 증거를 대신하지 않는다.
-
-**TC001 matrix disconnect UI**: stale 스프라이트 대신 상태 메시지 (`CONNECT WIFI` / `FINDING BRIDGE` / `DAEMON DOWN Xm` / `NO WIFI Xm`) + 우상단 깜빡이는 빨간 점.
+이 변경으로 전송 중 자격 정보를 보호할 수 있다. 보드에 저장된 Wi-Fi 정보와
+기기별 토큰의 보호에는 별도 검증이 필요하다. 현재 NVS에 저장하는 동작은
+플래시 암호화와 보안 부팅이 활성화됐다는 증거가 되지 않는다.
 
 ## Downstream client port sync
 

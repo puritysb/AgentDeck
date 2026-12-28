@@ -313,7 +313,7 @@ fun MonitorScreen(
                 onRetry = { (connection.url.value ?: connection.selectedUrl)?.let { connection.connect(it) } },
                 isReconnecting = isReconnecting,
                 onConnectToBridge = { bridge ->
-                    connection.connect(bridge.wsUrl(), bridge.fallbackWsUrl())
+                    connection.connectDiscovered(bridge)
                 },
                 onConnectLocalhost = {
                     connection.connect(BridgeConstants.LOCALHOST_WS_URL)

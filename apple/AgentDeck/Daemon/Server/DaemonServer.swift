@@ -1287,7 +1287,6 @@ final class DaemonServer: InProcessDaemonRuntime {
     private var wakeRecoveryTask: Task<Void, Never>?
     private(set) var systemWakeRecoveries = 0
     private var registeredDaemonInfo: DaemonInfo?
-    private let auth = AuthManager.shared
     private let portableWeather = SwiftPortableMetWeatherProvider()
     private lazy var pocketAutonomy = PocketAutonomy(stateURL: AgentDeckPaths.pocketAutonomyJson,
         onError: { DaemonLogger.shared.error($0) })
@@ -2007,7 +2006,6 @@ final class DaemonServer: InProcessDaemonRuntime {
     /// full-off. Refreshed on startup and on `.displaySettingsChanged`.
     private var cachedDimConfig: (enabled: Bool, mode: String, level: Int) = (true, "off", 10)
     private var cachedGatewayAvailable = false
-    private var cachedPairingUrl: String?
     private var lastStateEvent: [String: Any]?
     private var cachedApiUsage: ApiUsageData?
     /// Codex ChatGPT auth metadata relayed by an unsandboxed sibling bridge.
@@ -2195,7 +2193,6 @@ final class DaemonServer: InProcessDaemonRuntime {
         }
 
         self.port = resolvedPort
-        self.cachedPairingUrl = auth.getWsUrl(port: Int(resolvedPort))
     }
 
     // MARK: - Start (non-blocking)
@@ -2621,13 +2618,16 @@ final class DaemonServer: InProcessDaemonRuntime {
         }
 
         DaemonLogger.shared.info("startServices: step10 initialUsageTask scheduled")
-        deviceSecurity = DeviceSecurityManager(loopbackOnly: posture.loopbackOnly) { [weak self] in
+        deviceSecurity = DeviceSecurityManager(loopbackOnly: posture.loopbackOnly, control: { [weak self] command in
+            guard let self, !self.recoveryInitializing, !self.rejectsMutations else { return }
+            self.handleCommand(command)
+        }) { [weak self] in
             guard let self else { return (sessions: [], usage: [:], display: nil) }
             return (sessions: self.buildSessionsListEvent()["sessions"] ?? [], usage: self.buildUsageEvent() ?? [:],
                     display: self.serialEventSnapshot.currentDisplayStateEvent())
         }
         do { try await deviceSecurity?.start() }
-        catch { DaemonLogger.shared.error("Scoped device TLS unavailable; existing fleet transport remains active") }
+        catch { DaemonLogger.shared.error("Device TLS unavailable. LAN pairing and control are disabled.") }
         try checkStartupActive()
 
 
@@ -3069,10 +3069,8 @@ final class DaemonServer: InProcessDaemonRuntime {
         guard let serial else { return }
 
         // Wire the ESP32 serial message handler. ONE handler: `setOnMessage`
-        // replaces rather than adds, so everything the serial channel drives
-        // shares it. It used to live inside the `autoProvision` branch below,
-        // which also silently took the device→daemon command channel and the
-        // credential re-arm with it whenever this machine had no WiFi config.
+        // replaces rather than adds. Serial control works even without
+        // a Wi-Fi configuration or device credential.
         let lanIp = AuthManager.getLanIP() ?? "127.0.0.1"
         // The WiFi config is read on each device_info rather than once here, so
         // credentials saved after startup (POST /esp32/wifi from the Wi-Fi
@@ -3121,43 +3119,11 @@ final class DaemonServer: InProcessDaemonRuntime {
             let wifiConfig = WifiConfigManager.current()
             let autoProvision = wifiConfig?.autoProvision == true
 
-            // Keep every serial-attached board armed with the token this daemon
-            // serves — regardless of the auto-provision setting, and regardless
-            // of whether the board's radio is up. A board that is online but
-            // holding a credential we no longer accept is closed 4001 on every
-            // dial, and serial is the only channel left to fix it over.
-            Task {
-                let armed = await self.serialModule?.serial.sendAuthProvisionToAll(
-                    token: AuthManager.shared.token, bridgeIP: lanIp, bridgePort: daemonPort) ?? []
-                if !armed.isEmpty {
-                    DaemonLogger.shared.info("Pairing token armed on \(armed.count) ESP32 connection(s); trigger port \(portPath)")
-                }
-                // Firmware that predates `auth_provision` drops it silently, and
-                // silence is the only signal we get. Give it a moment, then fall
-                // back to the one message it does understand. It costs a WiFi
-                // re-associate, hence: once per connection per token, only after the
-                // silence, and only with auto-provisioning on (it carries the
-                // user's WiFi credentials).
-                guard !armed.isEmpty, autoProvision, let config = wifiConfig else { return }
-                try? await Task.sleep(for: .milliseconds(Self.legacyRearmGraceMilliseconds))
-                // The credentials as they are now, not as they were before the grace.
-                let rearmConfig = WifiConfigManager.current() ?? config
-                let legacy = SendableDict(ESP32Serial.wifiProvisionMessage(
-                    ssid: rearmConfig.ssid, password: rearmConfig.password,
-                    bridgeIP: lanIp, bridgePort: daemonPort, authToken: AuthManager.shared.token))
-                for armedPort in armed {
-                    let sent = await self.serialModule?.serial
-                        .sendLegacyProvisionIfUnacked(port: armedPort, legacy.value) ?? false
-                    if sent {
-                        DaemonLogger.shared.info("\(armedPort): firmware predates auth_provision — re-armed over the legacy WiFi provision path")
-                    }
-                }
-            }
-
+            // USB Wi-Fi setup and dashboard enrollment are separate.
+            // Never copy a machine-wide credential to a board, even on
+            // old firmware that does not acknowledge device_provision.
             if autoProvision, let config = wifiConfig, msg["wifiConnected"] as? Bool != true {
                 Task {
-                    // Built per send, from the token served now: each board is
-                    // compared against the credential id this message carries.
                     let provision = SendableDict(ESP32Serial.wifiProvisionMessage(
                         ssid: config.ssid, password: config.password,
                         bridgeIP: lanIp, bridgePort: daemonPort, authToken: AuthManager.shared.token))
@@ -3179,14 +3145,8 @@ final class DaemonServer: InProcessDaemonRuntime {
     /// with no pairingToken, no module inventory, no session state.
     /// Static + input-only so XCTest can cover the deny matrix without a
     /// listener (HttpAccessPolicyTests).
-    /// - Parameter pairingWindowOpen: whether the operator is holding a pairing
-    ///   window open right now. `false` must be indistinguishable from "no such
-    ///   route" — a closed daemon answering `/pair` differently from `/nonsense`
-    ///   would tell a LAN peer that somebody is pairing, which is precisely the
-    ///   moment worth attacking.
     nonisolated static func httpAccessResponse(
-        method: String, path: String, isLocal: Bool, tokenValid: Bool, daemonPort: UInt16,
-        pairingWindowOpen: Bool = false
+        method: String, path: String, isLocal: Bool, tokenValid: Bool, daemonPort: UInt16
     ) -> HTTPServer.HTTPResponse? {
         if isLocal || tokenValid { return nil }
         if method == "GET", path == "/health" {
@@ -3195,18 +3155,16 @@ final class DaemonServer: InProcessDaemonRuntime {
                 "authRequired": true, "isSwift": true, "daemonRelay": true,
             ])
         }
-        // The one path by which an unauthenticated LAN peer can obtain the
-        // pairing token, and only while a window is open. `nil` hands it to the
-        // registered POST /pair route below.
-        if method == "POST", path == "/pair", pairingWindowOpen { return nil }
-        return .json(["error": "Unauthorized — pairing token required for LAN access"], status: 401)
+        return .json(["error": "Unauthorized"], status: 401)
     }
 
-    /// The access policy as the server installs it, short of the pairing
-    /// window's async read: who counts as same-machine, who carries a
-    /// credential, then `httpAccessResponse`. Kept here rather than in the
-    /// closure so a test of it is a test of the wiring
-    /// (`DaemonAccessPolicyWiringTests`).
+    func installDeviceIdentity(_ data: Data) async throws {
+        guard !recoveryInitializing, !rejectsMutations, let deviceSecurity else {
+            throw DeviceSecurityRules.Failure.unavailable
+        }
+        try await deviceSecurity.install(data)
+    }
+
     private func handleDeviceSecurity(_ request: HTTPServer.HTTPRequest) async -> HTTPServer.HTTPResponse {
         guard let deviceSecurity else { return .json(["error": "daemon_initializing"], status: 503) }
         let trusted = request.peerOwnedByUser && LocalTrust.verdict(for: request, port: Int(port)) == .trusted
@@ -3217,43 +3175,32 @@ final class DaemonServer: InProcessDaemonRuntime {
     }
 
     nonisolated static func accessPolicyResponse(
-        for request: HTTPServer.HTTPRequest, daemonPort: UInt16, pairingWindowOpen: Bool
+        for request: HTTPServer.HTTPRequest, daemonPort: UInt16
     ) -> HTTPServer.HTTPResponse? {
-        if DeviceCredentialRules.reserved(request.queryParams["token"] ?? "") ||
-            DeviceCredentialRules.reserved((request.headers["authorization"] ?? "").replacingOccurrences(of: "Bearer ", with: "", options: .anchored)) {
-            return .json(["error": "Use the secure device endpoint"], status: 401)
+        // This listener is plaintext. An open window, a prior IP approval
+        // or a fleet bearer can never turn a network peer into a local peer.
+        guard AuthManager.isLoopbackPeer(request.remoteIP) else {
+            return httpAccessResponse(method: request.method, path: request.path,
+                                      isLocal: false, tokenValid: false, daemonPort: daemonPort)
         }
-        let sameMachine = AuthManager.shared.isLocalConnection(request.remoteIP)
-        // A web page in a browser here connects from this machine too; its
-        // Host and Origin tell it from a local program (LocalTrust). A page
-        // is answered as a network peer would be.
-        let localTrust = sameMachine
-            ? LocalTrust.verdict(for: request, port: Int(daemonPort)) : nil
+        let localTrust = LocalTrust.verdict(for: request, port: Int(daemonPort))
         let isLocal = request.peerOwnedByUser && localTrust == .trusted
-        var tokenValid = false
-        if let t = request.queryParams["token"], AuthManager.shared.validateToken(t) { tokenValid = true }
-        if !tokenValid, let auth = request.headers["authorization"], auth.hasPrefix("Bearer "),
-           AuthManager.shared.validateToken(String(auth.dropFirst("Bearer ".count))) { tokenValid = true }
-        // An operator-approved peer is authenticated; it simply carries its
-        // credential as an address rather than a token (PairingKnockStore).
-        // Folded in here rather than as a third parameter so
-        // httpAccessResponse stays the pure truth table its test drives —
-        // "authenticated" is one input, however the peer earned it. An
-        // approval names a device on the network: none was ever granted to
-        // a web page on this machine.
+        let authorization = request.headers["authorization"] ?? ""
+        let bearer = authorization.hasPrefix("Bearer ") ? String(authorization.dropFirst(7)) : ""
+        let query = request.queryParams["token"] ?? ""
+        if DeviceCredentialRules.reserved(query) || DeviceCredentialRules.reserved(bearer) {
+            return .json(["error": "Unauthorized"], status: 401)
+        }
         let otelAuthorized = request.headers[CodexOtelAuthorization.header] != nil && CodexOtelAuthorization.permits(
             request, localTrust: localTrust == .trusted, pairingToken: AuthManager.shared.token
         )
-        let authenticated = otelAuthorized || tokenValid || (!sameMachine && PairingKnockStore.shared.isApproved(
-            ip: request.remoteIP,
-            deviceId: request.headers[PairingCodeRules.DEVICE_ID_HEADER], credentialGeneration: AuthManager.shared.credentialGeneration))
-        if let localTrust, localTrust != .trusted, !authenticated {
+        let authenticated = otelAuthorized || (localTrust == .trusted && AuthManager.shared.validateToken(bearer))
+        if localTrust != .trusted {
             LocalTrust.logRefusal(surface: "HTTP", verdict: localTrust, headers: request.headers)
         }
         if let denied = httpAccessResponse(
             method: request.method, path: request.path,
-            isLocal: isLocal, tokenValid: authenticated, daemonPort: daemonPort,
-            pairingWindowOpen: pairingWindowOpen) {
+            isLocal: isLocal, tokenValid: authenticated, daemonPort: daemonPort) {
             return denied
         }
         let localOwnerRoute = request.path.hasPrefix("/pair/")
@@ -3739,8 +3686,7 @@ final class DaemonServer: InProcessDaemonRuntime {
         PairingWindowStore.shared.setCredentialGeneration { AuthManager.shared.credentialGeneration }
         await httpServer.setCredentialGeneration { AuthManager.shared.credentialGeneration }
         await httpServer.setAccessPolicy { [weak self] request in
-            let pairingOpen = await PairingWindowStore.shared.isOpen()
-            if let denied = Self.accessPolicyResponse(for: request, daemonPort: daemonPort, pairingWindowOpen: pairingOpen) { return denied }
+            if let denied = Self.accessPolicyResponse(for: request, daemonPort: daemonPort) { return denied }
             if let self, await self.recoveryInitializing { return .json(["error": "recovery_initializing"], status: 503) }
             if request.method == "POST", !["/shutdown", "/stand-down", "/stand-down/commit"].contains(request.path) {
                 guard let self else { return .json(["error": "daemon unavailable"], status: 503) }
@@ -3764,30 +3710,8 @@ final class DaemonServer: InProcessDaemonRuntime {
         }
 
         // ── Pairing code ──────────────────────────────────────────────────
-        // POST /pair is reachable unauthenticated ONLY while the operator holds
-        // a window open (see the access policy above); the three operator routes
-        // sit behind the normal gate, so they are same-machine or token-bearing.
-        // A remote peer able to open its own window would be granting itself a
-        // credential.
-        await httpServer.post("/pair") { request in
-            let body = Self.jsonBody(request.body)
-            let result = await PairingWindowStore.shared.redeem(
-                submitted: body["code"] as? String,
-                ip: request.remoteIP,
-                name: body["name"] as? String,
-                kind: body["kind"] as? String,
-                // Live read so a token handover reaches a device pairing now.
-                mintToken: { AuthManager.shared.token }
-            )
-            if result.outcome == .accepted, let token = result.token {
-                return .json(["token": token, "port": Int(daemonPort)], status: 200)
-            }
-            return .json([
-                "error": result.outcome.rawValue,
-                "attemptsRemaining": result.attemptsRemaining,
-            ], status: result.status)
-        }
-
+        // Only verified local operators manage the window. Redemption
+        // lives exclusively on the TLS listener and mints a device credential.
         await httpServer.post("/pair/open") { request in
             let body = Self.jsonBody(request.body)
             let ttlMs = body["ttlMs"] as? Double
@@ -4020,7 +3944,7 @@ final class DaemonServer: InProcessDaemonRuntime {
 
         await httpServer.get("/antigravity/observation") { [weak self] request in
             let bearer = request.headers["authorization"].flatMap { $0.hasPrefix("Bearer ") ? String($0.dropFirst(7)) : nil }
-            guard AuthManager.shared.validateToken(bearer ?? request.queryParams["token"] ?? "") else { return .json(["error": "Unauthorized"], status: 401) }
+            guard AuthManager.shared.validateToken(bearer ?? "") else { return .json(["error": "Unauthorized"], status: 401) }
             guard let self else { return .json(["error": "unavailable"], status: 503) }
             return await self.antigravityObservationResponse()
         }
@@ -12532,7 +12456,6 @@ final class DaemonServer: InProcessDaemonRuntime {
         e["daemonPort"] = Int(port)
         if let requestId = cachedGatewayAuthRequestId { e["gatewayAuthRequestId"] = requestId }
         if let message = cachedGatewayAuthMessage { e["gatewayAuthMessage"] = message }
-        if let url = cachedPairingUrl { e["pairingUrl"] = url }
         e["oauthConnected"] = effectiveOauthConnected()
         // Voice assistant state (piggyback on state_update for all clients)
         if cachedVoiceAssistantState != "disabled" {

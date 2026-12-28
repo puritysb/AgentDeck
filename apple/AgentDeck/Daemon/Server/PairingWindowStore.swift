@@ -101,9 +101,7 @@ final class PairingWindowStore {
         receipt = nil
 
         let code = active!.snapshot.code
-        DaemonLogger.shared.info(
-            "Pairing window open for \(Int(seconds))s — code \(PairingCodeRules.format(code)), "
-            + "\(count) device(s). Enter it on the device to pair without USB or a QR scan.")
+        DaemonLogger.shared.info("Secure pairing window open for \(Int(seconds))s, \(count) device(s).")
         return OpenedWindow(code: code, expiresAt: expiresAt, redemptions: count)
     }
 
@@ -176,8 +174,8 @@ final class PairingWindowStore {
         name: String?,
         kind: String?,
         now: Date = Date(),
-        mintToken: () -> String
-    ) -> RedeemResult {
+        mintToken: () throws -> String
+    ) rethrows -> RedeemResult {
         let window = current(now: now)
         let verdict = PairingCodeRules.evaluate(
             window: window?.snapshot, submitted: submitted, now: Self.epochMs(now))
@@ -187,9 +185,9 @@ final class PairingWindowStore {
             guard active != nil else { break }
             let label = Self.sanitize(name, fallback: "unnamed device")
             let kindLabel = Self.sanitize(kind, fallback: "unknown", maxLength: 24)
+            let token = try mintToken()
             active!.redemptions.append(Redemption(at: now, ip: ip, name: label, kind: kindLabel))
             active!.snapshot.redemptionsRemaining -= 1
-            let token = mintToken()
             DaemonLogger.shared.info("Paired \(label) (\(kindLabel)) at \(ip) with a pairing code.")
             if verdict.closes { closeActive(now: now) }
             return RedeemResult(outcome: .accepted, status: verdict.status,
@@ -260,7 +258,7 @@ final class PairingWindowStore {
 
     /// Device-supplied strings are display text from an unauthenticated peer, and
     /// this one lands in a log line, which is a terminal.
-    private static func sanitize(_ value: String?, fallback: String, maxLength: Int = 40) -> String {
+    static func sanitize(_ value: String?, fallback: String, maxLength: Int = 40) -> String {
         guard let value else { return fallback }
         let stripped = String(String.UnicodeScalarView(
             value.unicodeScalars.map { scalar in

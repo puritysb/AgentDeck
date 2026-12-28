@@ -11,12 +11,10 @@ import XCTest
 final class HttpAccessPolicyTests: XCTestCase {
 
     private func decision(
-        method: String = "GET", path: String, isLocal: Bool = false, tokenValid: Bool = false,
-        pairingWindowOpen: Bool = false
+        method: String = "GET", path: String, isLocal: Bool = false, tokenValid: Bool = false
     ) -> HTTPServer.HTTPResponse? {
         DaemonServer.httpAccessResponse(
-            method: method, path: path, isLocal: isLocal, tokenValid: tokenValid, daemonPort: 9120,
-            pairingWindowOpen: pairingWindowOpen)
+            method: method, path: path, isLocal: isLocal, tokenValid: tokenValid, daemonPort: 9120)
     }
 
     private func json(_ response: HTTPServer.HTTPResponse) -> [String: Any] {
@@ -74,31 +72,9 @@ final class HttpAccessPolicyTests: XCTestCase {
         XCTAssertEqual(pair.body, nonsense.body)
     }
 
-    func testPairDefaultsToClosedWhenTheCallerOmitsTheWindowState() throws {
-        // The parameter is defaulted so existing call sites keep compiling; the
-        // default must be the safe one.
-        let response = try XCTUnwrap(DaemonServer.httpAccessResponse(
-            method: "POST", path: "/pair", isLocal: false, tokenValid: false, daemonPort: 9120))
-        XCTAssertEqual(response.status, 401)
+    func testPlaintextListenerNeverExposesPairing() {
+        XCTAssertEqual(decision(method: "POST", path: "/pair")?.status, 401)
     }
 
-    func testPairReachesItsRouteOnlyWhileAWindowIsOpen() {
-        XCTAssertNil(decision(method: "POST", path: "/pair", pairingWindowOpen: true))
-    }
-
-    func testAnOpenWindowUnlocksNothingElse() throws {
-        let stillDenied: [(String, String)] = [
-            ("GET", "/pair"), ("POST", "/pair/"), ("POST", "/pair/open"),
-            ("GET", "/status"), ("POST", "/hooks/Stop"), ("POST", "/shutdown"),
-        ]
-        for (method, path) in stillDenied {
-            let response = try XCTUnwrap(
-                decision(method: method, path: path, pairingWindowOpen: true), "\(method) \(path)")
-            XCTAssertEqual(response.status, 401, "\(method) \(path)")
-        }
-        // And public health keeps working while a window is open.
-        let health = try XCTUnwrap(decision(path: "/health", pairingWindowOpen: true))
-        XCTAssertEqual(health.status, 200)
-    }
 }
 #endif

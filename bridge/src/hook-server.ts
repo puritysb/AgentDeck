@@ -60,13 +60,13 @@ export class HookServer extends EventEmitter {
     this.app = express();
     // Every caller of this loopback-only server is on this machine, and so is
     // a web page in a browser: a cross-origin text/plain POST needs no CORS
-    // preflight and would reach /hooks. A page needs the token here too.
+    // preflight and would reach /hooks. Keep Host and Origin checks mandatory.
     this.app.use(async (req, res, next) => {
       const local = isLocalConnection(req.socket.remoteAddress ?? '');
       const verdict = local ? localTrustOf(req) : null;
       if (verdict === 'trusted' && await isCurrentUserTCPPeer(req.socket)) { next(); return; }
-      const token = req.query.token;
-      if (typeof token === 'string' && validateToken(token)) { next(); return; }
+      const header = req.headers.authorization;
+      if (verdict === 'trusted' && header?.startsWith('Bearer ') && validateToken(header.slice(7))) { next(); return; }
       if (verdict !== null && verdict !== 'trusted') logLocalTrustRefusal('hook server', verdict, req);
       res.status(401).json({ error: 'Unauthorized — token required' });
     });
@@ -155,12 +155,9 @@ export class HookServer extends EventEmitter {
     }
   }
 
-  /** Check token auth for a request. Returns true if authorized. */
+  /** The middleware already validated request trust and peer identity. */
   private checkAuth(req: express.Request, res: express.Response): boolean {
-    const ip = req.ip || req.socket.remoteAddress || '';
-    if (isLocalConnection(ip)) return true;
-    const token = req.query.token;
-    if (typeof token === 'string' && validateToken(token)) return true;
+    if (isLocalConnection(req.socket.remoteAddress ?? '')) return true;
     res.status(401).json({ error: 'Unauthorized — token required' });
     return false;
   }
@@ -291,14 +288,8 @@ export class HookServer extends EventEmitter {
     this.app.get('/status', (req, res) => {
       if (!this.checkAuth(req, res)) return;
 
-      // Echo back only the token this bridge issued. A page on this origin
-      // passes every route's local-trust check, so whatever /status reflects
-      // into its script runs with that trust (a crafted ?token= did).
-      const token = req.query.token;
-      const sseUrl = typeof token === 'string' && validateToken(token)
-        ? `/sse?token=${encodeURIComponent(token)}`
-        : '/sse';
-
+      // Never reflect request credentials into scripts or EventSource URLs.
+      const sseUrl = '/sse';
       debug('Hook', 'GET /status');
       res.type('html').send(statusPageHtml(sseUrl, this.meta));
     });

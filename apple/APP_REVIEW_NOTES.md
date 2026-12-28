@@ -391,8 +391,8 @@ The App Store archive contains no `Contents/Helpers/`, no `Contents/Resources/no
 
 Unlike the other advanced integrations, OpenClaw **is** first-class in the App Store build — entirely through the local network and (optionally) explicit user-selected file scope, never through subprocess or unsolicited file I/O:
 
-- AgentDeck connects to the user's local OpenClaw Gateway over WebSocket (`ws://127.0.0.1:18789`). The Gateway itself is the user's own program, started independently. AgentDeck never spawns the `openclaw` CLI and never enumerates the contents of `~/.openclaw/`. The only programmatic touch of that path is a single `FileManager.fileExists` existence check used to decide where the Import-token open-panel should *start* navigation (see step 2): if `~/.openclaw/` exists, the panel's `directoryURL` is set there so the (non-hidden) `openclaw.json` is immediately visible; otherwise it falls back to the user's real home directory. `directoryURL` is only a Powerbox navigation hint and grants no read access by itself. No file under that directory is read unless the user explicitly selects it in step 2.
-- On first launch AgentDeck generates its own Ed25519 keypair (stored in the macOS Keychain, accessible-after-first-unlock / this-device-only). The public key's SHA-256 hex becomes the `deviceId` sent to the Gateway during the v3 pairing handshake. A short-lived `deviceToken` issued by the Gateway is used for subsequent reconnects.
+- AgentDeck requires a local Gateway configured for TLS with a certificate valid for `localhost`. Under Settings → Integrations → OpenClaw → Advanced, choose **Import Gateway certificate** and select the verified public server certificate (PEM or DER). AgentDeck checks this certificate at `wss://localhost:18789` before sending credentials. The Gateway itself is the user's own program, started independently. AgentDeck never spawns the `openclaw` CLI and never enumerates the contents of `~/.openclaw/`. The only programmatic touch of that path is a single `FileManager.fileExists` existence check used to decide where the Import-token open-panel should *start* navigation (see step 2): if `~/.openclaw/` exists, the panel's `directoryURL` is set there so the (non-hidden) `openclaw.json` is immediately visible; otherwise it falls back to the user's real home directory. `directoryURL` is only a Powerbox navigation hint and grants no read access by itself. No file under that directory is read unless the user explicitly selects it in step 2.
+- When the adapter first starts with a selected Gateway certificate, AgentDeck generates its own Ed25519 key pair (stored in the macOS Keychain, accessible-after-first-unlock / this-device-only). The public key's SHA-256 hex becomes the `deviceId` sent to the Gateway during the v3 pairing handshake. A short-lived `deviceToken` issued by the Gateway is used for subsequent reconnects.
 - The user must approve the new device in OpenClaw's Web UI — AgentDeck only displays the pairing state; it never writes to OpenClaw's own config.
 - **Optional shared-token mode.** If the user's Gateway is configured to require a shared token in addition to (or instead of) device pairing, the user can provide it in two ways:
   1. Paste the value into Settings → Integrations → OpenClaw → Advanced ("Shared Gateway token") and tap "Save".
@@ -503,7 +503,7 @@ AgentDeck's Stream Deck+ integration renders session state on Stream Deck+ keys 
 
 ## iOS companion
 
-The iOS app (same bundle family `bound.serendipity.agent.deck`) is a read-only remote dashboard that auto-discovers a paired Mac via Bonjour. On first launch it runs a 4-pane onboarding walking the user through the product, Mac-side agents and integrations, and finding their Mac on Wi-Fi. Fallback pairing via QR code (Mac shows → iPad scans) handles cases where Bonjour is unavailable. No network-server entitlement is needed on iOS — it is a pure client.
+The iOS companion discovers Macs via Bonjour. For live LAN access, the user scans or imports a public TLS profile from a trusted Mac, verifies the certificate fingerprint and enters a separate six-digit code. The app exchanges the code over HTTPS and stores the resulting device credential in the Keychain. The Mac can revoke one device without disconnecting others. The iOS companion acts as a client and requires no network-server entitlement.
 
 When no Mac is present, foreground discovery ends after approximately 10 seconds, and a hard deadline stops the activity indicator regardless of which discovery step is in flight. The screen then shows the stable terminal state **“No AgentDeck found on this network”** with no activity indicator and offers **Search Again**, **Enter URL Manually**, and **Explore without a Mac**. Stopping a connection attempt always lands on that same recoverable state. Bonjour remains active in the background, so a Mac that comes online later is discovered and connected automatically. “Explore without a Mac” opens the built-in synthetic Device Preview; it uses only local Swift rendering and requires no account, network server, agent session, or hardware.
 
@@ -514,7 +514,7 @@ No account required. To see the app's features:
 1. Launch the app. A first-run onboarding sheet walks the user through the value prop, available AI agents, and iPad pairing. Dismissing it opens the empty dashboard with a prompt to "Preview Devices".
 2. Click "Preview Devices" from the menu bar to see how AgentDeck renders sessions on the built-in preview targets — no real hardware required.
 3. After hooks are enabled, sessions the user starts independently appear automatically in the dashboard. AgentDeck never launches Terminal scripts or command-line tools itself.
-4. Click "Pair iPad" to show a QR code the iOS companion app can scan.
+4. Open Devices > Pair Device. On a Mac with a configured device TLS identity, the window shows a public profile and offers a separate pairing code.
 5. Open Settings → ESP32 & Pixoo to see the in-app flows for ESP32 and Pixoo provisioning (no subprocess calls; the ESP32 sheet hands the Wi-Fi credentials to AgentDeck's own local service, which saves them and writes them to boards on USB serial).
 
 ## Review instructions — iPhone/iPad
@@ -526,7 +526,7 @@ No account or paired Mac is required to verify the submitted app's fixed launch 
 3. If no AgentDeck Mac is present on the review Wi-Fi, wait approximately 10 seconds. The activity indicator stops and the screen shows “No AgentDeck found on this network.”
 4. Tap **Explore without a Mac**. The local Device Preview opens immediately. Use the Device, Agent, State, and Sessions controls to inspect the synthetic dashboard surfaces, then tap Done.
 5. Tap **Search Again** to run another bounded search; it also stops on its own and returns to the same screen.
-6. Manual WebSocket URL entry remains available. If a Mac running AgentDeck is on the same Wi-Fi — including one powered on after the search finished — Bonjour connects automatically; QR pairing remains available from the Mac and iOS Settings.
+6. For optional live testing, scan the public profile QR on a configured Mac or import its profile file. Compare the fingerprint with the Mac and enter the separate pairing code.
 
 ## Standalone macOS review scope
 
@@ -680,10 +680,10 @@ Remote tab: a read-only summary the user's own Mac shares to the user's private 
 VERIFY ON A CLEAN IPAD OR IPHONE
 1. Choose an aquarium appearance and continue to connection setup.
 2. Explore Without Connecting opens synthetic Device Previews without an account, server, agent session or hardware. Change the device, agent and state controls to inspect the bundled renderers; Done returns to setup.
-3. For live use, open AgentDeck on a Mac on the same reachable network and allow Local Network access. On the Mac, Devices > Pair Device provides approval and QR pairing.
-4. With no Mac available, discovery ends with retry/manual options rather than an endless spinner. QR pairing supplies connection details; it does not bypass network reachability.
+3. For optional live use, allow Local Network access. On a reachable Mac with a device TLS identity, open Devices > Pair Device. Scan the public profile QR or import the trusted profile file, compare fingerprints and enter the separate six-digit code.
+4. If discovery finds no Mac, you can search again or open Device Previews.
 
-The iOS app mirrors the Mac through an authenticated WebSocket connection. It does not run agents, install hooks, query GitHub or evaluate sessions itself. Hermes rows are read-only. All aquarium assets are bundled. Pairing tokens are absent from Bonjour and unauthenticated health responses.
+The iOS app receives session and usage updates over a secure WebSocket. Paired devices can interrupt a session, dismiss a prompt, select an option or answer a permission request. It does not run agents, install hooks, query GitHub or evaluate sessions itself. Hermes rows are read-only. All aquarium assets are bundled. Pairing tokens are absent from Bonjour and unauthenticated health responses.
 
 DOT EXCLUDED
 All Dot setup, authentication, hosting, cloud connections and companion rendering are excluded from the submitted binary. No hidden or remote switch can enable them.
@@ -716,7 +716,7 @@ The sandboxed Swift daemon monitors user-enabled agent integrations, serves Dash
 REVIEW WITHOUT AGENTS OR HARDWARE
 1. Choose an aquarium appearance. Skip integrations/devices and choose Open Dashboard.
 2. Select Work in the Dashboard header. Open Device Preview from the menu bar for bundled synthetic sessions and renderers.
-3. Devices > Pair Device opens optional companion approval/QR pairing. Settings > Dashboard > Set Up AgentDeck reopens setup.
+3. Devices > Pair Device opens optional secure pairing and device revocation. Settings > Dashboard > Set Up AgentDeck reopens setup.
 
 SHORTCUTS / NOTIFICATIONS
 In Shortcuts, add List Waiting Sessions and pass a result to Open Session. A fresh empty roster returns no items; unavailable data produces an error. A result or attention notification opens that session in Dashboard without answering its prompt or changing hardware focus. No new entitlement is added; notification permission is requested only by user action.
@@ -731,7 +731,7 @@ NO SUBPROCESS (Guideline 2.5.2)
 The app spawns no subprocess and bundles no helper executable. The signed-artifact gate checks forbidden paths, extra executables, Dot payloads and home-relative-path entitlements.
 
 ENTITLEMENTS
-network.server: Network.framework accepts HTTP/WebSocket connections from paired companions, localhost hooks and optional decks. No public cloud listener or router mapping.
+network.server: Network.framework accepts HTTPS and secure WebSocket connections from paired companions. Local hooks and decks use the local dashboard server. No public cloud listener or router mapping.
 Bonjour (_agentdeck._tcp): local discovery, with explained Local Network access; no token in discovery.
 iCloud (CloudKit, one private container): optional Remote monitoring above.
 device.bluetooth: optional paired CoreBluetooth displays. device.audio-input: optional voice. device.serial: optional USB displays. weatherkit: weather and attribution above.

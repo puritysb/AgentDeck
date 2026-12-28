@@ -106,7 +106,7 @@ final class ESP32WifiProvisionRulesTests: XCTestCase {
         }
     }
 
-    func testProvisionCarriesTheIdOfItsOwnToken() throws {
+    func testWifiProvisionDerivesAnIdWithoutSendingTheHostTokenOrEndpoint() throws {
         let cases = try XCTUnwrap(try vectors()["credIds"] as? [[String: Any]])
         let vector = try XCTUnwrap(cases.first)
         let token = try XCTUnwrap(vector["token"] as? String)
@@ -115,12 +115,16 @@ final class ESP32WifiProvisionRulesTests: XCTestCase {
         let msg = ESP32Serial.wifiProvisionMessage(
             ssid: ssid, password: password, bridgeIP: "192.168.1.50", bridgePort: 9120, authToken: token)
         XCTAssertEqual(msg["type"] as? String, "wifi_provision")
-        XCTAssertEqual(msg["authToken"] as? String, token)
+        XCTAssertEqual(Set(msg.keys), ["type", "ssid", "password", "credId"])
+        XCTAssertEqual(msg["ssid"] as? String, ssid)
+        XCTAssertEqual(msg["password"] as? String, password)
+        XCTAssertFalse(msg.values.contains { ($0 as? String) == token })
         XCTAssertEqual(msg["credId"] as? String, vector["credId"] as? String)
         // No token, no id: the board clears its own on receipt.
         let tokenless = ESP32Serial.wifiProvisionMessage(
             ssid: ssid, password: password, bridgeIP: "192.168.1.50", bridgePort: 9120, authToken: "")
         XCTAssertNil(tokenless["credId"])
+        XCTAssertEqual(Set(tokenless.keys), ["type", "ssid", "password"])
     }
 
     func testInputIsTheConnectionsOwnReport() {
