@@ -107,7 +107,7 @@
     "pnpm": ">=11.5.0 <12"
   },
   "devDependencies": {
-    "@elgato/cli": "^1.10.7",
+    "@elgato/cli": "^1.10.8",
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.12",
     "@types/w3c-web-serial": "^1.0.9",
@@ -116,15 +116,15 @@
     "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.2.0",
     "esptool-js": "^0.7.1",
-    "globals": "^17.15.0",
+    "globals": "^17.15.1",
     "prettier": "^3.10.3",
-    "quicktype": "^26.0.0",
+    "quicktype": "^26.1.0",
     "serialport": "^13.0.0",
     "sharp": "^0.35.5",
     "ts-json-schema-generator": "^2.10.0",
     "tsx": "^4.23.16",
-    "typescript-eslint": "^8.76.0",
-    "vite": "^8.4.4",
+    "typescript-eslint": "^8.77.0",
+    "vite": "^8.4.6",
     "vitest": "^4.1.12"
   }
 }
