@@ -94,7 +94,7 @@ struct ADBridgeEvent: Codable {
     /// demand instead of waiting for live events.
     var sessionId: String?
     var sessionStatus: ADOcSessionStatus?
-    var state: ADState?
+    var state: ADBridgeEventState?
     /// Subscription-backed authenticated services
     var subscriptions: [ADSubscriptionInfo]?
     var suggestedPrompt: String?
@@ -166,8 +166,10 @@ struct ADBridgeEvent: Codable {
     /// for every board that only knows UTC. E-ink panels print it as their "as of HH:MM"
     /// freshness band. Absent ⇒ no information; a client keeps its last estimate.
     var hostHm: String?
+    var assistants: [ADDeckAssistant]?
     /// Full snapshot: null clears Dot; absent from older daemons also clears it.
     var dot: ADDotDeckSnapshot?
+    var externalTasks: ADExternalTaskSnapshot?
     var sessions: [ADSessionInfo]?
     var encoders: [ADEncoderSlotState]?
     var takeoverActive: Bool?
@@ -293,7 +295,9 @@ struct ADBridgeEvent: Codable {
         case dim = "dim"
         case displayOn = "displayOn"
         case hostHm = "hostHm"
+        case assistants = "assistants"
         case dot = "dot"
+        case externalTasks = "externalTasks"
         case sessions = "sessions"
         case encoders = "encoders"
         case takeoverActive = "takeoverActive"
@@ -382,7 +386,7 @@ extension ADBridgeEvent {
         requestId: String?? = nil,
         sessionId: String?? = nil,
         sessionStatus: ADOcSessionStatus?? = nil,
-        state: ADState?? = nil,
+        state: ADBridgeEventState?? = nil,
         subscriptions: [ADSubscriptionInfo]?? = nil,
         suggestedPrompt: String?? = nil,
         toolInput: String?? = nil,
@@ -435,7 +439,9 @@ extension ADBridgeEvent {
         dim: ADDisplayDimInstruction?? = nil,
         displayOn: Bool?? = nil,
         hostHm: String?? = nil,
+        assistants: [ADDeckAssistant]?? = nil,
         dot: ADDotDeckSnapshot?? = nil,
+        externalTasks: ADExternalTaskSnapshot?? = nil,
         sessions: [ADSessionInfo]?? = nil,
         encoders: [ADEncoderSlotState]?? = nil,
         takeoverActive: Bool?? = nil,
@@ -557,7 +563,9 @@ extension ADBridgeEvent {
             dim: dim ?? self.dim,
             displayOn: displayOn ?? self.displayOn,
             hostHm: hostHm ?? self.hostHm,
+            assistants: assistants ?? self.assistants,
             dot: dot ?? self.dot,
+            externalTasks: externalTasks ?? self.externalTasks,
             sessions: sessions ?? self.sessions,
             encoders: encoders ?? self.encoders,
             takeoverActive: takeoverActive ?? self.takeoverActive,
@@ -758,6 +766,84 @@ extension ADAntigravityStatusInfo {
     func jsonString(encoding: String.Encoding = .utf8) throws -> String? {
         return String(data: try self.jsonData(), encoding: encoding)
     }
+}
+
+// MARK: - ADDeckAssistant
+struct ADDeckAssistant: Codable {
+    var id: ADID
+    var phase: ADAssistantPhase
+    /// 16 × 16 straight RGBA pixels. No URLs, executable content or file names.
+    var portrait: String?
+    /// Optional 32 × 32 straight RGBA on private dashboards. Omit on compact links.
+    var portrait2X: String?
+    /// 8 × 8 RGB332 for small displays. Zero is transparent.
+    var tile: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id = "id"
+        case phase = "phase"
+        case portrait = "portrait"
+        case portrait2X = "portrait2x"
+        case tile = "tile"
+    }
+}
+
+// MARK: ADDeckAssistant convenience initializers and mutators
+
+extension ADDeckAssistant {
+    init(data: Data) throws {
+        self = try newJSONDecoder().decode(ADDeckAssistant.self, from: data)
+    }
+
+    init(_ json: String, using encoding: String.Encoding = .utf8) throws {
+        guard let data = json.data(using: encoding) else {
+            throw NSError(domain: "JSONDecoding", code: 0, userInfo: nil)
+        }
+        try self.init(data: data)
+    }
+
+    init(fromURL url: URL) throws {
+        try self.init(data: try Data(contentsOf: url))
+    }
+
+    func with(
+        id: ADID? = nil,
+        phase: ADAssistantPhase? = nil,
+        portrait: String?? = nil,
+        portrait2X: String?? = nil,
+        tile: String?? = nil
+    ) -> ADDeckAssistant {
+        return ADDeckAssistant(
+            id: id ?? self.id,
+            phase: phase ?? self.phase,
+            portrait: portrait ?? self.portrait,
+            portrait2X: portrait2X ?? self.portrait2X,
+            tile: tile ?? self.tile
+        )
+    }
+
+    func jsonData() throws -> Data {
+        return try newJSONEncoder().encode(self)
+    }
+
+    func jsonString(encoding: String.Encoding = .utf8) throws -> String? {
+        return String(data: try self.jsonData(), encoding: encoding)
+    }
+}
+
+enum ADID: String, Codable {
+    case muse = "muse"
+    case pickle = "pickle"
+}
+
+enum ADAssistantPhase: String, Codable {
+    case answered = "answered"
+    case blocked = "blocked"
+    case error = "error"
+    case opening = "opening"
+    case ready = "ready"
+    case unknown = "unknown"
+    case waiting = "waiting"
 }
 
 enum ADBillingType: String, Codable {
@@ -1842,6 +1928,138 @@ enum ADTimelineEntryType: String, Codable {
     case toolRequest = "tool_request"
     case toolResolved = "tool_resolved"
     case userAction = "user_action"
+}
+
+// MARK: - ADExternalTaskSnapshot
+struct ADExternalTaskSnapshot: Codable {
+    var items: [ADExternalTask]
+    var version: Double
+
+    enum CodingKeys: String, CodingKey {
+        case items = "items"
+        case version = "version"
+    }
+}
+
+// MARK: ADExternalTaskSnapshot convenience initializers and mutators
+
+extension ADExternalTaskSnapshot {
+    init(data: Data) throws {
+        self = try newJSONDecoder().decode(ADExternalTaskSnapshot.self, from: data)
+    }
+
+    init(_ json: String, using encoding: String.Encoding = .utf8) throws {
+        guard let data = json.data(using: encoding) else {
+            throw NSError(domain: "JSONDecoding", code: 0, userInfo: nil)
+        }
+        try self.init(data: data)
+    }
+
+    init(fromURL url: URL) throws {
+        try self.init(data: try Data(contentsOf: url))
+    }
+
+    func with(
+        items: [ADExternalTask]? = nil,
+        version: Double? = nil
+    ) -> ADExternalTaskSnapshot {
+        return ADExternalTaskSnapshot(
+            items: items ?? self.items,
+            version: version ?? self.version
+        )
+    }
+
+    func jsonData() throws -> Data {
+        return try newJSONEncoder().encode(self)
+    }
+
+    func jsonString(encoding: String.Encoding = .utf8) throws -> String? {
+        return String(data: try self.jsonData(), encoding: encoding)
+    }
+}
+
+/// Private, bounded observations. No titles, provider IDs, prompts, destinations or
+/// authority to answer. The pair (id, revision) binds a key to one observation. Consumers
+/// replace the entire snapshot on each sessions_list, including omission.
+// MARK: - ADExternalTask
+struct ADExternalTask: Codable {
+    /// May open the extension's local command editor. Carries no send authority.
+    var canCompose: Bool?
+    var canFocus: Bool
+    var id: String
+    var provider: ADItemProvider
+    /// Milliseconds since the Unix epoch, increasing per id.
+    var revision: Double
+    var state: ADItemState
+
+    enum CodingKeys: String, CodingKey {
+        case canCompose = "canCompose"
+        case canFocus = "canFocus"
+        case id = "id"
+        case provider = "provider"
+        case revision = "revision"
+        case state = "state"
+    }
+}
+
+// MARK: ADExternalTask convenience initializers and mutators
+
+extension ADExternalTask {
+    init(data: Data) throws {
+        self = try newJSONDecoder().decode(ADExternalTask.self, from: data)
+    }
+
+    init(_ json: String, using encoding: String.Encoding = .utf8) throws {
+        guard let data = json.data(using: encoding) else {
+            throw NSError(domain: "JSONDecoding", code: 0, userInfo: nil)
+        }
+        try self.init(data: data)
+    }
+
+    init(fromURL url: URL) throws {
+        try self.init(data: try Data(contentsOf: url))
+    }
+
+    func with(
+        canCompose: Bool?? = nil,
+        canFocus: Bool? = nil,
+        id: String? = nil,
+        provider: ADItemProvider? = nil,
+        revision: Double? = nil,
+        state: ADItemState? = nil
+    ) -> ADExternalTask {
+        return ADExternalTask(
+            canCompose: canCompose ?? self.canCompose,
+            canFocus: canFocus ?? self.canFocus,
+            id: id ?? self.id,
+            provider: provider ?? self.provider,
+            revision: revision ?? self.revision,
+            state: state ?? self.state
+        )
+    }
+
+    func jsonData() throws -> Data {
+        return try newJSONEncoder().encode(self)
+    }
+
+    func jsonString(encoding: String.Encoding = .utf8) throws -> String? {
+        return String(data: try self.jsonData(), encoding: encoding)
+    }
+}
+
+enum ADItemProvider: String, Codable {
+    case claudeDuet = "claude-duet"
+    case copilotCli = "copilot-cli"
+    case gemini = "gemini"
+}
+
+enum ADItemState: String, Codable {
+    case ended = "ended"
+    case failed = "failed"
+    case inputRequested = "input_requested"
+    case unknown = "unknown"
+    case watching = "watching"
+    case working = "working"
 }
 
 /// OpenClaw Gateway auth/pairing state
@@ -3072,9 +3290,9 @@ struct ADCiWaitStatus: Codable {
     var evidence: ADCiWaitStatusEvidence
     var kind: ADCiWaitStatusKind
     var openedAt: Double
-    var phase: ADPhase
+    var phase: ADCiWaitStatusPhase
     var pr: Double?
-    var provider: ADProvider
+    var provider: ADCiWaitStatusProvider
     var ref: String?
     var repo: String?
     var runId: Double?
@@ -3120,9 +3338,9 @@ extension ADCiWaitStatus {
         evidence: ADCiWaitStatusEvidence? = nil,
         kind: ADCiWaitStatusKind? = nil,
         openedAt: Double? = nil,
-        phase: ADPhase? = nil,
+        phase: ADCiWaitStatusPhase? = nil,
         pr: Double?? = nil,
-        provider: ADProvider? = nil,
+        provider: ADCiWaitStatusProvider? = nil,
         ref: String?? = nil,
         repo: String?? = nil,
         runId: Double?? = nil,
@@ -3218,7 +3436,7 @@ enum ADCiWaitStatusKind: String, Codable {
     case ci = "ci"
 }
 
-enum ADPhase: String, Codable {
+enum ADCiWaitStatusPhase: String, Codable {
     case failed = "failed"
     case passed = "passed"
     case queued = "queued"
@@ -3226,7 +3444,7 @@ enum ADPhase: String, Codable {
     case unknown = "unknown"
 }
 
-enum ADProvider: String, Codable {
+enum ADCiWaitStatusProvider: String, Codable {
     case githubActions = "github-actions"
 }
 
@@ -3353,7 +3571,7 @@ extension ADSessionSettingOption {
 }
 
 /// Voice assistant pipeline state (wake word → STT → LLM → TTS)
-enum ADState: String, Codable {
+enum ADBridgeEventState: String, Codable {
     case awaitingDiff = "awaiting_diff"
     case awaitingOption = "awaiting_option"
     case awaitingPermission = "awaiting_permission"

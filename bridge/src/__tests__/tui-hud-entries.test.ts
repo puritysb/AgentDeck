@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { SessionInfo } from '@agentdeck/shared';
 import { buildHudEntries, formatTaskEvalSuffix } from '../tui/renderer.js';
+import { crayfishSession } from '../tui/model.js';
 import type { DashboardState } from '../tui/dashboard.js';
 
 function baseState(overrides: Partial<DashboardState> = {}): DashboardState {
@@ -20,7 +21,6 @@ function baseState(overrides: Partial<DashboardState> = {}): DashboardState {
     currentPort: 9121,
     agentType: 'claude-code',
     gatewayAvailable: false,
-    crayfishRouting: false,
     gatewayHasError: false,
     voiceAssistantState: 'disabled',
     voiceAssistantText: null,
@@ -178,35 +178,33 @@ describe('buildHudEntries — primary anchoring', () => {
   });
 });
 
-describe('buildHudEntries — virtual OpenClaw', () => {
-  it('inserts a virtual OpenClaw row when gateway is available and sessions has none', () => {
+describe('buildHudEntries — OpenClaw presence', () => {
+  it('never invents a session from a listening or unhealthy gateway', () => {
     const state = baseState({
-      gatewayAvailable: true,
+      gatewayAvailable: true, gatewayHasError: true, agentType: 'daemon',
       sessions: [makeSession({ id: 'sib', port: 9122 })],
     });
-    const entries = buildHudEntries(state);
-    const oc = entries.find(e => e.isVirtualOpenClaw);
-    expect(oc).toBeDefined();
-    expect(oc!.agentType).toBe('openclaw');
-    // openclaw rank=0 → must land before claude-code in the sort
-    expect(entries[0]!.agentType).toBe('openclaw');
+    expect(buildHudEntries(state).map(row => row.id)).toEqual(['sib']);
   });
 
-  it('does not insert a virtual row when sessions already contains an openclaw entry', () => {
+  it('only shows the emitted session and removes it when the host drops it', () => {
     const state = baseState({
-      gatewayAvailable: true,
-      sessions: [
-        makeSession({ id: 'oc', agentType: 'openclaw', port: 9122 }),
-      ],
+      gatewayAvailable: false, agentType: 'daemon',
+      sessions: [makeSession({ id: 'oc', agentType: 'openclaw', port: 9122 })],
     });
-    const entries = buildHudEntries(state);
-    expect(entries.filter(e => e.agentType === 'openclaw').length).toBe(1);
-    expect(entries[0]!.isVirtualOpenClaw).toBe(false);
+    expect(buildHudEntries(state).map(row => row.id)).toEqual(['oc']);
+    expect(crayfishSession(state)?.id).toBe('oc');
+    expect(crayfishSession({ ...state, isStale: true })).toBeUndefined();
+    expect(crayfishSession({ ...state, sessions: [makeSession({ agentType: 'openclaw', alive: false })] })).toBeUndefined();
+    state.gatewayAvailable = true;
+    state.sessions = [];
+    expect(crayfishSession(state)).toBeUndefined();
+    expect(buildHudEntries(state)).toEqual([]);
   });
 });
 
 describe('buildHudEntries — hotkey eligibility (sibling-only)', () => {
-  it('primary and virtual rows do not consume hotkey slots', () => {
+  it('the primary and gateway flags do not consume hotkey slots', () => {
     const state = baseState({
       currentPort: 9121,
       gatewayAvailable: true,
@@ -216,7 +214,7 @@ describe('buildHudEntries — hotkey eligibility (sibling-only)', () => {
       ],
     });
     const entries = buildHudEntries(state);
-    const focusable = entries.filter(e => !e.isPrimary && !e.isVirtualOpenClaw && e.port !== undefined);
+    const focusable = entries.filter(e => !e.isPrimary && e.port !== undefined);
     expect(focusable.map(e => e.id)).toEqual(['b']);
   });
 });

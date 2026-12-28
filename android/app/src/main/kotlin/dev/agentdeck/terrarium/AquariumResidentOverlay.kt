@@ -59,14 +59,14 @@ internal class AquariumResidentOverlay(context: Context) {
 
     private fun title(item: AquariumResident) = item.title.take(22)
 
-    private fun status(item: AquariumResident) = item.ciWaitLabel ?: (when (item.state) {
+    private fun status(item: AquariumResident) = item.observation ?: item.ciWaitLabel ?: (when (item.state) {
         OctopusVisualState.WORKING -> if (!item.backgroundAttention && (item.backgroundTaskCount ?: 0) > 0) "${item.backgroundTaskCount} background task${if(item.backgroundTaskCount == 1) "" else "s"}" else "WORKING"
         OctopusVisualState.ASKING -> "WAITING"
         else -> "IDLE"
     } + if (item.helpers > 0) " · ${item.helpers} agents" else "")
 
     /** Session state colour (DESIGN.md §2.7), never the marketing Status palette. */
-    private fun stateColor(item: AquariumResident) = (if (item.state != OctopusVisualState.ASKING && item.ciWait != null) ciCompanionColor(item.ciWait) else when (item.state) {
+    private fun stateColor(item: AquariumResident) = (if (item.failed) DesignTokens.Session.error else if (item.state != OctopusVisualState.ASKING && item.ciWait != null) ciCompanionColor(item.ciWait) else when (item.state) {
         OctopusVisualState.WORKING -> DesignTokens.Session.working
         OctopusVisualState.ASKING -> DesignTokens.Session.awaiting
         else -> DesignTokens.Session.idle

@@ -77,9 +77,24 @@ Tap empty water to hide the panels and move closer; tap again to return. Up to
 eight foreground residents keep busy scenes readable while the roster retains
 all sessions. Fish are decorative and respond to nearby creatures.
 
+[Linked Gemini and Claude Duet tabs](cli.md#external-tasks) appear in the
+aquarium and on the paper board. A short code distinguishes tabs when you
+link the same service more than once. Match it to the extension tooltip in
+Chrome. Android shows status only. Return to the original conversation on
+the computer where you linked it.
+
+The **Personal agents** row keeps names and actions in place while the
+marks move. On a narrow display, swipe the row to see the remaining agents.
+The paper board and displays with animations disabled use static marks.
+
 Both aquariums follow the device’s local clock. Seasonal colors follow the
 calendar month, with seasons reversed for a configured location south of the
-equator. The color dashboards use the paired daemon’s MET Norway data. Disabling
+equator. The Moon follows its current phase even when the weather feed is
+unavailable. A configured southern location also reverses the bright side.
+The Sun and Moon follow an illustrative path, so their positions do not give
+local rise and set times.
+
+The color dashboards use the paired daemon’s MET Norway data. Disabling
 system animations keeps precipitation still. Paper and e-ink retain their
 existing refresh behavior. Without fresh weather, the light still changes
 through the day and the surface shows no precipitation.

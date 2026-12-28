@@ -77,6 +77,8 @@ class BridgeConnection internal constructor(
     // 20s stale window the TUI and macOS app use — rather than the old ~45s lag
     // where a dead daemon's sessions lingered on screen as if live.
     private val client = OkHttpClient.Builder()
+        // Endpoint changes go through the pairing and recovery rules, never a handshake redirect.
+        .followRedirects(false)
         .dispatcher(dispatcher)
         .readTimeout(22, TimeUnit.SECONDS)
         .pingInterval(15, TimeUnit.SECONDS)
@@ -191,7 +193,7 @@ class BridgeConnection internal constructor(
         pairedUrls = PairingCredential.remember(pairedUrl, pairedUrls)
         val wsUrl = PairingCredential.resolveFromStore(requestedUrl, pairedUrls)
         if (!PairingCredential.isLoopback(wsUrl)) selectedUrl = wsUrl
-        bridgeDebug { "connect($wsUrl) — current status=${_status.value}" }
+        bridgeDebug { "connect — current status=${_status.value}" }
         // Cancel any existing connection/reconnect loop before starting fresh
         shouldReconnect = false
         webSocket?.close(1000, "New connection")
@@ -264,10 +266,10 @@ class BridgeConnection internal constructor(
 
     private fun doConnect(wsUrl: String) {
         if (_status.value == ConnectionStatus.CONNECTING) {
-            bridgeDebug { "doConnect($wsUrl) — skipped, already CONNECTING" }
+            bridgeDebug { "doConnect — skipped, already CONNECTING" }
             return
         }
-        bridgeDebug { "doConnect($wsUrl) — opening WebSocket" }
+        bridgeDebug { "doConnect — opening WebSocket" }
         val request = try {
             connectionRequest(wsUrl)
         } catch (_: IllegalArgumentException) {
@@ -283,7 +285,7 @@ class BridgeConnection internal constructor(
         webSocket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 if (generation.get() != attempt) return
-                bridgeDebug { "onOpen — connected to $wsUrl" }
+                bridgeDebug { "onOpen — WebSocket connected" }
                 // Authentication is confirmed by the first parsed daemon frame.
 
             }
@@ -492,7 +494,7 @@ class BridgeConnection internal constructor(
         }
 
         val delayMs = backoffMs
-        bridgeDebug { "scheduleReconnect — attempt=${_reconnectAttempt.value} backoff=${delayMs}ms url=$currentUrl" }
+        bridgeDebug { "scheduleReconnect — attempt=${_reconnectAttempt.value} backoff=${delayMs}ms" }
         scope.launch {
             delay(delayMs)
             backoffMs = min(backoffMs * 2, MAX_BACKOFF_MS)

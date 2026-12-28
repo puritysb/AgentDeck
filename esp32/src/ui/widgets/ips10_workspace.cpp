@@ -1,8 +1,10 @@
+#include "../companion/assistant_status.h"
 #include "../companion/session_glance.h"
 #include "util/usage_severity.generated.h"
 #include "config.h"
 #if defined(BOARD_IPS10)
 #include "ips10_workspace.h"
+#include "../companion/assistant_panel_lvgl.h"
 #include "../terrarium/creature_glyphs_generated.h"
 #include "ips10_ocean_generated.h"
 #include "miniz.h"  // ROM inflater (tinfl_decompress)
@@ -62,7 +64,20 @@ struct Row {
 constexpr int ResidentSlots = 11; // ten wire sessions plus one inert presentation peer
 static Row rows[ResidentSlots];
 static int agentCount;
-struct DotArt { lv_image_dsc_t image; uint32_t pixels[DotSurfaceRules::glyphSize * DotSurfaceRules::glyphSize]; uint8_t code; bool present; };
+// Two optional 8x8 ARGB portraits (<= 1 KiB including caches) share the existing
+// device-lifetime PSRAM allocation. No session cards or touch targets.
+struct AssistantArt {
+    lv_image_dsc_t image;
+    uint32_t pixels[Assistants::TileBytes];
+    lv_obj_t* mark;
+    Text<40> caption;
+    Assistants::Peer previous;
+    bool drawn;
+    int16_t areaWidth;  // zero for the header, otherwise the available tank
+    uint8_t occupants;
+};
+static_assert(sizeof(AssistantArt)*Assistants::Capacity <= 1024, "Limit IPS10 assistant art to 1 KiB");
+struct DotArt { AssistantArt apps[Assistants::Capacity]; lv_image_dsc_t image; uint32_t pixels[DotSurfaceRules::glyphSize * DotSurfaceRules::glyphSize]; uint8_t code; bool present; };
 // Device-lifetime PSRAM image, allocated once in create(); no render allocations.
 static DotArt* dotArt=nullptr;
 static bool panelEnabled=false;
@@ -458,10 +473,32 @@ lv_obj_t* init(lv_obj_t* parent,const lv_image_dsc_t* (*glyph)(const char*)) {
         dotArt=static_cast<DotArt*>(heap_caps_calloc(1,sizeof(DotArt),MALLOC_CAP_SPIRAM));
         if(!dotArt) Serial.println("[IPS10] Dot image allocation failed");
         else {
+            logHeap("ips10-art");
             auto& image=dotArt->image;image.header.magic=LV_IMAGE_HEADER_MAGIC;image.header.cf=LV_COLOR_FORMAT_ARGB8888;
             image.header.w=image.header.h=DotSurfaceRules::glyphSize;image.header.stride=DotSurfaceRules::glyphSize*4;
             image.data_size=sizeof(dotArt->pixels);image.data=reinterpret_cast<const uint8_t*>(dotArt->pixels);
         }
+    }
+    if (dotArt) for (int i=0; i<Assistants::Capacity; ++i) {
+        auto& app = dotArt->apps[i];
+        const int left = w >= 1100 ? 286 + i*292 : 252;
+        const int top = w >= 1100 ? 24 : 13 + 26*i;
+        auto& image = app.image;
+        image.header.magic=LV_IMAGE_HEADER_MAGIC; image.header.cf=LV_COLOR_FORMAT_ARGB8888;
+        image.header.w=image.header.h=Assistants::Side; image.header.stride=Assistants::Side*4;
+        image.data_size=sizeof(app.pixels); image.data=reinterpret_cast<const uint8_t*>(app.pixels);
+        app.mark = lv_image_create(root);
+        if (!app.mark) { Serial.println("[IPS10] app image unavailable"); continue; }
+        lv_obj_set_pos(app.mark,left,top);
+        lv_image_set_pivot(app.mark,0,0);
+        lv_image_set_scale(app.mark,w>=1100 ? 1024 : 768);
+        lv_image_set_src(app.mark,&image);
+        lv_obj_clear_flag(app.mark,LV_OBJ_FLAG_CLICKABLE);
+        label(app.caption,root,left+(w>=1100 ? 42 : 28),top+3,w>=1100 ? 244 : 182,
+              w>=1100 ? &font_studio_20 : &font_studio_16, Theme::HUDText);
+        visible(app.mark,false);
+        visible(app.caption.obj,false);
+        app.drawn=false;
     }
     for(int i=0;i<ResidentSlots;++i) {
         cards[i]=box(rail,0,i*110,railW,100,Theme::MidWater);
@@ -603,9 +640,11 @@ void update() {
     if(lastUpdate && now-lastUpdate<250) return;
     lastUpdate=now?now:1;
     const uint32_t started=micros();
+    Assistants::Snapshot assistants = {};
     int totals[4]={}; uint16_t rosterTotal;bool rosterRotating;
     lockState();
     connected=g_state.wsConnected || Net::serialConnected();
+    if (connected && g_state.assistants) assistants = *g_state.assistants;
     gatewayReady=connected && g_state.gatewayConnected && !g_state.gatewayHasError;
     count=0;
     if(dotArt) dotArt->present=false;
@@ -678,10 +717,56 @@ void update() {
     usageGroupCount=UsageRows::build(g_state,usageGroups);
     unlockState();
     updateVoice(now,true);
+    const bool hasQuota = usageGroupCount > 0;
+    sceneW = g_screenW - (hasQuota ? 316 : 48);
+    // Use the aquarium when reports are the only occupants. Keep the same
+    // images in the header beside a real project or in the Details view.
+    const int appWidth = overviewMode && !count ? sceneW : 0;
     char text[240];
-    // Hide-if-absent: raw Antigravity credits alone never create the pane.
-    const bool hasQuota=usageGroupCount>0;
-    sceneW=g_screenW-(hasQuota?316:48);
+    if (dotArt) for (uint8_t i=0; i<Assistants::Capacity; ++i) {
+        auto& app = dotArt->apps[i];
+        if (!app.mark) continue;
+        const bool present = i < assistants.count;
+        visible(app.mark,present);
+        visible(app.caption.obj,present);
+        if (!present) { app.drawn=false; continue; }
+        const auto& peer=assistants.items[i];
+        snprintf(text,sizeof(text),"%s · %s",peer.name(),peer.label());
+        app.caption.set(text);
+        lv_obj_set_style_text_color(app.caption.obj,lv_color_hex(Assistants::color(peer.phase)),0);
+        const bool changed = !app.drawn || app.previous.id != peer.id || app.previous.hasTile != peer.hasTile ||
+            (peer.hasTile && memcmp(app.previous.tile,peer.tile,sizeof(peer.tile)));
+        const auto* native = Assistants::panelImage(peer.id);
+        if (changed) {
+            if (!native) {
+                memset(app.pixels,0,sizeof(app.pixels));
+                Assistants::glyph(peer,0,0,Assistants::Side,Theme::HUDText,[&](int x,int y,uint32_t rgb) {
+                    app.pixels[y*Assistants::Side+x] = (255u<<24) | rgb;
+                });
+            }
+            lv_image_set_src(app.mark, native ? native : &app.image);
+            app.previous = peer;
+            app.drawn = true;
+            lv_obj_invalidate(app.mark);
+        }
+        if (changed || app.areaWidth != appWidth || app.occupants != assistants.count) {
+            app.areaWidth = appWidth;
+            app.occupants = assistants.count;
+            const bool wide = g_screenW >= 1100;
+            const int px = appWidth ? 64 : wide ? 32 : 24;
+            const int side = native ? ExternalTaskArt::MarkSide : Assistants::Side;
+            const int cell = appWidth ? appWidth / assistants.count : 0;
+            const int center = 24 + cell * i + cell / 2;
+            const int left = appWidth ? center - px/2 : wide ? 286 + i*292 : 252;
+            const int top = appWidth ? g_screenH/2 - 68 : wide ? 24 : 13 + 26*i;
+            lv_obj_set_pos(app.mark, left, top);
+            lv_image_set_scale(app.mark, 256 * px / side);
+            lv_obj_set_style_text_align(app.caption.obj, appWidth ? LV_TEXT_ALIGN_CENTER : LV_TEXT_ALIGN_LEFT, 0);
+            lv_obj_set_width(app.caption.obj, appWidth ? cell - 8 : wide ? 244 : 182);
+            lv_obj_set_pos(app.caption.obj, appWidth ? center - cell/2 + 4 : left + (wide ? 42 : 28),
+                           top + (appWidth ? px + 16 : 3));
+        }
+    }
     visible(overview,overviewMode);visible(resourcePane,hasQuota);visible(rail,!overviewMode);visible(rosterTitle.obj,!overviewMode);
     const bool needsAttention=totals[1]>0 || !connected;
     visible(attentionPane,overviewMode && needsAttention);visible(summary.obj,!overviewMode);
@@ -836,15 +921,21 @@ void update() {
         lv_obj_set_style_text_color(agentActivity[i].obj,lv_color_hex(cat==1?Theme::StatusAmber:Theme::HUDText),0);
 
     }
-    visible(overviewEmpty.obj,!projectCount);overviewEmpty.set(count?"No sessions match this filter.":"Waiting for agents");
+    visible(overviewEmpty.obj,!projectCount && (count || !assistants.count));
+    overviewEmpty.set(count?"No sessions match this filter.":"Waiting for agents");
     if(!connected)attentionLine.set("Disconnected · Last received state");
     else if(totals[1]) {int first=0;while(first<count && category(rows[first].state)!=1)++first;snprintf(text,sizeof(text),"Attention %d · %s · %s",totals[1],rows[first].projectLabel,rows[first].activity);attentionLine.set(text);}
+    else if (!count && assistants.count) {
+        Assistants::summary(&assistants,text,sizeof(text));
+        attentionLine.set(text);
+    }
     else {snprintf(text,sizeof(text),"%d projects · %d working · %d idle",projectCount,totals[2],totals[3]);attentionLine.set(text);}
     lv_obj_set_style_text_color(attentionLine.obj,lv_color_hex(totals[1]?Theme::StatusAmber:Theme::HUDText),0);
     link.set(connected?"Connected":"Disconnected");
     lv_obj_set_style_text_color(link.obj,lv_color_hex(connected?Theme::HUDDim:Theme::StatusAmber),0);
     if(!connected) snprintf(text,sizeof(text),"Disconnected · Reconnecting");
     else if(totals[1]) snprintf(text,sizeof(text),"%d %s",totals[1],totals[1]==1?"session needs attention":"sessions need attention");
+    else if (!count && assistants.count) Assistants::summary(&assistants, text, sizeof(text));
     else if(totals[2]) snprintf(text,sizeof(text),"%d agents working",totals[2]);
     else snprintf(text,sizeof(text),"%s",count?"Ready for the next task":"Waiting for agents");
     summary.set(text);

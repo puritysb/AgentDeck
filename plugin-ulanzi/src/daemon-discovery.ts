@@ -3,11 +3,12 @@ import { get } from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { BRIDGE_WS_PORT } from '@agentdeck/shared';
-import { swiftOwnerSocketPath } from '@agentdeck/shared/mac-owner-socket';
+import { localHandshakeTimeout, swiftOwnerSocketPath } from '@agentdeck/shared/mac-owner-socket';
 
 /** Registry PIDs can belong to WSL2, not Studio's Windows process namespace.
  * The bounded loopback health check is the liveness/role authority. */
-export function probeDaemon(port: number, timeoutMs = 1000): Promise<boolean> {
+export function probeDaemon(port: number, timeoutMs?: number): Promise<boolean> {
+  const socketPath = swiftOwnerSocketPath(port);
   return new Promise((resolve) => {
     const finish = (healthy: boolean) => {
       clearTimeout(deadline);
@@ -15,7 +16,7 @@ export function probeDaemon(port: number, timeoutMs = 1000): Promise<boolean> {
       req.destroy();
     };
     const req = get({
-      hostname: '127.0.0.1', port, path: '/health', socketPath: swiftOwnerSocketPath(port),
+      hostname: '127.0.0.1', port, path: '/health', socketPath,
     }, (res) => {
       if (res.statusCode !== 200) { finish(false); return; }
       let body = '';
@@ -33,7 +34,7 @@ export function probeDaemon(port: number, timeoutMs = 1000): Promise<boolean> {
       });
     });
     // A wall-clock deadline also bounds a peer that keeps trickling bytes.
-    const deadline = setTimeout(() => finish(false), timeoutMs);
+    const deadline = setTimeout(() => finish(false), timeoutMs ?? localHandshakeTimeout(1_000, socketPath));
     req.on('error', () => finish(false));
   });
 }

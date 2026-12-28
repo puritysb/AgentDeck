@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { MatrixExpression, MATRIX_RULES, MATRIX_FACES, type MatrixSession, type MatrixBroadcast, type BridgeEvent } from '@agentdeck/shared';
-import { renderMatrixScene, renderMatrixFace, renderMatrixBase, renderCompanionBase } from '../pixoo/matrix-art.js';
+import { defaultDotRGBA, MatrixExpression, MATRIX_RULES, MATRIX_FACES, type MatrixSession, type MatrixBroadcast, type BridgeEvent } from '@agentdeck/shared';
+import { MATRIX_LAYOUT, renderMatrixScene, renderMatrixFace, renderMatrixBase, renderCompanionBase } from '../pixoo/matrix-art.js';
 import { swiftMatrixSource } from '../../../scripts/generate-matrix-expressions.mts';
 import { broadcastMatrix, getLastFrame, renderPreviewFrame } from '../pixoo/pixoo-bridge.js';
 
@@ -336,8 +336,9 @@ describe('expressive BLE matrices', () => {
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'matrix-parity-'));
     try {
       const exe = path.join(temp, 'parity');
-      execFileSync('xcrun', ['swiftc', '-D', 'AGENTDECK_DOT_PREVIEW', 'apple/AgentDeck/Model/BackgroundDevicePolicy.generated.swift', 'apple/AgentDeck/Model/ObservedAgentRules.generated.swift',
+      execFileSync('xcrun', ['swiftc', '-whole-module-optimization', '-Onone', '-D', 'AGENTDECK_DOT_PREVIEW', 'apple/AgentDeck/Model/BackgroundDevicePolicy.generated.swift', 'apple/AgentDeck/Model/ObservedAgentRules.generated.swift',
         'apple/AgentDeck/Daemon/Modules/MatrixFrames.generated.swift',
+        'apple/AgentDeck/Model/ExternalTaskArt.generated.swift', 'apple/AgentDeck/Model/ExternalTask.swift',
         'apple/AgentDeck/Daemon/Dot/DotRules.generated.swift', 'apple/AgentDeck/Model/DotSurface.generated.swift',
         'apple/AgentDeck/Terrarium/TerrariumRules.generated.swift', 'apple/AgentDeck/Model/DotPixels.generated.swift', 'apple/AgentDeck/Daemon/Modules/MatrixExpression.swift', 'scripts/matrix-expression-parity.swift', '-o', exe], { timeout: 120000 });
       const steps: { now: number; event?: Record<string, unknown> }[] = [{ now: 0 }];
@@ -413,12 +414,52 @@ describe('expressive BLE matrices', () => {
         {...row('d'),waitingOn:{phase:'unknown',agentWaiting:true}}]});
       for(let i=0;i<40;i++) add(300000+i*1500);
       add(360000,{type:'sessions_list',sessions:[{...row('a'),backgroundTaskCount:0},row('b','idle','codex-cli')]});
+      const assistants = [
+        { id: 'muse', phase: 'waiting', tile: Buffer.from(Array.from({length: 64}, (_, i) => i * 4)).toString('base64') },
+        { id: 'pickle', phase: 'answered', tile: Buffer.alloc(64, 3).toString('base64') },
+      ];
+      add(400000, { type: 'connection', status: 'disconnected' });
+      add(400000, { type: 'sessions_list', sessions: [], assistants });
+      add(404000); // Timebox rotates, iDotMatrix retains both portraits.
+      add(404001, { type: 'sessions_list', sessions: [row('a', 'awaiting_option')], assistants });
+      add(404002, { type: 'sessions_list', sessions: [], assistants: [assistants[1]] });
+      add(404003, { type: 'sessions_list', sessions: [] });
+      add(404004, { type: 'connection', status: 'disconnected' });
+      // One representative per provider on a matrix. Compare every pixel at
+      // every page, including the last single tile and the cleared screen.
+      const tab = { provider: 'gemini', state: 'watching', revision: 408000, canFocus: true };
+      const tasks = [
+        { ...tab, id: '0011223344556677' },
+        { ...tab, id: '1122334455667788', state: 'working' },
+        { ...tab, id: '2233445566778899', provider: 'copilot-cli', state: 'input_requested', canFocus: false },
+        { ...tab, id: '3344556677889900', provider: 'claude-duet', state: 'ended' },
+      ];
+      add(408000, { type: 'sessions_list', sessions: [], assistants, externalTasks: { version: 1, items: tasks } });
+      for (let i = 1; i <= 6; i++) add(408000 + i * 4000);
+      add(436000, { type: 'sessions_list', sessions: [], externalTasks: { version: 2, items: tasks } });
+      // A bad row must not erase a different task. Count all rows before
+      // filtering and reject a repeated handle as an ambiguous snapshot.
+      const mixed = [
+        [null, tasks[1], { ...tasks[1], canFocus: 'true' }, tasks[2]],
+        [tasks[1], null, tasks[1]],
+        [...Array(8).fill(null), tasks[2]],
+      ];
+      for (const [i, items] of mixed.entries()) {
+        add(437000 + i * 1000, { type: 'sessions_list', sessions: [], externalTasks: { version: 1, items } });
+      }
+      add(440000, { type: 'sessions_list', sessions: [] });
       const engine = new MatrixExpression();
+      vi.useFakeTimers();
+      broadcastMatrix({ type: 'connection', status: 'disconnected' } as BridgeEvent);
       const expected = steps.map(({ now, event }) => {
-        if (event) engine.ingest(event as MatrixBroadcast, now);
+        vi.setSystemTime(now);
+        if (event) {
+          engine.ingest(event as MatrixBroadcast, now);
+          broadcastMatrix(event as BridgeEvent);
+        }
         const scene = engine.scene(now);
         return { kind: scene.kind, count: scene.count, glyph: scene.glyph, faceKind: scene.face, pips: scene.pips, counts: scene.counts,
-          face: Buffer.from(renderMatrixScene(11, scene)).toString('base64'), world: Buffer.from(renderMatrixScene(32, scene)).toString('base64') };
+          face: Buffer.from(renderPreviewFrame(11)).toString('base64'), world: Buffer.from(renderPreviewFrame(32)).toString('base64') };
       });
       const actual = JSON.parse(execFileSync(exe, { input: JSON.stringify(steps), maxBuffer: 4 * 1024 * 1024 }).toString());
       expect(actual).toEqual(expected);
@@ -443,7 +484,26 @@ it('draws Antigravity as its gradient mark, not a gray tint, on the 32 px matrix
   }
 });
 
-it('draws Dot as its pearl rather than the neutral stand-in face', () => {
+it('preserves the shared Dot portrait in the stationary and moving companion frames', () => {
+  const { companionSide: side, companionX: x0 } = MATRIX_LAYOUT;
+  const portrait = defaultDotRGBA(side);
+  for (const [kind, tick, bob] of [['idle', 0, 0], ['working', 2, 1], ['reply', 4, 0]] as const) {
+    const frame = renderCompanionBase(kind, 'dot', tick);
+    const pixels = new Uint8Array(side * side * 3);
+    const expected = new Uint8Array(pixels.length);
+    for (let y = 0; y < side; y++) {
+      const start = ((y + bob) * 32 + x0) * 3;
+      pixels.set(frame.subarray(start, start + side * 3), y * side * 3);
+      for (let x = 0; x < side; x++) {
+        const i = y * side + x;
+        if (portrait[4*i+3]) expected.set(portrait.subarray(4*i, 4*i+3), 3*i);
+      }
+    }
+    expect(pixels).toEqual(expected);
+  }
+});
+
+it('uses the Dot portrait on the main matrix page', () => {
   expect(renderMatrixBase(32, 'idle', 'dot', 0)).not.toEqual(renderMatrixBase(32, 'idle', 'neutral', 0));
 });
 });

@@ -222,7 +222,7 @@ fun ColorTerrariumCanvas(
         bubbleSystem.draw(this)
 
         // Layer 10.5: Water surface line
-        waterSurface.draw(this)
+        waterSurface.draw(this, hasSky = sky != null)
 
         // Layer 11: Error tint overlay
         if (state.hasError) {

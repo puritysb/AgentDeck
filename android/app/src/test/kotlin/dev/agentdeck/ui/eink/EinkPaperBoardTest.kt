@@ -1,6 +1,9 @@
 package dev.agentdeck.ui.eink
 
 import dev.agentdeck.net.AgentState
+import dev.agentdeck.net.DeckAssistant
+import dev.agentdeck.net.DotSurfaceRules
+import dev.agentdeck.net.DotSurfaceSnapshot
 import dev.agentdeck.net.SessionInfo
 import dev.agentdeck.state.DashboardState
 import dev.agentdeck.state.TimelineEntry
@@ -9,6 +12,60 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EinkPaperBoardTest {
+
+    @Test fun `Dot always shows its report state without affecting session counts`() {
+        val now = 1_000_000L
+        val dot = DotSurfaceSnapshot(configured = true, hosting = true, reportedAt = now)
+        val state = DashboardState(agentType = "daemon", siblingSessions = listOf(session("real", "idle")))
+        val snapshots = listOf(
+            dot, dot.copy(hosting = false), dot.copy(reportState = "working"),
+            dot.copy(reportState = "needs_attention"), dot.copy(reportState = "completed"),
+            dot.copy(reportState = "failed"), dot.copy(reportState = "stale"),
+            dot.copy(reportState = "working", reportedAt = null), dot.copy(authorized = false),
+        )
+        assertEquals(DotSurfaceRules.labels.size, snapshots.size)
+        snapshots.forEachIndexed { code, snapshot ->
+            val board = buildPaperBoard(state.copy(dot = snapshot), now)
+            assertEquals(DotSurfaceRules.labels[code], board.dot?.label)
+            assertEquals(1, board.total)
+            val headline = when (code) {
+                2 -> "1 working · 1 idle"
+                3 -> "1 needs you · 1 idle"
+                else -> "1 idle"
+            }
+            assertEquals(headline, paperMastheadSummary(board))
+            val expiry = if (code == 2 || code == 3) now + DotSurfaceRules.reportFreshMs else null
+            assertEquals(expiry, board.dot?.refreshAt)
+        }
+        assertEquals(null, buildPaperBoard(state.copy(dot = dot.copy(configured = false)), now).dot)
+    }
+
+    @Test fun `the masthead counts simultaneous tab replies alongside sessions and drops ended replies`() {
+        val gemini = DeckAssistant("1234567890abcdef", "working", taskProvider = "gemini")
+        val duet = DeckAssistant("fedcba0987654321", "working", taskProvider = "claude-duet")
+        val state = DashboardState(agentType = "daemon", assistants = listOf(gemini, duet, DeckAssistant("muse", "waiting")),
+            siblingSessions = listOf(session("claw", "processing", agent = "openclaw"), session("hermes", "idle", agent = "hermes")))
+        val board = buildPaperBoard(state)
+        assertEquals(2, board.total)
+        assertEquals("3 working · 1 idle", paperMastheadSummary(board))
+        val partial = board.copy(assistants = listOf(gemini.copy(phase = "ended"), duet))
+        assertEquals("2 working · 1 idle", paperMastheadSummary(partial))
+        assertEquals("1 working", paperMastheadSummary(partial.copy(working = emptyList(), quiet = emptyList())))
+    }
+
+    @Test fun `Dot report expires at the earlier of its own deadline and the freshness limit`() {
+        val now = 1_000_000L
+        val dot = DotSurfaceSnapshot(configured = true, hosting = true, reportedAt = now,
+            reportState = "working", expiresAt = now + 5_000)
+        val state = DashboardState(agentType = "daemon", dot = dot)
+        assertEquals(0, buildPaperBoard(state, now).total)
+        assertEquals(now + 5_000, buildPaperBoard(state, now).dot?.refreshAt)
+        assertEquals("OLD REPORT", buildPaperBoard(state, now + 5_000).dot?.label)
+        assertEquals(null, buildPaperBoard(state, now + 5_000).dot?.refreshAt)
+        val late = state.copy(dot = dot.copy(expiresAt = now + DotSurfaceRules.reportFreshMs * 2))
+        assertEquals(now + DotSurfaceRules.reportFreshMs, buildPaperBoard(late, now).dot?.refreshAt)
+        assertEquals("OLD REPORT", buildPaperBoard(late, now + DotSurfaceRules.reportFreshMs).dot?.label)
+    }
 
     @Test fun `inspection shows an unanswered turn without putting it in done`() {
         val rows = listOf(entry(100, "chat_start", "Inspect the current creature selection"))
@@ -86,7 +143,7 @@ class EinkPaperBoardTest {
         assertEquals(listOf("Busy"), board.working.map { it.name })
         assertEquals(listOf("Quiet"), board.quiet.map { it.name })
         assertEquals(1, board.offline)
-        assertEquals("1 need you · 1 working · 1 idle · 1 offline", paperMastheadSummary(board))
+        assertEquals("1 needs you · 1 working · 1 idle · 1 offline", paperMastheadSummary(board))
     }
 
     @Test

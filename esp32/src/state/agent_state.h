@@ -1,4 +1,5 @@
 #include "dot_state.h"
+#include "assistant_snapshot.h"
 #pragma once
 
 #include <cstdint>
@@ -183,6 +184,7 @@ constexpr uint8_t KNOB_SCRUB_CAP = 12;
 
 // ===== Main dashboard state =====
 struct DashboardState {
+    Assistants::Snapshot* assistants = nullptr; // Optional storage owned by Protocol.
     bool dotPanel = false; // Local USB panel capability, independent of MCP activity.
     DotSurfaceState* dot = nullptr; // Protocol owns one fallible reusable heap object.
     // Connection
@@ -389,6 +391,7 @@ struct DashboardState {
     // such as lastMessageMs, but clear volatile bridge data so every surface
     // renders a reconnect/disconnected state instead of stale session data.
     void markBridgeDisconnected() {
+        if (assistants) assistants->clear();
         wsConnected = false;
         state = AgentState::DISCONNECTED;
         projectName[0] = '\0';

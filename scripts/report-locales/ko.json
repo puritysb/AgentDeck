@@ -520,6 +520,8 @@
   "excluded from executed tests": "실행 수에서 제외",
   "No parsed executed test cases; reported command completion is not case evidence.": "파싱된 실행 케이스 없음. 명령 완료만으로 테스트 케이스를 증명하지 않습니다.",
   "Review the decision, remaining risk and next action first; inspect the exact test evidence below.": "검증 결론과 남은 위험, 다음 행동을 먼저 확인하고 아래에서 구체적인 테스트 근거를 살펴보세요.",
+  "Personal agents & linked tasks": "개인 에이전트와 연결한 작업",
+  "Do linked browser tabs, Copilot CLI hooks and deck assistants stay out of the session list, expire on time and reach only first-party displays? Fixtures stand in for Chrome and the provider sites, so a site redesign can still break detection.": "연결한 브라우저 탭, Copilot CLI 훅과 덱 도우미가 세션 목록에 섞이지 않고, 제때 만료되며, AgentDeck 자체 화면에만 표시되는가? Chrome과 서비스 사이트는 테스트용으로 대신하므로 사이트가 개편되면 감지가 깨질 수 있다.",
   "Dot local and HTTPS MCP": "Dot 로컬 및 HTTPS MCP",
   "Do loopback MCP, direct HTTPS, local OAuth consent/revocation, private tunnel stdio token rotation, event delivery and correlated reports satisfy their contracts? Local and native fixtures do not prove real Dot or public ingress interoperability.": "루프백 MCP, 직접 HTTPS, 로컬 OAuth 동의·철회, 비공개 터널 표준입출력 연결의 토큰 교체, 이벤트 전달과 연결된 보고가 계약을 충족하는가? 로컬 및 네이티브 테스트는 실제 Dot이나 공개 접속의 상호 운용성을 입증하지 않는다.",
   "bridge, shared, hooks, plugin, plugin-ulanzi, setup, scripts and the experimental Dot relay behave as their tests specify (the domain table below counts them)": "bridge, shared, hooks, plugin, plugin-ulanzi, setup, scripts와 실험용 Dot 직접 호스트가 테스트에 명시된 대로 동작한다(아래 영역 표에 집계).",

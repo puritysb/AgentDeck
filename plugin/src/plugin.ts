@@ -1,3 +1,4 @@
+import { deckAssistants } from '@agentdeck/shared';
 import { runFromInspector, checkAgents, observeConnectors, saveConnectors, loadConnectors } from '@agentdeck/shared/agent-connector-mac';
 import { loadPanel, observePanel, panelSupported, savePanel } from '@agentdeck/shared/dot-panel-mac';
 import { panelActive } from '@agentdeck/shared';
@@ -68,7 +69,7 @@ import {
 } from './actions/iterm-dial.js';
 import {
   SessionSlotButtonAction,
-  initSessionSlots, setAgentKeys, setPanelMode, openPanelMenu,
+  initSessionSlots, setAgentKeys, setExternalTasks, setPanelMode, openPanelMenu,
   updateSessionSlotSessions,
   updateDetailViewState,
   exitDetailView,
@@ -107,7 +108,8 @@ function primeDetailViewFromSession(session?: SessionInfo): void {
 function sendFocusedSessionCommand(command: { type: string; [key: string]: unknown }): void {
   const focused = getFocusedSession();
   const detail = focusedDetailState.snapshot;
-  if (command.type === 'select_option' && (focused?.promptInstanceId || detail?.promptInstanceId)) {
+  if (command.type === 'select_option' && (focused?.promptInstanceId || detail?.promptInstanceId
+      || getSessionSlotManager().requiresGatewayInstance(focused))) {
     if (focused?.liveAnswerable && focused.promptInstanceId && detail?.sessionId === focused.id
       && detail.promptInstanceId === focused.promptInstanceId && focused.question
       && command.question === focused.question && detail.question === focused.question
@@ -305,9 +307,14 @@ initSessionSlots((result) => {
 // cheap even though most of the time nothing is listening. The mapping from
 // snapshot to wire payload lives in connection-status-pi.ts — this is just
 // the plumbing that calls it.
-observeConnectors(setAgentKeys);
-observePanel('streamdeck', (value, badge) => {
-  setPanelMode(value.mode, badge);
+let localAssistants: ReturnType<typeof deckAssistants> = [];
+observeConnectors(keys => {
+  setAgentKeys(keys);
+  localAssistants = deckAssistants(keys);
+  sendClientRegister('assistant change');
+});
+observePanel('streamdeck', (value, badge, binding, appearance) => {
+  setPanelMode(value.mode, badge, binding, appearance);
   setLauncherPanel(panelActive(value.mode));
 });
 
@@ -454,6 +461,7 @@ connMgr.on('prompt_decision_result', (ev: import('@agentdeck/shared').PromptDeci
 
 connMgr.on('sessions_list', (ev: import('@agentdeck/shared').SessionsListEvent) => {
   dlog('Plugin', `sessions_list: ${ev.sessions.length} sessions`);
+  setExternalTasks(ev.externalTasks, command => connMgr.send(command));
   updateSessionSlotSessions(ev.sessions);
   // Provider "last heavy use" signal for the auto usage dial (#349): the wire
   // carries no per-row activity stamp, so the honest proxy is PROCESSING
@@ -562,6 +570,9 @@ connMgr.on('display_state', (ev: {
 // from `connected` (initial registration) and from device hot-plug events
 // (so the row updates without waiting for the daemon's 120 s TTL eviction).
 function sendClientRegister(reason: string): void {
+  // The initial connector read runs before the socket exists. Cache the
+  // snapshot and let the connected handler send it exactly once.
+  if (!connMgr.isConnected()) return;
   const devices = Array.from(streamDeck.devices).map((d: any) => ({
     id: String(d.id ?? ''),
     name: String(d.name ?? ''),
@@ -573,6 +584,7 @@ function sendClientRegister(reason: string): void {
   connMgr.send({
     type: 'client_register',
     clientType: 'streamdeck-plugin',
+    assistants: localAssistants,
     clientLabel: 'Stream Deck',
     devices,
   });

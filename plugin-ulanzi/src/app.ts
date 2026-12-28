@@ -1,7 +1,10 @@
+import { deckAssistants } from '@agentdeck/shared';
+import { randomUUID } from 'node:crypto';
+import { DecisionKeys } from './decision-keys.js';
 import { runFromInspector, checkAgents, observeConnectors, saveConnectors, loadConnectors } from '@agentdeck/shared/agent-connector-mac';
-import { agentBinding, type AgentKey } from '@agentdeck/shared';
+import { agentBinding, taskKeys, taskFocus, type ConnectorKey as AgentKey } from '@agentdeck/shared';
 import { invokeAgent } from '@agentdeck/shared/agent-connector-mac';
-import { observePanel, loadPanel, savePanel, panelSupported } from '@agentdeck/shared/dot-panel-mac';
+import { chooseRunRecovery, observePanel, loadPanel, savePanel, panelSupported } from '@agentdeck/shared/dot-panel-mac';
 import { PanelPress, panelGesture, type PanelMode, type PanelBadge } from '@agentdeck/shared';
 import { canRevealSession, revealSession } from '@agentdeck/shared/reveal-session';
 import { DeckIdleReturn, hasControllerInput, hasControllerAnswer } from '@agentdeck/shared';
@@ -122,7 +125,8 @@ function invalidateDeck(): void {
 
 
 // Paced per-key push to the device. Map keeps only the latest image per key.
-interface QueueItem { dataUri: string; isGif: boolean; }
+const decisionKeys = new DecisionKeys();
+interface QueueItem { dataUri: string; isGif: boolean; decision?: string; }
 const pushQueue = new Map<string, QueueItem>();
 // Override for measuring: a large value drains the whole deck in one tick, which
 // is how you find out whether the socket pushes back at all (see pushBurst).
@@ -171,6 +175,7 @@ function ensureDrainer(): void {
       try {
         if (item.isGif) $UD.setGifDataIcon(ctx, item.dataUri);
         else $UD.setBaseDataIcon(ctx, item.dataUri);
+        decisionKeys.pushed(ctx, item.decision);
         burstBytes += item.dataUri.length;
         burstPushes++;
         const queued = socketQueueBytes();
@@ -181,13 +186,28 @@ function ensureDrainer(): void {
   }, PUSH_TICK_MS);
 }
 
-let agentKeys: AgentKey[] = [];
+let desktopKeys: AgentKey[] = [];
+let observedKeys: ReturnType<typeof taskKeys> = [];
+function connectorKeys() { return [...desktopKeys, ...observedKeys]; }
+let panelAppearance: import('@agentdeck/shared').DotAppearance | undefined;
 let panelMode: PanelMode = 'off';
+let dotBinding: string | undefined;
 let panelBadge: PanelBadge = 'OPEN';
 const panelPress = new PanelPress();
 
-function launchPanel(action: ReturnType<typeof panelGesture>, key?: AgentKey) {
-  if (action) void invokeAgent({ host: 'ulanzi', action, key, sessions: store.roster() }).then(ok => { if (!ok) flog(TAG, 'Panel unavailable'); });
+async function launchPanel(action: ReturnType<typeof panelGesture>, key?: AgentKey, runOnly = false) {
+  if (key?.id === 'task') {
+    const focus = action && taskFocus(key.task, action === 'menu' && key.task.canCompose ? 'compose' : undefined);
+    if (focus) daemon.send({ ...focus });
+    return;
+  }
+  // Keep the original binding through the native chooser. invokeAgent checks it
+  // against the current request again before a read or confirmed dismissal.
+  const binding = dotBinding;
+  if (runOnly && action === 'check') action = await chooseRunRecovery();
+  if (action && !await invokeAgent({ host: 'ulanzi', action, key, dotBinding: binding, sessions: store.roster() })) {
+    flog(TAG, 'Panel unavailable');
+  }
 }
 function layoutInput(): Record<string, unknown> {
   const selectedSessionId = view.mode === 'detail' ? view.openSessionId : undefined;
@@ -232,7 +252,7 @@ function deckFor(animFrame: number, animated: boolean) {
   // quota gauges — this surface has no encoder LCD to carry usage.
   return buildSessionDeck(
     layoutInput(),
-    { ...view, panelMode, panelBadge, agentKeys, canReveal: canRevealSession(selectedRow()), claudeWeeklyMode, zaiPairMode, animFrame, animated, showUsage: true, voiceState: store.voiceState, voiceDeliveryStatus:store.voiceDeliveryStatus, voiceDeliverySessionId:store.voiceDeliverySessionId, settings: openSettings(), sessionOrder },
+    { ...view, decision: store.decisionFor(view.openSessionId), panelMode, panelBadge, panelAppearance, agentKeys: connectorKeys(), canReveal: canRevealSession(selectedRow()), claudeWeeklyMode, zaiPairMode, animFrame, animated, showUsage: true, voiceState: store.voiceState, voiceDeliveryStatus:store.voiceDeliveryStatus, voiceDeliverySessionId:store.voiceDeliverySessionId, settings: openSettings(), sessionOrder },
     positions(),
   );
 }
@@ -305,12 +325,16 @@ async function drainAnimQueue(): Promise<void> {
       // a deterministic function of the same session state and the same rotation.
       // It must be read through `order[0]`, never deck 0 — see frameOrderFor.
       const cacheKey = frames[0]!;
+      const decision = DecisionKeys.binding(frameDecks()[order[0]].get(inst.key)?.action);
       // Abandon only when THIS tile changed, not on any deck change at all. Most
       // renders during a live turn move some other key (a tool name, another
       // session's state) and leave this tile's pixels identical, so keying the
       // abort on `deckVersion` alone would restart the encode over and over and
       // an animation could never finish while anything else was busy.
-      const tileChanged = () => frameDecks()[order[0]].get(inst.key)?.svg !== cacheKey;
+      const tileChanged = () => {
+        const current = frameDecks()[order[0]].get(inst.key);
+        return current?.svg !== cacheKey || DecisionKeys.binding(current?.action) !== decision;
+      };
       let gif = gifCache.get(cacheKey);
       const cached = gif !== undefined;
       const startedAt = Date.now();
@@ -330,7 +354,7 @@ async function drainAnimQueue(): Promise<void> {
       // from a key whose loop is playing.
       dlog(TAG, `gif ${inst.key} ${Math.round((gif.length * 3) / 4 / 1024)}KB `
         + (cached ? 'cached' : `encoded in ${Date.now() - startedAt}ms`));
-      pushQueue.set(context, { dataUri: `data:image/gif;base64,${gif}`, isGif: true });
+      pushQueue.set(context, { dataUri: `data:image/gif;base64,${gif}`, isGif: true, decision });
       ensureDrainer();
     }
   } catch (err) {
@@ -372,7 +396,7 @@ function renderDeck(): void {
   // A new question means a new option list, and page 2 of the old one is not
   // page 2 of the new one — carrying the page over shows the wrong options (or
   // an empty page). Only the question identity resets it; paging by hand stays.
-  const openQuestion = view.mode === 'detail' ? ((ev.question as string) ?? '') : '';
+  const openQuestion = view.mode === 'detail' ? selectedRow()?.promptInstanceId ?? ((ev.question as string) ?? '') : '';
   if (openQuestion !== lastOpenQuestion) {
     lastOpenQuestion = openQuestion;
     if (view.mode === 'detail' && (view.page ?? 0) !== 0) view = { ...view, page: 0 };
@@ -384,7 +408,7 @@ function renderDeck(): void {
   // that repaint (the recurring deckSignature failure mode).
   const sig = deckViewSignature(
     ev,
-    { ...view, panelMode, panelBadge, agentKeys, canReveal: canRevealSession(selectedRow()), claudeWeeklyMode, zaiPairMode, voiceState: store.voiceState, voiceDeliveryStatus:store.voiceDeliveryStatus, voiceDeliverySessionId:store.voiceDeliverySessionId, settings: openSettings(), sessionOrder },
+    { ...view, decision: store.decisionFor(view.openSessionId), panelMode, panelBadge, panelAppearance, agentKeys: connectorKeys(), canReveal: canRevealSession(selectedRow()), claudeWeeklyMode, zaiPairMode, voiceState: store.voiceState, voiceDeliveryStatus:store.voiceDeliveryStatus, voiceDeliverySessionId:store.voiceDeliverySessionId, settings: openSettings(), sessionOrder },
     positions(),
     keys.layoutContexts(),
   );
@@ -418,7 +442,8 @@ function renderDeck(): void {
       // A key that stopped animating must leave the queue, or a pending encode
       // would later overwrite its current static tile with a stale loop.
       if (!animates) animPending.delete(inst.context);
-      const sig = `${animates ? 'A' : 'S'}|${staticSvg}`;
+      const decision = DecisionKeys.binding(cell?.action);
+      const sig = `${animates ? 'A' : 'S'}|${staticSvg}${decision ?? ''}`;
       if (sig === inst.lastSig) continue;
       inst.lastSig = sig;
       if (!cell) continue;
@@ -426,11 +451,11 @@ function renderDeck(): void {
       // (Studio's preview accepts bare base64, the hardware does not).
       const cachedGif = animates ? gifCache.get(animBase) : undefined;
       if (cachedGif !== undefined) {
-        pushQueue.set(inst.context, { dataUri: `data:image/gif;base64,${cachedGif}`, isGif: true });
+        pushQueue.set(inst.context, { dataUri: `data:image/gif;base64,${cachedGif}`, isGif: true, decision });
       } else {
         // Static tile now, GIF when it is encoded — a view switch stays instant
         // even when several tiles need a loop built from scratch.
-        pushQueue.set(inst.context, { dataUri: `data:image/png;base64,${svgToBase64Png(staticSvg)}`, isGif: false });
+        pushQueue.set(inst.context, { dataUri: `data:image/png;base64,${svgToBase64Png(staticSvg)}`, isGif: false, decision });
         if (animates) { animPending.add(inst.context); queuedAnim++; }
       }
       changed++;
@@ -509,6 +534,7 @@ studioSupervisor.start();
 
 /** A context lost its key (cleared, deactivated, or displaced by another). */
 function contextLeft(context: string, why: string): void {
+  decisionKeys.clear(context);
   panelPress.cancel(context);
   animPending.delete(context);
   pushQueue.delete(context);
@@ -600,11 +626,14 @@ function onPress(m: UlanziMessage): void {
   // VOICE is hold-to-talk, driven by the keydown/keyUp pair below. `run` fires
   // for the same physical press, so it must not also fire the capture.
   const action = deckFor(0, false).get(inst.key)?.action;
+  if (!decisionKeys.matches(m.context, action)) return;
   if (action?.kind === 'command' && action.command.type === 'voice') { flog(TAG, `press ${inst.key} → voice (held, run ignored)`); return; }
   if (!action) { dlog(TAG, `press ${inst.key} (inert)`); return; }
   switch (action.kind) {
     case 'open-panel':
-      launchPanel(panelGesture(action.agent?.badge ?? panelBadge), action.agent); // Studio versions that emit run without keydown.
+      if (!panelPress.acceptsRun(m.context) || displayDimmed || pushQueue.has(m.context)) return;
+      if (inst.lastSig?.slice(2) !== deckFor(0, false).get(inst.key)?.svg) return;
+      void launchPanel(panelGesture(action.agent?.badge ?? panelBadge), action.agent, true); // Studio versions that emit run without keydown.
       break;
     case 'open-gateway':
       $UD.openUrl(`http://127.0.0.1:${OPENCLAW_GATEWAY_PORT}`);
@@ -664,6 +693,15 @@ function onPress(m: UlanziMessage): void {
       renderAll();
       break;
     }
+    case 'decision': {
+      if (action.sessionId !== view.openSessionId || displayDimmed || pushQueue.has(m.context)) return;
+      const command = store.beginDecision(action, randomUUID());
+      if (command) {
+        daemon.send({ ...command });
+        renderAll();
+      }
+      break;
+    }
     case 'command':
       dlog(TAG, `press ${inst.key} → ${action.command.type}`);
       // Settings are local choices until the tracker binds their request and target.
@@ -698,11 +736,14 @@ function onPress(m: UlanziMessage): void {
 // held it, as they would on a Stream Deck, never stopped the capture at all.
 $UD.onRun(onPress);
 observeConnectors(keys => {
-  agentKeys = keys;
+  desktopKeys = keys;
+  daemon.setAssistants(deckAssistants(keys));
   lastDeckSig = '';
   scheduleRender();
 });
-observePanel('ulanzi', (value, badge) => {
+observePanel('ulanzi', (value, badge, binding, appearance) => {
+  panelAppearance = appearance;
+  dotBinding = binding;
   panelBadge = badge;
   panelMode = value.mode;
   lastDeckSig = '';
@@ -715,15 +756,20 @@ $UD.onKeyDown((m: UlanziMessage) => {
   // entirely: keydown ignored, `run` registers the key and then skips it as a
   // VOICE tile, keyUp finds no hold.
   if (!keys.get(m.context)?.active) claimPressedKey(m, 'keydown');
+  decisionKeys.down(m.context);
   const inst = keys.get(m.context);
-  const action = inst && deckFor(0, false).get(inst.key)?.action;
+  const cell = inst && deckFor(0, false).get(inst.key);
+  const action = cell?.action;
   if (action?.kind === 'open-panel') {
-    panelPress.begin(m.context, action.agent?.badge ?? panelBadge, Date.now(), agentBinding(action.agent));
+    // Do not turn a stale or still-queued image into a submission. Consume
+    // the key pair even when it is rejected, including any Studio run echo.
+    const ready = inst && cell && !displayDimmed && !pushQueue.has(m.context) && inst.lastSig?.slice(2) === cell.svg;
+    panelPress.begin(m.context, ready ? (action.agent?.badge ?? panelBadge) : 'WAIT', Date.now(), agentBinding(action.agent, dotBinding));
     return;
   }
   const sessionId = action?.kind === 'command' && action.command.type === 'voice'
     ? (action.command as { sessionId?: string }).sessionId ?? '' : undefined;
-  if (sessionId === undefined) { flog('RAW', 'keydown(ignored)', m.key); return; }
+  if (sessionId === undefined || !decisionKeys.matches(m.context, action)) { flog('RAW', 'keydown(ignored)', m.key); return; }
   idleReturn.reset();
   voiceHold.begin(m.context, sessionId || undefined);
   const cmd = voiceCommandForAction('voice-ptt-begin', sessionId || undefined);
@@ -731,11 +777,12 @@ $UD.onKeyDown((m: UlanziMessage) => {
 });
 
 $UD.onKeyUp((m: UlanziMessage) => {
+  decisionKeys.up(m.context);
   if (panelPress.pending(m.context)) {
     const inst = keys.get(m.context);
     const cell = inst?.active && deckFor(0, false).get(inst.key)?.action;
     if (!cell || cell.kind !== 'open-panel') { panelPress.cancel(m.context); return; }
-    launchPanel(panelPress.release(m.context, Date.now(), agentBinding(cell.agent)), cell.agent);
+    launchPanel(panelPress.release(m.context, Date.now(), agentBinding(cell.agent, dotBinding)), cell.agent);
     return;
   }
   const dispatch = voiceHold.release(m.context);
@@ -775,7 +822,10 @@ daemon.on('event', (ev) => {
   }
   const pending = ev.type === 'session_settings' && view.openSessionId ? store.settingsFor(view.openSessionId)?.pending : undefined;
   if (store.apply(ev)) {
-    if (ev.type === 'sessions_list') sessionOrder = stickyOrder.update(store.roster());
+    if (ev.type === 'sessions_list') {
+      observedKeys = taskKeys(ev.externalTasks);
+      sessionOrder = stickyOrder.update(store.roster());
+    }
     if (ev.type === 'session_settings') view = settingsPickerAfterResponse(view, ev, pending);
     scheduleRender();
   }
@@ -789,7 +839,7 @@ daemon.on('connected', () => {
   daemon.send({ type: 'query_usage' });
   scheduleRender();
 });
-daemon.on('disconnected', () => { dlog(TAG, 'daemon disconnected'); cancelActiveHold('daemon disconnected'); store.setConnected(false); view = { mode: 'list', page: 0 }; scheduleRender(); });
+daemon.on('disconnected', () => { dlog(TAG, 'daemon disconnected'); observedKeys = []; cancelActiveHold('daemon disconnected'); store.setConnected(false); view = { mode: 'list', page: 0 }; scheduleRender(); });
 daemon.start();
 
 dinfo(TAG, 'AgentDeck Ulanzi plugin started');

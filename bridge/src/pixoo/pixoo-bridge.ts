@@ -20,10 +20,10 @@ import { paintDotPixels, TERRARIUM_RULES, DOT_HABITAT_RULES, DOT_APPEARANCE_RULE
  * cooldown. State latency is controlled separately from the motion cadence.
  */
 
-import { MatrixExpression, type MatrixBroadcast } from '@agentdeck/shared';
+import { MatrixExpression, deskSignal, dotDeckPresentation, matrixState, type MatrixBroadcast } from '@agentdeck/shared';
 import { matrixSky } from '../display-atmosphere.js';
 import { renderMatrixScene } from './matrix-art.js';
-import { State } from '../types.js';
+import { paintAssistantTiles, readAssistantTiles, visibleTiles, type AssistantTile } from './assistant-tiles.js';
 import type { BridgeEvent, StateUpdateEvent, UsageEvent } from '../types.js';
 import type { SessionInfo, SessionsListEvent } from '@agentdeck/shared/protocol';
 import { DISPLAY_FORWARDED_EVENTS } from '@agentdeck/shared/protocol';
@@ -78,6 +78,10 @@ let lastUsageEvent: UsageEvent | null = null;
 const matrixExpression = new MatrixExpression();
 let lastSessions: SessionInfo[] | null = null;
 let lastDot: DotDeckSnapshot | null = null;
+// LAN and BLE have independent subscriptions. Both replace the whole snapshot.
+let pixooTiles: AssistantTile[] = [];
+let matrixTiles: AssistantTile[] = [];
+let matrixGatewayError = false;
 let lastTimelineEntries: TimelineEntry[] = [];
 
 // Display sleep state — when Mac display is off, dim Pixoo and pause stream
@@ -212,7 +216,15 @@ export function reloadPixooDevices(next: PixooDevice[]): void {
 /** The daemon owns this subscription independently of the optional Pixoo LAN
  * module. BLE panels must work when there is no Pixoo64 or discovery is off. */
 export function broadcastMatrix(event: BridgeEvent): void {
-  matrixExpression.ingest(event as MatrixBroadcast, Date.now());
+  const update = event as MatrixBroadcast;
+  matrixExpression.ingest(update, Date.now());
+  if (event.type === 'sessions_list') matrixTiles = readAssistantTiles((event as SessionsListEvent).assistants, (event as SessionsListEvent).externalTasks);
+  else if (event.type === 'connection' && update.status === 'disconnected') {
+    matrixTiles = [];
+    matrixGatewayError = false;
+  } else if (event.type === 'state_update' && typeof update.gatewayHasError === 'boolean') {
+    matrixGatewayError = update.gatewayHasError;
+  }
 }
 
 export function broadcastPixoo(event: BridgeEvent): void {
@@ -229,6 +241,7 @@ export function broadcastPixoo(event: BridgeEvent): void {
     case 'sessions_list':
       lastSessions = (event as SessionsListEvent).sessions;
       lastDot = (event as SessionsListEvent).dot ?? null;
+      pixooTiles = readAssistantTiles((event as SessionsListEvent).assistants, (event as SessionsListEvent).externalTasks);
       break;
     case 'timeline_event': {
       const entry = (event as { entry?: TimelineEntry }).entry;
@@ -259,7 +272,7 @@ export function broadcastPixoo(event: BridgeEvent): void {
       if ((event as any).status === 'disconnected') {
         displayEpoch++; bakedRenderer.clear(); deviceLastBakedSignature.clear();
         lastStateEvent = null;
-        lastSessions = null; lastDot = null;
+        lastSessions = null; lastDot = null; pixooTiles = [];
         lastUsageEvent = null;
         lastTimelineEntries = [];
       }
@@ -358,6 +371,7 @@ export async function stopPixooBridge(): Promise<void> {
   lastStateEvent = null;
   lastUsageEvent = null;
   lastSessions = null; lastDot = null;
+  pixooTiles = []; matrixTiles = []; matrixGatewayError = false;
   matrixExpression.reset();
   lastTimelineEntries = [];
   displayDimmed = false;
@@ -487,6 +501,20 @@ function isAnimationActive(): boolean {
   return lastSessions?.some(s => s.alive && (s.state === 'processing' || s.state?.startsWith('awaiting'))) ?? false;
 }
 
+/** Keep passive tiles out of the way of tasks, CI, failures and fresh results. */
+function quietPixooTiles(now: number): AssistantTile[] {
+  if (!pixooTiles.length || !lastSessions || lastStateEvent?.gatewayHasError ||
+      matrixState(lastStateEvent?.state) !== 'idle' || isAnimationActive() ||
+      deskSignal(lastSessions, lastTimelineEntries, now).kind !== 'idle' ||
+      lastSessions.some(s => s.alive && (s.waitingOn?.agentWaiting || s.subagents?.active || s.backgroundTaskCount))) return [];
+  if (lastDot?.configured && ['WORKING', 'NEEDS YOU', 'COMPLETED', 'FAILED'].includes(dotDeckPresentation(lastDot, now).label)) return [];
+  return visibleTiles(pixooTiles, 64, now);
+}
+
+function finishPixooFrame(frame: Uint8Array, now: number): Uint8Array {
+  return matrixSky(paintAssistantTiles(frame, 64, quietPixooTiles(now), now), 64, skyStamp);
+}
+
 /** @internal Exported for testing only */
 export function currentSubagentActivity(now = Date.now()): SubagentActivityBySession {
   return deriveSubagentActivity(lastTimelineEntries, { now });
@@ -500,14 +528,17 @@ function doStateCheckAndPush(): void {
   if (pushing) return;
   if (displayDimmed) return;
 
-  const currentHash = calculateStateHash();
-  const stateChanged = currentHash !== lastStateHash;
   const now = Date.now();
+  // Include only visible pixels so a hidden assistant cannot trigger uploads.
+  const tiles = quietPixooTiles(now).map(t => t.signature).join('|');
+  const currentHash = calculateStateHash() + tiles;
+  const stateChanged = currentHash !== lastStateHash;
   const active = isAnimationActive();
   const bakedSignature = devices.some(d => d.animation === 'loop')
-    ? bakedRenderer.signature({ state: lastStateEvent, usage: lastUsageEvent, sessions: lastSessions, nowMs: now, subagents: currentSubagentActivity(now) }) ?? 'invalid-baked-input' : '';
+    ? (bakedRenderer.signature({ state: lastStateEvent, usage: lastUsageEvent, sessions: lastSessions, nowMs: now, subagents: currentSubagentActivity(now) }) ?? 'invalid-baked-input') + tiles : '';
   const tideSig = devices.some(pixooTideEnabled)
     ? tideSignature(lastStateEvent, lastUsageEvent, lastSessions, lastDot, now) : null;
+  if (tideSig) tideSig.scene += tiles;
   const due = devices.flatMap(dev => {
     if (tideSig && pixooTideEnabled(dev)) {
       const decision = tideDecision(
@@ -565,7 +596,7 @@ function doStateCheckAndPush(): void {
         const count = frames.length;
         const speed = mode === 'tide' ? TIDE_LOOP.picSpeedMs : count > 1 ? PIXOO_LOOP.picSpeedMs : 1000;
         const epoch = displayEpoch;
-        const ok = await pushFrames(dev.ip, frames.map(f => matrixSky(f, 64, skyStamp)), speed, () => epoch === displayEpoch && !displayDimmed);
+        const ok = await pushFrames(dev.ip, frames.map(f => finishPixooFrame(f, now)), speed, () => epoch === displayEpoch && !displayDimmed);
         if (epoch !== displayEpoch || displayDimmed) return;
         if (ok) {
           deviceLastPushTime.set(dev.ip, Date.now());
@@ -605,12 +636,17 @@ function paintBakedDot(frame: Uint8Array, now: number): Uint8Array {
  * Used by the live preview endpoint when no Pixoo device is connected.
  */
 export function renderPreviewFrame(size?: 11 | 32 | 64, layout: 'standard' | 'micro' = 'standard'): Uint8Array {
-  if (size === 11 || size === 32) return matrixSky(renderMatrixScene(size, matrixExpression.scene(Date.now())), size, skyStamp);
   const now = Date.now();
+  if (size === 11 || size === 32) {
+    const scene = matrixExpression.scene(now);
+    const empty = scene.kind === 'idle' && !scene.roster.length && !matrixGatewayError;
+    const frame = renderMatrixScene(size, scene);
+    return matrixSky(empty ? paintAssistantTiles(frame, size, matrixTiles, now) : frame, size, skyStamp);
+  }
   // With no explicit alternate layout, preview the configured device scene.
   if (layout === 'standard' && devices[0]?.animation === 'tide')
-    return matrixSky(renderTideFrame(lastStateEvent, lastUsageEvent, lastSessions, now,
-      Math.floor(now / TIDE_LOOP.picSpeedMs), lastDot), 64, skyStamp);
+    return finishPixooFrame(renderTideFrame(lastStateEvent, lastUsageEvent, lastSessions, now,
+      Math.floor(now / TIDE_LOOP.picSpeedMs), lastDot), now);
   const frame = renderFrame(
     lastStateEvent,
     lastUsageEvent,
@@ -621,7 +657,7 @@ export function renderPreviewFrame(size?: 11 | 32 | 64, layout: 'standard' | 'mi
     currentSubagentActivity(now),
     { dot: lastDot },
   );
-  return matrixSky(frame, 64, skyStamp);
+  return finishPixooFrame(frame, now);
 }
 
 /**

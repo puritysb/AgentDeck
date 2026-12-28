@@ -24,7 +24,7 @@
 
 import { terminalCaps } from './ansi.js';
 import type { ReefSky } from './atmosphere.js';
-import { NATIVE_AQUARIUM_LAYOUT, TERRARIUM_RULES, UI, Coral, Kelp, agentBrandColor, type AgentType } from '@agentdeck/shared';
+import { NATIVE_AQUARIUM_LAYOUT, TERRARIUM_RULES, UI, Coral, Kelp, Tide, agentBrandColor, moonRow, type AgentType } from '@agentdeck/shared';
 import { OFFICIAL_DOT_GLYPHS, OFFICIAL_DOT_GLYPH_SIZE, OFFICIAL_STANDARD_FEATURES } from '../pixoo/official-dot-glyphs.generated.js';
 import { ReefCanvas, desaturate, hexRGB, mix, scale, type RGB } from './reef-canvas.js';
 
@@ -143,6 +143,7 @@ const P = {
   deep: [6, 18, 32] as RGB,
   shaft: [46, 92, 96] as RGB,
   foam: [170, 222, 240] as RGB,
+  sun: hexRGB(Tide.s100),
   sand: [168, 146, 104] as RGB,
   sandDark: [96, 82, 60] as RGB,
   sandLit: [222, 204, 160] as RGB,
@@ -479,7 +480,7 @@ function hash(n: number): number {
   return s - Math.floor(s);
 }
 
-interface Env { W: number; H: number; sandTop: Int16Array; }
+interface Env { W: number; H: number; sandTop: Int16Array; skyDepth: number; }
 
 function sandLine(W: number, H: number): Int16Array {
   const top = new Int16Array(W);
@@ -492,15 +493,22 @@ function sandLine(W: number, H: number): Int16Array {
 
 const skyRules = NATIVE_AQUARIUM_LAYOUT.atmosphere;
 
-function drawAtmosphere(cv: ReefCanvas, sky: ReefSky, t: number): void {
-  const { daylight, twilight, condition, season } = sky;
+// Text symbols with neutral East Asian width keep the terminal grid intact.
+function compactMoon({ fraction, right }: ReefSky['moon']): string {
+  if (fraction < 1 / 3) return right ? '☽' : '☾';
+  if (fraction < 2 / 3) return right ? '◗' : '◖';
+  return '⬤';
+}
+
+function drawAtmosphere(cv: ReefCanvas, sky: ReefSky, t: number, depth: number): void {
+  const { daylight, twilight, condition, season, moon, night, visibility } = sky;
   const tint = season === 'spring' ? P.kelpLit : season === 'summer' ? P.kelp
     : season === 'autumn' ? P.anemone : P.foam;
   const overcast = condition && condition !== 'clear';
   const light = overcast ? skyRules.lightOvercast : skyRules.lightClear;
-  const depth = Math.max(1, Math.round(cv.height * skyRules.fraction));
-  for (let y = 0; y < depth; y++) {
-    const fade = 1 - y / depth;
+  const tintDepth = Math.max(1, depth);
+  for (let y = 0; y < tintDepth; y++) {
+    const fade = 1 - y / tintDepth;
     for (let x = 0; x < cv.width; x++) {
       cv.blend(x, y, tint, fade * (skyRules.lightBase + daylight * light));
       cv.blend(x, y, P.anemone, fade * twilight * light);
@@ -511,19 +519,29 @@ function drawAtmosphere(cv: ReefCanvas, sky: ReefSky, t: number): void {
   }
   // Reserve tiny tanks for the residents. Larger tanks get one-cell marks
   // or the shared sprite when the surface has seven half-block rows.
-  if (cv.rows < 6) return;
-  const night = daylight < skyRules.nightLevel;
-  if (!overcast) {
-    const sprite = night ? skyRules.moon : skyRules.sun;
-    const center = Math.round((cv.width - 1) * (0.16 + sky.orbit * 0.68));
-    if (depth >= sprite.length) {
-      sprite.forEach((row, y) => {
-        for (let i = 0; i < row.length; i++) {
-          if (row[i] === '#') cv.blend(center + i - Math.floor(row.length / 2), y, P.foam, 0.8);
+  if (!depth) return;
+  const { sun, orbitInset, moonCutoff, diskOpacity } = skyRules;
+  const center = Math.round((cv.width - 1) * (orbitInset + sky.orbit * (1 - 2 * orbitInset)));
+  const visible = !overcast && visibility > 0 && (!night || moon.fraction >= moonCutoff);
+  const large = depth >= sun.length;
+  const radius = large ? Math.floor(sun.length / 2) : 0;
+  if (visible) {
+    const color = night ? P.foam : P.sun;
+    const opacity = diskOpacity * visibility;
+    if (large) {
+      const arc = skyRules.orbitLow - skyRules.orbitRise * Math.sin(sky.orbit * Math.PI);
+      const top = Math.max(0, Math.round(depth * arc - sun.length / 2));
+      const lit = night ? moon : { fraction: 1, right: true };
+      for (let y = 0; y < sun.length; y++) {
+        const { start, end, fringe, partial } = moonRow(y, lit);
+        for (let i = start; i < end; i++) {
+          cv.blend(center + i - radius, top + y, color, opacity);
         }
-      });
+        if (partial > 0) cv.blend(center + fringe - radius, top + y, color, opacity * partial);
+      }
     } else {
-      cv.glyph(center, 0, { ch: night ? ')' : 'o', rgb: P.foam, z: 1 });
+      const background = mix(cv.get(center, 0), cv.get(center, 1), 0.5);
+      cv.glyph(center, 0, { ch: night ? compactMoon(moon) : '☼', rgb: mix(background, color, opacity), z: 1 });
     }
   }
   const rain = condition === 'rain' || condition === 'storm';
@@ -543,14 +561,17 @@ function drawAtmosphere(cv: ReefCanvas, sky: ReefSky, t: number): void {
       const y = Math.floor(phase * depth);
       cv.blend(x, y, P.foam, snow ? 0.95 : 0.66);
       if (rain && phase >= skyRules.splashStart) cv.blend(x + 1, y, P.foam, 1 - phase);
-    } else cv.blend(x, 0, P.foam, 0.48);
+    } else if (!visible || Math.abs(x - center) > Math.max(1, radius * skyRules.starClearance)) {
+      const starY = skyRules.starTop + hash(i + 1) * skyRules.starDepth;
+      cv.blend(x, Math.floor(starY * depth), P.foam, 0.48 * visibility);
+    }
   }
 }
 
 function drawWater(cv: ReefCanvas, env: Env, t: number, sky?: ReefSky): void {
-  const { W, H } = env;
+  const { W, H, skyDepth } = env;
   for (let x = 0; x < W; x++) {
-    const surf = 1 + Math.round(Math.sin(x * 0.3 + t * 1.7) * 0.55 + Math.sin(x * 0.11 - t * 0.9) * 0.45);
+    const surf = skyDepth + 1 + Math.round(Math.sin(x * 0.3 + t * 1.7) * 0.55 + Math.sin(x * 0.11 - t * 0.9) * 0.45);
     for (let y = 0; y < H; y++) {
       const d = y / H;
       let c: RGB = d < 0.45 ? mix(P.shallow, P.mid, d / 0.45) : mix(P.mid, P.deep, Math.min(1, (d - 0.45) / 0.55));
@@ -562,7 +583,7 @@ function drawWater(cv: ReefCanvas, env: Env, t: number, sky?: ReefSky): void {
       }
     }
   }
-  if (sky) drawAtmosphere(cv, sky, t);
+  if (sky) drawAtmosphere(cv, sky, t, skyDepth);
   // Light shafts: three slanted bands drifting slowly, fading with depth.
   t = Math.floor(t * 2) / 2;
   for (let k = 0; k < 3; k++) {
@@ -570,7 +591,7 @@ function drawWater(cv: ReefCanvas, env: Env, t: number, sky?: ReefSky): void {
     const width = Math.max(3, W * (0.04 + 0.02 * Math.sin(t * 0.21 + k)));
     const strength = (0.32 + 0.14 * Math.sin(t * 0.37 + k * 1.7))
       * (sky ? sky.daylight * (sky.condition && sky.condition !== 'clear' ? 0.4 : 1) : 1);
-    for (let y = 0; y < H; y++) {
+    for (let y = skyDepth; y < H; y++) {
       const fade = Math.pow(1 - y / H, 1.6) * strength;
       const cx = center + y * 0.55;
       for (let x = Math.floor(cx - width); x <= Math.ceil(cx + width); x++) {
@@ -679,18 +700,20 @@ function drawShoal(cv: ReefCanvas, ctx: TerrariumContext, env: Env, t: number): 
 
 function drawParticles(cv: ReefCanvas, ctx: TerrariumContext, env: Env, t: number, slow: number): void {
   const { W, H } = env;
+  // Particle glyphs replace both half-blocks, even across an odd-height sky.
+  const waterTop = env.skyDepth + env.skyDepth % 2;
   // Marine snow: stateless drifting specks.
   const n = Math.round((W * H) / 260);
   for (let i = 0; i < n; i++) {
     const x = ((hash(i) + slow * 0.004 * (0.5 + hash(i + 9))) % 1) * W;
     const y = ((hash(i + 3) + slow * 0.012 * (0.4 + hash(i + 5))) % 1) * H * SAND_Y;
-    cv.glyphPx(x, y, { ch: '·', rgb: mix(P.snow, P.deep, 0.3 + hash(i + 1) * 0.4), z: 1 });
+    if (y >= waterTop) cv.glyphPx(x, y, { ch: '·', rgb: mix(P.snow, P.deep, 0.3 + hash(i + 1) * 0.4), z: 1 });
   }
   for (const s of ctx.silt) {
     cv.glyphPx(s.x * W, s.y * H, { ch: s.life > 0.8 ? '∙' : '·', rgb: mix(P.sandLit, P.deep, 1 - Math.min(1, s.life)), z: 2 });
   }
   for (const b of ctx.bubbles) {
-    cv.glyphPx(b.x * W, b.y * H, { ch: b.char, rgb: mix(P.bubble, P.foam, b.size / 3), z: 3 });
+    if (b.y * H >= waterTop) cv.glyphPx(b.x * W, b.y * H, { ch: b.char, rgb: mix(P.bubble, P.foam, b.size / 3), z: 3 });
   }
 }
 
@@ -804,7 +827,8 @@ export function renderTerrariumScene(ctx: TerrariumContext, width: number, heigh
   const t = ctx.time;
   const cv = new ReefCanvas(width, height);
   const H = cv.height;
-  const env: Env = { W: width, H, sandTop: sandLine(width, H) };
+  const skyDepth = sky && height >= 6 ? Math.max(2, Math.round(H * skyRules.fraction)) : 0;
+  const env: Env = { W: width, H, sandTop: sandLine(width, H), skyDepth };
   ctx.aspect = width / H;
 
   const all = movers(ctx);

@@ -36,7 +36,7 @@ final class DevicePreviewSnapshotTests: XCTestCase {
         guard let outputDir else {
             throw XCTSkip("AGENTDECK_PREVIEW_SNAPSHOTS not set — snapshot rendering skipped")
         }
-        let renderer = ImageRenderer(content: view.background(Color.black))
+        let renderer = ImageRenderer(content: view.environment(\.colorScheme, .dark).background(Color.black))
         renderer.scale = scale
         guard let cgImage = renderer.cgImage else {
             XCTFail("ImageRenderer produced no image for \(name)")
@@ -70,6 +70,180 @@ final class DevicePreviewSnapshotTests: XCTestCase {
         sessions: Int = 2
     ) -> DevicePreviewSelection {
         DevicePreviewSelection(agent: agent, state: state, sessionCount: sessions, device: device, animationFrame: 12)
+    }
+
+    func testTtgoPreviewFitsBothLCDSectionsInsideTheBezel() throws {
+        let display = Esp32TtgoPreview(selection: selection(.esp32Ttgo, state: .idle, sessions: 0))
+        let renderer = ImageRenderer(content: display)
+        renderer.scale = 1
+        let image = try XCTUnwrap(renderer.cgImage)
+        // Previously the case was sized as the screen, clipping both ends.
+        XCTAssertGreaterThanOrEqual(image.width, Int(135 * 1.5) + 2 * 12)
+        XCTAssertGreaterThanOrEqual(image.height, Int(240 * 1.5) + 2 * 12 + 10)
+    }
+
+    func testLivePreviewKeepsDistinctTabsWithoutInventingSessionsOrOfflineWork() throws {
+        var state = DashboardState()
+        state.bridgeConnected = true
+        state.assistants = try ["17bd", "17be"].map { handle in
+            try XCTUnwrap(ExternalTaskObservation(id: "000000000000" + handle, provider: "gemini",
+                                                  revision: 1, state: "working", canFocus: true).display)
+        }
+        var live = selection(.iPadLandscape, state: .idle, sessions: 0)
+        XCTAssertTrue(live.liveReports.isEmpty)
+        live.live = .from(state)
+        XCTAssertEqual(live.liveReports.map(\.id), state.assistants.map(\.id))
+        XCTAssertEqual(live.liveServiceNames, ["Gemini"])
+        XCTAssertTrue(live.displaySessions.isEmpty)
+        state.bridgeConnected = false
+        live.live = .from(state)
+        XCTAssertTrue(live.liveReports.isEmpty)
+        XCTAssertTrue(live.liveServiceNames.isEmpty)
+    }
+
+    func testLivePaperNeverShowsExampleWorkOrCachedSessionsAfterDisconnect() throws {
+        var page = selection(.trmnl75, state: .processing, sessions: 2)
+        func paper() -> Trmnl75Preview { Trmnl75Preview(selection: page) }
+        XCTAssertFalse(paper().workStripRows.isEmpty)
+        XCTAssertNotNil(paper().sampleDetail(for: .awaitingPrompt))
+        var source = DashboardState()
+        source.bridgeConnected = true
+        source.state = .idle
+        source.assistants = [try XCTUnwrap(ExternalTaskObservation(id: "00000000000017be", provider: "gemini",
+            revision: 1, state: "working", canFocus: false).display)]
+        source.siblingSessions = [SessionInfo(id: "d", port: 9120, projectName: nil, agentType: "daemon")]
+        page.live = .from(source)
+        XCTAssertTrue(page.displaySessions.isEmpty)
+        XCTAssertTrue(page.displayUsageRows.isEmpty)
+        XCTAssertTrue(paper().workStripRows.isEmpty)
+        XCTAssertNil(page.tabletSessionCount)
+        source.siblingSessions += [
+            SessionInfo(id: "c", port: 9121, projectName: "Repo", agentType: "codex-cli", state: "processing"),
+            SessionInfo(id: "h", port: 9122, projectName: "Chat", agentType: "hermes", state: "awaiting_option")
+        ]
+        source.fiveHourPercent = 74
+        source.sessionId = "h"
+        page.live = .from(source)
+        XCTAssertEqual(page.displaySessions.map(\.id), ["c", "h"])
+        let working = try XCTUnwrap(page.displaySessions.first)
+        let waiting = try XCTUnwrap(page.displaySessions.last)
+        XCTAssertEqual(paper().stateLine(for: working), AgentConnectionState.processing.sessionWords.short)
+        XCTAssertEqual(paper().stateLine(for: waiting), AgentConnectionState.awaitingOption.sessionWords.short)
+        XCTAssertNil(paper().sampleDetail(for: .processing))
+        XCTAssertNil(paper().sampleDetail(for: .awaitingPrompt))
+        XCTAssertTrue(paper().workStripRows.isEmpty)
+        XCTAssertEqual(page.displayUsageRows.first?.p5, 0.74)
+
+        source.bridgeConnected = false
+        page.live = .from(source)
+        XCTAssertEqual(page.live?.topLevelState, "disconnected")
+        XCTAssertNil(page.live?.focusedSessionId)
+        XCTAssertFalse(try XCTUnwrap(page.live).usageKnown)
+        XCTAssertTrue(page.displaySessions.isEmpty)
+        XCTAssertTrue(page.displayUsageRows.isEmpty)
+        XCTAssertTrue(page.liveReports.isEmpty)
+        XCTAssertTrue(paper().workStripRows.isEmpty)
+
+        source.bridgeConnected = true
+        page.live = .from(source)
+        XCTAssertEqual(page.displaySessions.count, 2)
+        XCTAssertEqual(page.liveReports.count, 1)
+        XCTAssertTrue(paper().workStripRows.isEmpty)
+    }
+
+    func testCompactDevicesFollowTheSelectedSessionAndNeverInventAModel() throws {
+        var screen = selection(.esp32Ttgo, agent: .codex, state: .processing, sessions: 1)
+        XCTAssertNotNil(screen.previewModel)
+        var source = DashboardState()
+        source.bridgeConnected = true
+        source.state = .idle
+        source.siblingSessions = [
+            SessionInfo(id: "a", port: 9121, projectName: "Atlas", agentType: "codex-cli", state: "processing"),
+            SessionInfo(id: "b", port: 9122, projectName: "Orion", agentType: "hermes", state: "awaiting_option"),
+            SessionInfo(id: "c", port: 9123, projectName: "Mira", agentType: "claude-code",
+                        state: "awaiting_diff", modelName: "local")
+        ]
+        source.fiveHourPercent = 74
+        source.focusedSessionId = "b"
+        screen.live = .from(source)
+        XCTAssertEqual(screen.focusedDisplaySession?.compactStatus, "CHOOSE")
+        XCTAssertEqual(screen.deckSession?.projectName, "Orion")
+        XCTAssertNil(screen.previewModel)
+        XCTAssertNil(screen.focusedUsage)
+        XCTAssertNil(screen.liveKeyWithoutSession)
+        source.focusedSessionId = "c"
+        screen.live = .from(source)
+        XCTAssertEqual(screen.focusedDisplaySession?.compactStatus, "REVIEW")
+        XCTAssertEqual(screen.focusedUsage?.p5, 0.74)
+        XCTAssertEqual(screen.previewModel, "local")
+        source.focusedSessionId = "missing"
+        screen.live = .from(source)
+        XCTAssertEqual(screen.focusedDisplaySession?.compactStatus, "WORKING")
+        XCTAssertEqual(screen.deckSession?.projectName, "Atlas")
+        XCTAssertNil(screen.previewModel)
+        XCTAssertNil(screen.focusedUsage)
+        source.bridgeConnected = false
+        screen.live = .from(source)
+        XCTAssertNil(screen.tabletSessionCount)
+        XCTAssertNil(screen.deckSession)
+        XCTAssertNil(screen.previewModel)
+        XCTAssertEqual(screen.liveKeyWithoutSession?.label, "OFFLINE")
+        source.bridgeConnected = true
+        source.siblingSessions = []
+        screen.live = .from(source)
+        XCTAssertNil(screen.deckSession)
+        XCTAssertEqual(screen.liveKeyWithoutSession?.label, "HUB READY")
+        XCTAssertEqual(screen.tabletSessionCount, 0)
+    }
+
+    func testRenderLinkedTaskPreviews() throws {
+        var state = DashboardState()
+        state.bridgeConnected = true
+        state.agentType = "daemon"
+        state.state = .idle
+        let reports = [("gemini", "working", "17bd"), ("claude-duet", "ended", "9e12"),
+                       ("copilot-cli", "input_requested", "83ba")]
+        state.assistants = try reports.map { provider, phase, handle in
+            try XCTUnwrap(ExternalTaskObservation(
+                id: "000000000000" + handle, provider: provider, revision: 1, state: phase,
+                canFocus: provider != "copilot-cli"
+            ).display)
+        }
+        func live(_ device: AgentDeck.PreviewDevice, frame: Int = 12) -> DevicePreviewSelection {
+            var sel = selection(device, state: .idle, sessions: 0)
+            sel.animationFrame = frame
+            sel.live = .from(state)
+            return sel
+        }
+        let strip = AssistantStrip(assistants: state.assistants, labelsVisible: true, availableWidth: 384)
+        try snapshot(strip, name: "ExternalTab-Strip")
+        var mixed = state
+        mixed.siblingSessions = [
+            SessionInfo(id: "oc", port: 1, projectName: nil, agentType: "openclaw", state: "processing"),
+            SessionInfo(id: "h", port: 2, projectName: nil, agentType: "hermes", state: "idle")
+        ]
+        #if AGENTDECK_DOT_PREVIEW
+        mixed.dot = DotSurfaceSnapshot(configured: true, hosting: true)
+        #endif
+        try snapshot(AssistantStrip(assistants: mixed.assistants, labelsVisible: true, availableWidth: 980,
+                                    previewState: mixed), name: "ExternalTab-Personal")
+        try snapshot(IPadLandscapePreview(selection: live(.iPadLandscape)), name: "ExternalTab-IPad")
+        try snapshot(AndroidTabletPreview(selection: live(.androidTablet)), name: "ExternalTab-TabletPreview")
+        try snapshot(EinkMonoPreview(selection: live(.einkMono)), name: "ExternalTab-Reader")
+        try snapshot(TerminalTerrariumPreview(selection: live(.terminalTerrarium)), name: "ExternalTab-Terminal")
+        try snapshot(D200HDeckPreview(selection: live(.d200hDeck)), name: "ExternalTab-D200H")
+        try snapshot(StreamDeckPlusPreview(selection: live(.streamDeckPlus)), name: "ExternalTab-StreamDeck")
+        try snapshot(Esp32RoundPreview(selection: live(.esp32Round)), name: "ExternalTab-Round")
+        try snapshot(Esp32TtgoPreview(selection: live(.esp32Ttgo)), name: "ExternalTab-TTGO")
+        try snapshot(Esp32TtgoPreview(selection: live(.esp32Ttgo, frame: 42)), name: "ExternalTab-TTGO2")
+        try snapshot(Esp32Ips10Preview(selection: live(.esp32Ips10)), name: "ExternalTab-IPS10")
+        try snapshot(Trmnl75Preview(selection: live(.trmnl75)), name: "ExternalTab-Paper")
+        try snapshot(UlanziMatrixPreview(selection: live(.ulanziMatrix)), name: "ExternalTab-TC001")
+        try snapshot(IDotMatrixPreview(selection: live(.iDotMatrix)), name: "ExternalTab-IDotMatrix")
+        try snapshot(TimeboxMiniPreview(selection: live(.timeboxMini)), name: "ExternalTab-Timebox")
+        try snapshot(IDotMatrixPreview(selection: live(.iDotMatrix, frame: 42)), name: "ExternalTab-IDotMatrix2")
+        try snapshot(TimeboxMiniPreview(selection: live(.timeboxMini, frame: 42)), name: "ExternalTab-Timebox2")
+        try snapshot(TimeboxMiniPreview(selection: live(.timeboxMini, frame: 82)), name: "ExternalTab-Timebox3")
     }
 
     func testRenderDevicePreviewSnapshots() throws {

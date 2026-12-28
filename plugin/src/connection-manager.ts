@@ -69,7 +69,7 @@ export class ConnectionManager extends EventEmitter implements AgentLink {
 
   // ===== AgentLink interface =====
 
-  send(command: PluginCommand): void {
+  send(command: PluginCommand | import('@agentdeck/shared').ExternalTaskFocus): void {
     dlog(TAG, `send(${command.type}): bridge=${this.bridge.isConnected()}`);
     if (this.bridge.isConnected()) {
       this.bridge.send(command);

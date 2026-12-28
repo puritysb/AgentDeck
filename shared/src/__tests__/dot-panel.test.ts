@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PanelPress, panelGesture, deckDot, panelDefaults, panelSettings, sessionDraft } from '../dot-panel.js';
-import { loadPanel, savePanel } from '../dot-panel-mac.js';
+import { loadPanel, panelPortraitReader, savePanel } from '../dot-panel-mac.js';
 import { buildSessionDeck } from '../d200h-layout.js';
 
 describe('Mac menu bar panel', () => {
@@ -77,4 +77,46 @@ describe('Mac menu bar panel', () => {
     expect(draft).toContain('Elapsed: 23s');
     expect(draft).not.toMatch(/private|1234/);
   });
+});
+
+it('never promotes a press on a non-run badge into a new task or a second Studio run', () => {
+  const presses = new PanelPress();
+  expect(presses.acceptsRun('key')).toBe(true);
+  presses.begin('key', 'BLOCKED', 29900, 'muse/1/old');
+  expect(presses.acceptsRun('key')).toBe(false);
+  expect(presses.release('key', 30150, 'muse/1/old')).toBe('open');
+  expect(presses.acceptsRun('key')).toBe(false);
+  presses.cancel('key');
+  expect(presses.acceptsRun('key')).toBe(true);
+  for (const badge of ['UNKNOWN', 'TIMEOUT'] as const) {
+    expect(panelGesture(badge)).toBe('check');
+    expect(panelGesture(badge, true)).toBe('dismiss');
+  }
+  presses.begin('key', 'TEST', 0, 'dot/a');
+  expect(presses.release('key', 50, 'dot/b')).toBeUndefined();
+  presses.begin('key', 'RUN', 0, 'muse/1/old');
+  expect(presses.release('key', 50, 'muse/1/new')).toBeUndefined();
+});
+
+it('prefers the local user portrait on connected and offline keys, including reset', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'portrait-'));
+  const file = join(dir, 'dot-appearance.json');
+  try {
+    const read = panelPortraitReader();
+    const user = { version: 1, id:'a'.repeat(64), rgba:Buffer.alloc(1024).toString('base64'), png:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' };
+    expect(read(dir)).toBeUndefined();
+    writeFileSync(file, JSON.stringify(user));
+    for (const daemonConnected of [false,true]) {
+      const slot = buildSessionDeck({daemonConnected}, {
+        mode:'list', panelMode:'launcher', panelAppearance:read(dir), panelBadge:'UNKNOWN',
+      }, ['0_0', '1_0']).get('0_0')!;
+      expect(slot.svg).toContain('data:image/png;base64,' + user.png);
+      expect(slot.svg).not.toContain('id="pearl"');
+      expect(slot.svg).toContain('Check / hold to clear');
+    }
+    writeFileSync(file, 'null');
+    expect(read(dir)).toBeUndefined();
+    writeFileSync(file, JSON.stringify({ ...user, png:'javascript:bad' }));
+    expect(read(dir)).toBeUndefined();
+  } finally { rmSync(dir, {recursive:true,force:true}); }
 });

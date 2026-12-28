@@ -1,7 +1,7 @@
 import WebSocket from 'ws';
 import { EventEmitter } from 'events';
 import { connect } from 'node:net';
-import { swiftOwnerSocketPath } from '@agentdeck/shared/mac-owner-socket';
+import { localHandshakeTimeout, swiftOwnerSocketPath } from '@agentdeck/shared/mac-owner-socket';
 import {
   BridgeEvent,
   PluginCommand,
@@ -32,7 +32,7 @@ export class BridgeClient extends EventEmitter implements AgentLink {
   private _backoffIdx = 0;
 
   /** `handshakeTimeoutMs` is injectable so tests need not wait out the production bound. */
-  constructor(private readonly handshakeTimeoutMs = BRIDGE_HANDSHAKE_TIMEOUT_MS) {
+  constructor(private readonly handshakeTimeoutMs?: number) {
     super();
   }
 
@@ -84,7 +84,7 @@ export class BridgeClient extends EventEmitter implements AgentLink {
     socket.terminate();
   }
 
-  send(command: PluginCommand): void {
+  send(command: PluginCommand | import('@agentdeck/shared').ExternalTaskFocus): void {
     if (this.ws && this._connected) {
       dlog('Bridge', `send(${command.type})`);
       this.ws.send(JSON.stringify(command));
@@ -181,7 +181,7 @@ export class BridgeClient extends EventEmitter implements AgentLink {
       dlog('Bridge', `attemptConnect ws://127.0.0.1:${this._port} (gen=${gen})`);
       const socketPath = swiftOwnerSocketPath(this._port);
       this.ws = new WebSocket(`ws://127.0.0.1:${this._port}`, {
-        handshakeTimeout: this.handshakeTimeoutMs,
+        handshakeTimeout: this.handshakeTimeoutMs ?? localHandshakeTimeout(BRIDGE_HANDSHAKE_TIMEOUT_MS, socketPath),
         ...(socketPath ? { createConnection: () => connect(socketPath) } : {}),
       });
 

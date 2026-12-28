@@ -41,7 +41,7 @@
 // Device Preview draws BACK itself and carries the label (D200HLayoutModel).
 // Ported 2026-10-28: the state and tool labels pass `backgroundStandbyCount`
 // to the background compact label (STBY n for standby-only work).
-// SYNC-HASH shared/src/svg-renderers/session-slot-renderer.ts 202b705c5b04f05d5f7fed59e4b3db0c25d8ce44
+// SYNC-HASH shared/src/svg-renderers/session-slot-renderer.ts 4dc32602afd7d4353db805980baf8504ca16ee4d
 //
 // Pin reviewed 2026-11-02: option/detail typography and controller labels changed
 // outside this session-card-only mirror; its 144-unit canvas is unchanged.
@@ -114,6 +114,58 @@ private enum SlotMode {
         case let s? where s.hasPrefix("awaiting"):             self = .asking
         default:                                                self = .idle
         }
+    }
+}
+
+// MARK: - Personal agent and CLI key (shared with D200H)
+
+/// Mirrors renderAgentFace on its 144-unit grid. Keep the source and action
+/// below the status so a working tab cannot look like a terminal session.
+struct AgentKeyFace: View {
+    let provider: String
+    let status: String
+    let detail: String
+    let tint: Color
+    var size: CGFloat = 144
+
+    private var session: (id: String, name: String, png: String)? {
+        ExternalTaskArt.sessionMarks.first { $0.id == provider }
+    }
+
+    private func line(_ value: String, _ baseline: CGFloat, _ fontSize: CGFloat,
+                      _ weight: Font.Weight, _ color: Color) -> some View {
+        let unit = size / 144
+        return Text(verbatim: value).font(.system(size: fontSize * unit, weight: weight))
+            .foregroundStyle(color).lineLimit(1).allowsTightening(true)
+            .minimumScaleFactor(8.5 / fontSize)
+            .frame(width: 120 * unit)
+            .position(x: size / 2, y: SessionSlotText.centerY(svgBaseline: baseline, fontSize: fontSize) * unit)
+    }
+
+    var body: some View {
+        let unit = size / 144
+        let task = ExternalTaskArt.providers[provider]
+        let role = task?.tab == false ? "CLI" : "AGENT"
+        let name = task?.name ?? session?.name ?? provider
+        ZStack {
+            ForEach([35, 109], id: \.self) { x in
+                Rectangle().fill(DesignTokens.UI.hudSubtext.opacity(0.5))
+                    .frame(width: 18 * unit, height: unit)
+                    .position(x: CGFloat(x) * unit, y: 20 * unit)
+            }
+            line(role, 24, 12, .semibold, DesignTokens.UI.hudSubtext)
+            if let mark = DashboardTaskMarks.image(for: provider) ?? DashboardTaskMarks.sessionImage(for: provider) {
+                Image(decorative: mark, scale: 1).resizable().interpolation(.high).scaledToFit()
+                    .frame(width: 45 * unit, height: 45 * unit)
+                    .position(x: size / 2, y: 51 * unit)
+            }
+            line(name.uppercased(), 91, 18, .bold, DesignTokens.UI.hudText)
+            line(status == "RUNNING" ? "WORKING" : status.uppercased(), 110, 16, .semibold, tint)
+            line(detail, 127, 13, .medium, DesignTokens.UI.hudText)
+        }
+        .frame(width: size, height: size)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(role) · \(name) · \(status) · \(detail)")
     }
 }
 
@@ -235,70 +287,82 @@ struct SessionSlotView: View {
                     .padding(SessionSlot.innerInset)
             }
 
-            // Agent watermark (bottom-right, mirrors the TS 72px logo at 92,80).
-            agentWatermark
-                .frame(width: 56, height: 56)
-                .opacity(mode == .idle ? 0.62 : 0.55)
-                .offset(x: (SessionSlot.size / 2) - 32, y: (SessionSlot.size / 2) - 34)
-
-            // Top-right badge: teal RUN pill while working, bold amber PERM pill
-            // while awaiting, faint ACT pill only when idle (TS badgeObj).
-            // RUNNING already says it in the state row (TS: no pill then).
-            if mode == .working && session.waitingOn == nil && stateLabelText != "RUNNING" {
-                runBadge
-                    .offset(x: 42, y: -50)
+            if let mark = ExternalTaskArt.sessionMarks.first(where: { $0.id == agent }) {
+                let distinct = nameForDisplay != "—" && nameForDisplay.lowercased() != mark.name.lowercased()
+                let detail = distinct ? nameForDisplay : (mode == .asking ? "Review" : modelText.isEmpty ? "Details" : modelText)
+                AgentKeyFace(provider: agent, status: stateLabelText, detail: detail,
+                             tint: session.state == "error" ? DesignTokens.UI.error :
+                                (mode == .idle ? DesignTokens.UI.hudSubtext : signalColor))
+            } else {
+                codingFace
             }
-            if mode == .asking {
-                waitingBadge
-                    .offset(x: 39, y: -50)
-            }
-            if mode == .idle && session.waitingOn == nil {
-                actBadge
-                    .offset(x: 42, y: -50)
-            }
+        }
+        .frame(width: SessionSlot.size, height: SessionSlot.size)
+    }
 
-            // Text baselines mirror the TS renderer. The 72px hardware profile
-            // is rendered at 144px then downsampled, so it deliberately uses
-            // larger source typography and an 8px-lower tool baseline.
-            let stateFontSize: CGFloat = lowResolutionKey ? 18 : 17
-            Text(stateLabelText)
-                .font(.system(size: stateFontSize, weight: .heavy))
-                .foregroundStyle(accentColorText)
-                .frame(width: 104, alignment: .leading)
-                .position(x: 72, y: SessionSlotText.centerY(svgBaseline: 32, fontSize: stateFontSize))
+    @ViewBuilder private var codingFace: some View {
+        // Agent watermark (bottom-right, mirrors the TS 72px logo at 92,80).
+        agentWatermark
+            .frame(width: 56, height: 56)
+            .opacity(mode == .idle ? 0.62 : 0.55)
+            .offset(x: (SessionSlot.size / 2) - 32, y: (SessionSlot.size / 2) - 34)
 
-            // TS: 14 pt when a line is wider than 97 units at 16 pt (0.55 em
-            // per Latin character, 1 em per wide one).
-            let nameFontSize: CGFloat = lowResolutionKey ? 20
-                : nameLines.contains { SessionSlotText.estimatedWidth($0, fontSize: 16) > 97 } ? 14 : 16
-            ForEach(Array(nameLines.enumerated()), id: \.offset) { index, line in
-                Text(line)
-                    .font(.system(size: nameFontSize, weight: lowResolutionKey ? .bold : .semibold))
-                    .foregroundStyle(Color(hex: "#E2E8F0"))
-                    .frame(width: 104, alignment: .leading)
-                    .position(
-                        x: 72,
-                        y: SessionSlotText.centerY(
-                            svgBaseline: nameStartBaseline + CGFloat(index) * nameLineHeight,
-                            fontSize: nameFontSize
-                        )
-                    )
-            }
+        // Top-right badge: teal RUN pill while working, bold amber PERM pill
+        // while awaiting, faint ACT pill only when idle (TS badgeObj).
+        // RUNNING already says it in the state row (TS: no pill then).
+        if mode == .working && session.waitingOn == nil && stateLabelText != "RUNNING" {
+            runBadge
+                .offset(x: 42, y: -50)
+        }
+        if mode == .asking {
+            waitingBadge
+                .offset(x: 39, y: -50)
+        }
+        if mode == .idle && session.waitingOn == nil {
+            actBadge
+                .offset(x: 42, y: -50)
+        }
 
-            let toolFontSize: CGFloat = lowResolutionKey ? 15 : (mode == .working ? 13 : 14)
-            Text(toolText)
-                .font(.system(size: toolFontSize, weight: .medium))
-                .foregroundStyle(accentColorText.opacity(0.8))
+        // Text baselines mirror the TS renderer. The 72px hardware profile
+        // is rendered at 144px then downsampled, so it deliberately uses
+        // larger source typography and an 8px-lower tool baseline.
+        let stateFontSize: CGFloat = lowResolutionKey ? 18 : 17
+        Text(stateLabelText)
+            .font(.system(size: stateFontSize, weight: .heavy))
+            .foregroundStyle(accentColorText)
+            .frame(width: 104, alignment: .leading)
+            .position(x: 72, y: SessionSlotText.centerY(svgBaseline: 32, fontSize: stateFontSize))
+
+        // TS: 14 pt when a line is wider than 97 units at 16 pt (0.55 em
+        // per Latin character, 1 em per wide one).
+        let nameFontSize: CGFloat = lowResolutionKey ? 20
+            : nameLines.contains { SessionSlotText.estimatedWidth($0, fontSize: 16) > 97 } ? 14 : 16
+        ForEach(Array(nameLines.enumerated()), id: \.offset) { index, line in
+            Text(line)
+                .font(.system(size: nameFontSize, weight: lowResolutionKey ? .bold : .semibold))
+                .foregroundStyle(Color(hex: "#E2E8F0"))
                 .frame(width: 104, alignment: .leading)
                 .position(
                     x: 72,
                     y: SessionSlotText.centerY(
-                        svgBaseline: lowResolutionKey ? 128 : 120,
-                        fontSize: toolFontSize
+                        svgBaseline: nameStartBaseline + CGFloat(index) * nameLineHeight,
+                        fontSize: nameFontSize
                     )
                 )
         }
-        .frame(width: SessionSlot.size, height: SessionSlot.size)
+
+        let toolFontSize: CGFloat = lowResolutionKey ? 15 : (mode == .working ? 13 : 14)
+        Text(toolText)
+            .font(.system(size: toolFontSize, weight: .medium))
+            .foregroundStyle(accentColorText.opacity(0.8))
+            .frame(width: 104, alignment: .leading)
+            .position(
+                x: 72,
+                y: SessionSlotText.centerY(
+                    svgBaseline: lowResolutionKey ? 128 : 120,
+                    fontSize: toolFontSize
+                )
+            )
     }
 
     // MARK: - Sub-views

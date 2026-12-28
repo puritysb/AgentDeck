@@ -3,6 +3,40 @@ import XCTest
 @testable import AgentDeck
 
 final class SwiftSurfaceProtocolTests: XCTestCase {
+    func testOnlyLocalOwnerDecksCanAdvertiseAndMostRecentSignalWinsPerID() {
+        var registry = DeckAssistantRegistry()
+        let first = UUID(), second = UUID()
+        let ready = ["id": "muse", "phase": "ready"]
+        let other = ["id": "pickle", "phase": "opening"]
+        let waiting = ["id": "muse", "phase": "waiting"]
+        let stream: [String: Any] = ["clientType": "streamdeck-plugin", "assistants": [other, ready]]
+        let ulanzi: [String: Any] = ["clientType": "ulanzi-plugin", "assistants": [waiting]]
+        XCTAssertFalse(registry.register(stream, connection: first, localOwner: false, surface: false))
+        XCTAssertFalse(registry.register(stream, connection: first, localOwner: true, surface: true))
+        XCTAssertFalse(registry.register(["clientType": "tui", "assistants": [ready]], connection: first, localOwner: true, surface: false))
+        XCTAssertTrue(registry.snapshot.isEmpty)
+        XCTAssertTrue(registry.register(stream, connection: first, localOwner: true, surface: false))
+        XCTAssertFalse(registry.register(stream, connection: first, localOwner: true, surface: false))
+        XCTAssertTrue(registry.register(ulanzi, connection: second, localOwner: true, surface: false))
+        XCTAssertEqual(registry.snapshot.map { $0.wire() }, [waiting, other])
+        XCTAssertTrue(registry.remove(second))
+        XCTAssertEqual(registry.snapshot.map { $0.wire() }, [ready, other])
+        XCTAssertTrue(registry.register(["clientType": "streamdeck-plugin", "assistants": []], connection: first, localOwner: true, surface: false))
+        XCTAssertTrue(registry.snapshot.isEmpty)
+    }
+
+    func testPublicSurfaceOmitsAssistantsAndBoardsGetOnlyTinyTiles() throws {
+        let tile = Data(repeating: 0x24, count: 64).base64EncodedString()
+        let row = ["id": "pickle", "phase": "answered", "portrait": Data(repeating: 7, count: 1024).base64EncodedString(), "tile": tile, "prompt": "private"]
+        let event: [String: Any] = ["type": "sessions_list", "sessions": [], "assistants": [row]]
+        XCTAssertNil(DeckAssistantRegistry.forSurface(event)["assistants"])
+        let usb = ESP32Serial.prepareForSerial(event, deviceInfo: nil)
+        let wifi = try XCTUnwrap(ESP32Serial.wifiEsp32Forward(event, deviceInfo: nil))
+        for frame in [usb, wifi] {
+            XCTAssertEqual(frame["assistants"] as? [[String: String]], [["id": "pickle", "phase": "answered", "tile": tile]])
+        }
+    }
+
     private func headers(_ overrides: [String: String] = [:]) -> [String: String] {
         var value = [
             "agentdeck-surface-protocol": "1",

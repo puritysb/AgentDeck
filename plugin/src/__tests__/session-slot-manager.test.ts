@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SESSION_SETTINGS_RULES, State, type SessionInfo } from '@agentdeck/shared';
+import { SESSION_SETTINGS_RULES, State, taskKeys, type SessionInfo } from '@agentdeck/shared';
 import { renderSlotConfig } from '../renderers/slot-svg.js';
 import { SessionSlotManager, isPlusFamily, type DeckLayout } from '../session-slot-manager.js';
 
@@ -48,6 +48,74 @@ function makeSession(overrides: Partial<SessionInfo> = {}): SessionInfo {
     ...overrides,
   };
 }
+
+describe('SessionSlotManager with linked tasks on multiple devices', () => {
+  const mini = { columns: 3, rows: 2, keyCount: 6, family: 'streamdeckmini', deviceId: 'mini' };
+  const rows = [
+    makeSession({ id: 'oc', projectName: 'A', agentType: 'openclaw' }),
+    makeSession({ id: 'hermes', projectName: 'B', agentType: 'hermes' }),
+    ...['C', 'D', 'E', 'F'].map(id => makeSession({ id, projectName: id })),
+  ];
+  function tabs(count: number) {
+    return taskKeys({ version: 1, items: Array.from({ length: count }, (_, i) => ({
+      provider: 'gemini', id: i.toString(16).padStart(16, '0'), state: 'working', canFocus: true, revision: 100,
+    })) });
+  }
+  function visible(manager: SessionSlotManager, layout: DeckLayout) {
+    return Array.from({ length: layout.keyCount }, (_, slot) => manager.getSlotConfig(slot, layout))
+      .flatMap(cell => cell.session ? [cell.session.id] : []);
+  }
+
+  it('preserves the Mini page on a task refresh when all sessions fit on the Plus', () => {
+    const manager = new SessionSlotManager();
+    manager.updateConnectors(tabs(1));
+    manager.updateSessions(rows);
+    const first = visible(manager, mini);
+    manager.nextPage(mini);
+    const second = visible(manager, mini);
+    expect(first.length).toBe(4);
+    expect(second.length).toBe(2);
+    manager.updateConnectors(tabs(1));
+    manager.updateSessions(rows);
+    expect(visible(manager, mini)).toEqual(second);
+    expect(manager.getSlotConfig(5, mini).label).toBe('2/2');
+    expect(manager.handleSlotPress(1, mini)).toMatchObject({ action: 'enter-detail', sessionId: second[0] });
+  });
+
+  it('keeps other decks usable when only one deck moves to its second page', () => {
+    const manager = new SessionSlotManager();
+    manager.updateConnectors(tabs(1));
+    manager.updateSessions(rows);
+    const first = visible(manager, mini);
+    manager.nextPage(mini);
+    expect(visible(manager, SD_PLUS_LAYOUT)).toEqual(manager.sessions.map(row => row.id));
+    expect(visible(manager, { ...mini, deviceId: 'other' })).toEqual(first);
+  });
+
+  it('clamps the selected page as soon as an external key disappears, even without a new roster', () => {
+    const manager = new SessionSlotManager();
+    manager.updateConnectors(tabs(1));
+    manager.updateSessions(rows);
+    manager.nextPage(mini);
+    manager.updateConnectors([]);
+    expect(visible(manager, mini)).toEqual(manager.sessions.map(row => row.id));
+    manager.updateConnectors(tabs(1));
+    expect(manager.getSlotConfig(5, mini).label).toBe('1/2');
+  });
+
+  it('keeps OpenClaw and Hermes reachable through every refresh at the task limit', () => {
+    const manager = new SessionSlotManager();
+    const seen = new Set<string>();
+    for (let page = 0; page < rows.length; page++) {
+      manager.updateConnectors(tabs(8));
+      manager.updateSessions(rows);
+      for (const id of visible(manager, mini)) seen.add(id);
+      expect(manager.handleSlotPress(5, mini).action).toBe('next-page');
+      manager.nextPage(mini);
+    }
+    expect(seen).toEqual(new Set(rows.map(row => row.id)));
+  });
+});
 
 describe('SessionSlotManager same-project labels (#544)', () => {
   it('tags session keys that share project and agent, and leaves a lone one as-is', () => {
@@ -129,29 +197,26 @@ describe('SessionSlotManager detail layout', () => {
     });
   });
 
-  it('renders connected no-session list as status cards instead of text-only empty buttons', () => {
+  it('shows one connected empty-state readout after local shortcuts', () => {
     const manager = new SessionSlotManager();
     manager.updateSessions([]);
-
-    expect(manager.getSlotConfig(0, SD_PLUS_LAYOUT)).toMatchObject({
-      type: 'status',
-      label: 'HUB READY',
-      subtitle: 'CONNECTED',
-      icon: 'hub',
-    });
+    manager.updateConnectors([{ id: 'muse', badge: 'OPEN', revision: '1' }]);
+    expect(manager.getSlotConfig(0, SD_PLUS_LAYOUT).agent?.id).toBe('muse');
     expect(manager.getSlotConfig(1, SD_PLUS_LAYOUT)).toMatchObject({
-      type: 'status',
-      label: 'NO SESSION',
-      subtitle: 'WAITING',
-      icon: 'no-session',
+      type: 'status', label: 'HUB READY', subtitle: 'NO SESSION', icon: 'hub',
     });
-    expect(manager.getSlotConfig(2, SD_PLUS_LAYOUT)).toMatchObject({
-      type: 'status',
-      label: 'AgentDeck',
-      subtitle: 'IDLE',
-      icon: 'agentdeck',
-    });
+    expect(manager.getSlotConfig(2, SD_PLUS_LAYOUT).type).toBe('empty');
   });
+
+  it.each([[State.AWAITING_OPTION, 'QUESTION'], [State.AWAITING_PERMISSION, 'PERMIT?']] as const)(
+    'directs display-only %s waits back to Hermes', (state, label) => {
+      const manager = new SessionSlotManager();
+      const row = makeSession({ id: 'hermes', agentType: 'hermes', controlMode: 'observed', state, liveAnswerable: false });
+      manager.updateSessions([row]);
+      manager.enterDetailView(row.id);
+      expect(manager.getSlotConfig(2, SD_PLUS_LAYOUT)).toMatchObject({ type: 'status', label, subtitle: 'answer in Hermes' });
+    },
+  );
 
   it('renders the OpenClaw exec approval from the row when the relay says idle', () => {
     // `focus_session` is answered with the daemon's GLOBAL state_update, and
@@ -1364,10 +1429,28 @@ it('pages the identified gateway prompt even when the relay has fewer choices', 
   });
   manager.updateSessions([row]);
   manager.enterDetailView(row.id);
+  expect(manager.getSlotConfig(7, SD_PLUS_LAYOUT)).toEqual({ type: 'empty' });
   manager.updateDetailState(State.AWAITING_OPTION, [{ index: 0, label: 'Unrelated' }]);
   expect(manager.getSlotConfig(6, SD_PLUS_LAYOUT)).toMatchObject({ type: 'next-page', label: '1/2' });
   manager.nextPage(SD_PLUS_LAYOUT);
   expect(manager.getSlotConfig(2, SD_PLUS_LAYOUT).option?.label).toBe('Choice 4');
   manager.updateSessions([{ ...row, promptInstanceId: 'second' }]);
   expect(manager.getSlotConfig(2, SD_PLUS_LAYOUT).option?.label).toBe('Choice 0');
+});
+
+it('does not re-arm stale options when one identified gateway loses its prompt ID', () => {
+  const manager = new SessionSlotManager();
+  const row = makeSession({
+    id: 'gw', agentType: 'openclaw', controlMode: 'managed', liveAnswerable: true,
+    state: State.AWAITING_PERMISSION, question: 'Read files?', options: [{ label: 'Once', index: 0 }],
+  });
+  const other = { ...row, id: 'legacy' };
+  manager.updateSessions([{ ...row, promptInstanceId: 'A' }, other]);
+  manager.enterDetailView(row.id);
+  manager.updateDetailState(State.AWAITING_PERMISSION, row.options ?? []);
+  manager.updateSessions([row, other]);
+  expect(manager.getSlotConfig(2, SD_PLUS_LAYOUT)).toMatchObject({ type: 'status', subtitle: 'check Gateway' });
+  expect(manager.requiresGatewayInstance(other)).toBe(false);
+  manager.disconnectSettings();
+  expect(manager.requiresGatewayInstance(row)).toBe(false);
 });

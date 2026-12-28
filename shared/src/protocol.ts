@@ -709,7 +709,42 @@ export interface DotDeckSnapshot {
   relation?: DotSurfaceRelation | null;
 }
 
+// Local deck receipts are presentation only, never sessions or a control channel.
+export interface DeckAssistant {
+  id: 'muse' | 'pickle';
+  phase: 'ready' | 'opening' | 'waiting' | 'answered' | 'blocked' | 'unknown' | 'error';
+  /** 16 × 16 straight RGBA pixels. No URLs, executable content or file names. */
+  portrait?: string;
+  /** Optional 32 × 32 straight RGBA on private dashboards. Omit on compact links. */
+  portrait2x?: string;
+  /** 8 × 8 RGB332 for small displays. Zero is transparent. */
+  tile?: string;
+}
+
+/**
+ * Private, bounded observations. No titles, provider IDs, prompts, destinations
+ * or authority to answer. The pair (id, revision) binds a key to one observation.
+ * Consumers replace the entire snapshot on each sessions_list, including omission.
+ */
+export interface ExternalTask {
+  id: string;
+  provider: 'gemini' | 'claude-duet' | 'copilot-cli';
+  state: 'watching' | 'working' | 'input_requested' | 'ended' | 'failed' | 'unknown';
+  /** Milliseconds since the Unix epoch, increasing per id. */
+  revision: number;
+  canFocus: boolean;
+  /** May open the extension's local command editor. Carries no send authority. */
+  canCompose?: true;
+}
+
+export interface ExternalTaskSnapshot {
+  version: 1;
+  items: ExternalTask[];
+}
+
 export interface SessionsListEvent {
+  externalTasks?: ExternalTaskSnapshot;
+  assistants?: DeckAssistant[];
   type: 'sessions_list';
   sessions: SessionInfo[];
   /** Full snapshot: null clears Dot; absent from older daemons also clears it. */
@@ -1951,6 +1986,8 @@ export interface ClientRegisterCommand {
     columns?: number;
     rows?: number;
   }>;
+  /** Private read-only advertisement from an authenticated local plugin. */
+  assistants?: Array<DeckAssistant>;
 }
 
 /**

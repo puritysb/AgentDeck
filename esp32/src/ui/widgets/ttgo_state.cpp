@@ -1,4 +1,6 @@
 #include "ttgo_state.h"
+#include <Arduino.h>
+#include "../companion/assistant_panel.h"
 #include "../theme.h"
 #include "../session_state.generated.h"
 #include "../display.h"
@@ -120,7 +122,7 @@ lv_obj_t* create(lv_obj_t* parent) {
         lv_obj_align(lblState, LV_ALIGN_TOP_MID, 0, 8);
 #endif
         lv_obj_set_style_text_color(lblState, lv_color_hex(Theme::StatusGreen), 0);
-        lv_label_set_text(lblState, "● IDLE");
+        lv_label_set_text(lblState, LV_SYMBOL_BULLET " IDLE");
 
         // Middle section: Project name (large, centered)
         lblProject = lv_label_create(content);
@@ -174,7 +176,7 @@ lv_obj_t* create(lv_obj_t* parent) {
         lv_obj_set_width(lblState, contentW - 8);
         lv_obj_align(lblState, LV_ALIGN_TOP_MID, 0, 8);
         lv_label_set_long_mode(lblState, LV_LABEL_LONG_DOT);
-        lv_label_set_text(lblState, "● IDLE");
+        lv_label_set_text(lblState, LV_SYMBOL_BULLET " IDLE");
 
         lblProject = lv_label_create(content);
         lv_obj_set_style_text_font(lblProject, &font_kr_12, 0);
@@ -211,7 +213,7 @@ lv_obj_t* create(lv_obj_t* parent) {
         lv_obj_set_style_text_font(lblState, &lv_font_montserrat_12, 0);
         lv_obj_set_style_text_color(lblState, lv_color_hex(Theme::StatusGreen), 0);
         lv_obj_align(lblState, LV_ALIGN_TOP_LEFT, 8, 12);
-        lv_label_set_text(lblState, "● IDLE");
+        lv_label_set_text(lblState, LV_SYMBOL_BULLET " IDLE");
 
         lblProject = lv_label_create(content);
         lv_obj_set_style_text_font(lblProject, &font_kr_12, 0);
@@ -280,27 +282,26 @@ void update() {
     char cxCredits[8];
     UsageRows::codexCreditsKey(g_state, cxCredits, sizeof(cxCredits));
     bool connected = hasData && (g_state.wsConnected || Net::serialConnected());
+    const bool primary = g_state.sessionCount ||
+        (g_state.agentType[0] && strcmp(g_state.agentType, "daemon") && project[0]);
+    const auto report = Assistants::metrics(g_state.assistants, connected, primary, millis());
     unlockState();
 
-    // Update state label with color
-    const char* stateStr = stateString(state);
-    char stateBuf[32];
-    snprintf(stateBuf, sizeof(stateBuf), "● %s", stateStr);
-    lv_label_set_text(lblState, stateBuf);
-    lv_obj_set_style_text_color(lblState, lv_color_hex(stateColor(state)), 0);
-
-    // Update project name
-    if (project[0]) {
-        lv_label_set_text(lblProject, project);
+    if (report.name) {
+        lv_label_set_text(lblState, report.name);
+        lv_obj_set_style_text_color(lblState, lv_color_hex(Assistants::color(report.phase)), 0);
+        lv_label_set_text(lblProject, report.label);
+        char page[24] = {};
+        if (report.hidden) snprintf(page, sizeof(page), "%u / %u  +%u", report.number, report.count, report.hidden);
+        else if (report.count > 1) snprintf(page, sizeof(page), "%u / %u", report.number, report.count);
+        lv_label_set_text(lblModel, page);
     } else {
-        lv_label_set_text(lblProject, "AgentDeck");
-    }
-
-    // Update model name
-    if (model[0]) {
+        char stateBuf[32];
+        snprintf(stateBuf, sizeof(stateBuf), LV_SYMBOL_BULLET " %s", stateString(state));
+        lv_label_set_text(lblState, stateBuf);
+        lv_obj_set_style_text_color(lblState, lv_color_hex(stateColor(state)), 0);
+        lv_label_set_text(lblProject, project[0] ? project : "AgentDeck");
         lv_label_set_text(lblModel, model);
-    } else {
-        lv_label_set_text(lblModel, "");
     }
 
     // Update the two compact usage rows. When both providers exist, each gets

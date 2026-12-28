@@ -1,6 +1,6 @@
 import { StateStore } from '../state-store.js';
 import { describe, expect, it } from 'vitest';
-import { buildSessionDeck } from '@agentdeck/shared';
+import { buildSessionDeck, taskKeys } from '@agentdeck/shared';
 import { deckSignature, deckViewSignature } from '../deck-signature.js';
 
 /**
@@ -152,11 +152,36 @@ it('repaints both offline and connected Dot keys when local task progress change
       const view = { mode: 'list', panelMode: 'launcher', panelBadge } as const;
       signatures.add(deckViewSignature(ev, view, positions));
       const cell = buildSessionDeck(ev, view, positions).get('0_0');
-      expect(cell?.svg).toContain('>' + panelBadge + '<');
+      const expected = ({ RUN: 'RUN TASK', WAIT: 'WAITING', DONE: 'ANSWERED' } as Record<string, string>)[panelBadge] ?? panelBadge;
+      expect(cell?.svg).toContain('>' + expected + '<');
       if (panelBadge === 'DONE') expect(cell?.svg).toContain('Tap to chat');
       if (panelBadge === 'RUN') expect(cell?.svg).toContain('Hold to chat');
       expect(cell?.action).toEqual({kind: 'open-panel'});
     }
     expect(signatures.size).toBe(7);
   }
+});
+
+it('keeps hooks read-only and invalidates a tab key across reused positions and stale rosters', () => {
+  const positions = ['0_0','1_0','2_0','3_0'];
+  const tab = { id:'111111111111aabb',provider:'gemini',state:'working',revision:1,canFocus:true };
+  const hook = { ...tab,id:'2222222222222222',provider:'copilot-cli',canFocus:false };
+  const state = { state:'idle',daemonConnected:true,allSessions:[] };
+  const view = {mode:'list' as const, agentKeys:taskKeys({version:1,items:[tab,hook]})};
+  const cells = [...buildSessionDeck(state,view,positions).values()];
+  expect(cells[0].svg).toContain('OPEN TAB');
+  expect(cells[0].svg).not.toContain('AABB');
+  const peer = { ...tab, id:'222222222222cccc' };
+  const paired = { ...view, agentKeys:taskKeys({version:1, items:[tab,peer]}) };
+  const pair = [...buildSessionDeck(state,paired,positions).values()];
+  expect(pair[0].svg).toContain('AABB');
+  expect(pair[1].svg).toContain('CCCC');
+  expect(pair[0].action).not.toEqual(pair[1].action);
+  expect(cells[0].action?.kind).toBe('open-panel');
+  expect(cells[1].svg).toContain('READ ONLY');
+  expect(cells[1].action).toBeNull();
+  const changed = {...view,agentKeys:taskKeys({version:1,items:[{...tab,state:'ended',revision:2},hook]})};
+  expect(deckViewSignature(state,view,positions)).not.toBe(deckViewSignature(state,changed,positions));
+  const gone = [...buildSessionDeck({...state,daemonConnected:false},view,positions).values()];
+  expect(gone.some(c => c.svg.includes('GEMINI'))).toBe(false);
 });

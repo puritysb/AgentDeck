@@ -52,7 +52,9 @@
 // schematic's geometry and sample content are unchanged. No Swift code change.
 // 2026-11-03: confirmed auth-refusal copy is a firmware-only connection state;
 // this preview samples ordinary OFFLINE, with unchanged dashboard geometry.
-// SYNC-HASH esp32/src/ui/eink/eink_display.cpp 837f88d65befdfddacf244d9fe3acc35dcfbce26
+// SYNC-HASH esp32/src/ui/eink/eink_display.cpp 92d8f9dbafbd42fbf192890fe61dce6cb62f1549
+// SYNC-HASH esp32/src/state/assistant_snapshot.h 3d23c5e6d08bdea9dad0940d77743fb52c93d856
+// SYNC-HASH esp32/src/ui/companion/assistant_status.h ac95aefa90ff4632d9145a3d5f3343233efdd95f
 // SYNC-HASH esp32/src/ui/eink/eink_question_layout.h f0040d3d9508deba7786fcad65915037ff93321a
 // SYNC-HASH esp32/src/ui/eink/eink_dashboard_layout.h 97b1d2a6f5c84e9cf733b3e5b3145ad45f3136e7
 
@@ -100,6 +102,20 @@ struct Trmnl75Preview: View {
 
     // MARK: Header — drawBrandHeader
 
+    private var connected: Bool {
+        selection.live?.source.bridgeConnected ?? (selection.state != .disconnected)
+    }
+
+    private var compact: CompactAssistantPreview {
+        selection.boardReports
+    }
+
+    private var assistantLine: String {
+        let apps = compact
+        let labels = apps.rows.map { CompactAssistantPreview.name($0) + " " + $0.label }.joined(separator: " / ")
+        return labels + (apps.hidden > 0 ? " +\(apps.hidden)" : "")
+    }
+
     private var header: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 8) {
@@ -108,7 +124,7 @@ struct Trmnl75Preview: View {
                     .font(.system(size: 19, weight: .bold))
                     .foregroundStyle(ink)
                 // Preview has no weather source. A narrow header yields to the counts.
-                if selection.state != .disconnected {
+                if connected {
                     let sky = AquariumSky(date: Date(), reading: AquariumReading())
                     ViewThatFits(in: .horizontal) {
                         Text(verbatim: "\(sky.season) / \(sky.phaseName)")
@@ -118,7 +134,7 @@ struct Trmnl75Preview: View {
                     }.layoutPriority(-1)
                 }
                 Spacer(minLength: 8)
-                if selection.sessionCount > 0 {
+                if connected && !displayResidents.isEmpty {
                     // The firmware drops the count to CLASSIC_FONT when the
                     // hidden tally no longer fits the space left of the chip
                     // (`textWidth(cnt) <= available`). Shrinking is the same
@@ -132,6 +148,13 @@ struct Trmnl75Preview: View {
                 }
                 linkChip
             }
+            if !displayResidents.isEmpty && !assistantLine.isEmpty {
+                Text(verbatim: assistantLine)
+                    .font(.system(size: 8, design: .monospaced))
+                    .foregroundStyle(ink)
+                    .lineLimit(1)
+                    .padding(.leading, 158)
+            }
             // Print-style double rule.
             Rectangle().fill(ink).frame(height: 1.6)
             Rectangle().fill(ink).frame(height: 0.6).padding(.top, 1.2)
@@ -140,7 +163,6 @@ struct Trmnl75Preview: View {
     }
 
     private var linkChip: some View {
-        let connected = selection.state != .disconnected
         let label = connected ? "WIFI LINK" : "NO LINK"
         return Text(label)
             .font(.system(size: 9, weight: .bold))
@@ -243,7 +265,22 @@ struct Trmnl75Preview: View {
         let sessions = Array(carded.prefix(cardCapacity(for: carded.count, columns: columns)))
         let quiet = ordered.filter { !isActive($0) }
         return Group {
-            if sessions.isEmpty {
+            if sessions.isEmpty && !compact.rows.isEmpty {
+                let apps = compact
+                HStack(spacing: 20) {
+                    ForEach(apps.rows) { app in
+                        VStack(spacing: 5) {
+                            PreviewReportMark(app: app, side: 32, paper: true)
+                                .foregroundStyle(ink)
+                            Text(verbatim: CompactAssistantPreview.name(app)).font(.system(size: 12, weight: .bold))
+                            Text(verbatim: app.label).font(.system(size: 9))
+                        }
+                    }
+                    if apps.hidden > 0 { Text("+\(apps.hidden)").font(.caption) }
+                }
+                .foregroundStyle(ink)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if sessions.isEmpty {
                 // Two distinct empty states, like the firmware: disconnected →
                 // terminal OFFLINE card + quiet retry phase; connected with no
                 // sessions → drawSessionGrid's rowCount==0 branch ("no active
@@ -251,7 +288,7 @@ struct Trmnl75Preview: View {
                 // idle daemon read as broken.
                 VStack(spacing: 8) {
                     AgentDeckLogo(size: 44, color: ink.opacity(0.7))
-                    if selection.state == .disconnected {
+                    if !connected {
                         Text("OFFLINE")
                             .font(.system(size: 14, weight: .black, design: .monospaced))
                             .foregroundStyle(ink.opacity(0.88))
@@ -262,7 +299,7 @@ struct Trmnl75Preview: View {
                         Text("no active sessions")
                             .font(.system(size: 12, weight: .bold))
                             .foregroundStyle(ink.opacity(0.8))
-                        Text("start claude / codex / opencode / kiro in a workspace")
+                        Text("start claude / codex / opencode in a workspace")
                             .font(.system(size: 9))
                             .foregroundStyle(ink.opacity(0.55))
                     }
@@ -326,7 +363,8 @@ struct Trmnl75Preview: View {
         let cardInk = awaiting ? paper : ink
         let background = !awaiting && session.ciWait == nil
             ? BackgroundDevicePolicy.compact(session.backgroundTaskCount, standby: session.backgroundStandbyCount) : nil
-        let detail = background.map { $0 + " / " } ?? ""
+        let detail = [background != session.activity ? background : nil, sampleDetail(for: state)]
+            .compactMap { $0 }.joined(separator: " / ")
         return HStack(spacing: 8) {
             residentGlyph(session,size:34,tint:cardInk)
             VStack(alignment: .leading, spacing: 2) {
@@ -338,21 +376,16 @@ struct Trmnl75Preview: View {
                 // longer shares it with the state word, which pushed long text
                 // into the CP437 fallback font); the state word only when there
                 // is no activity or the session waits on the reader.
-                Text(!awaiting ? (session.activity ?? stateLine(for: state)) : stateLine(for: state))
+                Text(verbatim: stateLine(for: session))
                     .font(.system(size: 8, weight: state == .processing ? .regular : .semibold))
                     .foregroundStyle(cardInk.opacity(0.72))
                     .lineLimit(1)
-                // Detail line: the awaiting question, else the TIMELINE-grade
-                // work summary ("HH:MM · task · text") — NOT the live activity,
-                // which already rides the state line above. The model tag sits
-                // bottom-right (below), not on this line.
-                // Firmware uses up to six 12 pt bold ASCII question lines when
-                // options/model fit, otherwise the 9 pt body; non-ASCII keeps
-                // its fallback font. This schematic has no option rows.
-                Text(detail + detailLine(for: state))
-                    .font(.system(size: tall && awaiting ? 10.5 : 8, weight: tall && awaiting ? .bold : .regular))
-                    .foregroundStyle(cardInk.opacity(tall && awaiting ? 1 : 0.6))
-                    .lineLimit(tall && awaiting ? 6 : 2)
+                if !detail.isEmpty {
+                    Text(verbatim: detail)
+                        .font(.system(size: tall && awaiting ? 10.5 : 8, weight: tall && awaiting ? .bold : .regular))
+                        .foregroundStyle(cardInk.opacity(tall && awaiting ? 1 : 0.6))
+                        .lineLimit(tall && awaiting ? 6 : 2)
+                }
             }
             Spacer(minLength: 0)
             // Subagent orbit, reserving the right strip the firmware takes out
@@ -426,48 +459,24 @@ struct Trmnl75Preview: View {
         .frame(width: 32)
     }
 
-    /// State line text — "<LABEL>: <activity>" for a busy session (firmware
-    /// `"%s: %s"`), just the label for awaiting/idle-with-no-activity.
-    /// Line 2 of a card: the live activity when there is one, else the state
-    /// word (always the word while the session waits on the reader).
-    private func stateLine(for state: PixooPreviewState) -> String {
-        switch state {
-        case .processing: return activityLine(for: state)
-        case .awaitingPrompt, .idle, .disconnected: return Self.firmwareStateLabel(for: state)
+    func stateLine(for session: PreviewDisplaySession) -> String {
+        if session.state != .awaitingPrompt || session.id == "habitat:dot",
+           let activity = session.activity, !activity.isEmpty {
+            return activity
         }
+        if selection.live == nil && session.state == .processing { return "editing files…" }
+        return session.compactStatus
     }
 
-    /// Card detail — awaiting shows the pending question; otherwise the
-    /// daemon-computed latest response as "HH:MM · task · text".
-    private func detailLine(for state: PixooPreviewState) -> String {
+    // The live snapshot carries activity but no response timeline. Keep all
+    // illustrative questions and milestones inside the manual preview.
+    func sampleDetail(for state: PixooPreviewState) -> String? {
+        guard selection.live == nil else { return nil }
         switch state {
         case .awaitingPrompt: return "may I edit eink_display.cpp?"
         case .processing:     return "14:01 · edit · refactor e-ink layout SSOT"
         case .idle:           return "13:57 · task · finished dashboard sync"
-        case .disconnected:   return ""
-        }
-    }
-
-    private func activityLine(for state: PixooPreviewState) -> String {
-        switch state {
-        case .idle:           return "last turn complete"
-        case .processing:     return "editing files…"
-        case .awaitingPrompt: return "permission requested"
-        case .disconnected:   return "offline"
-        }
-    }
-
-    /// Firmware card state labels (eink_display.cpp stateLabel): the shared
-    /// short vocabulary (DESIGN.md §2.7) — APPROVE / CHOOSE / REVIEW for the
-    /// awaiting states, never "AWAITING", and OFFLINE for anything unknown.
-    /// The preview's coarse state model maps awaitingPrompt to the permission
-    /// variant.
-    static func firmwareStateLabel(for state: PixooPreviewState) -> String {
-        switch state {
-        case .processing:     return AgentConnectionState.processing.sessionWords.short
-        case .awaitingPrompt: return AgentConnectionState.awaitingPermission.sessionWords.short
-        case .idle:           return AgentConnectionState.idle.sessionWords.short
-        case .disconnected:   return AgentConnectionState.disconnected.sessionWords.short
+        case .disconnected:   return nil
         }
     }
 
@@ -498,7 +507,7 @@ struct Trmnl75Preview: View {
                     providerRow(agentType: row.agentType, label: row.label, plan: row.plan, p5: row.p5, p7: row.p7, secondaryLabel: row.secondaryLabel)
                 }
             }
-            if selection.state != .disconnected {
+            if connected {
                 // A plan-only provider (Antigravity) is its own row: mark, name,
                 // and its plan in the first slot (UsageRows group, no windows).
                 ForEach(Array(otherPlans.enumerated()), id: \.offset) { _, sub in
@@ -506,12 +515,9 @@ struct Trmnl75Preview: View {
                                 plan: [sub.name, sub.until ?? ""].filter { !$0.isEmpty }.joined(separator: " "),
                                 p5: -1, p7: -1, secondaryLabel: "7D")
                 }
-                Text("RECENT").font(.system(size: 8, weight: .bold)).foregroundStyle(ink)
             }
-            // Recent-work strip — up to Snap::TICKER_ROWS (3) latest response
-            // rows, newest first, gated on the live daemon link (a stale line
-            // under the "searching…" screen read as if still connected).
-            if selection.state != .disconnected {
+            if !workStripRows.isEmpty {
+                Text("RECENT").font(.system(size: 8, weight: .bold)).foregroundStyle(ink)
                 ForEach(Array(workStripRows.prefix(selection.sessionCount > 2 ? 2 : 3).enumerated()), id: \.offset) { _, row in
                     HStack(spacing: 5) {
                         Text(row.time)
@@ -530,7 +536,8 @@ struct Trmnl75Preview: View {
 
     /// Up to 3 synthetic milestone rows, newest first — stands in for the
     /// firmware's timeline-ring recent-work strip.
-    private var workStripRows: [(time: String, text: String)] {
+    var workStripRows: [(time: String, text: String)] {
+        guard selection.live == nil else { return [] }
         switch selection.state {
         case .processing:
             return [

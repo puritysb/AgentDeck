@@ -48,6 +48,28 @@ final class PromptDeliveryTests: XCTestCase {
         XCTAssertEqual(classify("gone", known: false), .sessionNotFound)
     }
 
+    #if os(macOS)
+    func testOutboxRefusesReadOnlyHermesAndMissingPromptRoutes() {
+        var row = DaemonSessionEntry(id: "observed:hermes:1", port: 9120, pid: 0, projectName: "Chat",
+                                     agentType: "hermes", state: "awaiting_option", controlMode: "observed")
+        row.requestId = "pending"
+        for action in ["respond", "select_option", "send_prompt", "permission_decision"] {
+            XCTAssertFalse(PromptDelivery.noPath(agent: "hermes").acceptsOutbox(action, session: row, liveOptions: true))
+        }
+        row.agentType = "codex-cli"
+        XCTAssertTrue(PromptDelivery.noPath(agent: "codex-cli").acceptsOutbox("permission_decision", session: row))
+        XCTAssertFalse(PromptDelivery.noPath(agent: "codex-cli").acceptsOutbox("send_prompt", session: row))
+        row.requestId = nil
+        row.agentType = "claude-code"
+        XCTAssertFalse(PromptDelivery.sessionBridge.acceptsOutbox("send_prompt", session: row))
+        XCTAssertFalse(PromptDelivery.turnEndQueue.acceptsOutbox("select_option", session: row))
+        XCTAssertTrue(PromptDelivery.turnEndQueue.acceptsOutbox("select_option", session: row, liveOptions: true))
+        XCTAssertTrue(PromptDelivery.turnEndQueue.acceptsOutbox("send_prompt", session: row))
+        row.controllerInput = false
+        XCTAssertFalse(PromptDelivery.turnEndQueue.acceptsOutbox("send_prompt", session: row))
+    }
+    #endif
+
     func testLogLineMatchesTheNodeDaemonShape() {
         let line = PromptDelivery.noPath(agent: "codex-cli").logLine(
             label: "PTT", text: "Run the tests and fix any failures before you commit them", sessionId: "observed:codex:019a0000-0000-7000-8000-000000000001")

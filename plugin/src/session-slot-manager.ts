@@ -1,6 +1,6 @@
-import { connectorKeys, type AgentKey } from '@agentdeck/shared';
+import { connectorKeys, type ConnectorKey as AgentKey } from '@agentdeck/shared';
 import { DeckIdleReturn, buildVoicePreset, type VoiceDeliveryStatus } from '@agentdeck/shared';
-import { hasControllerInput, OPENCODE_PERMISSION_CHOICES } from '@agentdeck/shared';
+import { DeckPromptDecisions, deckWaitHint, emptyDeckStatus, hasControllerInput, OPENCODE_PERMISSION_CHOICES } from '@agentdeck/shared';
 import { retainSessionDisplayNames } from '@agentdeck/shared';
 import { dotDeckReservedKeys, type DotDeckSnapshot } from '@agentdeck/shared';
 import { claudeWeeklyReadings, nextClaudeWeeklyMode, type ClaudeWeeklyMode } from '@agentdeck/shared';
@@ -189,7 +189,7 @@ function normalizeLayout(layout?: Partial<DeckLayout>): DeckLayout {
 
 export class SessionSlotManager {
   private _view: SlotView = 'list';
-  private _currentPage = 0;
+  private readonly listPages = new Map<string, number>();
   private _detailPage = 0;
   private _sessions: SessionInfo[] = [];
   private _labels = new Map<string, SessionDeckLabel>();
@@ -224,25 +224,25 @@ export class SessionSlotManager {
   // exceed the current device bottom-row capacity.
   private readonly weeklyModes = new Map<string, ClaudeWeeklyMode>();
   setWeeklyMode(mode: ClaudeWeeklyMode, layout: DeckLayout = DEFAULT_LAYOUT): void {
-    this.weeklyModes.set(this.usagePageKey(layout), mode);
+    this.weeklyModes.set(this.devicePageKey(layout), mode);
   }
   cycleWeeklyMode(layout: DeckLayout = DEFAULT_LAYOUT): ClaudeWeeklyMode {
-    const mode = nextClaudeWeeklyMode(this.weeklyModes.get(this.usagePageKey(layout)));
+    const mode = nextClaudeWeeklyMode(this.weeklyModes.get(this.devicePageKey(layout)));
     this.setWeeklyMode(mode, layout);
     return mode;
   }
   private readonly zaiModes = new Map<string, ZaiPairMode>();
   setZaiMode(mode: ZaiPairMode, layout: DeckLayout = DEFAULT_LAYOUT): void {
-    this.zaiModes.set(this.usagePageKey(layout), mode);
+    this.zaiModes.set(this.devicePageKey(layout), mode);
   }
   cycleZaiMode(layout: DeckLayout = DEFAULT_LAYOUT): ZaiPairMode {
-    const mode = nextZaiPairMode(this.zaiModes.get(this.usagePageKey(layout)));
+    const mode = nextZaiPairMode(this.zaiModes.get(this.devicePageKey(layout)));
     this.setZaiMode(mode, layout);
     return mode;
   }
   private readonly usagePages = new Map<string, number>();
 
-  private usagePageKey(layout: DeckLayout): string {
+  private devicePageKey(layout: DeckLayout): string {
     return `${layout.deviceId ?? layout.family}:${layout.columns}:${layout.rows}`;
   }
 
@@ -270,26 +270,18 @@ export class SessionSlotManager {
   private _picker: SessionSetting['key'] | null = null;
   private _pickerPage = 0;
   revealStatus?: string;
-  private readonly decisions = new Map<string, {
-    instance: string; id: string; status?: import('@agentdeck/shared').PromptDecisionResultEvent['status'];
-  }>();
+  private readonly decisions = new DeckPromptDecisions();
 
   beginDecision(session: SessionInfo, id: string): boolean {
-    const instance = session.promptInstanceId;
-    if (!instance || this.decisions.get(session.id)?.instance === instance) return false;
-    this.decisions.set(session.id, { instance, id });
-    return true;
+    return this.decisions.begin(session, id);
   }
 
   receiveDecision(event: import('@agentdeck/shared').PromptDecisionResultEvent): boolean {
-    const pending = this.decisions.get(event.sessionId);
-    if (!pending || pending.id !== event.decisionId || pending.instance !== event.promptInstanceId || pending.status) return false;
-    pending.status = event.status;
-    return true;
+    return this.decisions.receive(event);
   }
 
   get view(): SlotView { return this._view; }
-  get currentPage(): number { return this._currentPage; }
+  get currentPage(): number { return this.listPagination(DEFAULT_LAYOUT).page; }
   get focusedSessionId(): string | null { return this._focusedSessionId; }
   get sessions(): SessionInfo[] { return this._sessions; }
 
@@ -332,7 +324,15 @@ export class SessionSlotManager {
     return this._focusedSessionId ? this._settings.set(this._focusedSessionId, key, value) : undefined;
   }
 
-  disconnectSettings(): void { this._settings.disconnect(); this.closePicker(); }
+  disconnectSettings(): void {
+    this._settings.disconnect();
+    this.closePicker();
+    this.decisions.disconnect();
+  }
+
+  requiresGatewayInstance(session?: SessionInfo): boolean {
+    return session?.agentType === 'openclaw' && this.decisions.requiresGatewayInstance(session.id);
+  }
 
   closePicker(): void {
     this._settings.cancel();
@@ -359,9 +359,7 @@ export class SessionSlotManager {
   private dotCount(layout: DeckLayout): number { return dotDeckReservedKeys(this._dot, layout.keyCount, this._sessions.length); }
 
   updateSessions(sessions: SessionInfo[]): void {
-    for (const [id, entry] of this.decisions) {
-      if (!sessions.some(row => row.id === id && row.promptInstanceId === entry.instance)) this.decisions.delete(id);
-    }
+    this.decisions.retain(sessions);
     const previousFocused = this.getFocusedSession();
     // Build ordered list: sorted by agentType (openclaw→claude→codex→opencode) then name→startedAt
     const alive = foldCodexSessionsForDisplay(
@@ -391,13 +389,11 @@ export class SessionSlotManager {
     // Same project + same agent would draw identical keys — tag those (#544).
     this._labels = sessionDeckLabels(this._sessions);
 
-    // Clamp page
-    const totalPages = this.totalPages();
-    if (this._currentPage >= totalPages) {
-      this._currentPage = Math.max(0, totalPages - 1);
-    }
+    // Capacity depends on each physical deck, including task and usage keys.
+    // Clamp when reading that deck, never against the default Plus layout.
+    if (!this._sessions.length) this.listPages.clear();
 
-    dlog('SlotMgr', `updateSessions: ${this._sessions.length} sessions, page=${this._currentPage}, view=${this._view}`);
+    dlog('SlotMgr', `updateSessions: ${this._sessions.length} sessions, view=${this._view}`);
   }
 
 
@@ -594,7 +590,7 @@ export class SessionSlotManager {
   cycleUsagePage(layout: DeckLayout = DEFAULT_LAYOUT): void {
     const gauges = this.usageGauges(layout);
     const capacity = this.usageReserve(layout);
-    const key = this.usagePageKey(layout);
+    const key = this.devicePageKey(layout);
     if (capacity < 2 || gauges.length <= capacity) { this.usagePages.delete(key); return; }
     const perPage = capacity - 1;
     const pages = Math.max(1, Math.ceil(gauges.length / perPage));
@@ -695,10 +691,11 @@ export class SessionSlotManager {
       dlog('SlotMgr', `nextDetailPage: ${this._detailPage + 1}/${total}`);
       return;
     }
-    const total = this.totalPages(deck);
-    if (total <= 1) return;
-    this._currentPage = (this._currentPage + 1) % total;
-    dlog('SlotMgr', `nextPage: ${this._currentPage}/${total}`);
+    const { key, page, pages } = this.listPagination(deck);
+    if (pages <= 1) return;
+    const next = (page + 1) % pages;
+    this.listPages.set(key, next);
+    dlog('SlotMgr', `nextPage: ${next}/${pages}`);
   }
 
   // ---- Slot configuration ----
@@ -839,21 +836,17 @@ export class SessionSlotManager {
 
   // ---- Internal helpers ----
 
-  /** Session-fillable keys per page = grid minus pinned usage tiles, minus NEXT→ when paginating. */
-  private listSessionsPerPage(layout: DeckLayout, totalSessions: number): number {
-    const cap = Math.max(1, layout.keyCount - this.usageReserve(layout) - this.dotReserve(layout));
-    return totalSessions > cap ? Math.max(1, cap - 1) : cap;
-  }
-
-  private totalPages(layout: DeckLayout = DEFAULT_LAYOUT): number {
-    const count = this._sessions.length;
-    const cap = Math.max(1, layout.keyCount - this.usageReserve(layout) - this.dotReserve(layout));
-    if (count <= cap) return 1;
-    return Math.ceil(count / this.listSessionsPerPage(layout, count));
-  }
-
-  private needsPagination(layout: DeckLayout): boolean {
-    return this._sessions.length > Math.max(1, layout.keyCount - this.usageReserve(layout) - this.dotReserve(layout));
+  /** One list cursor per deck. Task expiry and quota updates can free keys
+   * between roster events, so use the current capacity for labels and presses. */
+  private listPagination(layout: DeckLayout, reserved = this.usageReserve(layout) + this.dotReserve(layout)) {
+    const key = this.devicePageKey(layout);
+    const capacity = Math.max(1, layout.keyCount - reserved);
+    const perPage = this._sessions.length > capacity ? Math.max(1, capacity - 1) : capacity;
+    const pages = Math.max(1, Math.ceil(this._sessions.length / perPage));
+    const selected = this.listPages.get(key) ?? 0;
+    const page = Math.min(selected, pages - 1);
+    if (page !== selected) this.listPages.set(key, page);
+    return { key, page, pages, perPage };
   }
 
   private isAwaitingDetailState(): boolean {
@@ -870,7 +863,7 @@ export class SessionSlotManager {
     const isObserved = session?.controlMode === 'observed';
     const awaiting = state.startsWith('awaiting');
     const relayAwaiting = this.isAwaitingDetailState();
-    const rowDriven = isObserved || !!session?.promptInstanceId
+    const rowDriven = isObserved || !!session?.promptInstanceId || this.requiresGatewayInstance(session)
       || (awaiting && !!session?.options?.length && !relayAwaiting);
     return {
       session, isObserved, rowDriven,
@@ -881,7 +874,7 @@ export class SessionSlotManager {
 
   private detailOptionPages(layout: DeckLayout = DEFAULT_LAYOUT, source = this.detailSource()): number {
     const { session, rowDriven, isAwaiting } = source;
-    if (!isAwaiting) return 1;
+    if (!isAwaiting || (this.requiresGatewayInstance(session) && !session?.promptInstanceId)) return 1;
     const count = rowDriven
       ? session?.requestId ? (session.agentType === 'opencode' ? OPENCODE_PERMISSION_CHOICES.length : 2) : session?.options?.length ?? 0
       : this._detailOptions.length;
@@ -909,7 +902,7 @@ export class SessionSlotManager {
         const overflow = gauges.length > usageReserve;
         const perPage = overflow ? usageReserve - 1 : usageReserve;
         const pages = Math.max(1, Math.ceil(gauges.length / perPage));
-        const pageIndex = overflow ? (this.usagePages.get(this.usagePageKey(layout)) ?? 0) % pages : 0;
+        const pageIndex = overflow ? (this.usagePages.get(this.devicePageKey(layout)) ?? 0) % pages : 0;
         // Reserve a page control only when the actual bottom row overflows.
         if (overflow && idx === usageReserve - 1) {
           return { type: 'usage-page', label: `${pageIndex + 1}/${pages}` };
@@ -935,9 +928,9 @@ export class SessionSlotManager {
             usageLuna: g.luna,
             usageCredits: g.credits,
             usageWeeklyCycle: g.weeklyPair != null,
-            usageWeekly: g.weeklyPair ? claudeWeeklyReadings(g.weeklyPair[0], g.weeklyPair[1], this.weeklyModes.get(this.usagePageKey(layout))) : undefined,
+            usageWeekly: g.weeklyPair ? claudeWeeklyReadings(g.weeklyPair[0], g.weeklyPair[1], this.weeklyModes.get(this.devicePageKey(layout))) : undefined,
             usageZaiCycle: g.zaiPair != null,
-            usageZai: g.zaiPair ? zaiPairReadings(g.zaiPair[0], g.zaiPair[1], this.zaiModes.get(this.usagePageKey(layout))) : undefined,
+            usageZai: g.zaiPair ? zaiPairReadings(g.zaiPair[0], g.zaiPair[1], this.zaiModes.get(this.devicePageKey(layout))) : undefined,
           };
         }
         return { type: 'empty' };
@@ -945,50 +938,22 @@ export class SessionSlotManager {
     }
 
     if (this._sessions.length === 0) {
-      if (slot === 0) {
-        return {
-          type: 'status',
-          label: 'HUB READY',
-          subtitle: 'CONNECTED',
-          icon: 'hub',
-          tone: 'ready',
-        };
-      }
-      if (slot === 1) {
-        return {
-          type: 'status',
-          label: 'NO SESSION',
-          subtitle: 'WAITING',
-          icon: 'no-session',
-          tone: 'idle',
-        };
-      }
-      if (slot === 2) {
-        return {
-          type: 'status',
-          label: 'AgentDeck',
-          subtitle: 'IDLE',
-          icon: 'agentdeck',
-          tone: 'agent',
-        };
-      }
-      return { type: 'empty' };
+      return slot === dotKeys ? { type: 'status', ...emptyDeckStatus } : { type: 'empty' };
     }
 
-    const needsPage = this.needsPagination(layout);
-    const sessionsOnPage = this.listSessionsPerPage(layout, this._sessions.length);
+    const { page, pages, perPage } = this.listPagination(layout, dotKeys + usageReserve);
 
     // NEXT→ sits just before the pinned usage tiles (or the last key when no
-    // usage is reserved). Sessions fill slots 0..sessionsOnPage-1.
+    // usage is reserved). Session keys follow the pinned connectors.
     const nextSlot = layout.keyCount - 1 - usageReserve;
-    if (needsPage && slot === nextSlot) {
-      return { type: 'next-page', label: `${this._currentPage + 1}/${this.totalPages(layout)}` };
+    if (pages > 1 && slot === nextSlot) {
+      return { type: 'next-page', label: `${page + 1}/${pages}` };
     }
 
-    const startIdx = this._currentPage * sessionsOnPage;
+    const startIdx = page * perPage;
     const sessionIdx = startIdx + slot - dotKeys;
 
-    if (slot - dotKeys < sessionsOnPage && sessionIdx >= 0 && sessionIdx < this._sessions.length) {
+    if (slot - dotKeys < perPage && sessionIdx >= 0 && sessionIdx < this._sessions.length) {
       const session = this._sessions[sessionIdx];
       return {
         type: 'session',
@@ -1224,6 +1189,11 @@ export class SessionSlotManager {
     // option presses to the hold's decision.
     const isOpenCodeObserved = session?.agentType === 'opencode';
     if (isAwaiting) {
+      if (this.requiresGatewayInstance(session) && !session?.promptInstanceId) {
+        return idx === 0
+          ? { type: 'status', icon: 'option', tone: 'warning', ...deckWaitHint(session?.agentType, session?.state) }
+          : { type: 'empty' };
+      }
       const receipt = session && this.decisions.get(session.id);
       if (receipt && session?.promptInstanceId === receipt.instance) {
         if (idx !== 0) return { type: 'empty' };
@@ -1282,9 +1252,10 @@ export class SessionSlotManager {
       }
       // Generic display-only permission Notification.
       if (idx === 0 && !session?.options?.length) {
+        const hint = deckWaitHint(session?.agentType, session?.state);
         return {
-          type: 'status', session, label: session?.state === State.AWAITING_OPTION ? 'QUESTION' : 'PERMIT?',
-          subtitle: session?.question ? summarizeQuestionForKey(session.question, 18) : 'answer in terminal',
+          type: 'status', session, label: hint.label,
+          subtitle: session?.question ? summarizeQuestionForKey(session.question, 18) : hint.subtitle,
           ...(approvalReasonHead(session?.questionDetail)
             ? { detail: approvalReasonHead(session?.questionDetail) }
             : {}),
@@ -1367,7 +1338,8 @@ export class SessionSlotManager {
         }
         return { type: 'empty' };
       }
-      if (isAwaiting) return { type: 'esc', label: 'active' };
+      // Gateway ESC aborts the chat and cannot reject a pending approval.
+      if (isAwaiting && !isOpenClaw) return { type: 'esc', label: 'active' };
       if (isProcessing) return { type: 'stop', label: 'active' };
       return { type: 'empty' };
     }

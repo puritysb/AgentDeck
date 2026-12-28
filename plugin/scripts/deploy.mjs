@@ -3,12 +3,12 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, 
 import { dirname, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { uuid, runtimeFile, installedPath, inspectInstallation, digest, verifyRuntime, processExists, stopRuntime, waitForRuntime } from './deployment-state.mjs';
+import { runDeploymentCommand, uuid, runtimeFile, installedPath, inspectInstallation, digest, verifyRuntime, processExists, stopRuntime, waitForRuntime } from './deployment-state.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const source = join(root, 'plugin', `${uuid}.sdPlugin`);
 const installed = installedPath();
-const run = (cmd, args, cwd = root) => execFileSync(cmd, args, { cwd, stdio: 'inherit', timeout: 120000, windowsHide: true });
+const run = (cmd, args) => runDeploymentCommand(root, cmd, args);
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', windowsHide: true }).trim();
 const alive = processExists;
 const progress = phase => ({ elapsedMs, budgetMs }) => console.log(

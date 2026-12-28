@@ -26,6 +26,8 @@ import androidx.compose.ui.unit.IntSize
 import dev.agentdeck.terrarium.ciCompanionActive
 import dev.agentdeck.terrarium.ciCompanionBitmap
 import dev.agentdeck.terrarium.drawCiCompanion
+import dev.agentdeck.terrarium.displayPortrait
+import dev.agentdeck.terrarium.paperPortrait
 import dev.agentdeck.terrarium.TerrariumRules
 import dev.agentdeck.terrarium.aquariumResidents
 import dev.agentdeck.terrarium.visibleAquariumResidents
@@ -114,6 +116,10 @@ fun EinkTerrariumView(
         val residentMotion = remember { EinkResidentMotion() }
 
         val visibleResidents = visibleAquariumResidents(aquariumResidents(state), state.focusedSessionId)
+        val dot = visibleResidents.firstNotNullOfOrNull { it.dot }
+        val dotPortrait by rememberUpdatedState(remember(dot != null, dot?.appearance, einkColorEnabled) {
+            dot?.let { einkDotPortrait(it.appearance) }
+        })
         val hasActiveCreatures = visibleResidents.any { it.state != OctopusVisualState.SLEEPING }
         val isAnimating = hasActiveCreatures && !snapshotMode
 
@@ -124,7 +130,7 @@ fun EinkTerrariumView(
                 // caller decide whether that frame warrants an EPD refresh.
                 val bmp = reusableBitmap?.takeIf { it.width == widthPx && it.height == heightPx }
                     ?: Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888).also { reusableBitmap = it }
-                renderedBitmap = renderEinkFrame(currentState, widthPx, heightPx, 0f, bmp, fishSchool = fishSchool, habitat = habitat, textScale = density.density,ciSprite = ciSprite, ciTypeface = ciTypeface, residentTimeSeconds = residentTimeSeconds, residentMotion = residentMotion)
+                renderedBitmap = renderEinkFrame(currentState, widthPx, heightPx, 0f, bmp, fishSchool = fishSchool, habitat = habitat, textScale = density.density,ciSprite = ciSprite, ciTypeface = ciTypeface, residentTimeSeconds = residentTimeSeconds, residentMotion = residentMotion, dotPortrait = dotPortrait)
                 hostView.postInvalidate()
                 onFrameRendered?.invoke(false)
                 return@LaunchedEffect
@@ -147,7 +153,7 @@ fun EinkTerrariumView(
                     fishSchool.update(streaming, frameAdvance,
                         hovering = s.tetra == TetraVisualState.HOVERING)
                     renderedBitmap = renderEinkFrame(currentState, widthPx, heightPx, animFrame, bmp,
-                        skipDither = true, fishSchool = fishSchool, habitat = habitat, textScale = density.density,ciSprite = ciSprite, ciTypeface = ciTypeface, residentTimeSeconds = residentTimeSeconds, residentMotion = residentMotion)
+                        skipDither = true, fishSchool = fishSchool, habitat = habitat, textScale = density.density,ciSprite = ciSprite, ciTypeface = ciTypeface, residentTimeSeconds = residentTimeSeconds, residentMotion = residentMotion, dotPortrait = dotPortrait)
                     hostView.postInvalidate()
                     onFrameRendered?.invoke(true)
                 } catch (e: Exception) {
@@ -163,7 +169,7 @@ fun EinkTerrariumView(
             val bmp = reusableBitmap?.takeIf { it.width == widthPx && it.height == heightPx }
                 ?: Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888).also { reusableBitmap = it }
             val frame = if (snapshotMode) 0f else animFrame
-            renderedBitmap = renderEinkFrame(currentState, widthPx, heightPx, frame, bmp, fishSchool = fishSchool, habitat = habitat, textScale = density.density,ciSprite = ciSprite, ciTypeface = ciTypeface, residentTimeSeconds = residentTimeSeconds, residentMotion = residentMotion)
+            renderedBitmap = renderEinkFrame(currentState, widthPx, heightPx, frame, bmp, fishSchool = fishSchool, habitat = habitat, textScale = density.density,ciSprite = ciSprite, ciTypeface = ciTypeface, residentTimeSeconds = residentTimeSeconds, residentMotion = residentMotion, dotPortrait = dotPortrait)
             hostView.postInvalidate()
             onFrameRendered?.invoke(false)
         }
@@ -173,7 +179,7 @@ fun EinkTerrariumView(
             if (renderedBitmap == null || renderedBitmap?.width != widthPx || renderedBitmap?.height != heightPx) {
                 val bmp = reusableBitmap?.takeIf { it.width == widthPx && it.height == heightPx }
                     ?: Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888).also { reusableBitmap = it }
-                renderedBitmap = renderEinkFrame(state, widthPx, heightPx, 0f, bmp, fishSchool = fishSchool, habitat = habitat, textScale = density.density,ciSprite = ciSprite, ciTypeface = ciTypeface, residentTimeSeconds = residentTimeSeconds, residentMotion = residentMotion)
+                renderedBitmap = renderEinkFrame(state, widthPx, heightPx, 0f, bmp, fishSchool = fishSchool, habitat = habitat, textScale = density.density,ciSprite = ciSprite, ciTypeface = ciTypeface, residentTimeSeconds = residentTimeSeconds, residentMotion = residentMotion, dotPortrait = dotPortrait)
                 hostView.postInvalidate()
                 onFrameRendered?.invoke(false)
             }
@@ -290,6 +296,9 @@ private fun drawEinkTravelWake(canvas: android.graphics.Canvas, paint: Paint, po
     paint.strokeCap = Paint.Cap.BUTT
 }
 
+private fun einkDotPortrait(appearance: dev.agentdeck.net.DotAppearance?): Bitmap =
+    if (einkColorEnabled) appearance.displayPortrait() else appearance.paperPortrait(GRAY_CREATURE, GRAY_AIR)
+
 /**
  * Render a single e-ink frame with optional animation. Reuses [target] bitmap to avoid allocation.
  * Live residents render with alpha over a cached habitat; the physical monochrome
@@ -305,6 +314,7 @@ internal fun renderEinkFrame(
     ciTypeface: android.graphics.Typeface? = null,
     residentTimeSeconds: Double = animFrame.toDouble() * EINK_MOTION_UNIT_MS / 1000.0,
     residentMotion: EinkResidentMotion? = null,
+    dotPortrait: Bitmap? = null,
 ): Bitmap {
     val bitmap = if (target != null && target.width == width && target.height == height) {
         target.eraseColor(0)
@@ -375,19 +385,12 @@ internal fun renderEinkFrame(
                 scaleFactor = slot.scaleFactor,
                 agentType = if (resident.kind == "kiro") "kiro-cli" else resident.kind,
                 displayName = resident.title, pose = pose)
-            "dot" -> {
-                val radius=pose.home.body*.28f
-                val out=resident.dot?.inhabitsHabitat(System.currentTimeMillis())==true
-                val pearlY=cy-if(out) radius*1.2f else 0f
-                val ink=paint.color
-                if(out) {
-                    paint.style=Paint.Style.FILL;paint.shader=null
-                    paint.color=einkPick(GRAY_HERMES_SLEEP,COLOR_HERMES_TAIL_SLEEP);canvas.drawCircle(cx,pearlY,radius,paint)
-                    paint.color=ink;paint.style=Paint.Style.STROKE;paint.strokeWidth=maxOf(1f,radius*.04f);canvas.drawCircle(cx,pearlY,radius,paint)
-                    paint.style=Paint.Style.FILL
-                    for(side in listOf(-1f,1f)) canvas.drawOval(cx+side*radius*.3f-radius*.05f,pearlY-radius*.1f,cx+side*radius*.3f+radius*.05f,pearlY+radius*.22f,paint)
-                }
-                paint.color=ink;paint.style=Paint.Style.FILL
+            "dot" -> resident.dot?.takeIf { it.inhabitsHabitat(System.currentTimeMillis()) }?.let { dot ->
+                val radius = pose.home.body * .28f
+                val y = cy - radius * 1.2f
+                val image = dotPortrait ?: einkDotPortrait(dot.appearance)
+                val bounds = RectF(cx - radius, y - radius, cx + radius, y + radius)
+                canvas.drawBitmap(image, null, bounds, null)
             }
             "antigravity" -> drawEinkAntigravity(canvas, paint, width, height, resident.state,
                 centerXFraction = slot.centerXFraction, centerYFraction = slot.centerYFraction,

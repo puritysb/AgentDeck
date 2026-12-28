@@ -4,6 +4,57 @@ import RealityKit
 @testable import AgentDeck
 
 final class HermesAquariumTests: XCTestCase {
+    @MainActor
+    func testPersonalSwimmersAreIndependentAndNeverSessionTargets() throws {
+        func tab(_ id: String, _ provider: String, _ state: String) throws -> DeckAssistant {
+            try XCTUnwrap(ExternalTaskObservation(id: id, provider: provider, revision: 1,
+                state: state, canFocus: false).display)
+        }
+        let panorama = AquariumResidents.layout(count: 4, aspect: 3)
+        XCTAssertEqual(Set(panorama.positions.map { $0.x }).count, 4)
+        let g = try tab("000000000000a40a", "gemini", "working")
+        let d = try tab("000000000000c9ca", "claude-duet", "watching")
+        let hook = try tab("0000000000000033", "copilot-cli", "ended")
+        let scene = AquariumResidents()
+        let apps = [DeckAssistant(id: "muse", phase: "waiting"), DeckAssistant(id: "pickle", phase: "opening")]
+        scene.assistants = [g, d, hook] + apps
+        scene.sync(TerrariumState(), aspect: 1.6)
+        XCTAssertEqual(Set(scene.descriptors.map(\.title)), ["Gemini","Claude Duet","Muse","Pickle"])
+        XCTAssertEqual(scene.descriptors.filter { $0.activity == .working }.count, 2)
+        XCTAssertEqual(scene.descriptors.first { $0.kind == "muse" }?.activity, .waiting)
+        XCTAssertEqual(scene.residents.count, 4)
+        for _ in 0..<36 { scene.step(1/30) }
+        for item in scene.descriptors {
+            let entity = try XCTUnwrap(scene.residents[item.id])
+            let volume = try XCTUnwrap(entity.findEntity(named: "resident_" + item.kind))
+            XCTAssertNil(AquariumResidents.sessionID(for: volume))
+            XCTAssertGreaterThan(volume.visualBounds(relativeTo: volume).extents.z, 0.3)
+            let start = volume.transform
+            for _ in 0..<9 { scene.step(1/30) }
+            XCTAssertNotEqual(start.translation, volume.position)
+        }
+        let original = try XCTUnwrap(scene.residents["assistant|" + g.id])
+        let second = try tab("000000000000a40b", "gemini", "watching")
+        scene.assistants = [d, second, g] + apps
+        scene.sync(TerrariumState(), aspect: 0.7)
+        XCTAssertEqual(scene.descriptors.filter { $0.title.contains(" · ") }.count, 2)
+        XCTAssertTrue(original === scene.residents["assistant|" + g.id])
+        scene.animate = false
+        scene.assistants = [try tab(g.id, "gemini", "ended")]
+        scene.sync(TerrariumState(), aspect: 0.7)
+        XCTAssertEqual(scene.descriptors.first?.observation, "Turn ended")
+        XCTAssertEqual(scene.descriptors.first?.title, "Gemini")
+        XCTAssertEqual(original.findEntity(named: "activity")?.isEnabled, false)
+        let resting = original.position
+        scene.step(1)
+        XCTAssertEqual(original.position, resting)
+        scene.assistants = []
+        scene.sync(TerrariumState(), aspect: 1)
+        XCTAssertTrue(scene.residents.isEmpty)
+        XCTAssertNil(original.parent)
+    }
+
+
     func testAquariumFallbackPersistsUntilTheCurrentRendererDeliversItsFirstFrame() {
         var lifetime = AquariumRendererLifetime()
         let initial = lifetime.identity

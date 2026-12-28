@@ -1,18 +1,28 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, writeFileSync, unlinkSync, statSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync, unlinkSync, statSync } from 'node:fs';
 import { homedir, release } from 'node:os';
 import { join } from 'node:path';
 import { dotAccessibility } from './dot-panel-ax.js';
-import { panelRequest, panelResults, type PanelBadge, type PanelResult, panelActive, panelDefaults, panelSettings, sessionDraft, type PanelSettings } from './dot-panel.js';
+import { panelRequest, panelResults, type PanelAction, type PanelBadge, type PanelResult, panelActive, panelDefaults, panelSettings, sessionDraft, type PanelSettings } from './dot-panel.js';
+import { DOT_APPEARANCE_RULES, validDotAppearance, type DotAppearance } from './dot-appearance.js';
 import type { SessionInfo } from './protocol.js';
 
 export const directory = () => process.env.AGENTDECK_DATA_DIR || join(homedir(), '.agentdeck');
 export const panelSupported = process.platform === 'darwin' && parseInt(release()) >= 25;
 
+function panelSnapshot(dir = directory()) {
+  try {
+    const path = join(dir, 'dot-panel.json');
+    const data = JSON.parse(readFileSync(path, 'utf8'));
+    // Older installations have no revision. Never put the saved text in a key binding.
+    const revision = typeof data.revision === 'string' ? data.revision : String(statSync(path).mtimeMs);
+    return { value: panelSettings(data), revision };
+  } catch { return { value: { ...panelDefaults }, revision: '' }; }
+}
+
 export function loadPanel(dir = directory()): PanelSettings {
-  try { return panelSettings(JSON.parse(readFileSync(join(dir, 'dot-panel.json'), 'utf8'))); }
-  catch { return { ...panelDefaults }; }
+  return panelSnapshot(dir).value;
 }
 
 export function savePanel(input: unknown, dir = directory()) {
@@ -20,7 +30,7 @@ export function savePanel(input: unknown, dir = directory()) {
   if (value.mode === 'off' || loadPanel(dir).shortcut !== value.shortcut) {
     writeLocal(dir, 'dot-panel-target.json', {});
   }
-  writeLocal(dir, 'dot-panel.json', value);
+  writeLocal(dir, 'dot-panel.json', { ...value, revision: randomUUID() });
   return value;
 }
 
@@ -63,9 +73,29 @@ function record(result: string, action?: string, taskId?: string, diagnostic?: s
   } catch { /* A diagnostic write must not prevent input. */ }
 }
 
-export function currentBadge(config: PanelSettings, now = Date.now()): PanelBadge {
+// Shared by both deck hosts. Retain only the ID and reply format, never the prompt.
+// Write before starting Accessibility so a plugin restart cannot silently re-arm RUN.
+type Pending = { id: string; test: boolean; at: number; badge: 'OPENING' | 'UNKNOWN' | 'TIMEOUT' };
+const pendingFile = 'dot-panel-pending.json';
+function pendingRequest(): Pending | undefined {
+  try {
+    const data = JSON.parse(readFileSync(join(directory(), pendingFile), 'utf8'));
+    if (!data) return;
+    if (/^[0-9a-f]{16}$/.test(data.id) && typeof data.test === 'boolean' &&
+        Number.isSafeInteger(data.at) && ['OPENING','UNKNOWN','TIMEOUT'].includes(data.badge)) return data;
+    throw new Error('Invalid pending Dot request');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+  }
+}
+
+function panelView(config: PanelSettings, revision: string, now = Date.now()) {
   const idle = config.quick === 'task' ? 'RUN' : config.quick === 'test' ? 'TEST' : 'OPEN';
-  if (!panelActive(config.mode)) return 'OPEN';
+  if (!panelActive(config.mode)) return { badge: 'OPEN' as const, binding: 'dot/off' };
+  let pending: Pending | undefined;
+  try { pending = pendingRequest(); }
+  catch { return { badge: 'ERROR' as const, binding: 'dot/error' }; }
+  let requestId = '';
   let last = 0;
   let badge: PanelBadge = idle;
   for (const source of ['streamdeck','ulanzi'] as const) {
@@ -75,6 +105,7 @@ export function currentBadge(config: PanelSettings, now = Date.now()): PanelBadg
       if (!Number.isSafeInteger(row.at) || row.at <= last || age < 0 || row.result === 'loaded') continue;
       // Even an expired result supersedes older warnings on the other deck.
       last = row.at;
+      requestId = row.taskId ?? '';
       badge = idle;
       if (!row.taskId) continue;
       if (row.result === 'OPENING' || row.result === 'WAIT') {
@@ -84,31 +115,61 @@ export function currentBadge(config: PanelSettings, now = Date.now()): PanelBadg
       }
     } catch { /* No action from this host. */ }
   }
-  return badge;
+  if (pending) {
+    const inProgress = pending.id === requestId && (badge === 'OPENING' || badge === 'WAIT');
+    requestId = pending.id;
+    if (!inProgress) badge = pending.badge === 'OPENING' ? 'UNKNOWN' : pending.badge;
+  }
+  return { badge, binding: ['dot', revision, requestId].join('/') };
 }
 
-export function observePanel(source: Host, onChange: (value: PanelSettings, badge: PanelBadge) => void) {
+export function currentBadge(config: PanelSettings, now = Date.now()): PanelBadge {
+  return panelView(config, '', now).badge;
+}
+
+// Independent of the optional relay. Reload only on replacement or edit.
+export function panelPortraitReader() {
+  let version = '';
+  let appearance: DotAppearance | undefined;
+  return (dir = directory()) => {
+    try {
+      const path = join(dir, 'dot-appearance.json');
+      const stat = lstatSync(path);
+      if (!stat.isFile() || stat.size > DOT_APPEARANCE_RULES.portraitBytes * 2) return undefined;
+      const next = [path, stat.ino, stat.mtimeMs, stat.size].join('/');
+      if (next !== version) {
+        const value: unknown = JSON.parse(readFileSync(path, 'utf8'));
+        appearance = validDotAppearance(value) ? value : undefined;
+        version = next;
+      }
+      return appearance;
+    } catch { return undefined; }
+  };
+}
+
+export function observePanel(source: Host, onChange: (value: PanelSettings, badge: PanelBadge, binding: string, appearance?: DotAppearance) => void) {
   if (!panelSupported) return;
   host = source;
+  const readPortrait = panelPortraitReader();
   let last = '';
   const update = () => {
-    const value = loadPanel();
-    const badge = currentBadge(value);
-    const key = JSON.stringify([value, badge]);
+    const { value, revision } = panelSnapshot();
+    const { badge, binding } = panelView(value, revision);
+    const appearance = panelActive(value.mode) ? readPortrait() : undefined;
+    const key = JSON.stringify([binding, badge, appearance?.id]);
     if (last !== key) {
       last = key;
-      onChange(value, badge);
+      onChange(value, badge, binding, appearance);
     }
   };
-  record('loaded');
   update();
   setInterval(update, 750).unref();
 }
 
 // All user data travels on stdin. Never interpolate session names or settings into code.
-export function run(file: string, args: string[], input: string, timeout = 5000, progress?: (line: string) => void): Promise<string> {
+export function run(file: string, args: string[], input: string, timeout = 5000, progress?: (line: string) => void, maxBuffer = 16384): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = execFile(file, args, { timeout, maxBuffer: 16384 }, (err, out) => {
+    const child = execFile(file, args, { timeout, maxBuffer }, (err, out) => {
       if (err) reject(new Error('Mac action failed or timed out'));
       else resolve(out.trim());
     });
@@ -169,6 +230,26 @@ async function choose(prompt: string, options: string[]) {
     const answer = app.chooseFromList(input.options, { withPrompt: input.prompt, withTitle: 'AgentDeck' })
     answer ? input.options.indexOf(answer[0]) : -1`, { prompt, options }, 90000);
   return result === '' ? -1 : Number(result);
+}
+
+// Some Studio versions expose only a run event. No physical long press is
+// available, so offer the same two recovery actions, never a send action.
+let choosingRecovery = false;
+export async function chooseRunRecovery(): Promise<'check' | 'dismiss' | undefined> {
+  if (!panelSupported || choosingRecovery) return;
+  choosingRecovery = true;
+  try {
+    const pick = await choose('The previous request is unconfirmed.', ['Check reply', 'Stop checking…']);
+    return pick === 0 ? 'check' : pick === 1 ? 'dismiss' : undefined;
+  } catch { return undefined; }
+  finally { choosingRecovery = false; }
+}
+
+export async function confirmDismiss(name: string, requestId: string): Promise<boolean> {
+  return await choose(
+    'Stop checking ' + name + ' request ' + requestId + '? The original may still run. Clearing enables a new request without cancelling or sending anything.',
+    ['Keep checking', 'Clear this request'],
+  ) === 1;
 }
 
 type Choice = { key: 'F14' | PanelSettings['shortcut']; pid?: number } | { task: string | undefined };
@@ -249,17 +330,20 @@ function interruptedTap(config: PanelSettings) {
   } catch { return; }
 }
 
-async function delegate(action: string, config: PanelSettings, task?: string) {
-  const interrupted = action === 'tap' ? interruptedTap(config) : undefined;
-  const id = interrupted?.id ?? randomUUID().replaceAll('-', '').slice(0, 16);
-  const recheck = interrupted && !interrupted.partial && !interrupted.draft;
-  if (interrupted) action = recheck ? 'recheck' : 'resume';
+async function delegate(action: string, config: PanelSettings, task?: string, pending?: Pending) {
+  const interrupted = !pending && action === 'tap' ? interruptedTap(config) : undefined;
+  const id = pending?.id ?? interrupted?.id ?? randomUUID().replaceAll('-', '').slice(0, 16);
+  const test = pending?.test ?? (task === undefined);
+  const recheck = !!pending || !!(interrupted && !interrupted.partial && !interrupted.draft);
+  if (recheck) action = 'recheck';
+  else if (interrupted) action = 'resume';
+  writeLocal(directory(), pendingFile, { id, test, at: Date.now(), badge: 'OPENING' });
   record(recheck ? 'WAIT' : 'OPENING', action, id);
   let result: PanelResult = 'ERROR';
   let diagnostic: string | undefined;
   const stages: Milestones = {};
   try {
-    const job = panelRequest(task, id);
+    const job = panelRequest(test ? undefined : task ?? '', id);
     const input = recheck
       ? { key: config.shortcut, request: true, recheck: true, success: job.success, failure: job.failure, waitMs: 15_000 }
       : { key: config.shortcut, request: true, ...job, allowRefresh: true, waitMs: actionDeadline,
@@ -288,26 +372,46 @@ async function delegate(action: string, config: PanelSettings, task?: string) {
       catch { /* Keep the completion, require a new confirmation next time. */ }
     }
   } finally {
+    const uncertain = result !== 'DONE' && result !== 'BLOCKED' &&
+      (recheck || stages.enter || stages.pressed || result === 'UNKNOWN' || result === 'TIMEOUT');
+    if (uncertain && result !== 'TIMEOUT') result = 'UNKNOWN';
     record(result, action, id, diagnostic, stages);
+    writeLocal(directory(), pendingFile, uncertain ? { id, test, at: Date.now(), badge: result } : null);
   }
   return result === 'DONE';
 }
 
 let busy = false;
-export async function invokePanel(action: 'open' | 'tap' | 'menu' | 'usb', sessions: readonly SessionInfo[] = []) {
+export async function invokePanel(action: PanelAction | 'usb', sessions: readonly SessionInfo[] = [], binding?: string) {
   if (!panelSupported || busy) return false;
-  const config = loadPanel();
+  const { value: config, revision } = panelSnapshot();
+  const initial = panelView(config, revision);
+  if (binding && binding !== initial.binding) return false;
   if (!panelActive(config.mode) || (action === 'usb' && !config.usb)) return false;
   let release: (() => void) | undefined;
   busy = true;
   try {
+    if (action === 'menu' && pendingRequest()) return false;
     const choice = action === 'menu' ? await menu(config, sessions) : undefined;
     if (action === 'menu' && !choice) return true;
     release = acquire(randomUUID());
-    if (!release || JSON.stringify(loadPanel()) !== JSON.stringify(config)) return false;
-    // The other host can finish between two display updates. Check again
-    // under the shared lock before allowing a tap to submit anything.
-    if (action === 'tap' && currentBadge(config) === 'DONE') action = 'open';
+    if (!release || panelSnapshot().revision !== revision) return false;
+    const current = panelView(config, revision);
+    if (current.binding !== initial.binding) return false;
+    const pending = pendingRequest();
+    if (action === 'dismiss') {
+      if (!pending || !await confirmDismiss('Dot', pending.id)) return false;
+      if (panelSnapshot().revision !== revision || pendingRequest()?.id !== pending.id) return false;
+      record('dismissed', action, pending.id);
+      writeLocal(directory(), pendingFile, null);
+      return true;
+    }
+    if (action === 'check' || (pending && action === 'tap')) {
+      if (!pending) return false;
+      return await delegate('recheck', config, undefined, pending);
+    }
+    if (action === 'tap' && current.badge === 'DONE') action = 'open';
+    if (binding && action === 'tap' && current.badge !== 'RUN' && current.badge !== 'TEST') return false;
     const input = choice ?? (action === 'tap' && config.quick ? { task: config.task } : { key: config.shortcut });
     if ('task' in input) return await delegate(action, config, input.task);
     const result = await jxa(keyboard + '\npost()', { ...input, request: action !== 'usb' });

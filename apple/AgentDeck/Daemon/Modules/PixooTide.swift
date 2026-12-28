@@ -388,7 +388,7 @@ extension PixooRenderer {
         // The CI companion is time-driven; the loop shows it frozen at `nowMs`.
         drawCiCue(&buf, size: Tide.size, state: dashboardState, now: nowMs, anchors: anchors, tiny: false, bottom: sceneH, backgroundPhase: Double(t) / Double(Tide.frames) * Double.pi * 2)
         drawUsageHUD(&buf, dashboardState: dashboardState, animFrame: 0)
-        return Data(buf)
+        return AssistantMatrixTiles.pixoo(Data(buf), state: dashboardState, nowMs: nowMs)
     }
 
     /// The frames of one closed device loop, played at `PixooTide.picSpeedMs`.

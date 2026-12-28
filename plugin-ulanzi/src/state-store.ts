@@ -1,3 +1,4 @@
+import { DeckPromptDecisions, type DeckAction, type PromptDecisionCommand } from '@agentdeck/shared';
 import { voiceDeliveryStatus } from '@agentdeck/shared';
 import { retainSessionDisplayNames } from '@agentdeck/shared';
 /**
@@ -28,6 +29,21 @@ export class StateStore {
   /** Full focused snapshots, isolated by session identity. */
   private sessionStates = new Map<string, Record<string, unknown>>();
   private sessions: SessionInfo[] = [];
+  private readonly decisions = new DeckPromptDecisions();
+
+  decisionFor(sessionId?: string) {
+    return sessionId ? this.decisions.get(sessionId) : undefined;
+  }
+
+  beginDecision(action: Extract<DeckAction, { kind: 'decision' }>, decisionId: string): PromptDecisionCommand | undefined {
+    const { sessionId, promptInstanceId, question, index } = action;
+    const row = this.sessions.find(s => s.id === sessionId);
+    if (!this.connected || !row?.alive || !row.liveAnswerable || !row.state?.startsWith('awaiting_')
+      || row.promptInstanceId !== promptInstanceId || !question || row.question !== question
+      || !row.options?.some(o => o.index === index) || !this.decisions.begin(row, decisionId)) return;
+    return { type: 'prompt_decision', sessionId, promptInstanceId, question, index, decisionId };
+  }
+
   private dot: import('@agentdeck/shared').DotDeckSnapshot | null = null;
   private usage: Record<string, unknown> = {};
   /** Host push-to-talk state (daemon voice_state) for the detail VOICE tile. */
@@ -66,7 +82,12 @@ export class StateStore {
   setConnected(connected: boolean): void {
     this.connected = connected;
     if (!connected) { this.dot = null; this.voiceState='idle'; this.voiceDeliveryStatus=undefined; this.voiceDeliverySessionId=undefined; }
-    if (!connected) this.sessionSettings.disconnect();
+    if (!connected) {
+      this.sessionSettings.disconnect();
+      this.decisions.disconnect();
+      this.sessionStates.clear();
+      this.sessions = [];
+    }
   }
 
   /** Start a focus handshake from the selected sessions_list row, not stale detail. */
@@ -111,9 +132,12 @@ export class StateStore {
   apply(ev: BridgeEvent): boolean {
     const e = ev as unknown as Record<string, unknown>;
     switch (ev.type) {
+      case 'prompt_decision_result':
+        return this.decisions.receive(ev);
       case 'sessions_list':
         this.dot = ev.dot ?? null;
         this.sessions = retainSessionDisplayNames(dedupeSessionsById((e.sessions as SessionInfo[]) ?? []), this.sessions);
+        this.decisions.retain(this.sessions);
         for (const id of this.sessionStates.keys()) {
           if (!this.sessions.some((session) => session.id === id)) this.sessionStates.delete(id);
         }
@@ -239,6 +263,7 @@ export class StateStore {
       // session state. `state:'disconnected'` with an empty roster is a healthy,
       // connected daemon waiting for work; only this flag may select OFFLINE.
       daemonConnected: this.connected,
+      requireGatewayInstance: this.decisions.requiresGatewayInstance(selectedSessionId),
       dot: this.dot,
       allSessions: this.sessionsWithPendingReview(),
       totalTokens,

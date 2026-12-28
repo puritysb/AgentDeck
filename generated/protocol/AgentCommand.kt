@@ -225,7 +225,7 @@ sealed class AgentCommand {
         }
     }
 
-    data class ClientRegister(val clientType: String, val clientLabel: String? = null, val devices: List<Map<String, Any?>>? = null) : AgentCommand() {
+    data class ClientRegister(val clientType: String, val clientLabel: String? = null, val devices: List<Map<String, Any?>>? = null, val assistants: List<Map<String, Any?>>? = null) : AgentCommand() {
         override val typeTag: String = "client_register"
         override fun toJson(): String {
             val buf = StringBuilder()
@@ -233,6 +233,7 @@ sealed class AgentCommand {
             buf.append(",\"clientType\":").append(encode(clientType))
             if (clientLabel != null) buf.append(",\"clientLabel\":").append(encode(clientLabel))
             if (devices != null) buf.append(",\"devices\":").append(encode(devices))
+            if (assistants != null) buf.append(",\"assistants\":").append(encode(assistants))
             buf.append("}")
             return buf.toString()
         }

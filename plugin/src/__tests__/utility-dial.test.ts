@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WillAppearEvent, WillDisappearEvent } from '@elgato/streamdeck';
 import type { VolumeSettings } from '../system/types.js';
 
-const { getVolumeSettings, isVolumeSupported } = vi.hoisted(() => ({
+const { getVolumeSettings, isVolumeSupported, send } = vi.hoisted(() => ({
+  send: vi.fn(),
   getVolumeSettings: vi.fn<() => Promise<VolumeSettings>>(),
   isVolumeSupported: vi.fn<() => Promise<boolean>>(),
 }));
@@ -10,7 +11,15 @@ vi.mock('../system/index.js', () => ({ getVolumeSettings, isVolumeSupported }));
 vi.mock('../log.js', () => ({ dlog: vi.fn(), dinfo: vi.fn(), dwarn: vi.fn() }));
 vi.mock('../runtime-identity.js', () => ({ captureRuntimeIdentity: vi.fn() }));
 vi.mock('../connection-manager.js', () => ({
-  ConnectionManager: class { on() {} start() {} },
+  ConnectionManager: class { on() {} start() {} isConnected() { return false; } send = send; },
+}));
+// The first connector snapshot is synchronous. Do not read the developer's
+// panel configuration, launch an app or poll the filesystem in this test.
+vi.mock('@agentdeck/shared/agent-connector-mac', () => ({
+  observeConnectors: (update: (keys: []) => void) => update([]),
+}));
+vi.mock('@agentdeck/shared/dot-panel-mac', () => ({
+  panelSupported: false, observePanel: vi.fn(),
 }));
 vi.mock('@elgato/streamdeck', () => ({
   action: () => () => {},
@@ -47,6 +56,7 @@ describe('Volume dial polling', () => {
   it('starts the plugin on a keypad-only profile without touching system volume', async () => {
     await import('../plugin.js');
     await vi.advanceTimersByTimeAsync(60_000);
+    expect(send).not.toHaveBeenCalled();
     expect(getVolumeSettings).not.toHaveBeenCalled();
     expect(isVolumeSupported).not.toHaveBeenCalled();
   }, 30_000);

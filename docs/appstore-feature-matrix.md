@@ -46,6 +46,26 @@ The upgrade story exists in README, web, and developer documentation only. App S
 | --- | --- | --- | --- |
 | TLS device listener and individually revocable read-only credentials | Native Security and Network APIs; no helper process | Dedicated HTTPS listener alongside legacy transport | Opt-in owner configuration. Both TLS listeners, cross-profile custody and Vobot RAM transport are verified; installed rollout and Gallery publication require separate evidence. Legacy pairing remains intact during migration. |
 
+## External task status
+
+Both daemons accept bounded, opt-in observations from a local program owned by the
+same OS user. The private roster separates external work from sessions. It carries
+opaque identifiers, a provider, a state, a revision and local capabilities
+for tab focus and opening a message editor. It carries no tab address,
+conversation, prompt, account, tool arguments or permission to execute. Existing
+Dot reports and Muse/Pickle receipts retain their original fields. Independent
+Surface profiles do not receive the private roster.
+
+The optional command-line tools observe Copilot CLI hooks and selected Gemini
+or Claude Duet browser tabs. A local Mac can ask the extension to reveal an
+existing linked tab or open the extension’s editor for that exact document.
+The extension requires a separate **Send** click in Chrome. Neither a message
+nor a send command passes through the Mac app. The app never launches a
+helper, browser or agent. A navigation or disconnect retires the document.
+Remote dashboards and Copilot input notifications are read-only.
+
+App Store builds retain the existing Dot exclusion.
+
 ## Node-only Hermes attention pilot
 
 The Node receiver can project top-level Hermes human-input hooks into the
@@ -93,7 +113,7 @@ All surfaces follow the same rule:
 | Guided first use | Yes | — | Choose an available 2D/3D appearance, explicitly enable Claude/Codex observation through the existing consent flow, and enter with observed/ready/not-set-up status. Hardware discovery is optional, with an existing Stream Deck path and offline Device Preview. iOS offers appearance then bounded Mac discovery/QR pairing. Setup can be reopened; notifications are requested only on an explicit action. |
 | Hermes mermaid aquarium resident | Yes | Yes | Bundled Blender-authored Nous girl-inspired mermaid; observed Hermes sessions drive working/waiting poses. A shared shell seat for idle rest, front-lip entry with planted-foot compaction, bounded lift-off for active work, skinned body/tail/fin and arm joints, independently controlled gaze/lids/brows/mouth, and cosmetic neighbour greetings; no inferred delegation or new controls. Both daemons ingest Hermes observer events; direct Swift delivery follows explicit receiver-folder consent. Reduced Motion resolves the live pose without travel. OpenClaw shares this entrance for first arrival and final gateway departure, keeping its original mesh and side rock while idle or routing. |
 | Ambient display cues | Yes | Yes | The Mac daemon sends coarse local light, season and portable MET Norway conditions to display clients. No WeatherKit data leaves the app. |
-| Pixel Aquarium and Living Aquarium | Yes | Yes | Both views run locally. New installations on Apple family 7 or newer GPUs with native 3D support start in Living Aquarium. Pixel Aquarium preserves the original creatures and controls. Both aquariums follow local time and season. Mac uses its existing attributed weather display. Companion screens can use a paired daemon’s cached MET Norway conditions. Living Aquarium uses a bundled Blender-authored habitat and canonical extruded agent meshes. RealityKit keeps sessions, status labels and focus commands in sync. No runtime Blender or external model download. |
+| Pixel Aquarium and Living Aquarium | Yes | Yes | Both views run locally. New installations on Apple family 7 or newer GPUs with native 3D support start in Living Aquarium. Pixel Aquarium preserves the original creatures and controls. Both aquariums follow local time and season. On clear nights they estimate the illuminated part of the Moon on device. The configured hemisphere sets which side appears bright. Mac uses its existing attributed weather display. Companion screens can use a paired daemon’s cached MET Norway conditions. Living Aquarium uses a bundled Blender-authored habitat and canonical extruded agent meshes. RealityKit keeps sessions, status labels and focus commands in sync. No runtime Blender or external model download. |
 | Multi-daemon companion pairing (#493) | Yes | Compatible host | Explicit host selection, endpoint-scoped credential retention, and host-specific approval recovery. Discovery carries no credentials; approval remains operator-controlled. |
 | macOS dashboard and in-process daemon | Yes | — | Standalone Tier 1 product |
 | macOS attention shortcuts and notification navigation | Yes | Compatible host | Native Shortcuts list live sessions awaiting a response and open a specific session in the Dashboard. Notification clicks use the same endpoint-scoped, local inspection route. Roster freshness is tracked separately from usage and timeline traffic; unavailable state is never reported as an empty queue. Opening a session does not answer a prompt, launch a session, or change hardware control focus. Cold-start waits are bounded. No new entitlement, helper or extension is required. |
@@ -1102,6 +1122,10 @@ quota source in parallel without promising a quota release before evidence exist
 - Rendering steering buttons without real session options.
 
 Dashboard subscription presentation: plan names and reported subscription dates appear once in the owning upstream row. The full reported list remains available in Dashboard settings, including hidden providers.
+
+### Local deck assistant indicators
+
+On first-party dashboards, connected Mac decks may advertise enabled Muse and Pickle shortcuts and their latest input or reply phase. These read-only indicators use bounded static portraits and disappear when the deck disconnects. They expose neither saved task text nor a control route and are excluded from session counts. All app lookup and foreground interaction remain in the opt-in deck plugins. Apple builds do not install or launch another application for this feature.
 
 ### Dot character and portable companion (DotPreview only)
 

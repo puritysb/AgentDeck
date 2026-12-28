@@ -253,10 +253,8 @@ actor IDotMatrixModule: DeviceModule {
             // the black frame is pushed once, then costs nothing until wake.
             rgb32 = [UInt8](repeating: 0, count: 32 * 32 * 3)
         } else {
-            rgb32 = [UInt8](MatrixExpression.ambient(expression.render(size: 32, now: Date().timeIntervalSince1970 * 1000), width: 32, stamp: atmosphere))
-            // A restrained panel compensation keeps dark water visible without
-            // clipping the mark's edge coverage and hollow features.
-            rgb32 = Self.boostBrightnessContrast(rgb32, brightness: 1.22, contrast: 1.08)
+            let raw = expression.render(size: 32, now: Date().timeIntervalSince1970 * 1000)
+            rgb32 = [UInt8](MatrixExpression.panel32(MatrixExpression.ambient(raw, width: 32, stamp: atmosphere)))
         }
         if rgb32 == lastPushedRGB { return }
         guard let png = Self.rgb32ToPNG(rgb32) else { return }
@@ -442,35 +440,6 @@ actor IDotMatrixModule: DeviceModule {
                 let o = (y * 32 + x) * 3
                 out[o] = br; out[o + 1] = bg; out[o + 2] = bb
             }
-        }
-        return out
-    }
-
-    /// Software brightness + contrast boost, replicating the reference iDotMatrix
-    /// sync client (sync.py → PIL `ImageEnhance.Brightness` then `Contrast`). The
-    /// panel's hardware brightness alone reads dim/washed-out at 32×32, so the
-    /// Python path boosts in software before upload; callers use the restrained
-    /// 1.22/1.08 profile to preserve small negative-space features.
-    /// Order matters: brightness first, then contrast about the image's luminance
-    /// mean (PIL's Contrast degenerate is the mean grayscale level).
-    static func boostBrightnessContrast(_ rgb: [UInt8], brightness: Double, contrast: Double) -> [UInt8] {
-        guard rgb.count % 3 == 0 else { return rgb }
-        func clamp(_ v: Double) -> UInt8 { UInt8(max(0, min(255, v.rounded()))) }
-
-        // 1) Brightness: scale each channel.
-        var out = rgb.map { clamp(Double($0) * brightness) }
-
-        // 2) Contrast about the luminance mean (matches PIL ImageEnhance.Contrast).
-        let pixelCount = out.count / 3
-        guard pixelCount > 0 else { return out }
-        var sumL = 0.0
-        for p in 0..<pixelCount {
-            let r = Double(out[3 * p]), g = Double(out[3 * p + 1]), b = Double(out[3 * p + 2])
-            sumL += 0.299 * r + 0.587 * g + 0.114 * b
-        }
-        let meanL = (sumL / Double(pixelCount)).rounded()
-        for i in 0..<out.count {
-            out[i] = clamp((Double(out[i]) - meanL) * contrast + meanL)
         }
         return out
     }

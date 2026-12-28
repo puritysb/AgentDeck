@@ -4,6 +4,29 @@ import XCTest
 @testable import AgentDeck
 
 final class ProtocolTests: XCTestCase {
+    func testAssistantSnapshotsAreOptionalAndNeverSessionRows() throws {
+        let portrait = Data(repeating: 0x42, count: 1024).base64EncodedString()
+        let tile = Data(repeating: 0x24, count: 64).base64EncodedString()
+        let muse = ["id": "muse", "phase": "waiting", "portrait": portrait, "tile": tile,
+                    "prompt": "private", "sessionId": "wrong", "command": "interrupt"]
+        let pickle = ["id": "pickle", "phase": "blocked", "portrait": "https://invalid", "tile": portrait]
+        func event(_ assistants: Any? = nil) throws -> SessionsListEvent {
+            var frame: [String: Any] = ["type": "sessions_list", "sessions": []]
+            frame["assistants"] = assistants
+            return try JSONDecoder().decode(SessionsListEvent.self, from: JSONSerialization.data(withJSONObject: frame))
+        }
+        let received = try event([pickle, muse])
+        XCTAssertTrue(received.sessions.isEmpty)
+        XCTAssertEqual(received.assistants.map(\.id), ["muse", "pickle"])
+        XCTAssertEqual(received.assistants[0].wire(), ["id": "muse", "phase": "waiting", "portrait": portrait, "tile": tile])
+        XCTAssertEqual(received.assistants[1].wire(), ["id": "pickle", "phase": "blocked"])
+        XCTAssertEqual(try event([muse, muse]).assistants.count, 1)
+        XCTAssertTrue(try event([pickle, muse, muse]).assistants.isEmpty)
+        XCTAssertTrue(try event([["id": "muse", "phase": "processing"], ["id": "other", "phase": "ready"]]).assistants.isEmpty)
+        XCTAssertTrue(try event([123]).assistants.isEmpty)
+        XCTAssertTrue(try event().assistants.isEmpty)
+    }
+
 
     // MARK: - iOS display sleep policy
 

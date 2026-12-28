@@ -321,7 +321,14 @@ function emitTypeScript() {
     "",
     "import type {",
   ];
-  for (const cmd of commands) lines.push(`  ${cmd.name},`);
+  // A command may reference a named protocol row as well as inline records.
+  // Derive its type from the protocol so native and TS array builders agree.
+  const types = new Set(commands.map(cmd => cmd.name));
+  for (const cmd of commands) for (const field of cmd.fields) {
+    const row = /^Array<([A-Z]\w*)>$/.exec(field.tsType);
+    if (row) types.add(row[1]);
+  }
+  for (const name of types) lines.push(`  ${name},`);
   lines.push('} from "./protocol.js";');
   lines.push("");
   lines.push("export const agentCommand = {");

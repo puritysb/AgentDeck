@@ -3,6 +3,8 @@
  * WS client connects to running Bridge/Daemon, renders real-time state.
  */
 
+import { readExternalTasks } from '@agentdeck/shared';
+import { assistantRows } from '../assistant-registry.js';
 import WebSocket from 'ws';
 import { hostname } from 'os';
 import type {
@@ -18,7 +20,7 @@ import {
   renderDashboard, renderDashboardRows, aquariumSize, defaultView, followTarget, type ViewState, type ViewTab,
 } from './renderer.js';
 import { FrameDiff } from './frame-diff.js';
-import { buildRoster, buildTimelineRows } from './model.js';
+import { buildRoster, buildTimelineRows, crayfishSession } from './model.js';
 import {
   initTerrarium, updateTerrarium, setOctopi, setJellyfish, setOpenCode, setCrayfish,
   setResidents, setVoiceAssistantState, renderTerrariumFrame,
@@ -30,6 +32,8 @@ export type LayoutMode = 'wide' | 'standard' | 'narrow';
 
 export interface DashboardState {
   hasReefWeather?: boolean;
+  assistants?: import("@agentdeck/shared").DeckAssistant[];
+  externalTasks?: import("@agentdeck/shared").ExternalTaskSnapshot;
   dot?: import("@agentdeck/shared").DotDeckSnapshot | null;
   state: string;
   connectionStatus: 'connected' | 'reconnecting' | 'disconnected';
@@ -48,7 +52,6 @@ export interface DashboardState {
   currentPort: number | null;
   agentType: string | null;
   gatewayAvailable: boolean;
-  crayfishRouting: boolean;
   gatewayHasError: boolean;
   voiceAssistantState: string;
   voiceAssistantText: string | null;
@@ -74,9 +77,6 @@ export function applyStateUpdate(state: DashboardState, e: StateUpdateEvent): vo
   }
   state.gatewayAvailable = e.gatewayAvailable || false;
   state.gatewayHasError = e.gatewayHasError || false;
-  if (e.state === 'processing' && e.agentType === 'openclaw') {
-    state.crayfishRouting = true;
-  }
   if (e.voiceAssistantState !== undefined) {
     state.voiceAssistantState = e.voiceAssistantState;
   }
@@ -147,7 +147,6 @@ export async function startDashboard(opts: DashboardOptions): Promise<void> {
     currentPort: targetPort,
     agentType: null,
     gatewayAvailable: false,
-    crayfishRouting: false,
     gatewayHasError: false,
     voiceAssistantState: 'disabled',
     voiceAssistantText: null,
@@ -202,11 +201,10 @@ export async function startDashboard(opts: DashboardOptions): Promise<void> {
     setOpenCode(terrCtx, octSessions);
     setResidents(terrCtx, octSessions);
 
-    // Crayfish
-    const ocSibling = state.sessions.find(s =>
-      s.agentType === 'openclaw' || (s as any).agentType === 'gateway'
-    );
-    setCrayfish(terrCtx, state.gatewayAvailable || !!ocSibling, state.crayfishRouting, ocSibling?.projectName, state.gatewayHasError);
+    // Match the roster and the native dashboards. The host publishes this
+    // session after authentication, and removes it on loss of authorization.
+    const oc = crayfishSession(state);
+    setCrayfish(terrCtx, !!oc, oc?.state === 'processing', oc?.projectName, state.gatewayHasError);
 
     // Render terrarium at the size the layout reserves for it.
     const aq = aquariumSize(cols, rows, view.reef);
@@ -353,6 +351,9 @@ export async function startDashboard(opts: DashboardOptions): Promise<void> {
       // No message from daemon for 20s — treat as dead connection.
       weather.reset();
       state.connectionStatus = 'disconnected';
+      state.assistants = [];
+      state.externalTasks = undefined;
+      state.dot = null;
       state.isStale = true;
       receivingBridgeTimeline = false;
       render();
@@ -426,6 +427,9 @@ export async function startDashboard(opts: DashboardOptions): Promise<void> {
       clearActivityTimer();
       weather.reset();
       state.connectionStatus = 'disconnected';
+      state.assistants = [];
+      state.externalTasks = undefined;
+      state.dot = null;
       state.isStale = true;
       receivingBridgeTimeline = false;
       render();
@@ -511,11 +515,8 @@ export async function startDashboard(opts: DashboardOptions): Promise<void> {
         const e = event as SessionsListEvent;
         state.sessions = e.sessions;
         state.dot = e.dot ?? null;
-        // Update crayfish routing from sibling states
-        const ocSibling = e.sessions.find(s =>
-          s.agentType === 'openclaw' && s.state === 'processing'
-        );
-        state.crayfishRouting = !!ocSibling;
+        state.assistants = assistantRows(e.assistants);
+        state.externalTasks = { version:1, items: readExternalTasks(e.externalTasks) };
         break;
       }
       case 'timeline_event': {

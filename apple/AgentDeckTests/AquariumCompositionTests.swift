@@ -10,6 +10,27 @@ import simd
 /// timeline begins, and nearer bodies paint over farther ones.
 @MainActor
 final class AquariumCompositionTests: XCTestCase {
+    func testWeatherFitsTheHeaderAndLeavesTheMoonPathClear() {
+        let weather = DashboardWeatherSnapshot(
+            place: "Current location", tempC: -11, code: 0, summary: "Clear",
+            todayMinC: -13, todayMaxC: -2,
+            source: .init(id: "apple-weather", displayName: "Weather",
+                          attributionUrl: "https://weather.apple.com/", markUrlDark: nil))
+        for width: CGFloat in [900, 960, 1440] {
+            for button in [true, false] {
+                let card = DashboardHUDLayout.weatherWidth(availableWidth: width, hasUsageButton: button)
+                let view = DashboardWeatherPill(weather: weather, reading: AquariumReading())
+                    .frame(width: card).fixedSize(horizontal: false, vertical: true)
+                let measured = NSHostingView(rootView: view).fittingSize
+                XCTAssertLessThanOrEqual(measured.height, DashboardHUDLayout.headerHeight)
+                let controls = button ? DashboardHUDLayout.usageButtonWidth + DashboardHUDLayout.edgePadding : 0
+                let left = width - DashboardHUDLayout.edgePadding - controls - measured.width
+                let lastCenter = width * (1 - TerrariumRules.skyOrbitInset)
+                XCTAssertGreaterThan(left, lastCenter + AquariumSky.macBandLimit * TerrariumRules.skyDiskSize / 2)
+            }
+        }
+    }
+
     func testLocalSkyAndWeatherExpiry() throws {
         let utc = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
         let jan = Date(timeIntervalSince1970: 0)
@@ -35,6 +56,55 @@ final class AquariumCompositionTests: XCTestCase {
         XCTAssertEqual(painted[0], 255)
         XCTAssertEqual(Array(painted[12..<15]), [81, 159, 223])
         XCTAssertEqual(pixels[12], 0)
+    }
+
+    func testMoonIlluminationAndProjectedLimb() throws {
+        let utc = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        func sky(_ instant: String, southern: Bool = false) throws -> AquariumSky {
+            let date = try XCTUnwrap(ISO8601DateFormatter().date(from: instant))
+            return AquariumSky(date: date, reading: AquariumReading(southern: southern), zone: utc)
+        }
+        // US Naval Observatory primary phase times, December 2026 (UT).
+        let new = try sky("2026-12-09T00:52:00Z").moon
+        let first = try sky("2026-12-17T05:42:00Z").moon
+        let full = try sky("2026-12-24T01:28:00Z").moon
+        let last = try sky("2026-12-30T18:59:00Z").moon
+        let south = try sky("2026-12-17T05:42:00Z", southern: true).moon
+        XCTAssertEqual(new.fraction, 0, accuracy: 0.005)
+        XCTAssertEqual(first.fraction, 0.5, accuracy: 0.005)
+        XCTAssertEqual(full.fraction, 1, accuracy: 0.005)
+        XCTAssertEqual(last.fraction, 0.5, accuracy: 0.005)
+        XCTAssertEqual(south.fraction, first.fraction)
+        let rect = CGRect(x: 10, y: 20, width: 40, height: 40)
+        let left = CGPoint(x: 20, y: 40), right = CGPoint(x: 40, y: 40)
+        XCTAssertTrue(new.path(in: rect).isEmpty)
+        for (moon, litLeft, litRight) in [(first, false, true), (last, true, false),
+                                         (south, true, false), (full, true, true)] {
+            let path = moon.path(in: rect)
+            XCTAssertEqual(path.contains(left), litLeft)
+            XCTAssertEqual(path.contains(right), litRight)
+        }
+        let crescent = try sky("2026-12-13T12:00:00Z").moon.path(in: rect)
+        XCTAssertFalse(crescent.contains(right))
+        XCTAssertTrue(crescent.contains(CGPoint(x: 48, y: 40)))
+        let gibbous = try sky("2026-12-26T14:00:00Z").moon.path(in: rect)
+        XCTAssertTrue(gibbous.contains(right))
+        XCTAssertFalse(gibbous.contains(CGPoint(x: 48, y: 40)))
+    }
+
+    func testSkyOrbitFadesBeforeChangingSides() throws {
+        let utc = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        func sky(_ hour: Int, _ minute: Int = 0) -> AquariumSky {
+            AquariumSky(date: Date(timeIntervalSince1970: Double(hour * 3600 + minute * 60)),
+                        reading: AquariumReading(), zone: utc)
+        }
+        XCTAssertGreaterThan(sky(18, 30).orbit, sky(17, 59).orbit)
+        XCTAssertEqual(sky(23, 59).orbit, sky(0).orbit, accuracy: 0.002)
+        for hour in [6, 19] {
+            XCTAssertNotEqual(sky(hour - 1, 59).night, sky(hour).night)
+            XCTAssertLessThan(sky(hour - 1, 59).visibility, 0.03)
+            XCTAssertEqual(sky(hour).visibility, 0)
+        }
     }
 
     func testOpenClawUsesForegroundSizeButStillFitsCrowdedFloor() async throws {

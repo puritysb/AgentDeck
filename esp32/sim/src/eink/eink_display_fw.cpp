@@ -109,6 +109,47 @@ bool SimEink::renderToPng(const char* scene, const char* path) {
   const int W = display.hostWidth(), H = display.hostHeight();
   if (!buf) return false;
 
+#if defined(AGENTDECK_NM_UI) || defined(AGENTDECK_EPD47_UI) || defined(AGENTDECK_TRMNL_75_UI)
+  if (!std::strcmp(scene, "task-input")) {
+    // Check the actual glass-facing bitmap, including the narrow 400x300
+    // panel. Its previous one-line summary clipped the prompt and "+2".
+    static Snap sample;
+    snapshot(sample);
+    if (W != SCREEN_W || H != SCREEN_H || sample.rowCount ||
+        sample.assistantCount != 2 || sample.moreAssistants != 2) return false;
+#if defined(AGENTDECK_NM_UI)
+    int windows = 0;
+    for (uint8_t g = 0; g < sample.usageCount; ++g) windows += sample.usage[g].rowCount;
+    const int mid = W / 2, gap = W / 4, cy = windows > 2 ? 99 : 116;
+    const int size = 32, top = cy - 40, status = cy + 35, overflowX = W - 14, overflowY = 73;
+#elif defined(AGENTDECK_EPD47_UI)
+    const int mid = 282, gap = 129, size = 64, top = 132, status = 251, overflowX = 520, overflowY = 134;
+#else
+    const auto cards = dashboardLayout(sample).cards;
+    const int mid = W / 2, gap = 152, cy = cards.y + cards.h / 2;
+    const int size = 64, top = cy - 69, status = cy + 50, overflowX = W - 20, overflowY = cards.y + 26;
+#endif
+    auto inkIn = [&](int x, int y, int w, int h) {
+      if (x < 0 || y < 0 || x + w > W || y + h > H) return false;
+      for (int dy = 0; dy < h; ++dy)
+        for (int dx = 0; dx < w; ++dx)
+          if (buf[(y + dy) * W + x + dx] < 8) return true;
+      return false;
+    };
+    bool hasRequest = false;
+    for (unsigned i = 0; i < 2; ++i) {
+      const int x = mid + (i ? gap : -gap);
+      if (!inkIn(x - size / 2, top, size, size)) return false;
+      const auto phase = sample.assistantPhases[i];
+      hasRequest |= phase == Assistants::InputRequested;
+      const int half = textWidth(Assistants::Peer::labelOf(phase), &FreeSans9pt7b) / 2;
+      if (half >= gap || !inkIn(x - half, status - 14, 12, 15) ||
+          !inkIn(x + half - 12, status - 14, 12, 15)) return false;
+    }
+    if (!hasRequest || !inkIn(overflowX - 26, overflowY - 15, 26, 16)) return false;
+  }
+#endif
+
   // Host ink codes (0..15 grayscale level, 16 = red) → RGB565 for the shared
   // PNG writer. Red appears only on the tri-color NM face and intermediate
   // levels only on the EPD47; the other panels emit 0/15 alone, so this is a

@@ -23,8 +23,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.agentdeck.net.AgentState
-import dev.agentdeck.net.PermissionMode
 import dev.agentdeck.net.SessionInfo
+import dev.agentdeck.net.ExternalTaskArt
 import dev.agentdeck.net.SubagentSummary
 import dev.agentdeck.state.ModelProviderRules
 import dev.agentdeck.terrarium.TerrariumColors
@@ -55,7 +55,6 @@ fun SessionListPanel(
     sessionId: String?,
     siblingSessions: List<SessionInfo>,
     workerSessionCount: Int?,
-    permissionMode: PermissionMode = PermissionMode.DEFAULT,
     scale: MonitorLayoutScale = MonitorLayoutScale.phone,
     onFocusSession: (String) -> Unit = {},
     inspectedSessionId: String? = null,
@@ -192,21 +191,6 @@ fun SessionListPanel(
         AgentDeckLogo(isEink = false, modifier = Modifier.fillMaxWidth())
         Spacer(modifier = Modifier.height(4.dp))
 
-        // Permission mode badge — hidden (too noisy, mode info visible on SD+ already)
-        if (false && permissionMode != PermissionMode.DEFAULT) {
-            Text(
-                text = "mode:${permissionMode.name.lowercase()}",
-                color = TerrariumColors.HUDSubtext,
-                fontSize = scale.fontSub,
-                fontFamily = FontFamily.Monospace,
-                modifier = Modifier
-                    .background(TerrariumColors.HUDBg, RoundedCornerShape(4.dp))
-                    .padding(horizontal = 4.dp, vertical = 1.dp),
-            )
-        }
-
-        Spacer(modifier = Modifier.height(2.dp))
-
         // One session row (icon + name + model/state + activity). Extracted so
         // grouped and flat entries render identically apart from label/indent.
         @Composable
@@ -269,6 +253,10 @@ fun SessionListPanel(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     BrandIcon(agentType = entry.agentType, isEink = false)
+                    if (ExternalTaskArt.sessionMarks.any { it.id == entry.agentType }) {
+                        Text("AGENT", fontWeight = FontWeight.Bold, fontSize = scale.fontSub,
+                            color = TerrariumColors.HUDSubtext, maxLines = 1)
+                    }
                     Text(
                         text = label,
                         color = TerrariumColors.HUDText,

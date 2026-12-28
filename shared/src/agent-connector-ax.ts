@@ -122,7 +122,7 @@ function executeAgent() {
       const value = (text(n,'AXValue') || (cell && text(n,'AXDescription')) || '')
         .replace(/[\u200b\uFEFF]/g,'').trim()
       const line = value.split(/\r?\n/).pop().trim()
-      if (!line || value.includes(input.prompt) ||
+      if (!line || (input.prompt && value.includes(input.prompt)) ||
           (previous ? line!==previous : line!==input.success && line!==input.failure)) return false
       let p=attribute(n,'AXParent')
       for (let i=0; p && i<32 && !same(p,win); p=attribute(p,'AXParent'),i++) {

@@ -50,6 +50,30 @@ enum PromptDelivery: Equatable, Sendable {
         return knownSession ? .sessionBridge : .sessionNotFound
     }
 
+    // Only the macOS daemon owns the session registry and drains an outbox.
+    #if os(macOS)
+    /// Offline choices must still have a real route on the receiving host.
+    /// A held approval can be answered even when free-form input is unavailable.
+    func acceptsOutbox(_ action: String, session: DaemonSessionEntry, liveOptions: Bool = false) -> Bool {
+        guard session.agentType != "hermes", session.controllerInput != false else { return false }
+        if session.controlMode == "observed" {
+            // A restored row without a live observer is not a session bridge.
+            guard self != .sessionBridge else { return false }
+            if action != "send_prompt" {
+                if let request = session.requestId, !request.isEmpty {
+                    return !request.hasPrefix("ocperm:") || liveOptions
+                }
+                return action == "select_option" && liveOptions
+            }
+        }
+        if action != "send_prompt" { return self != .gatewayUnavailable && self != .sessionNotFound }
+        return switch self {
+        case .turnEndQueue, .openCodeQueue, .gateway, .sessionBridge: true
+        case .gatewayUnavailable, .noPath, .sessionNotFound: false
+        }
+    }
+    #endif
+
     /// `true`, `false`, or `queued` — the same field the Node daemon logs.
     var delivered: String {
         switch self {

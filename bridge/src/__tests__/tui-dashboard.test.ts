@@ -22,7 +22,6 @@ function makeState(overrides: Partial<DashboardState> = {}): DashboardState {
     currentPort: 9120,
     agentType: 'claude-code',
     gatewayAvailable: false,
-    crayfishRouting: false,
     gatewayHasError: false,
     voiceAssistantState: 'disabled',
     voiceAssistantText: null,
@@ -353,4 +352,83 @@ describe('TUI dashboard models', () => {
     expect(output).toMatch(/1 \S+ build/);
     expect(output).toMatch(/2 \S+ docs/);
   });
+});
+
+it('shows assistant receipts separately without polluting the session list or surviving disconnect', () => {
+  const state = makeState({ assistants: [{id:'muse',phase:'waiting'}, {id:'pickle',phase:'unknown'}] });
+  const render = () => stripAnsi(renderDashboard(state, 140, 34, [], 0, 0, defaultView()));
+  expect(render()).toContain('Muse waiting');
+  expect(render()).toContain('Pickle unknown');
+  expect(buildRoster(state)).toEqual(buildRoster(makeState()));
+  state.connectionStatus = 'disconnected';
+  expect(render()).not.toContain('Muse waiting');
+});
+
+it('gives external work its own heading on an empty daemon and hides idle launchers', () => {
+  const state = makeState({
+    agentType: 'daemon', sessions: [], state: 'idle',
+    assistants: [{id:'muse',phase:'waiting'}, {id:'pickle',phase:'ready'}],
+    externalTasks: {version:1,items:[{id:'0011223344556677',provider:'copilot-cli',
+      state:'input_requested', revision:1, canFocus:false}]},
+  });
+  const screen = stripAnsi(renderDashboard(state,118,33,[],0,0,defaultView()));
+  expect(screen).toContain('Muse waiting');
+  expect(screen).not.toContain('Pickle ready');
+  expect(screen).not.toContain('SESSIONS ◂ 0');
+  expect(screen.match(/CODING CLI/g)).toHaveLength(1);
+  expect(screen).not.toContain('PERSONAL AGENTS · 1');
+  expect(screen).toContain('Copilot CLI');
+  expect(screen).not.toContain('6677');
+  expect(screen).toContain('Input request');
+  expect(buildRoster(state)).toHaveLength(0);
+});
+
+it('distinguishes native personal agents and linked tabs from coding tools without renumbering sessions', () => {
+  const state = makeState({
+    agentType: 'daemon', sessions: [
+      { id: 'oc', port: 0, agentType: 'openclaw', projectName: 'OpenClaw', state: 'idle' },
+      { id: 'h', port: 0, agentType: 'hermes', projectName: 'Hermes', state: 'processing' },
+      { id: 'c', port: 9122, agentType: 'codex-cli', projectName: 'Project', state: 'idle' },
+    ] as DashboardState['sessions'],
+    externalTasks: {version:1,items:[
+      {id:'123400000000e166',provider:'gemini',state:'working',revision:3,canFocus:false},
+      {id:'1234000000000001',provider:'copilot-cli',state:'input_requested',revision:1,canFocus:false},
+    ]},
+  });
+  const text = stripAnsi(renderDashboard(state,176,48,[],0,0,defaultView()));
+  expect(text).toMatch(/Agent OpenClaw/);
+  expect(text).toMatch(/Agent Hermes/);
+  expect(text).not.toContain('Agent Project');
+  expect(text).toContain('Agent Gemini');
+  expect(text).toContain('Copilot CLI');
+  expect(text).not.toMatch(/E166|0001/);
+  expect(text).not.toContain('Agent Copilot');
+  expect(buildRoster(state).map(row => row.id).sort()).toEqual(['c','h','oc']);
+});
+
+it('keeps both visible task rows still while priority order changes', () => {
+  const g = {id:'000000000000e166',provider:'gemini',state:'working',revision:3,canFocus:false} as const;
+  const d = {id:'0000000000005496',provider:'claude-duet',state:'watching',revision:2,canFocus:false} as const;
+  for (const items of [[g,d], [{...d, state:'working' as const, revision:4},g]]) {
+    const state = makeState({externalTasks:{version:1,items}});
+    const text = stripAnsi(renderDashboard(state,118,33,[],0,0,defaultView()));
+    expect(text).toMatch(/Claude Duet[\s\S]*Gemini/);
+    expect(text).not.toMatch(/5496|E166/);
+  }
+});
+
+it('distinguishes two tabs without adding a session, hotkey or stale display', () => {
+  const task = {id:'0011223344556677',provider:'gemini',state:'watching',revision:1,canFocus:true} as const;
+  const state = makeState({ externalTasks:{version:1,items:[task,{ ...task,id:'0123456789abcdef',state:'working' }]} });
+  const render = () => stripAnsi(renderDashboard(state,140,34,[],0,0,defaultView()));
+  expect(render()).toContain('2 linked');
+  expect(render()).toContain('PERSONAL AGENTS');
+  expect(render()).not.toContain('No sessions');
+  expect(render()).toContain('Gemini · 6677');
+  expect(render()).toContain('Gemini · CDEF');
+  expect(render()).toContain('Tab linked');
+  expect(render()).not.toContain('Pickle');
+  expect(buildRoster(state)).toEqual(buildRoster(makeState()));
+  state.isStale=true;
+  expect(render()).not.toContain('Gemini');
 });

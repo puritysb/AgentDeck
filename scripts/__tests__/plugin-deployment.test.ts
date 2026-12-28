@@ -3,8 +3,24 @@ import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { inspectInstallation, verifyRuntime, digest, processExists, stopRuntime, waitForRuntime, waitForRuntimeExit } from '../../plugin/scripts/deployment-state.mjs';
+import { runDeploymentCommand, inspectInstallation, verifyRuntime, digest, processExists, stopRuntime, waitForRuntime, waitForRuntimeExit } from '../../plugin/scripts/deployment-state.mjs';
 import { captureRuntimeIdentity } from '../../plugin/src/runtime-identity.js';
+
+it('allows slow builds to finish without extending the Stream Deck control deadline', () => {
+  // A build killed at the two-minute mark left the previous JavaScript running.
+  const execute = vi.fn((_cmd: string, _args: string[], options: { timeout: number }) => {
+    if (options.timeout < 180_000) throw new Error('ETIMEDOUT');
+  });
+  for (const pkg of ['shared', 'plugin']) {
+    const args = ['--filter', '@agentdeck/' + pkg, 'build'];
+    runDeploymentCommand('/repo', 'pnpm', args, execute);
+    expect(execute).toHaveBeenCalledWith('pnpm', args, expect.objectContaining({ cwd: '/repo', timeout: 600_000 }));
+  }
+  for (const action of ['stop', 'link', 'restart']) {
+    expect(() => runDeploymentCommand('/repo', 'streamdeck', [action], execute)).toThrow('ETIMEDOUT');
+    expect(execute).toHaveBeenLastCalledWith('streamdeck', [action], expect.objectContaining({ timeout: 120_000 }));
+  }
+});
 
 describe('plugin deployment identity', () => {
   it('distinguishes Marketplace directories, missing installs, wrong and correct source links', () => {

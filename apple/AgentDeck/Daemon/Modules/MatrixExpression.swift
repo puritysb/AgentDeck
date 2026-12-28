@@ -1,5 +1,65 @@
 import Foundation
 
+/// These local receipts have no session, clock or animation of their own.
+/// The color rail follows the same status palette as the session matrix.
+enum AssistantMatrixTiles {
+    typealias Tile = (pixels: Data, color: [UInt8])
+
+    /// The daemon has already validated and sorted the rows. Decode only the
+    /// small board payload here so the standalone matrix engine needs no UI.
+    static func decode(_ input: Any?) -> [Tile] {
+        guard let rows = input as? [[String: Any]], rows.count <= 2 + ExternalTaskArt.limit else { return [] }
+        return rows.compactMap { row -> Tile? in
+            guard let tile = row["tile"] as? String, tile.utf8.count == 88,
+                  let pixels = Data(base64Encoded: tile), pixels.count == 64,
+                  pixels.contains(where: { $0 != 0 }) else { return nil }
+            let color: String
+            switch row["phase"] as? String {
+            case "opening", "waiting", "working": color = "working"
+            case "answered": color = "done"
+            case "blocked", "input_requested": color = "waiting"
+            case "error", "failed": color = "error"
+            case "unknown", "ready", "watching", "ended": color = "idle"
+            default: return nil
+            }
+            guard let rgb = MatrixFrames.colors[color] else { return nil }
+            return (pixels, rgb)
+        }
+    }
+
+    static func visible(_ tiles: [Tile], size: Int, now: Double) -> ArraySlice<Tile> {
+        guard !tiles.isEmpty, tiles.count <= 2 + ExternalTaskArt.limit, [11, 32, 64].contains(size) else { return [] }
+        let capacity = size == 11 ? 1 : 2
+        let page = Int(max(0, now) / 4000) % ((tiles.count + capacity - 1) / capacity)
+        return tiles.dropFirst(page * capacity).prefix(capacity)
+    }
+
+    static func paint(_ tiles: [Tile], size: Int, now: Double, background: Data? = nil) -> Data? {
+        let visible = visible(tiles, size: size, now: now)
+        guard !visible.isEmpty else { return nil }
+        var frame = background ?? Data(repeating: 0, count: size * size * 3)
+        guard frame.count == size * size * 3 else { return nil }
+        func put(_ x: Int, _ y: Int, _ rgb: [UInt8]) {
+            let offset = frame.startIndex + (y * size + x) * 3
+            for i in 0..<3 { frame[offset + i] = rgb[i] }
+        }
+        for (index, tile) in visible.enumerated() {
+            let x = size == 64 ? 44 + index * 10 : size == 11 ? 1 : (visible.count == 1 ? 12 : 7 + index * 10)
+            let y = size == 64 ? 5 : size == 11 ? 1 : 11
+            for (pixel, byte) in tile.pixels.enumerated() where byte != 0 {
+                let rgb = Int(byte)
+                put(x + pixel % 8, y + pixel / 8, [
+                    UInt8(((rgb >> 5) * 255 + 3) / 7),
+                    UInt8((((rgb >> 2) & 7) * 255 + 3) / 7),
+                    UInt8((rgb & 3) * 85),
+                ])
+            }
+            for i in 0..<8 { put(x + i, y + 9, tile.color) }
+        }
+        return frame
+    }
+}
+
 /// Native counterpart of MatrixExpression (shared/src/matrix-expression.ts).
 /// Policy constants and every artwork frame are generated. Both engines are run
 /// against the same event sequences and compared byte-for-byte in the parity test.
@@ -55,12 +115,14 @@ struct MatrixExpression {
         #endif
     }
     private var sessions: [Resident]?
+    private var assistants: [AssistantMatrixTiles.Tile] = []
     private var timeline: [Result] = []
     private var seen: [String] = []
     private var arrival: (id: String, ts: Double)?
     private var gatewayHasError = false
 
     mutating func reset() {
+        assistants = []
         sessions = nil; timeline = []; arrival = nil; seen = []; gatewayHasError = false
         #if AGENTDECK_DOT_PREVIEW
         dot = nil
@@ -81,6 +143,7 @@ struct MatrixExpression {
     mutating func ingest(_ event: [String: Any], now: Double) {
         switch event["type"] as? String {
         case "sessions_list":
+            assistants = AssistantMatrixTiles.decode(ExternalTaskSnapshot.displays(event).map { $0.wire(compact: true) })
             #if AGENTDECK_DOT_PREVIEW
             dot = nil
             if let raw = event["dot"] as? [String: Any], JSONSerialization.isValidJSONObject(raw),
@@ -315,6 +378,10 @@ struct MatrixExpression {
 
     func render(size: Int, now: Double) -> Data {
         let value=scene(now:now)
+        if value.kind == "idle", value.roster.isEmpty, !gatewayHasError,
+           let frame = AssistantMatrixTiles.paint(assistants, size: size, now: now) {
+            return frame
+        }
         let frame=Self.render(size:size,scene:value)
         #if AGENTDECK_DOT_PREVIEW
         if size==32,value.companion?.glyph=="dot",dot?.appearance?.glyph != nil {
@@ -323,6 +390,30 @@ struct MatrixExpression {
         }
         #endif
         return frame
+    }
+
+    /// Apply the panel's brightness and contrast correction in the same
+    /// order on the device and in both apps' 32×32 previews.
+    static func panel32(_ data: Data) -> Data {
+        guard data.count == 32 * 32 * 3 else { return data }
+        let brightness = 1.22, contrast = 1.08
+        func clamp(_ v: Double) -> UInt8 { UInt8(max(0, min(255, v.rounded()))) }
+
+        // 1) Brightness: scale each channel.
+        var out = data.map { clamp(Double($0) * brightness) }
+
+        // 2) Contrast about the luminance mean (matches PIL ImageEnhance.Contrast).
+        let pixelCount = out.count / 3
+        var sumL = 0.0
+        for p in 0..<pixelCount {
+            let r = Double(out[3 * p]), g = Double(out[3 * p + 1]), b = Double(out[3 * p + 2])
+            sumL += 0.299 * r + 0.587 * g + 0.114 * b
+        }
+        let meanL = (sumL / Double(pixelCount)).rounded()
+        for i in 0..<out.count {
+            out[i] = clamp((Double(out[i]) - meanL) * contrast + meanL)
+        }
+        return Data(out)
     }
 
     static func render(size: Int, scene: Scene) -> Data {

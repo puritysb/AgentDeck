@@ -2,6 +2,7 @@ package dev.agentdeck.ui.eink
 
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredSize
@@ -11,10 +12,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -24,9 +29,12 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import dev.agentdeck.net.DeckAssistant
+import dev.agentdeck.net.DotSurfaceSnapshot
 import dev.agentdeck.net.SessionInfo
 import dev.agentdeck.state.DashboardState
 import dev.agentdeck.state.TimelineEntry
+import dev.agentdeck.ui.component.BrandIcon
 import dev.agentdeck.ui.screen.EinkLimitLine
 import dev.agentdeck.ui.screen.EinkUsageGroup
 import org.junit.Assert.assertEquals
@@ -45,6 +53,22 @@ import org.robolectric.annotation.GraphicsMode
 @Config(qualifiers = "w1000dp-h1400dp-mdpi")
 class EinkPaperBoardLayoutTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun openClawOutlineSurvivesMonochromeThresholdAtRosterSize() {
+        compose.setContent {
+            BrandIcon("openclaw", isEink = true, size = 24.dp,
+                modifier = Modifier.background(Color.White).testTag("claw"), tint = Color.Black)
+        }
+        val image = compose.onNodeWithTag("claw").captureToImage().asAndroidBitmap()
+        assertEquals(24, image.width)
+        // With a subpixel outline, only the eyes remained after thresholding.
+        fun hasInk(x: Int, y: Int) = android.graphics.Color.green(image.getPixel(x, y)) < 128
+        val visibleRows = (0 until image.height).count { y ->
+            (0 until image.width / 2).any { x -> hasInk(x, y) } &&
+                (image.width / 2 until image.width).any { x -> hasInk(x, y) }
+        }
+        assertTrue("Expected both sides of the body, got $visibleRows rows", visibleRows >= 16)
+    }
 
     private fun sessions(count: Int) = DashboardState(agentType = "daemon", siblingSessions = (1..count).map {
         SessionInfo(id = "s$it", port = 9120, projectName = "Workspace $it", agentType = "claude-code",
@@ -69,6 +93,60 @@ class EinkPaperBoardLayoutTest {
                     tank = { Box(it.fillMaxSize().testTag("mounted-tank")) })
             }
         }
+    }
+
+    @Test fun `read only reports remain visible without sessions and expire without a new frame`() {
+        val now = System.currentTimeMillis()
+        val assistant = DeckAssistant(id = "muse", phase = "waiting")
+        val tab = DeckAssistant("1234567890abcdef", "watching", taskProvider = "gemini")
+        val state = DashboardState(agentType = "daemon", assistants = listOf(assistant, tab),
+            dot = DotSurfaceSnapshot(configured = true, hosting = true, reportedAt = now,
+                reportState = "needs_attention", expiresAt = now + 60_000))
+        compose.setContent {
+            MaterialTheme {
+                EinkPaperBoard(state, emptyList(), false, { error("Reports cannot focus a session") },
+                    emptyList(), false, Modifier.requiredSize(400.dp, 760.dp))
+            }
+        }
+        compose.onNodeWithText("1 needs you").assertIsDisplayed()
+        compose.onNodeWithText("Gemini · Tab linked").assertHasNoClickAction().assertIsDisplayed()
+        compose.onNodeWithText("${assistant.name} · ${assistant.label}").assertHasNoClickAction().assertIsDisplayed()
+        compose.onNodeWithText("Dot · Needs you").assertHasNoClickAction().assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(61_000)
+        compose.onNodeWithText("Dot · Old report").assertHasNoClickAction().assertIsDisplayed()
+        compose.onNodeWithText("3 personal agents").assertIsDisplayed()
+    }
+
+    @Test fun liveAgentsShareThePersonalSectionAndRetainOnlyTheirOwnActions() {
+        val tab = DeckAssistant("1234567890abcdef", "working", taskProvider = "gemini")
+        val cli = DeckAssistant("1234567890abc111", "working", taskProvider = "copilot-cli")
+        val visited = mutableListOf<String>()
+        val crab = SessionInfo(id = "crab", port = 9120, projectName = "OpenClaw", agentType = "openclaw",
+            alive = true, state = "processing")
+        val state = DashboardState(agentType = "daemon", assistants = listOf(cli, tab),
+            siblingSessions = listOf(crab, crab.copy(id = "h", agentType = "hermes", projectName = "Hermes", state = "idle")))
+        compose.setContent {
+            MaterialTheme {
+                EinkPaperBoard(state, emptyList(), false, { visited.add(it) }, emptyList(), false,
+                    Modifier.requiredSize(400.dp, 760.dp))
+            }
+        }
+        compose.onNodeWithText("3 working · 1 idle").assertIsDisplayed()
+        val rows = listOf("PERSONAL AGENTS", "OpenClaw · Working", "Hermes · Idle",
+            "Gemini · Working", "CODING CLI", cli.name + " · " + cli.label)
+        val positions = rows.map { compose.onNodeWithText(it).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top }
+        assertTrue(positions.zipWithNext().all { (a, b) -> a < b })
+        rows.slice(1..2).forEach { compose.onNodeWithText(it).performClick() }
+        compose.runOnIdle { assertEquals(listOf("crab", "h"), visited) }
+        listOf(rows[3], rows[5]).forEach { compose.onNodeWithText(it).assertHasNoClickAction() }
+    }
+
+    @Test fun personalAgentCountDoesNotCountTabsOrCliAsNewAgents() {
+        val tab = DeckAssistant("1234567890abcdef", "watching", taskProvider = "gemini")
+        val cli = DeckAssistant("1234567890abc111", "ended", taskProvider = "copilot-cli")
+        val board = buildPaperBoard(DashboardState(agentType = "daemon",
+            assistants = listOf(tab, tab.copy(id = "1234567890abc222"), cli)))
+        assertTrue(paperMastheadSummary(board) == "1 personal agent · 1 CLI task")
     }
 
     private fun scrollOffset(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode()

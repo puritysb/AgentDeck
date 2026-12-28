@@ -879,9 +879,28 @@ struct DisplayStateEvent: Codable, Sendable {
 struct SessionsListEvent: Codable, Sendable {
     let type: String  // "sessions_list"
     let sessions: [SessionInfo]
+    var assistants: [DeckAssistant] = []
+    var externalTasks: ExternalTaskSnapshot? = nil
+    var displayAssistants: [DeckAssistant] {
+        assistants + (externalTasks?.observations.compactMap(\.display) ?? [])
+    }
     #if AGENTDECK_DOT_PREVIEW
     var dot: DotSurfaceSnapshot? = nil
     #endif
+}
+
+extension SessionsListEvent {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        type = try values.decode(String.self, forKey: .type)
+        sessions = try values.decode([SessionInfo].self, forKey: .sessions)
+        // An invalid optional display signal must never hide a session or a pending question.
+        assistants = DeckAssistant.validated((try? values.decode([DeckAssistant].self, forKey: .assistants)) ?? [])
+        externalTasks = try? values.decode(ExternalTaskSnapshot.self, forKey: .externalTasks)
+        #if AGENTDECK_DOT_PREVIEW
+        dot = try values.decodeIfPresent(DotSurfaceSnapshot.self, forKey: .dot)
+        #endif
+    }
 }
 
 struct PromptOptionsEvent: Codable, Sendable {
@@ -958,6 +977,7 @@ enum BridgeEvent: Sendable {
 // MARK: - Plugin Commands (Client → Bridge)
 
 enum PluginCommand: Encodable, Sendable {
+    case registerDashboard
     case promptDecision(sessionId: String, promptInstanceId: String, decisionId: String, question: String, index: Int)
     case respond(value: String)
     /// Answer an awaiting prompt. `sessionId` addresses the session directly
@@ -969,6 +989,7 @@ enum PluginCommand: Encodable, Sendable {
     case sendPrompt(text: String)
     case switchMode(mode: String?)
     case interrupt
+    case interruptSession(sessionId: String)
     case escape
     case voice(action: String)
     case queryUsage
@@ -978,12 +999,20 @@ enum PluginCommand: Encodable, Sendable {
     case diag(action: String)
     case utility(action: String, value: Int?)
     case focusSession(sessionId: String)
+    case focusExternalTask(id: String, revision: Int64, compose: Bool = false)
     case clearSessionFocus
     case permissionDecision(requestId: String, decision: String)
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: DynamicCodingKey.self)
         switch self {
+        case .registerDashboard:
+            try container.encode("client_register", forKey: .init("type"))
+            #if os(macOS)
+            try container.encode("mac-dashboard", forKey: .init("clientType"))
+            #else
+            try container.encode("ios-dashboard", forKey: .init("clientType"))
+            #endif
         case .respond(let value):
             try container.encode("respond", forKey: .init("type"))
             try container.encode(value, forKey: .init("value"))
@@ -1005,6 +1034,10 @@ enum PluginCommand: Encodable, Sendable {
         case .switchMode(let mode):
             try container.encode("switch_mode", forKey: .init("type"))
             if let mode { try container.encode(mode, forKey: .init("mode")) }
+        case .interruptSession(let sessionId):
+            try container.encode("session_command", forKey: .init("type"))
+            try container.encode(sessionId, forKey: .init("sessionId"))
+            try container.encode(["type": "interrupt"], forKey: .init("command"))
         case .interrupt:
             try container.encode("interrupt", forKey: .init("type"))
         case .escape:
@@ -1033,6 +1066,12 @@ enum PluginCommand: Encodable, Sendable {
             try container.encode("utility", forKey: .init("type"))
             try container.encode(action, forKey: .init("action"))
             if let value { try container.encode(value, forKey: .init("value")) }
+        case .focusExternalTask(let id, let revision, let compose):
+            if compose { try container.encode("compose", forKey: .init("intent")) }
+            try container.encode("external_task_focus", forKey: .init("type"))
+            try container.encode(1, forKey: .init("version"))
+            try container.encode(id, forKey: .init("id"))
+            try container.encode(revision, forKey: .init("revision"))
         case .focusSession(let sessionId):
             try container.encode("focus_session", forKey: .init("type"))
             try container.encode(sessionId, forKey: .init("sessionId"))

@@ -317,6 +317,8 @@ export class RelayHub {
     this.now = opts.now ?? Date.now;
   }
 
+  isWorker(client: WebSocket): boolean { return this.workers.has(client); }
+
   /** Consume a relay frame. Returns true when the frame was a relay frame. */
   handleFrame(msg: { type?: string }, sender: WebSocket): boolean {
     if (typeof msg.type === 'string' && msg.type.startsWith('relay_')) {

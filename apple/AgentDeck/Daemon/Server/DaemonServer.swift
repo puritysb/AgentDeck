@@ -31,6 +31,72 @@ import IOKit.ps
 import Network
 
 
+// Keep the standalone relay's WebSocket transport independent of dashboard
+// metadata. Only the daemon interprets advertised task capabilities.
+extension WebSocketConnection {
+    /// Authentication and role are independent. A local publisher is not
+    /// necessarily a dashboard. A display cannot upgrade itself to control.
+    @discardableResult
+    func noteTaskClientType(_ type: String?) -> Bool {
+        guard let type, !isTaskRelay else { return false }
+        if ExternalTaskArt.displayClients.contains(type) {
+            markTaskDisplay()
+            return true
+        }
+        return ExternalTaskArt.dashboardClients.contains(type)
+    }
+}
+
+/// Each local deck owns its own advertisement. Closing the newest connection
+/// restores a still-connected deck's previous signal for the same assistant.
+struct DeckAssistantRegistry {
+    private var clients: [(id: UUID, rows: [DeckAssistant])] = []
+
+    var snapshot: [DeckAssistant] {
+        var latest: [String: DeckAssistant] = [:]
+        for client in clients {
+            for row in client.rows { latest[row.id] = row }
+        }
+        return DeckAssistant.ids.compactMap { latest[$0] }
+    }
+
+    mutating func register(_ cmd: [String: Any], connection: UUID, localOwner: Bool, surface: Bool) -> Bool {
+        guard localOwner, !surface, cmd["surface"] == nil,
+              let client = cmd["clientType"] as? String,
+              client == "streamdeck-plugin" || client == "ulanzi-plugin" else {
+            return remove(connection)
+        }
+        let rows = DeckAssistant.fromWire(cmd["assistants"])
+        if let value = cmd["assistants"], (value as? [Any])?.count != rows.count { return false }
+        let before = snapshot
+        clients.removeAll { $0.id == connection }
+        if !rows.isEmpty { clients.append((connection, rows)) }
+        return before != snapshot
+    }
+
+    mutating func remove(_ connection: UUID) -> Bool {
+        guard let index = clients.firstIndex(where: { $0.id == connection }) else { return false }
+        let before = snapshot
+        clients.remove(at: index)
+        return before != snapshot
+    }
+
+    static func forRemoteDashboard(_ event: [String: Any]) -> [String: Any] {
+        guard let tasks = event["externalTasks"] else { return event }
+        var projection = event
+        let items = ExternalTaskSnapshot.fromWire(tasks).map { $0.wire(readOnly: true) }
+        projection["externalTasks"] = ["version": 1, "items": items] as [String: Any]
+        return projection
+    }
+
+    static func forSurface(_ event: [String: Any]) -> [String: Any] {
+        var projection = event
+        projection.removeValue(forKey: "assistants")
+        projection.removeValue(forKey: "externalTasks")
+        return projection
+    }
+}
+
 private struct SwiftWeatherConfig {
     let latitude: Double
     let longitude: Double
@@ -1254,6 +1320,12 @@ final class DaemonServer: InProcessDaemonRuntime {
         }
     }()
     private var surfaceNegotiations: [UUID: SurfaceRuntimeNegotiation] = [:]
+    // A newly authenticated connection may still negotiate a public Surface
+    // or become a relay. Opt it in only after a known dashboard/board hello.
+    private var taskReaders = Set<UUID>()
+    private var assistantRegistry = DeckAssistantRegistry()
+    private var externalTasks = ExternalTaskRegistry()
+    private var externalTabs: [UUID: WebSocketConnection] = [:]
     private var surfaceOutboxLedger: [String: [String: Any]] = [:]
     private var surfaceOutboxOrder: [String] = []
     private var configurationStore: DaemonConfigurationStore { DaemonConfigurationStore(directory: AgentDeckPaths.baseDirectory, order: sessionOrderStore) }
@@ -3475,6 +3547,16 @@ final class DaemonServer: InProcessDaemonRuntime {
         return out.trimmingCharacters(in: .whitespaces) + "."
     }
 
+    private func acceptsSurfaceAction(_ action: String, session: DaemonSessionEntry) -> Bool {
+        let ask = pendingAskBySession[session.id]
+        let options = (ask?.gateRequestId != nil && ask?.activeGroup != nil)
+            || canAnswerOpenCodeQuestion(sessionId: session.id)
+        if session.controlMode == "observed", session.agentType == "opencode", !isOpenCodePolling(session.id) {
+            return false
+        }
+        return promptDelivery(for: session.id).acceptsOutbox(action, session: session, liveOptions: options)
+    }
+
     private func applySurfaceOutboxDecision(_ decision: [String: Any]) -> [String: Any] {
         let cardId = decision["cardId"] as? String ?? ""
         let action = decision["action"] as? String ?? ""
@@ -3512,8 +3594,11 @@ final class DaemonServer: InProcessDaemonRuntime {
                   let value = decision["decision"] as? String, value == "allow" || value == "deny" else {
                 return rememberSurfaceOutbox(key: key, result: result("rejected", "requestId and decision required"))
             }
-            guard cachedSessions.contains(where: { $0.requestId == requestId }) else {
+            guard let target = cachedSessions.first(where: { $0.requestId == requestId }) else {
                 return rememberSurfaceOutbox(key: key, result: result("expired", "permission gate no longer pending"))
+            }
+            guard acceptsSurfaceAction(action, session: target) else {
+                return rememberSurfaceOutbox(key: key, result: result("rejected", "session does not support this action"))
             }
             handleCommand(["type": "permission_decision", "requestId": requestId, "decision": value])
             outcome = result("applied")
@@ -3522,6 +3607,11 @@ final class DaemonServer: InProcessDaemonRuntime {
                 ?? (cardId.hasPrefix("session:") ? String(cardId.dropFirst("session:".count)) : nil)
             guard let sessionId, let session = cachedSessions.first(where: { $0.id == sessionId }) else {
                 return rememberSurfaceOutbox(key: key, result: result("unknown_card", "session not in current roster"))
+            }
+            // A receipt is terminal for the offline reader. Do not acknowledge
+            // a command that has no route, even if the session is still visible.
+            if !acceptsSurfaceAction(action, session: session) {
+                return rememberSurfaceOutbox(key: key, result: result("rejected", "session does not support this action"))
             }
             if action == "select_option" || action == "respond" {
                 guard session.state?.hasPrefix("awaiting") == true || session.requestId != nil else {
@@ -5132,9 +5222,64 @@ final class DaemonServer: InProcessDaemonRuntime {
         if let data = event.jsonData { conn.send(data) }
     }
 
+    private func setTaskReader(_ conn: WebSocketConnection, enabled: Bool, refresh: Bool) {
+        guard enabled, !conn.isTaskRelay, surfaceNegotiations[conn.id] == nil else {
+            taskReaders.remove(conn.id)
+            return
+        }
+        // If the connect burst already ran, do not wait for the next turn.
+        guard taskReaders.insert(conn.id).inserted || refresh,
+              !externalTasks.snapshot.isEmpty || !assistantRegistry.snapshot.isEmpty,
+              let data = frameForClient(buildSessionsListEvent(), conn)?.jsonData else { return }
+        conn.send(data)
+    }
+
+    private func taskClient(_ conn: WebSocketConnection) -> Bool {
+        conn.localIntegrationClient && surfaceNegotiations[conn.id] == nil && !relayHub.contains(conn.id)
+    }
+
+    private func removeIntegrations(_ id: UUID) {
+        externalTabs.removeValue(forKey: id)
+        let removedTask = externalTasks.remove(id)
+        if assistantRegistry.remove(id) || removedTask { broadcastSessionsList() }
+    }
+
+    private func handleExternalTask(_ cmd: [String: Any], from conn: WebSocketConnection) {
+        guard taskClient(conn) else { return }
+        if cmd["type"] as? String == "external_task_update" {
+            let accepted = externalTasks.update(cmd, owner: conn.id, now: Int64(Self.backgroundNowMs()))
+            var ack: [String: Any] = ["type": "external_task_ack", "version": 1, "accepted": accepted]
+            if accepted {
+                ack["revision"] = cmd["revision"]
+                if let provider = cmd["provider"] as? String, ExternalTaskArt.providers[provider]?.tab == true {
+                    externalTabs[conn.id] = conn
+                }
+                broadcastSessionsList()
+            }
+            if let data = ack.jsonData { conn.send(data) }
+        } else if taskReaders.contains(conn.id),
+                  let target = externalTasks.target(cmd), let host = externalTabs[target.owner],
+                  taskClient(host), let data = target.frame.jsonData {
+            host.send(data)
+        }
+    }
+
     private func handleWSCommand(_ cmd: [String: Any], from conn: WebSocketConnection) {
         guard !startupStopped, !handoverPreparing, !conn.isDisconnected else { return }
+        if let type = cmd["type"] as? String, type == "external_task_update" || type == "external_task_focus" {
+            handleExternalTask(cmd, from: conn)
+            return
+        }
         if cmd["type"] as? String == "client_register" {
+            let wasInteractive = taskClient(conn)
+            let knownReader = conn.noteTaskClientType(cmd["clientType"] as? String)
+            setTaskReader(conn, enabled: knownReader && cmd["surface"] == nil,
+                          refresh: wasInteractive && !taskClient(conn))
+            if !taskClient(conn) || cmd["surface"] != nil {
+                removeIntegrations(conn.id)
+            } else if externalTabs.removeValue(forKey: conn.id) != nil && externalTasks.remove(conn.id) {
+                broadcastSessionsList()
+            }
             handleClientRegister(cmd, from: conn)
             return
         }
@@ -5143,7 +5288,14 @@ final class DaemonServer: InProcessDaemonRuntime {
         if surfaceNegotiations[conn.id] == nil,
            relayHub.handle(cmd, socket: conn.id, send: { [weak conn] frame in
                if let data = DaemonRelayRules.data(frame) { conn?.send(data) }
-           }) { return }
+           }) {
+            if cmd["type"] as? String == "relay_hello", relayHub.contains(conn.id) {
+                conn.markTaskRelay()
+                taskReaders.remove(conn.id)
+                removeIntegrations(conn.id)
+            }
+            return
+        }
         if relayHub.contains(conn.id) { return }
         if let surface = surfaceNegotiations[conn.id] {
             let type = cmd["type"] as? String ?? ""
@@ -5179,7 +5331,11 @@ final class DaemonServer: InProcessDaemonRuntime {
         // so the topology can show WiFi-only boards — Node-daemon parity with
         // `registerWifiEsp32` in bridge/src/daemon-server.ts.
         if cmd["type"] as? String == "device_info" {
+            let wasInteractive = taskClient(conn)
+            conn.markEsp32()
+            removeIntegrations(conn.id)
             handleWifiEsp32DeviceInfo(cmd, from: conn)
+            setTaskReader(conn, enabled: (cmd["board"] as? String)?.isEmpty == false, refresh: wasInteractive)
             return
         }
         // WiFi OTA acks/errors from a board mid-transfer — routed by otaId.
@@ -5347,7 +5503,9 @@ final class DaemonServer: InProcessDaemonRuntime {
         relayHub.drop(conn.id)
         decisionHistory.removeValue(forKey: conn.id)
         activeWSConnectionIds.remove(conn.id)
+        taskReaders.remove(conn.id)
         surfaceNegotiations.removeValue(forKey: conn.id)
+        removeIntegrations(conn.id)
         if let sd = cachedStreamDeck, sd.connectionId == conn.id {
             cachedStreamDeck = nil
             DaemonLogger.shared.debug("Daemon", "Evicted streamdeck registration: WS closed")
@@ -5750,13 +5908,17 @@ final class DaemonServer: InProcessDaemonRuntime {
     /// frame (or nil, for an event it never displays), anything else the frame
     /// as built.
     private func frameForClient(_ event: [String: Any], _ conn: WebSocketConnection) -> [String: Any]? {
+        let privateReader = taskReaders.contains(conn.id)
+            && surfaceNegotiations[conn.id] == nil && !relayHub.contains(conn.id)
+        let event = privateReader ? event : DeckAssistantRegistry.forSurface(event)
         guard let reg = cachedWifiEsp32[conn.id] else {
             // Not registered yet — but a board tagged in its upgrade
             // URL is still an ESP32: shape (or drop) from frame zero.
             // The unshaped full-state frame used to land here when the
             // burst won the race against the board's device_info and
             // choked its 4 KB line buffer into a reconnect loop.
-            return conn.isEsp32 ? ESP32Serial.wifiEsp32Forward(event, deviceInfo: nil) : event
+            if conn.isEsp32 { return ESP32Serial.wifiEsp32Forward(event, deviceInfo: nil) }
+            return conn.localIntegrationClient ? event : DeckAssistantRegistry.forRemoteDashboard(event)
         }
         return ESP32Serial.wifiEsp32Forward(event, deviceInfo: ESP32Serial.wifiDeviceInfo(reg.devices.first))
     }
@@ -7606,8 +7768,15 @@ final class DaemonServer: InProcessDaemonRuntime {
                 return
             }
         }
+        if assistantRegistry.register(cmd, connection: conn.id,
+                                      localOwner: conn.localIntegrationClient && !relayHub.contains(conn.id),
+                                      surface: surfaceNegotiations[conn.id] != nil) {
+            broadcastSessionsList()
+        }
         guard let clientType = cmd["clientType"] as? String else { return }
         switch clientType {
+        case "mac-dashboard", "ios-dashboard":
+            break // Registered above. Neither dashboard advertises physical devices.
         case "streamdeck-plugin":
             let devices = (cmd["devices"] as? [[String: Any]]) ?? []
             cachedStreamDeck = StreamDeckRegistration(
@@ -8183,6 +8352,10 @@ final class DaemonServer: InProcessDaemonRuntime {
               (pending.kind == "permission" && pushedSessionsById[sessionId]?.requestId != nil)
                 || (pending.kind == "question" && pending.prompt?.replyable == true)
         else { return false }
+        return isOpenCodePolling(sessionId)
+    }
+
+    private func isOpenCodePolling(_ sessionId: String) -> Bool {
         let raw = Self.openCodePollKey(sessionId)
         guard let polledAt = openCodeQuestionPollAt[raw] else { return false }
         let age = Date().timeIntervalSince(polledAt)
@@ -10871,7 +11044,8 @@ final class DaemonServer: InProcessDaemonRuntime {
                 self.saveObservedSessions()
                 self.settleStaleCodexProcessingSessions()
                 // A lost background finish must not hold a creature working forever.
-                if !self.backgroundWork.reap(now: Self.backgroundNowMs()).isEmpty { self.broadcastSessionsList() }
+                let expiredTasks = self.externalTasks.sweep(now: Int64(Self.backgroundNowMs()))
+                if !self.backgroundWork.reap(now: Self.backgroundNowMs()).isEmpty || expiredTasks { self.broadcastSessionsList() }
                 await self.evictStaleClientRegistrations()
             }
         }
@@ -11588,11 +11762,14 @@ final class DaemonServer: InProcessDaemonRuntime {
             if let hm = m["hm"] { s["lastEventHm"] = hm }
             return s
         }
+        var event: [String: Any] = ["type": "sessions_list", "sessions": sessions, "dot": NSNull(),
+                                    "assistants": assistantRegistry.snapshot.map { $0.wire() }]
+        let tasks = externalTasks.snapshot
+        if !tasks.isEmpty { event["externalTasks"] = ["version": 1, "items": tasks.map { $0.wire() }] as [String: Any] }
         #if AGENTDECK_DOT_PREVIEW
-        return ["type": "sessions_list", "sessions": sessions, "dot": DotHost.shared.deckSnapshot() as Any? ?? NSNull()]
-        #else
-        return ["type": "sessions_list", "sessions": sessions, "dot": NSNull()]
+        event["dot"] = DotHost.shared.deckSnapshot() as Any? ?? NSNull()
         #endif
+        return event
     }
 
     // MARK: - Usage (3-tier relay)
@@ -11993,10 +12170,25 @@ final class DaemonServer: InProcessDaemonRuntime {
         let blockedSurfaceConnIds = Set(surfaceNegotiations.compactMap { id, negotiation in
             Self.surfaceAllowsEvent(negotiation: negotiation, eventType: eventType) ? nil : id
         })
+        // The WS actor can admit another peer after we build this frame.
+        // Unknown recipients must get the public projection by default.
+        let publicData: Data?
+        if event["assistants"] != nil || event["externalTasks"] != nil {
+            guard let projection = DeckAssistantRegistry.forSurface(event).jsonData else { return }
+            publicData = projection
+        } else { publicData = nil }
+        let readers = taskReaders
+        let remoteData: Data?
+        if event["externalTasks"] != nil {
+            guard let readOnly = DeckAssistantRegistry.forRemoteDashboard(event).jsonData else { return }
+            remoteData = readOnly
+        } else { remoteData = nil }
         var esp32Payloads: [UUID: Data] = [:]
         if !esp32ConnIds.isEmpty {
             for (id, reg) in cachedWifiEsp32 {
-                if let shaped = ESP32Serial.wifiEsp32Forward(event, deviceInfo: ESP32Serial.wifiDeviceInfo(reg.devices.first)),
+                let frame = readers.contains(id) && surfaceNegotiations[id] == nil && !relayHub.contains(id)
+                    ? event : DeckAssistantRegistry.forSurface(event)
+                if let shaped = ESP32Serial.wifiEsp32Forward(frame, deviceInfo: ESP32Serial.wifiDeviceInfo(reg.devices.first)),
                    let d = shaped.jsonData {
                     esp32Payloads[id] = d
                 }
@@ -12005,6 +12197,7 @@ final class DaemonServer: InProcessDaemonRuntime {
         Task {
             await wsServer.broadcastRaw(
                 data, esp32Payloads: esp32Payloads, esp32ConnIds: esp32ConnIds,
+                taskReaders: readers, publicData: publicData, remoteData: remoteData,
                 blockedConnIds: blockedSurfaceConnIds)
         }
     }
@@ -13499,9 +13692,7 @@ final class DaemonServer: InProcessDaemonRuntime {
         }
         if s.agentType == "opencode" {
             if s.controlMode == "observed" {
-                let raw = Self.openCodePollKey(s.id)
-                let age = openCodeQuestionPollAt[raw].map { Date().timeIntervalSince($0) }
-                d["controllerInput"] = s.controllerInput != false && age.map { $0 >= 0 && $0 < ObservedAgentRules.openCodeQuestionPollFreshSeconds } == true
+                d["controllerInput"] = s.controllerInput != false && isOpenCodePolling(s.id)
             }
             d["questionDetail"] = s.questionDetail ?? ""
         }

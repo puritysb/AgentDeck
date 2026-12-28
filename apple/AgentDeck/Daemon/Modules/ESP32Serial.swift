@@ -1985,6 +1985,8 @@ actor ESP32Serial {
     private static func shapeSessionsList(_ event: [String: Any], type: String?, deviceInfo: DeviceInfo?, sessionCap: Int) -> [String: Any] {
         var e = event
         if type == "sessions_list" {
+            e.removeValue(forKey: "assistants")
+            e.removeValue(forKey: "externalTasks")
             // Per-session fields the device needs, with serial-size caps. Mirrors the Node
             // bridge's prepareForSerial map (bridge/src/esp32-serial.ts) so the App-Store Swift
             // daemon drives the same IPS10 D1 cards + pixel-office (project pods, desks, real
@@ -2148,6 +2150,27 @@ actor ESP32Serial {
                 if ((try? JSONSerialization.data(withJSONObject: e).count) ?? Int.max) > Self.timelineHistoryByteBudget { e.removeValue(forKey: "dot") }
             }
             #endif
+        }
+        // Deck artwork never displaces an actionable row. Drop the tiny tiles
+        // first, then the optional signals if even the phases do not fit.
+        if type == "sessions_list", let advertised = event["assistants"] {
+            let rows = DeckAssistant.fromWire(advertised)
+            e["assistants"] = rows.map { $0.wire(compact: true) }
+            if ((try? JSONSerialization.data(withJSONObject: e).count) ?? Int.max) > Self.timelineHistoryByteBudget {
+                e["assistants"] = rows.map { ["id": $0.id, "phase": $0.phase] }
+                if ((try? JSONSerialization.data(withJSONObject: e).count) ?? Int.max) > Self.timelineHistoryByteBudget {
+                    e.removeValue(forKey: "assistants")
+                }
+            }
+        }
+        if type == "sessions_list" {
+            var items = ExternalTaskSnapshot.fromWire(event["externalTasks"]).map { $0.wire(readOnly: true) }
+            while !items.isEmpty {
+                e["externalTasks"] = ["version": 1, "items": items] as [String: Any]
+                if ((try? JSONSerialization.data(withJSONObject: e).count) ?? Int.max) <= Self.timelineHistoryByteBudget { break }
+                e.removeValue(forKey: "externalTasks")
+                items.removeLast()
+            }
         }
         if type == "sessions_list", let rows = e["sessions"] as? [[String: Any]],
            ((try? JSONSerialization.data(withJSONObject: e).count) ?? Int.max) > Self.timelineHistoryByteBudget {

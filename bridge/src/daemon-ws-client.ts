@@ -14,7 +14,7 @@
 import WebSocket from 'ws';
 import { connect } from 'node:net';
 import { sessionWeight } from '@agentdeck/shared';
-import { swiftOwnerSocketPath } from '@agentdeck/shared/mac-owner-socket';
+import { localHandshakeTimeout, swiftOwnerSocketPath } from '@agentdeck/shared/mac-owner-socket';
 import { debug } from './logger.js';
 import { isLoopbackHost, formatHostForUrl, type DaemonTarget } from './session-registry.js';
 // Canonical relayed-event set — shared with the daemon side so the two ends of
@@ -95,7 +95,7 @@ export class DaemonWsClient {
   private target: DaemonTarget | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly reconnectBase: number;
-  private readonly handshakeTimeout: number;
+  private readonly handshakeTimeout?: number;
   private reconnectDelay: number;
   private closed = false;
   private registered = false;
@@ -140,7 +140,7 @@ export class DaemonWsClient {
     handshakeTimeoutMs?: number,
   ) {
     this.reconnectBase = reconnectBaseMs ?? RECONNECT_BASE;
-    this.handshakeTimeout = handshakeTimeoutMs ?? HANDSHAKE_TIMEOUT_MS;
+    this.handshakeTimeout = handshakeTimeoutMs;
     this.reconnectDelay = this.reconnectBase;
   }
 
@@ -263,7 +263,9 @@ export class DaemonWsClient {
     debug(TAG, `Connecting to daemon at ws://${formatHostForUrl(host)}:${port} (token: ${token ? 'yes' : 'no'})`);
 
     this.ws = new WebSocket(url, {
-      handshakeTimeout: this.handshakeTimeout,
+      handshakeTimeout: this.handshakeTimeout ?? (local
+        ? localHandshakeTimeout(HANDSHAKE_TIMEOUT_MS, socketPath)
+        : HANDSHAKE_TIMEOUT_MS),
       ...(socketPath ? { createConnection: () => connect(socketPath) } : {}),
     });
 

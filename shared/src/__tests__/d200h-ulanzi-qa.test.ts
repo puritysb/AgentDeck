@@ -135,9 +135,59 @@ describe('buildSessionDeck — keys without a session', () => {
     }
   });
 
-  it('with no sessions, keys past the three status cards are OPEN SLOT too', () => {
+  it('with no sessions, keys past the single status card are OPEN SLOT too', () => {
     const deck = buildSessionDeck({ state: 'IDLE', allSessions: [] }, { mode: 'list' }, ROW0);
     expect(deck.get('3_0')!.svg).toContain('>OPEN SLOT<');
     expect(deck.get('4_0')!.svg).toContain('>OPEN SLOT<');
   });
+});
+
+describe('sparse Ulanzi layouts', () => {
+  const sessions = Array.from({ length: 7 }, (_, i) => session('row' + i, 'claude-code', 'P' + i));
+  const evt = { daemonConnected: true, allSessions: sessions, fiveHourPercent: 25, sevenDayPercent: 45 };
+  it.each([1, 2, 3, 4, 5])('shows actual sessions on each page with usage enabled and %i keys', count => {
+    const shown = new Set<string>();
+    for (let page = 0; page < sessions.length; page++) {
+      const cells = [...buildSessionDeck(evt, { mode: 'list', showUsage: true, page }, ROW0.slice(0, count)).values()];
+      expect(cells.some(c => c.action?.kind === 'page')).toBe(true);
+      if (count === 1) {
+        expect(cells[0].svg).toContain('NEXT');
+        expect(cells[0].svg).toContain('P' + page);
+      } else {
+        expect(cells.some(c => c.action?.kind === 'open')).toBe(true);
+        for (const c of cells) if (c.action?.kind === 'open') shown.add(c.action.sessionId);
+      }
+    }
+    if (count > 1) expect(shown.size).toBe(sessions.length);
+  });
+
+  const gateway = session('gw', 'openclaw', 'OpenClaw', {
+    state: 'awaiting_permission', liveAnswerable: true, controlMode: 'managed',
+    promptInstanceId: 'instance', question: 'Read files?',
+    options: ['Once', 'Always', 'Deny'].map((label, index) => ({ label, index })),
+  });
+  it.each([1, 2, 3, 4, 5])('preserves BACK and the approval subject on %i keys', count => {
+    const seen = new Set<number>();
+    for (let page = 0; page < 4; page++) {
+      const deck = buildSessionDeck({ daemonConnected: true, allSessions: [gateway] },
+        { mode: 'detail', openSessionId: gateway.id, page }, ROW0.slice(0, count));
+      expect(deck.get('0_0')?.action?.kind).toBe('back');
+      if (count >= 2) expect(deck.get('1_0')?.svg).toContain('Read files?');
+      if (count === 3) expect(deck.get('2_0')?.svg).toContain('check Gateway');
+      for (const c of deck.values()) {
+        if (c.action?.kind === 'decision') seen.add(c.action.index);
+        expect(c.action?.kind).not.toBe('command');
+      }
+    }
+    expect([...seen]).toEqual(count >= 4 ? [0, 1, 2] : []);
+  });
+
+  it.each([['awaiting_option', 'QUESTION'], ['awaiting_permission', 'PERMIT?']])(
+    'shows where to answer a Hermes %s without offering a command', (state, label) => {
+      const h = session('h', 'hermes', 'Hermes', { controlMode: 'observed', state, liveAnswerable: false });
+      const deck = buildSessionDeck({ daemonConnected: true, allSessions: [h] }, { mode: 'detail', openSessionId: 'h' }, ROW0);
+      expect(deck.get('2_0')?.svg).toContain(label);
+      expect(deck.get('2_0')?.svg).toContain('answer in Hermes');
+      expect(deck.get('2_0')?.action).toBeNull();
+    });
 });

@@ -42,16 +42,24 @@ export interface HudEntry {
   totalTokens: number | undefined;
   /** Self entry promoted from a sibling, or appended synthetic primary. */
   isPrimary: boolean;
-  /** Gateway placeholder when sessions list lacks an OpenClaw entry. */
-  isVirtualOpenClaw: boolean;
   /** The wire row behind this entry, when there is one. */
   session?: SessionInfo;
+}
+
+/** Older bridges used the gateway alias. A port alone never creates a row. */
+function isGatewaySession(row: { agentType?: string | null }): boolean {
+  return row.agentType === 'openclaw' || row.agentType === 'gateway';
+}
+
+export function crayfishSession(state: DashboardState) {
+  if (state.isStale || state.connectionStatus !== 'connected') return undefined;
+  return state.sessions.find(row => row.alive !== false && isGatewaySession(row));
 }
 
 /**
  * Build the unified HUD entry list shared with macOS / iOS / Android.
  *
- * Collapses primary + siblings + virtual OpenClaw into one array, sorts via
+ * Collapses primary + emitted siblings into one array, sorts via
  * the shared sortSessions (agentType → projectName → startedAt → id), and
  * applies #N suffix via assignDisplayNames so the display order and #N
  * numbering match every other surface.
@@ -68,10 +76,11 @@ export function buildHudEntries(state: DashboardState): HudEntry[] {
   const portToItem = new Map<number, Omit<HudEntry, 'displayName'>>();
 
   for (const s of state.sessions) {
+    if (isGatewaySession(s) && s.alive === false) continue;
     const item: Omit<HudEntry, 'displayName'> = {
       id: s.id,
       projectName: s.projectName ?? 'unknown',
-      agentType: s.agentType ?? undefined,
+      agentType: isGatewaySession(s) ? 'openclaw' : s.agentType ?? undefined,
       state: s.state ?? 'idle',
       modelName: s.modelName ?? undefined,
       startedAt: s.startedAt ?? undefined,
@@ -81,14 +90,13 @@ export function buildHudEntries(state: DashboardState): HudEntry[] {
       contextPercent: s.contextPercent,
       totalTokens: s.totalTokens,
       isPrimary: false,
-      isVirtualOpenClaw: false,
       session: s,
     };
     items.push(item);
     if (item.port !== undefined) portToItem.set(item.port, item);
   }
 
-  if (state.agentType && state.agentType !== 'daemon' && state.agentType !== 'openclaw' && state.state) {
+  if (state.agentType && state.agentType !== 'daemon' && !isGatewaySession(state) && state.state) {
     const anchor = state.currentPort != null ? portToItem.get(state.currentPort) : undefined;
     if (anchor) {
       // Patch anchor with primary's live fields. macOS / Android compose
@@ -115,28 +123,8 @@ export function buildHudEntries(state: DashboardState): HudEntry[] {
         contextPercent: undefined,
         totalTokens: undefined,
         isPrimary: true,
-        isVirtualOpenClaw: false,
       });
     }
-  }
-
-  const hasOpenClaw = items.some(it => it.agentType === 'openclaw' || it.agentType === 'gateway');
-  if (state.gatewayAvailable && !hasOpenClaw) {
-    items.push({
-      id: '__virtual_openclaw__',
-      projectName: 'OpenClaw',
-      agentType: 'openclaw',
-      state: state.crayfishRouting ? 'processing' : 'idle',
-      modelName: undefined,
-      startedAt: undefined,
-      port: undefined,
-      controlMode: undefined,
-      currentTask: undefined,
-      contextPercent: undefined,
-      totalTokens: undefined,
-      isPrimary: false,
-      isVirtualOpenClaw: true,
-    });
   }
 
   const sorted = sortSessions(items.map(it => ({ ...it, weight: it.session?.weight })));
@@ -148,7 +136,7 @@ export function buildHudEntries(state: DashboardState): HudEntry[] {
 
 /** Only managed sessions with their own bridge port can be switched to. */
 export function isSwitchable(entry: HudEntry): boolean {
-  return !entry.isPrimary && !entry.isVirtualOpenClaw && entry.port !== undefined && entry.port > 0
+  return !entry.isPrimary && entry.port !== undefined && entry.port > 0
     && entry.controlMode !== 'observed';
 }
 
@@ -236,7 +224,7 @@ export function buildRoster(state: DashboardState): RosterCard[] {
       id: 'habitat:dot', displayName: 'Dot', projectName: 'Dot', agentType: 'dot',
       state: dotState, modelName: undefined, startedAt: undefined, port: undefined,
       controlMode: 'observed', currentTask: undefined, contextPercent: undefined,
-      totalTokens: undefined, isPrimary: false, isVirtualOpenClaw: false, isDot: true,
+      totalTokens: undefined, isPrimary: false, isDot: true,
       tone: sessionTone(dotState), hotkey: null, meta: ['Dot report'],
       focus: { kind: 'activity', text: phase.label }, subagents: 0,
     });

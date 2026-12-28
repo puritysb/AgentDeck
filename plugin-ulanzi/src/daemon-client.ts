@@ -13,7 +13,7 @@
 import WebSocket from 'ws';
 import { EventEmitter } from 'node:events';
 import { connect } from 'node:net';
-import { swiftOwnerSocketPath } from '@agentdeck/shared/mac-owner-socket';
+import { localHandshakeTimeout, swiftOwnerSocketPath } from '@agentdeck/shared/mac-owner-socket';
 import { discoverDaemonPort } from './daemon-discovery.js';
 import {
   BridgeEvent,
@@ -122,7 +122,7 @@ export class DaemonClient extends EventEmitter {
       // `::1`, gets ECONNREFUSED, and the deck shows OFFLINE despite a live daemon.
       const socketPath = swiftOwnerSocketPath(this.port);
       this.ws = new WebSocket(`ws://127.0.0.1:${this.port}`, {
-        handshakeTimeout: 3000,
+        handshakeTimeout: localHandshakeTimeout(3_000, socketPath),
         ...(socketPath ? { createConnection: () => connect(socketPath) } : {}),
       });
       this.ws.on('open', () => {
@@ -159,10 +159,18 @@ export class DaemonClient extends EventEmitter {
     }
   }
 
+  private assistants: import('@agentdeck/shared').DeckAssistant[] = [];
+
+  setAssistants(value: import('@agentdeck/shared').DeckAssistant[]): void {
+    this.assistants = value;
+    if (this.connected) this.sendClientRegister();
+  }
+
   private sendClientRegister(): void {
     this.send({
       type: 'client_register',
       clientType: 'ulanzi-plugin',
+      assistants: this.assistants,
       // Studio does not include the concrete device model in the main-service
       // handshake. Keep the historical d200h wire identity (the health route
       // and existing clients depend on it), but label the plugin truthfully now

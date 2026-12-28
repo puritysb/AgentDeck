@@ -1772,28 +1772,59 @@ final class JarBuddyFormsTests: XCTestCase {
             scene.loadTemplates(try await Entity(contentsOf: XCTUnwrap(Bundle.main.url(forResource: "3d-residents", withExtension: "usdz"))))
             scene.sync(state(tasks: tasks, scale: 1), aspect: 1.6)
             for _ in 0..<40 { scene.step(1.0 / 30) }
-            let view = ARView(frame: NSRect(x: 0, y: 0, width: 960, height: 600))
-            let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-            window.contentView = view
-            window.setFrameOrigin(NSScreen.main?.visibleFrame.origin ?? .zero)
-            window.orderFrontRegardless()
-            defer { window.orderOut(nil) }
-            view.environment.background = .color(NSColor(DesignTokens.Ink.s900))
-            let anchor = AnchorEntity(world: .zero)
-            anchor.addChild(scene.root)
-            let positions = scene.residents.values.map(\.position)
-            let middle = positions.reduce(SIMD3<Float>.zero, +) / Float(max(1, positions.count))
-            let spread = positions.map { simd_distance($0, middle) }.max() ?? 1
-            let camera = PerspectiveCamera()
-            camera.camera.fieldOfViewInDegrees = 40
-            camera.look(at: middle + [0, 0.15, 0], from: middle + [0, 0.8, 2.6 + spread * 2.2], relativeTo: nil)
-            anchor.addChild(camera)
-            let light = DirectionalLight()
-            light.light.intensity = 3000
-            light.look(at: middle, from: middle + [-2, 3, 4], relativeTo: nil)
-            anchor.addChild(light)
-            view.scene.addAnchor(anchor)
-            try await Task.sleep(for: .seconds(2))
+            try await capture(scene, to: folder.appendingPathComponent(String(format: "habitat-3d-%02d.png", tasks)))
+        }
+    }
+
+    func testPersonalSwimmerFrames() async throws {
+        guard let output = ProcessInfo.processInfo.environment["AGENTDECK_SWIMMER_OUTPUT"] else { return }
+        let folder = URL(fileURLWithPath: output, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let scene = AquariumResidents()
+        for (index, phase) in ["watching", "working", "ended"].enumerated() {
+            scene.assistants = try ["gemini", "claude-duet"].enumerated().map { i, provider in
+                try XCTUnwrap(ExternalTaskObservation(id: String(format: "%016d", i + 1),
+                    provider: provider, revision: Int64(index + 1), state: phase, canFocus: false).display)
+            } + ["muse", "pickle"].map { DeckAssistant(id: $0, phase: ["ready", "waiting", "answered"][index]) }
+            scene.sync(TerrariumState(), aspect: 4)
+            let sequence = ProcessInfo.processInfo.environment["AGENTDECK_SWIMMER_SEQUENCE"] == "1"
+            if !sequence { for _ in 0..<80 { scene.step(1.0 / 30) } }
+            let file = folder.appendingPathComponent("swimmers-\(phase).png")
+            try await capture(scene, to: file, size: CGSize(width: 912, height: 306), closeUp: true, frames: sequence ? 72 : 1)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+        }
+    }
+
+    private func capture(_ scene: AquariumResidents, to destination: URL,
+                         size: CGSize = CGSize(width: 960, height: 600), closeUp: Bool = false, frames: Int = 1) async throws {
+        let view = ARView(frame: NSRect(x: 0, y: 0, width: size.width, height: size.height))
+        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = view
+        window.setFrameOrigin(NSScreen.main?.visibleFrame.origin ?? .zero)
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+        view.environment.background = .color(NSColor(DesignTokens.Ink.s900))
+        let anchor = AnchorEntity(world: .zero)
+        anchor.addChild(scene.root)
+        let positions = scene.residents.values.map(\.position)
+        var middle = positions.reduce(SIMD3<Float>.zero, +) / Float(max(1, positions.count))
+        if closeUp { middle = [0, 3.4, 0] }
+        let spread = positions.map { simd_distance($0, middle) }.max() ?? 1
+        let camera = PerspectiveCamera()
+        camera.camera.fieldOfViewInDegrees = closeUp ? 10.2 : 40
+        camera.look(at: middle + [0, 0.15, 0], from: middle + [0, 0.8, closeUp ? 14 : (2.6 + spread * 2.2)], relativeTo: nil)
+        anchor.addChild(camera)
+        let light = DirectionalLight()
+        light.light.intensity = 3000
+        light.look(at: middle, from: middle + [-2, 3, 4], relativeTo: nil)
+        anchor.addChild(light)
+        view.scene.addAnchor(anchor)
+        try await Task.sleep(for: .seconds(2))
+        for frame in 0..<frames {
+            if frames > 1 {
+                scene.step(1.0 / 24)
+                try await Task.sleep(for: .milliseconds(42))
+            }
             let image: NSImage? = await withCheckedContinuation { continuation in
                 let completion = SnapshotCompletion(continuation)
                 let deadline = Task { @MainActor in
@@ -1808,7 +1839,10 @@ final class JarBuddyFormsTests: XCTestCase {
                 }
             }
             if let data = image?.tiffRepresentation, let png = NSBitmapImageRep(data: data)?.representation(using: .png, properties: [:]) {
-                try png.write(to: folder.appendingPathComponent(String(format: "habitat-3d-%02d.png", tasks)))
+                let filename = destination.deletingPathExtension().lastPathComponent
+                let url = frame == frames - 1 ? destination :
+                    destination.deletingLastPathComponent().appendingPathComponent(String(format: "%@-%03d.png", filename, frame))
+                try png.write(to: url, options: .atomic)
             }
         }
     }

@@ -438,12 +438,11 @@ actor PixooModule: DeviceModule {
     private var cachedTool: String?
     private var cachedAgentType: String?
     private var cachedSessions: [[String: Any]] = []
-    /// Set once the first `sessions_list` lands. Gates the renderer's `_primary`
-    /// fallback so an empty-but-received list draws an empty tank instead of a
-    /// ghost creature (Node parity — bridge commit e9562525).
+    private var cachedAssistants: [DeckAssistant] = []
     #if AGENTDECK_DOT_PREVIEW
     private var cachedDot: DotSurfaceSnapshot?
     #endif
+    /// An empty-but-received list draws an empty tank instead of a ghost creature.
     private var cachedSessionsListReceived = false
     private var cached5h: Double?
     private var cached7d: Double?
@@ -509,6 +508,7 @@ actor PixooModule: DeviceModule {
             cachedCodexSubscriptionUntil = event["codexSubscriptionActiveUntil"] as? String
         case "sessions_list":
             cachedSessions = event["sessions"] as? [[String: Any]] ?? []
+            cachedAssistants = ExternalTaskSnapshot.displays(event)
             #if AGENTDECK_DOT_PREVIEW
             cachedDot = Self.decodePayload(DotSurfaceSnapshot.self, from: event["dot"])
             #endif
@@ -518,6 +518,10 @@ actor PixooModule: DeviceModule {
                 displayEpoch += 1
                 bakedState = nil; bakedUsage = nil; bakedTimeline = []; bakedRenderer?.clear(); lastBakedDigestByIP.removeAll()
                 cachedState = "disconnected"; cachedAgentType = nil; cachedSessions = []; cachedSessionsListReceived = false
+                cachedAssistants = []
+                #if AGENTDECK_DOT_PREVIEW
+                cachedDot = nil
+                #endif
             }
         case "timeline_history":
             bakedTimeline = ((event["entries"] as? [[String: Any]]) ?? []).filter { $0["toolEvent"] as? Bool != true }
@@ -805,21 +809,17 @@ actor PixooModule: DeviceModule {
         guard !classicDevices.isEmpty else { return }
 
         let state = currentDashboardState()
-        let isDisconnectedPlaceholder = state.state == .disconnected && cachedAgentType == nil && cachedSessions.isEmpty
+        let isDisconnectedPlaceholder = state.state == .disconnected && cachedAgentType == nil && cachedSessions.isEmpty && cachedAssistants.isEmpty
 
-        let currentDigest: String
-        if isDisconnectedPlaceholder {
-            currentDigest = "offline|\(displayDimmed)"
-        } else {
-            currentDigest = buildStateDigest(state: state)
-        }
-
-        let stateChanged = currentDigest != lastStateDigest
         let now = self.now()
+        let nowMs = now.timeIntervalSince1970 * 1000
+        let signals = AssistantMatrixTiles.pixooSignature(state, nowMs: nowMs)
+        let currentDigest = isDisconnectedPlaceholder ? "offline|\(displayDimmed)" : buildStateDigest(state: state) + signals
+        let stateChanged = currentDigest != lastStateDigest
         let active = !isDisconnectedPlaceholder && isAnimationActive(state)
         let hasBaked = classicDevices.contains { $0.isBakedLoop }
         let bakedActive = hasBaked ? ((try? bakedCore().isActive(state: bakedState, sessions: cachedSessions, timeline: bakedTimeline, nowMs: now.timeIntervalSince1970 * 1000)) ?? active) : active
-        let bakedDigest = hasBaked ? ((try? bakedCore().signature(state: bakedState, usage: bakedUsage, sessions: cachedSessions, timeline: bakedTimeline, nowMs: now.timeIntervalSince1970 * 1000)) ?? "invalid-baked-input") : ""
+        let bakedDigest = hasBaked ? ((try? bakedCore().signature(state: bakedState, usage: bakedUsage, sessions: cachedSessions, timeline: bakedTimeline, nowMs: nowMs)) ?? "invalid-baked-input") + signals : ""
 
         var due: [PixooDevice] = []
         for device in classicDevices where !isBackedOff(device.ip) {
@@ -843,7 +843,7 @@ actor PixooModule: DeviceModule {
             if isDisconnectedPlaceholder {
                 frames = [renderer.renderDisconnectedFrame()]
             } else {
-                frames = renderer.renderSequence(dashboardState: state, frameCount: 1)
+                frames = renderer.renderSequence(dashboardState: state, frameCount: 1, nowMs: nowMs)
             }
             if firstFrameForPreview == nil { firstFrameForPreview = frames.first }
             await pushSequenceToDevice(device, frames: frames)
@@ -875,7 +875,7 @@ actor PixooModule: DeviceModule {
             await uploadBaked(device, reason: reason); return
         }
         let frames: [Data]
-        if state.state == .disconnected && cachedAgentType == nil && cachedSessions.isEmpty {
+        if state.state == .disconnected && cachedAgentType == nil && cachedSessions.isEmpty && cachedAssistants.isEmpty {
             frames = [renderer.renderDisconnectedFrame()]
         } else {
             frames = renderer.renderSequence(dashboardState: state, frameCount: 1)
@@ -967,17 +967,23 @@ actor PixooModule: DeviceModule {
         let epoch = displayEpoch
         deviceLastPushTime[device.ip] = now()
         do {
-            lastBakedDigestByIP[device.ip] = try bakedCore().signature(state: bakedState, usage: bakedUsage, sessions: cachedSessions, timeline: bakedTimeline, nowMs: captureDate.timeIntervalSince1970 * 1000) ?? "invalid-baked-input"
-            let active = try bakedCore().isActive(state: bakedState, sessions: cachedSessions, timeline: bakedTimeline, nowMs: captureDate.timeIntervalSince1970 * 1000)
+            let state = currentDashboardState()
+            let nowMs = captureDate.timeIntervalSince1970 * 1000
+            let signals = AssistantMatrixTiles.pixooSignature(state, nowMs: nowMs)
+            lastBakedDigestByIP[device.ip] = (try bakedCore().signature(state: bakedState, usage: bakedUsage, sessions: cachedSessions, timeline: bakedTimeline, nowMs: nowMs) ?? "invalid-baked-input") + signals
+            let active = try bakedCore().isActive(state: bakedState, sessions: cachedSessions, timeline: bakedTimeline, nowMs: nowMs)
             let loop = loopEnabled(device, at: now()) && active
             var frames = try bakedCore().render(state: bakedState, usage: bakedUsage, sessions: cachedSessionsListReceived ? cachedSessions : nil,
-                                                timeline: bakedTimeline, nowMs: captureDate.timeIntervalSince1970 * 1000, loop: loop)
+                                                timeline: bakedTimeline, nowMs: nowMs, loop: loop)
             #if AGENTDECK_DOT_PREVIEW
             let bottom = 64 - renderer.hudProviderCount(from: currentDashboardState()) * TerrariumRules.pixooUsageRowHeight
             frames = frames.map { DotPixelOverlay.paint($0, width: 64, dot: cachedDot,
                 anchorX: Int((64 * DotHabitatRules.homeX).rounded()),
                 anchorY: min(Int((64 * DotHabitatRules.homeY).rounded()), bottom - 3)) }
             #endif
+            if !signals.isEmpty {
+                frames = frames.map { AssistantMatrixTiles.pixoo($0, state: state, nowMs: nowMs) }
+            }
             if let first = frames.first { shadow.writeFrame(MatrixExpression.ambient(first, width: frameWidth, stamp: atmosphere)) }
             if !loop { await pushSequenceToDevice(device, frames: frames, reason: reason); return }
             let ok = await pushLoopToDevice(device, frames: frames, speedMs: PixooLoopPolicy.picSpeedMs, reason: reason)
@@ -1007,6 +1013,7 @@ actor PixooModule: DeviceModule {
     private static let animationFrameGap: Duration = .milliseconds(PixooLoopPolicy.frameGapMs)
 
     private struct TideScene {
+        let nowMs: Double
         let state: DashboardState
         let marks: PixooTide.Marks
         let signature: PixooTide.Signature
@@ -1032,15 +1039,17 @@ actor PixooModule: DeviceModule {
             marks.overflow += 1
         }
         #endif
+        let nowMs = now().timeIntervalSince1970 * 1000
         return TideScene(
-            state: state, marks: marks,
+            nowMs: nowMs, state: state, marks: marks,
             signature: { let signature = PixooTide.signature(marks: marks, sessions: sessions, usage: state)
                 #if AGENTDECK_DOT_PREVIEW
                 let cue = cachedDot.flatMap { $0.configured ? "|Dot:" + String($0.effectiveCode) + "|" + ($0.appearance?.id ?? "") : nil } ?? ""
                 #else
                 let cue = ""
                 #endif
-                return PixooTide.Signature(scene: signature.scene + cue, hud: signature.hud) }()
+                let signals = AssistantMatrixTiles.pixooSignature(state, nowMs: nowMs)
+                return PixooTide.Signature(scene: signature.scene + cue + signals, hud: signature.hud) }()
         )
     }
 
@@ -1071,8 +1080,7 @@ actor PixooModule: DeviceModule {
 
     private func uploadTide(_ device: PixooDevice, scene: TideScene, reason: String) async {
         let ip = device.ip
-        let nowMs = Date().timeIntervalSince1970 * 1000
-        let frames = renderer.renderTideLoop(dashboardState: scene.state, marks: scene.marks, nowMs: nowMs)
+        let frames = renderer.renderTideLoop(dashboardState: scene.state, marks: scene.marks, nowMs: scene.nowMs)
         if let first = frames.first { shadow.writeFrame(MatrixExpression.ambient(first, width: frameWidth, stamp: atmosphere)) }
         let started = Date()
         let ok = await pushLoopToDevice(device, frames: frames, speedMs: PixooTide.picSpeedMs, reason: reason)
@@ -1214,6 +1222,7 @@ actor PixooModule: DeviceModule {
         state.gatewayConnected = cachedGatewayConnected
         state.gatewayHasError = cachedGatewayHasError
         state.siblingSessions = cachedSessions.compactMap(Self.makeSessionInfo)
+        state.assistants = cachedAssistants
         #if AGENTDECK_DOT_PREVIEW
         state.dot = cachedDot
         #endif
@@ -1646,7 +1655,9 @@ actor PixooModule: DeviceModule {
             agentType: raw["agentType"] as? String,
             alive: (raw["alive"] as? Bool) ?? true,
             state: raw["state"] as? String,
-            waitingOn: decodePayload(CiWaitStatus.self, from: raw["waitingOn"])
+            waitingOn: decodePayload(CiWaitStatus.self, from: raw["waitingOn"]),
+            subagents: decodePayload(SubagentSummary.self, from: raw["subagents"]),
+            backgroundTaskCount: BackgroundDevicePolicy.decode(raw["backgroundTaskCount"])
         )
     }
 }

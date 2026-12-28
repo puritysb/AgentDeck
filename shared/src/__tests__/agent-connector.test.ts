@@ -1,21 +1,53 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { expect, it, vi } from 'vitest';
 import { connectorAccessibility } from '../agent-connector-ax.js';
-import { agentKeys, runFromInspector, invokeAgent, saveConnectors } from '../agent-connector-mac.js';
-import { connectorKeys, connectorSettings, type AgentKey } from '../agent-connector.js';
+import { agentKeys, observeConnectors, runFromInspector, invokeAgent, saveConnectors } from '../agent-connector-mac.js';
+import { agentBinding, deckAssistants, renderAgentKey, taskKeys, connectorKeys, connectorSettings, type AgentKey } from '../agent-connector.js';
 import { PanelPress, panelRequest } from '../dot-panel.js';
 import { buildSessionDeck } from '../d200h-layout.js';
 
-const calls = vi.hoisted(() => ({ actions: [] as string[], data: [] as string[], stages: '', result: '' }));
+it('keeps Gemini and Duet on the same keys throughout concurrent replies when both fit', () => {
+  const make = (provider: string, suffix: string, state: string, revision: number) =>
+    ({ provider, id: suffix.padStart(16, '0'), state, revision, canFocus: true });
+  // The daemon sends urgent work first, newest revision first for ties.
+  const g = (state: string, r: number) => make('gemini', 'e166', state, r);
+  const d = (state: string, r: number) => make('claude-duet', '5496', state, r);
+  for (const items of [
+    [d('watching', 2), g('watching', 1)],
+    [g('working', 3), d('watching', 2)],
+    [d('working', 4), g('working', 3)],
+    [d('working', 4), g('ended', 5)],
+    [d('ended', 6), g('ended', 5)],
+  ]) {
+    const keys = taskKeys({ version: 1, items });
+    const visible = connectorKeys(keys, 4, 2);
+    expect(visible.map(k => k.id === 'task' && k.task.provider)).toEqual(['claude-duet', 'gemini']);
+    expect(connectorKeys(keys, 3, 2)).toEqual([keys[0]]); // scarce space still prioritizes live work
+    const grid = buildSessionDeck({ state: 'idle', daemonConnected: true, allSessions: [] },
+      { mode: 'list', agentKeys: keys }, ['0_0', '1_0']);
+    expect([...grid.values()].map(cell => cell.action?.kind === 'open-panel' && cell.action.agent))
+      .toEqual(visible);
+    expect(keys[0].task).toEqual(items[0]); // preserve wire order for smaller clients
+  }
+  const twoTabs = taskKeys({ version: 1, items: [g('working', 2), make('gemini','0001','ended',1)] });
+  expect(connectorKeys(twoTabs, 2, 0)).toEqual([twoTabs[1], twoTabs[0]]);
+  const hook = taskKeys({ version: 1, items: [
+    { ...make('copilot-cli', 'cafe', 'input_requested', 7), canFocus: false },
+  ] })[0]!;
+  expect(connectorKeys([hook, ...twoTabs], 3, 0)).toEqual([hook, twoTabs[1], twoTabs[0]]);
+  expect(connectorKeys([twoTabs[0]!, hook, twoTabs[1]!], 3, 0)).toEqual([twoTabs[1], hook, twoTabs[0]]);
+});
+
+const calls = vi.hoisted(() => ({ actions: [] as string[], data: [] as string[], stages: '', result: '', portraitTimeouts: 0 }));
 vi.mock('node:os', async (original) => ({
   ...(await original<typeof import('node:os')>()),
   release: () => '25.0.0',
 }));
 vi.mock('node:child_process', () => ({
-  execFile(file: string, args: string[], _options: object, done: (err: null, out: string) => void) {
+  execFile(file: string, args: string[], _options: object, done: (err: Error | null, out: string) => void) {
     calls.actions.push(file + args.join(' '));
     const ax = file.endsWith('/osascript');
     return {
@@ -28,12 +60,62 @@ vi.mock('node:child_process', () => ({
         on() {},
         end(text: string) {
           if (ax) calls.data.push(text);
+          if (ax && calls.portraitTimeouts && args.at(-1)?.includes('function loadPortrait()')) {
+            calls.portraitTimeouts--;
+            return done(new Error('portrait timed out'), '');
+          }
           done(null, ax ? calls.result : '');
         },
       },
     };
   },
 }));
+
+it.runIf(process.platform === 'darwin')('recovers a timed-out portrait without replaying the saved task', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agent-portrait-'));
+  vi.stubEnv('AGENTDECK_DATA_DIR', dir);
+  vi.useFakeTimers();
+  let timer: ReturnType<typeof observeConnectors> = undefined;
+  const original = calls.result;
+  const start = calls.actions.length;
+  const first = calls.data.length;
+  try {
+    saveConnectors({ muse: { mode: 'task', task: 'never replay' }, pickle: { mode: 'off' } });
+    calls.portraitTimeouts = 1;
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    calls.result = JSON.stringify({ png, rgba: Array(1024).fill(255), crop: 'hatch' });
+    const updates: AgentKey[][] = [];
+    timer = observeConnectors(value => updates.push(value));
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(updates).toHaveLength(1);
+    expect(updates[0][0]).toMatchObject({ id: 'muse', badge: 'RUN' });
+    expect(updates[0][0].art).toBeUndefined();
+    expect(calls.data.slice(first)).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(updates).toHaveLength(2);
+    expect(updates[1][0]).toMatchObject({ ...updates[0][0], art: { png } });
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(updates).toHaveLength(2);
+    const reads = calls.data.slice(first);
+    expect(reads).toHaveLength(2);
+    for (const data of reads) expect(Object.keys(JSON.parse(data))).toEqual(['candidates']);
+    const commands = calls.actions.slice(start);
+    expect(commands).toHaveLength(4);
+    for (const i of [0, 2]) {
+      expect(commands[i]).toContain('codesign--verify');
+      expect(commands[i + 1]).toContain('function loadPortrait()');
+    }
+  } finally {
+    if (timer) clearInterval(timer);
+    calls.portraitTimeouts = 0;
+    calls.result = original;
+    calls.actions.length = start;
+    calls.data.length = first;
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 const keys: AgentKey[] = [
   { id: 'muse', badge: 'RUN', revision: 'a' },
@@ -82,6 +164,7 @@ it.runIf(process.platform === 'darwin')(
       expect(await runFromInspector('ulanzi', 'muse', 'not saved')).toBe('Check saved task');
       expect(await runFromInspector('streamdeck', 'dot', 'injected')).toBe('Wait for RUN');
       expect(calls.actions).toEqual([]);
+      saveConnectors({ ...settings, muse: { mode: 'task', task: 'old task' } });
       const stale = agentKeys()[0];
       saveConnectors(settings);
       const tap = (key: AgentKey, host: 'streamdeck' | 'ulanzi') => invokeAgent({ host, key, action: 'tap' });
@@ -263,4 +346,124 @@ it.each([
   ['uncleared', 'UNKNOWN', 1, 1, 0],
 ] as const)('handles %s without a second send', (scenario, result, presses, writes, confirmed) => {
   expect(run(scenario)).toEqual({ result, presses, writes, confirmed });
+});
+
+it.runIf(process.platform === 'darwin')('keeps pending Muse work across saves, app changes and checks from the other host', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agent-pending-'));
+  vi.stubEnv('AGENTDECK_DATA_DIR', dir);
+  const settings = { muse: { mode: 'task', task: 'original' }, pickle: { mode: 'off' } };
+  try {
+    saveConnectors(settings);
+    calls.data.length = 0;
+    calls.stages = 'confirmed\nverified\nwritten\nattempt\npressed\ncleared\n';
+    calls.result = 'TIMEOUT';
+    const first = agentKeys()[0];
+    expect(await invokeAgent({ host: 'streamdeck', key: first, action: 'tap' })).toBe(false);
+    const pending = agentKeys()[0];
+    expect(pending.badge).toBe('UNKNOWN');
+    expect(agentBinding(first)).not.toBe(agentBinding(pending));
+    saveConnectors(settings);
+    expect(agentKeys()[0]).toEqual(pending);
+    saveConnectors({ ...settings, pickle: { mode: 'open' } });
+    expect(agentKeys()[0]).toEqual(pending);
+    saveConnectors({ ...settings, muse: { mode: 'task', task: 'replacement' } });
+    const edited = agentKeys()[0];
+    expect(edited.revision).not.toBe(pending.revision);
+    expect(edited.requestId).toBe(pending.requestId);
+    expect(edited.badge).toBe('UNKNOWN');
+    expect(await invokeAgent({ host: 'ulanzi', key: pending, action: 'tap' })).toBe(false);
+    calls.result = 'DONE';
+    calls.stages = 'cleared\nreply\n';
+    expect(await invokeAgent({ host: 'ulanzi', key: edited, action: 'check' })).toBe(true);
+    expect(calls.data).toHaveLength(2);
+    const [sent, check] = calls.data.map(raw => JSON.parse(raw));
+    expect(check).toMatchObject({ success: sent.success, recheck: true });
+    expect(check).not.toHaveProperty('prompt');
+    expect(calls.data[1]).not.toMatch(/original|replacement/);
+    expect(agentKeys()[0].badge).toBe('DONE');
+  } finally {
+    vi.unstubAllEnvs();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it.runIf(process.platform === 'darwin')('never reports a previous Pickle success if the inspector could not acquire the lock', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agent-busy-'));
+  vi.stubEnv('AGENTDECK_DATA_DIR', dir);
+  vi.useFakeTimers();
+  try {
+    saveConnectors({ muse: { mode: 'off' }, pickle: { mode: 'task', task: 'saved' } });
+    calls.data.length = 0;
+    calls.stages = 'recognized\nverified\nwritten\nattempt\npressed\ncleared\nreply\n';
+    calls.result = 'DONE';
+    expect(await runFromInspector('streamdeck', 'pickle', 'saved')).toBe('Pickle · DONE · reply received');
+    vi.advanceTimersByTime(5000);
+    writeFileSync(join(dir, 'dot-panel.lock'), 'other');
+    expect(await runFromInspector('ulanzi', 'pickle', 'saved')).toBe('Pickle · Not started · another action is in progress');
+    expect(calls.data).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it.runIf(process.platform === 'darwin')('clears an unresolved desktop request only after confirmation, without sending', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agent-dismiss-'));
+  vi.stubEnv('AGENTDECK_DATA_DIR', dir);
+  try {
+    saveConnectors({ muse: { mode: 'off' }, pickle: { mode: 'task', task: 'saved' } });
+    calls.data.length = 0;
+    calls.stages = 'recognized\nverified\nwritten\nattempt\npressed\n';
+    calls.result = 'UNKNOWN';
+    await invokeAgent({ host: 'streamdeck', key: agentKeys()[0], action: 'tap' });
+    const key = agentKeys()[0];
+    calls.stages = '';
+    calls.result = '0';
+    expect(await invokeAgent({ host: 'ulanzi', key, action: 'dismiss' })).toBe(false);
+    expect(agentKeys()[0]).toEqual(key);
+    calls.result = '1';
+    expect(await invokeAgent({ host: 'ulanzi', key, action: 'dismiss' })).toBe(true);
+    expect(agentKeys()[0].badge).toBe('RUN');
+    expect(calls.data.filter(line => line.includes('Request ID:'))).toHaveLength(1);
+    expect(await invokeAgent({ host: 'streamdeck', key, action: 'check' })).toBe(false);
+  } finally {
+    vi.unstubAllEnvs();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it('keeps the large portrait, action and request binding local to the launcher', () => {
+  const art = {png:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', portrait:Buffer.alloc(1024).toString('base64'), tile:Buffer.alloc(64).toString('base64')};
+  const key = { ...keys[0], badge:'TIMEOUT' as const, requestId:'private', art };
+  expect(deckAssistants([key])).toEqual([{id:'muse',phase:'unknown',portrait:art.portrait,tile:art.tile}]);
+  const portrait2x = Buffer.alloc(4096, 128).toString('base64');
+  expect(deckAssistants([{...key, art:{...art,portrait2x}}])).toEqual([
+    {id:'muse',phase:'unknown',portrait:art.portrait,portrait2x,tile:art.tile},
+  ]);
+  expect(renderAgentKey(key)).toContain('data:image/png;base64,' + art.png);
+  expect(renderAgentKey({...key,art:{...art,png:'https://example.org'}})).not.toContain('href=');
+});
+
+it('shows a task code only to separate the same provider, independent of slot capacity and state', () => {
+  const g = {id:'000000000000a40a',provider:'gemini',revision:2,state:'working',canFocus:true};
+  const d = {...g, id:'000000000000c9ca',provider:'claude-duet'};
+  const cli = {...g,id:'0000000000006677',provider:'copilot-cli',canFocus:false};
+  const keys = (...items: unknown[]) => taskKeys({version:1, items});
+  const single = keys(d, g, cli);
+  expect(single).toHaveLength(3);
+  const faces = single.map(renderAgentKey).join('');
+  expect(faces).not.toMatch(/ · (A40A|C9CA|6677)/);
+  expect(faces).toContain('OPEN TAB');
+  expect(faces).toContain('READ ONLY');
+  const other = {...g, id:'0000000000001111', state:'ended'};
+  const both = keys(g,other,d);
+  expect(renderAgentKey(connectorKeys(both,1,0)[0]!)).toContain('OPEN TAB · A40A');
+  expect(renderAgentKey(both[1]!)).toContain('OPEN TAB · 1111');
+  expect(renderAgentKey(both[2]!)).not.toContain(' · C9CA');
+  expect(agentBinding(both[0])).toBe(agentBinding(single[1]));
+  const collision = keys({...g, id:'111100000000a40a'},g);
+  expect(renderAgentKey(collision[1]!)).toContain('OPEN TAB · A40A-1');
+  expect(renderAgentKey(collision[0]!)).toContain('OPEN TAB · A40A-2');
+  expect(renderAgentKey(keys(g)[0]!)).not.toContain(' · A40A');
 });

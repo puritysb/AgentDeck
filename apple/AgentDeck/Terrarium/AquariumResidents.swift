@@ -435,6 +435,7 @@ struct AquariumResident: Equatable {
     var backgroundTasks: Int = 0
     var ciWaitLabel: String? = nil
     var ciWait: CiWaitStatus? = nil
+    var observation: String? = nil
 
     static func foreground(_ items: [Self], focusedID: String?) -> [Self] {
         func priority(_ item: Self) -> Int {
@@ -503,6 +504,19 @@ final class AquariumResidents {
         ciTemplate = template
     }
     private var templates: [String: Entity] = [:]
+    var assistants: [DeckAssistant] = []
+    private var swimmerTemplates: [String: Entity] = [:]
+    private var swimmers: [String: PersonalSwimmer.Rig] = [:]
+
+    private func model(for item: AquariumResident) -> Entity? {
+        guard item.observation != nil else { return templates[item.kind] }
+        if let cached = swimmerTemplates[item.kind] { return cached }
+        let model = PersonalSwimmer.make(item.kind)
+        swimmerTemplates[item.kind] = model
+        templateHalfWidths[item.kind] = model.visualBounds(relativeTo: nil).extents.x / 2
+        return model
+    }
+
     private var substrateTemplate: Entity?
     private(set) var residents: [String: Entity] = [:]
     /// What each tag and activity cue was last built from (read by tests).
@@ -525,7 +539,7 @@ final class AquariumResidents {
     private var dotPhase: Int?
     var dotNow: () -> Int = { Int(Date().timeIntervalSince1970 * 1000) }
     func syncDot(_ snapshot: DotSurfaceSnapshot?) {
-        let changed = snapshot?.appearance?.id != dotSnapshot?.appearance?.id
+        let changed = snapshot?.appearance != dotSnapshot?.appearance
         dotSnapshot = snapshot
         dotTemplate.sync(snapshot, now: dotNow())
         templates["dot"] = dotTemplate.root
@@ -614,7 +628,7 @@ final class AquariumResidents {
         self.aspect = aspect
         focusedID = state.focusedSessionId
         lastState=state
-        var all = AquariumResident.project(state)
+        var all = AquariumResident.project(state) + AquariumResident.swimmers(assistants)
         #if AGENTDECK_DOT_PREVIEW
         let code = dotSnapshot?.phase(at: dotNow()) ?? 1
         dotPhase = code
@@ -653,6 +667,7 @@ final class AquariumResidents {
             ciMotions.removeValue(forKey: id)
             hermesSwims.removeValue(forKey: id)
             hermesRigs.removeValue(forKey: id)
+            swimmers.removeValue(forKey: id)
             joints.removeValue(forKey: id)
             supports.removeValue(forKey: id)?.removeFromParent()
             broods.removeValue(forKey: id)
@@ -708,14 +723,23 @@ final class AquariumResidents {
                 targets[item.id] = position
             }
             supports[item.id]?.isEnabled = true
-            if residents[item.id] == nil, let template = templates[item.kind] {
+            if residents[item.id] == nil, let template = model(for: item) {
                 let resident = Entity()
-                resident.name = "session|" + item.id
+                resident.name = item.observation == nil ? "session|" + item.id : item.id
                 let body = Entity()
                 body.addChild(template.clone(recursive: true))
                 body.name = "body"
                 resident.addChild(body)
-                body.generateCollisionShapes(recursive: true)
+                if item.observation != nil, let skin = body.children.first {
+                    swimmers[item.id] = PersonalSwimmer.Rig(item.kind, body: skin)
+                    if animate {
+                        skin.position = [0, -0.28, -0.34]
+                        skin.scale = .init(repeating: 0.47)
+                    }
+                    resident.components.set(CollisionComponent(shapes: [.generateSphere(radius: 0.49)]))
+                } else {
+                    body.generateCollisionShapes(recursive: true)
+                }
                 resident.components.set(InputTargetComponent())
                 // Keep selection outside the silhouette: a rear glow can peek
                 // through articulated limbs and look like broken geometry.
@@ -763,6 +787,11 @@ final class AquariumResidents {
             updateActivityAnchor(resident)
             if !animate {
                 resident.position = targets[item.id]!
+                if swimmers[item.id] != nil {
+                    resident.findEntity(named: "body")?.transform = Transform()
+                    swimmers[item.id]?.pose(dt: 0, phase: 0, effort: 0,
+                        attention: item.activity == .waiting ? 1 : 0, fatigue: item.activity == .error ? 1 : 0)
+                }
                 hermesSwims[item.id]?.relocate(resident.position)
                 if var swim = hermesSwims[item.id] {
                     swim.step(0, home: shellHome(item,size:resident.scale.x), size:resident.scale.x,
@@ -816,7 +845,11 @@ final class AquariumResidents {
 
     private func rebuildLabel(for item: AquariumResident, on resident: Entity, compact: Bool) {
         resident.findEntity(named: "label")?.removeFromParent()
-        let label = makeLabel(String(item.title.prefix(22)), activity: item.activity, helpers: item.helpers, backgroundTasks: item.backgroundTasks, compact: compact, ciWaitLabel: item.ciWaitLabel, ciWait: item.ciWait)
+        let label = makeLabel(String(item.title.prefix(22)), activity: item.activity, helpers: item.helpers, backgroundTasks: item.backgroundTasks, compact: compact, ciWaitLabel: item.observation ?? item.ciWaitLabel, ciWait: item.ciWait)
+        if item.observation != nil {
+            label.position.y = Self.swimmerTagLift
+            label.scale = [Self.swimmerTagWidth, 1, 1]
+        }
         label.isEnabled = labelsVisible && resident.findEntity(named: "body")?.isEnabled == true && labelDecisions[item.id]?.mode != .hidden
         resident.addChild(label)
         labelCompact[item.id] = compact
@@ -824,6 +857,10 @@ final class AquariumResidents {
     }
 
     /// Resident-local tag rects; must match `makeLabel`'s geometry.
+    // Clear the rising star and both of Pickle’s hops. Keep a fixed width
+    // under pressure so adjacent labels never pulse across each other.
+    private static let swimmerTagLift: Float = 0.21
+    private static let swimmerTagWidth: Float = 0.84
     private static let fullTagCorners: (min: SIMD2<Float>, max: SIMD2<Float>) = ([-1.025, 0.54], [1.025, 1.12])
     private static let compactTagCorners: (min: SIMD2<Float>, max: SIMD2<Float>) = ([-0.95, 0.56], [0.95, 0.84])
 
@@ -853,11 +890,17 @@ final class AquariumResidents {
         }
         func tagBox(_ resident: Entity, _ corners: (min: SIMD2<Float>, max: SIMD2<Float>)) -> ResidentLabelLayout.Box? {
             let m = resident.transformMatrix(relativeTo: nil)
+            let swimmer = resident.name.hasPrefix("assistant|")
             let z: Float = 0.40
             let local: [SIMD3<Float>] = [[corners.min.x, corners.min.y, z], [corners.max.x, corners.min.y, z],
                                          [corners.min.x, corners.max.y, z], [corners.max.x, corners.max.y, z]]
             return screenBox(local.map { point in
-                let p = m * SIMD4<Float>(point, 1)
+                var corner = point
+                if swimmer {
+                    corner.x *= Self.swimmerTagWidth
+                    corner.y += Self.swimmerTagLift
+                }
+                let p = m * SIMD4<Float>(corner, 1)
                 return SIMD3<Float>(p.x, p.y, p.z)
             })
         }
@@ -945,7 +988,13 @@ final class AquariumResidents {
             motion.fatigue += ((item.activity == .error ? 1 : 0) - motion.fatigue) * blend
             // Integrate phase rather than multiplying time by a state-dependent rate.
             // State transitions and changes in the roster must never snap a pose.
-            motion.phase += Float(dt) * (TerrariumRules.nativeActivityIdleRate + motion.effort * TerrariumRules.nativeActivityWorkRate)
+            let idle = TerrariumRules.nativeActivityIdleRate
+            if item.observation != nil, let cycle = ExternalTaskArt.motion[item.kind] {
+                let rate = 2000 * Float.pi / Float(cycle.period)
+                motion.phase += Float(dt) * (idle + (rate - idle) * max(motion.effort, motion.attention))
+            } else {
+                motion.phase += Float(dt) * (idle + motion.effort * TerrariumRules.nativeActivityWorkRate)
+            }
             if let wait = item.ciWait, var companion = ciMotions[item.id] {
                 companion.update(wait,dt:Float(dt),now:ciClock());ciMotions[item.id] = companion
                 if let helper=entity.findEntity(named:"ci-companion") {
@@ -1014,6 +1063,8 @@ final class AquariumResidents {
                     body.scale = [1 + breath, 1 - breath * 0.6, 1 + breath]
                 }
             }
+            swimmers[item.id]?.pose(dt: Float(dt), phase: phase, effort: motion.effort,
+                                    attention: motion.attention, fatigue: motion.fatigue)
             let limbEffort = item.kind == "openclaw" ? max(motion.effort, min(1, simd_length(hermesSwims[item.id]?.velocity ?? .zero) * 2)) : motion.effort
             for (index, pose) in (joints[item.id] ?? []).enumerated() {
                 let joint = pose.entity
@@ -1043,7 +1094,11 @@ final class AquariumResidents {
             if let label = entity.findEntity(named: "label") {
                 let pulse: Float = item.activity == .waiting ? 1 + sin(Float(time) * 2.5) * 0.035 : 1
                 // Hermes swims larger; her tag keeps the shared text size
-                label.scale = .init(repeating: pulse / (item.kind == "hermes" ? Self.hermesScale : 1))
+                if item.observation != nil {
+                    label.scale = [Self.swimmerTagWidth, pulse, 1]
+                } else {
+                    label.scale = .init(repeating: pulse / (item.kind == "hermes" ? Self.hermesScale : 1))
+                }
             }
         }
         shoal.step(dt, residents: residents.values.map { $0.position }, wakes: wakes)
@@ -1055,7 +1110,9 @@ final class AquariumResidents {
     static func layout(count: Int, aspect: Float) -> (positions: [SIMD3<Float>], size: Float) {
         guard count > 0 else { return ([], 0.85) }
         let width = min(6.2, max(1.6, 5.5 * aspect))
-        let columns = min(count, max(1, Int(ceil(sqrt(Float(count) * width / 3.5)))))
+        // A panoramic tank can fit the four linked providers side by side.
+        let columns = count == 4 && aspect >= 2 ? 4 :
+            min(count, max(1, Int(ceil(sqrt(Float(count) * width / 3.5)))))
         let rows = (count + columns - 1) / columns
         let size = min(0.95, width / Float(columns) * 0.43, 2.9 / Float(rows) * 0.46)
         let positions = (0..<count).map { index -> SIMD3<Float> in

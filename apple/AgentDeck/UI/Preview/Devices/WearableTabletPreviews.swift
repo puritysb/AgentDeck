@@ -14,8 +14,10 @@ struct IPadLandscapePreview: View {
         VStack(spacing: 12) {
             DeviceBezel(cornerRadius: 24, bezelWidth: 12) {
                 HStack(spacing: 8) {
-                    PreviewMiniSessionList(selection: selection)
-                        .frame(width: 108)
+                    if selection.tabletSessionCount != nil {
+                        PreviewMiniSessionList(selection: selection)
+                            .frame(width: 108)
+                    }
                     PreviewAquariumScene(selection: selection)
                     PreviewTopologyMini(selection: selection)
                         .frame(width: 116)
@@ -44,13 +46,17 @@ struct AndroidTabletPreview: View {
                             .font(.system(size: 10, weight: .bold, design: .monospaced))
                             .foregroundStyle(.white.opacity(0.84))
                         Spacer()
-                        Text("\(selection.sessionCount) sessions")
-                            .font(.system(size: 9, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.56))
+                        if let count = selection.tabletSessionCount {
+                            Text("\(count) \(count == 1 ? "session" : "sessions")")
+                                .font(.system(size: 9, design: .monospaced))
+                                .foregroundStyle(.white.opacity(0.56))
+                        }
                     }
                     HStack(spacing: 7) {
-                        PreviewMiniSessionList(selection: selection, compact: true)
-                            .frame(width: 96)
+                        if selection.tabletSessionCount != nil {
+                            PreviewMiniSessionList(selection: selection, compact: true)
+                                .frame(width: 96)
+                        }
                         PreviewAquariumScene(selection: selection)
                         PreviewTopologyMini(selection: selection)
                             .frame(width: 122)

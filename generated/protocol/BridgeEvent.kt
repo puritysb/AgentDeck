@@ -16,6 +16,8 @@ private fun <T> Klaxon.convert(k: kotlin.reflect.KClass<*>, fromJson: (JsonValue
 
 private val klaxon = Klaxon()
     .convert(AgentType::class,                  { AgentType.fromValue(it.string!!) },                  { "\"${it.value}\"" })
+    .convert(ID::class,                         { ID.fromValue(it.string!!) },                         { "\"${it.value}\"" })
+    .convert(AssistantPhase::class,             { AssistantPhase.fromValue(it.string!!) },             { "\"${it.value}\"" })
     .convert(BillingType::class,                { BillingType.fromValue(it.string!!) },                { "\"${it.value}\"" })
     .convert(VoiceDeliveryStatus::class,        { VoiceDeliveryStatus.fromValue(it.string!!) },        { "\"${it.value}\"" })
     .convert(Mode::class,                       { Mode.fromValue(it.string!!) },                       { "\"${it.value}\"" })
@@ -25,6 +27,8 @@ private val klaxon = Klaxon()
     .convert(EntryStatus::class,                { EntryStatus.fromValue(it.string!!) },                { "\"${it.value}\"" })
     .convert(SummaryKind::class,                { SummaryKind.fromValue(it.string!!) },                { "\"${it.value}\"" })
     .convert(TimelineEntryType::class,          { TimelineEntryType.fromValue(it.string!!) },          { "\"${it.value}\"" })
+    .convert(ItemProvider::class,               { ItemProvider.fromValue(it.string!!) },               { "\"${it.value}\"" })
+    .convert(ItemState::class,                  { ItemState.fromValue(it.string!!) },                  { "\"${it.value}\"" })
     .convert(GatewayAuthStatus::class,          { GatewayAuthStatus.fromValue(it.string!!) },          { "\"${it.value}\"" })
     .convert(Layout::class,                     { Layout.fromValue(it.string!!) },                     { "\"${it.value}\"" })
     .convert(OptionKind::class,                 { OptionKind.fromValue(it.string!!) },                 { "\"${it.value}\"" })
@@ -38,10 +42,10 @@ private val klaxon = Klaxon()
     .convert(VoiceInputRoute::class,            { VoiceInputRoute.fromValue(it.string!!) },            { "\"${it.value}\"" })
     .convert(CiWaitStatusEvidence::class,       { CiWaitStatusEvidence.fromValue(it.string!!) },       { "\"${it.value}\"" })
     .convert(CiWaitStatusKind::class,           { CiWaitStatusKind.fromValue(it.string!!) },           { "\"${it.value}\"" })
-    .convert(Phase::class,                      { Phase.fromValue(it.string!!) },                      { "\"${it.value}\"" })
-    .convert(Provider::class,                   { Provider.fromValue(it.string!!) },                   { "\"${it.value}\"" })
+    .convert(CiWaitStatusPhase::class,          { CiWaitStatusPhase.fromValue(it.string!!) },          { "\"${it.value}\"" })
+    .convert(CiWaitStatusProvider::class,       { CiWaitStatusProvider.fromValue(it.string!!) },       { "\"${it.value}\"" })
     .convert(Key::class,                        { Key.fromValue(it.string!!) },                        { "\"${it.value}\"" })
-    .convert(State::class,                      { State.fromValue(it.string!!) },                      { "\"${it.value}\"" })
+    .convert(BridgeEventState::class,           { BridgeEventState.fromValue(it.string!!) },           { "\"${it.value}\"" })
     .convert(BridgeEventStatus::class,          { BridgeEventStatus.fromValue(it.string!!) },          { "\"${it.value}\"" })
     .convert(TokenStatus::class,                { TokenStatus.fromValue(it.string!!) },                { "\"${it.value}\"" })
     .convert(Type::class,                       { Type.fromValue(it.string!!) },                       { "\"${it.value}\"" })
@@ -203,7 +207,7 @@ data class BridgeEvent (
     val sessionID: String? = null,
 
     val sessionStatus: OcSessionStatus? = null,
-    val state: State? = null,
+    val state: BridgeEventState? = null,
 
     /**
      * Subscription-backed authenticated services
@@ -328,11 +332,14 @@ data class BridgeEvent (
      */
     val hostHm: String? = null,
 
+    val assistants: List<DeckAssistant>? = null,
+
     /**
      * Full snapshot: null clears Dot; absent from older daemons also clears it.
      */
     val dot: DotDeckSnapshot? = null,
 
+    val externalTasks: ExternalTaskSnapshot? = null,
     val sessions: List<SessionInfo>? = null,
     val encoders: List<EncoderSlotState>? = null,
     val takeoverActive: Boolean? = null,
@@ -482,6 +489,63 @@ data class AntigravityStatusInfo (
     val planName: String? = null,
     val subscriptionActiveUntil: String? = null
 )
+
+data class DeckAssistant (
+    val id: ID,
+    val phase: AssistantPhase,
+
+    /**
+     * 16 × 16 straight RGBA pixels. No URLs, executable content or file names.
+     */
+    val portrait: String? = null,
+
+    /**
+     * Optional 32 × 32 straight RGBA on private dashboards. Omit on compact links.
+     */
+    @Json(name = "portrait2x")
+    val portrait2X: String? = null,
+
+    /**
+     * 8 × 8 RGB332 for small displays. Zero is transparent.
+     */
+    val tile: String? = null
+)
+
+enum class ID(val value: String) {
+    Muse("muse"),
+    Pickle("pickle");
+
+    companion object {
+        public fun fromValue(value: String): ID = when (value) {
+            "muse"   -> Muse
+            "pickle" -> Pickle
+            else     -> throw IllegalArgumentException()
+        }
+    }
+}
+
+enum class AssistantPhase(val value: String) {
+    Answered("answered"),
+    Blocked("blocked"),
+    Error("error"),
+    Opening("opening"),
+    Ready("ready"),
+    Unknown("unknown"),
+    Waiting("waiting");
+
+    companion object {
+        public fun fromValue(value: String): AssistantPhase = when (value) {
+            "answered" -> Answered
+            "blocked"  -> Blocked
+            "error"    -> Error
+            "opening"  -> Opening
+            "ready"    -> Ready
+            "unknown"  -> Unknown
+            "waiting"  -> Waiting
+            else       -> throw IllegalArgumentException()
+        }
+    }
+}
 
 enum class BillingType(val value: String) {
     API("api"),
@@ -1064,6 +1128,70 @@ enum class TimelineEntryType(val value: String) {
             "tool_resolved"  -> ToolResolved
             "user_action"    -> UserAction
             else             -> throw IllegalArgumentException()
+        }
+    }
+}
+
+data class ExternalTaskSnapshot (
+    val items: List<ExternalTask>,
+    val version: Double
+)
+
+/**
+ * Private, bounded observations. No titles, provider IDs, prompts, destinations or
+ * authority to answer. The pair (id, revision) binds a key to one observation. Consumers
+ * replace the entire snapshot on each sessions_list, including omission.
+ */
+data class ExternalTask (
+    /**
+     * May open the extension's local command editor. Carries no send authority.
+     */
+    val canCompose: Boolean? = null,
+
+    val canFocus: Boolean,
+    val id: String,
+    val provider: ItemProvider,
+
+    /**
+     * Milliseconds since the Unix epoch, increasing per id.
+     */
+    val revision: Double,
+
+    val state: ItemState
+)
+
+enum class ItemProvider(val value: String) {
+    ClaudeDuet("claude-duet"),
+    CopilotCLI("copilot-cli"),
+    Gemini("gemini");
+
+    companion object {
+        public fun fromValue(value: String): ItemProvider = when (value) {
+            "claude-duet" -> ClaudeDuet
+            "copilot-cli" -> CopilotCLI
+            "gemini"      -> Gemini
+            else          -> throw IllegalArgumentException()
+        }
+    }
+}
+
+enum class ItemState(val value: String) {
+    Ended("ended"),
+    Failed("failed"),
+    InputRequested("input_requested"),
+    Unknown("unknown"),
+    Watching("watching"),
+    Working("working");
+
+    companion object {
+        public fun fromValue(value: String): ItemState = when (value) {
+            "ended"           -> Ended
+            "failed"          -> Failed
+            "input_requested" -> InputRequested
+            "unknown"         -> Unknown
+            "watching"        -> Watching
+            "working"         -> Working
+            else              -> throw IllegalArgumentException()
         }
     }
 }
@@ -1741,9 +1869,9 @@ data class CiWaitStatus (
     val evidence: CiWaitStatusEvidence,
     val kind: CiWaitStatusKind,
     val openedAt: Double,
-    val phase: Phase,
+    val phase: CiWaitStatusPhase,
     val pr: Double? = null,
-    val provider: Provider,
+    val provider: CiWaitStatusProvider,
     val ref: String? = null,
     val repo: String? = null,
 
@@ -1785,7 +1913,7 @@ enum class CiWaitStatusKind(val value: String) {
     }
 }
 
-enum class Phase(val value: String) {
+enum class CiWaitStatusPhase(val value: String) {
     Failed("failed"),
     Passed("passed"),
     Queued("queued"),
@@ -1793,7 +1921,7 @@ enum class Phase(val value: String) {
     Unknown("unknown");
 
     companion object {
-        public fun fromValue(value: String): Phase = when (value) {
+        public fun fromValue(value: String): CiWaitStatusPhase = when (value) {
             "failed"  -> Failed
             "passed"  -> Passed
             "queued"  -> Queued
@@ -1804,11 +1932,11 @@ enum class Phase(val value: String) {
     }
 }
 
-enum class Provider(val value: String) {
+enum class CiWaitStatusProvider(val value: String) {
     GithubActions("github-actions");
 
     companion object {
-        public fun fromValue(value: String): Provider = when (value) {
+        public fun fromValue(value: String): CiWaitStatusProvider = when (value) {
             "github-actions" -> GithubActions
             else             -> throw IllegalArgumentException()
         }
@@ -1871,7 +1999,7 @@ data class SessionSettingOption (
 /**
  * Voice assistant pipeline state (wake word → STT → LLM → TTS)
  */
-enum class State(val value: String) {
+enum class BridgeEventState(val value: String) {
     AwaitingDiff("awaiting_diff"),
     AwaitingOption("awaiting_option"),
     AwaitingPermission("awaiting_permission"),
@@ -1886,7 +2014,7 @@ enum class State(val value: String) {
     Transcribing("transcribing");
 
     companion object {
-        public fun fromValue(value: String): State = when (value) {
+        public fun fromValue(value: String): BridgeEventState = when (value) {
             "awaiting_diff"       -> AwaitingDiff
             "awaiting_option"     -> AwaitingOption
             "awaiting_permission" -> AwaitingPermission

@@ -35,9 +35,9 @@ export function panelActive(mode: PanelMode): boolean {
 }
 
 // A local presentation placeholder. Never broadcast it or feed it to an activity tracker.
-export function deckDot(mode: PanelMode): DotDeckSnapshot | null {
+export function deckDot(mode: PanelMode, appearance?: DotDeckSnapshot['appearance']): DotDeckSnapshot | null {
   if (mode === 'off') return null;
-  return { configured: true, hosting: false, reportState: null, reportedAt: null, expiresAt: null };
+  return { configured: true, hosting: false, reportState: null, reportedAt: null, expiresAt: null, ...(appearance ? { appearance } : {}) };
 }
 
 function field(value: unknown): string {
@@ -58,22 +58,45 @@ export function sessionDraft(session: SessionInfo): string {
 // a release after DONE expires must never become a new saved task.
 export function panelGesture(badge: PanelBadge, held = false) {
   if (badge === 'WAIT' || badge === 'OPENING') return;
-  if (badge === 'DONE' || (held && badge === 'RUN')) return 'open';
-  if (held) return 'menu';
-  return badge === 'OPEN' ? 'open' : 'tap';
+  if (badge === 'UNKNOWN' || badge === 'TIMEOUT') return held ? 'dismiss' : 'check';
+  if (badge === 'RUN') return held ? 'open' : 'tap';
+  if (badge === 'TEST') return held ? 'menu' : 'tap';
+  if (badge === 'OPEN' && held) return 'menu';
+  return 'open';
+}
+
+export type PanelAction = NonNullable<ReturnType<typeof panelGesture>>;
+
+export function panelHint(badge: PanelBadge, dot = false): string {
+  switch (badge) {
+    case 'OPENING': return 'Starting';
+    case 'WAIT': return 'Await reply';
+    case 'DONE': return 'Tap to chat';
+    case 'OPEN': return dot ? 'Hold for menu' : 'Open app';
+    case 'RUN': return 'Hold to chat';
+    case 'TEST': return 'Tap to test';
+    case 'TIMEOUT':
+    case 'UNKNOWN': return 'Check / hold to clear';
+    default: return dot ? 'Open Dot' : 'Open app';
+  }
 }
 
 export class PanelPress {
   private readonly down = new Map<string, { at: number; badge: PanelBadge; binding: string }>();
+  // Some Studio versions emit run in addition to (or after) keydown/keyUp.
+  // Once paired events are available for this context, they alone own its gesture.
+  private readonly paired = new Set<string>();
+  acceptsRun(id: string) { return !this.paired.has(id); }
   begin(id: string, badge: PanelBadge, now = Date.now(), binding = 'dot') {
+    this.paired.add(id);
     if (!this.down.has(id)) this.down.set(id, { at: now, badge, binding });
   }
   pending(id: string) { return this.down.has(id); }
-  clear() { this.down.clear(); }
-  cancel(id: string) { this.down.delete(id); }
+  clear() { this.down.clear(); this.paired.clear(); }
+  cancel(id: string) { this.down.delete(id); this.paired.delete(id); }
   release(id: string, now = Date.now(), binding = 'dot') {
     const press = this.down.get(id);
-    this.cancel(id);
+    this.down.delete(id);
     if (!press || press.binding !== binding || now < press.at || now - press.at > 15000) return;
     return panelGesture(press.badge, now - press.at >= 600);
   }

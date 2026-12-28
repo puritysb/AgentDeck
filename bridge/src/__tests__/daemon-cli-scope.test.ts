@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { randomBytes } from 'node:crypto';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -96,6 +97,39 @@ describe('CLI lifecycle supervisor data-scope ownership', () => {
     expect(selectLifecycleSupervisor(launchd, { env: {}, unitContent: unit, info: { startedBy: 'systemd' } })).toBeNull();
     expect(selectLifecycleSupervisor(launchd, { env: {}, unitContent: unit, info: { pid: 10 }, health: { pid: 20 } })).toBeNull();
     expect(selectLifecycleSupervisor(launchd, { env: {}, unitContent: unit, health: { isSwift: true } })).toBeNull();
+  });
+});
+
+describe('daemon status output', () => {
+  it.each([false, true])('keeps owner credentials and free-form diagnostics off both streams (Swift=%s)', async isSwift => {
+    const secret = randomBytes(16).toString('hex');
+    const build = isSwift ? secret : '0123456789ab';
+    mocks.info = { port: 19521, httpPort: 19522, pid: 21 };
+    mocks.health = {
+      status: 'ok', mode: 'daemon', pid: 21, isSwift, build, state: 'processing',
+      pairingToken: secret, pairingRetirement: { eventId: secret },
+      apme: { enabled: false, error: secret },
+      modules: { serial: { lastError: secret } }, futureField: secret,
+      posture: { loopbackOnly: false, noDeviceModules: { secret } },
+    };
+    const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    try {
+      await program.parseAsync(['node', 'agentdeck', 'daemon', 'status']);
+      expect(mocks.probe).toHaveBeenCalledWith(19522, 'status');
+      const output = [...stdout.mock.calls, ...stderr.mock.calls].map(([chunk]) => String(chunk)).join('');
+      expect(output).toContain('Daemon status (port 19522)');
+      expect(output).toContain('"pid": 21');
+      expect(output).toContain('"loopbackOnly": false');
+      expect(output).toContain('APME evaluation is disabled');
+      expect(output).not.toContain(secret);
+      expect(output).not.toMatch(/pairingToken|pairingRetirement|futureField/);
+      if (!isSwift) expect(output).toContain(build);
+    } finally {
+      stderr.mockRestore();
+      stdout.mockRestore();
+      mocks.info = mocks.health = null;
+    }
   });
 });
 

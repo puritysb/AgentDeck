@@ -3,6 +3,14 @@ import XCTest
 
 @MainActor
 final class MonitorAttentionSelectionTests: XCTestCase {
+    func testPrivateDashboardPortraitRequiresVisibleBoundedRGBA() {
+        XCTAssertNil(dashboardPortrait(Data(repeating: 1, count: 1023)))
+        XCTAssertNil(dashboardPortrait(Data(repeating: 0, count: 1024)))
+        let portrait = dashboardPortrait(Data(repeating: 255, count: 1024))
+        XCTAssertEqual(portrait?.width, 16)
+        XCTAssertEqual(portrait?.height, 16)
+    }
+
     func testInspectingSecondWaitingSessionShowsItsQuestionWithoutMovingControlFocus() throws {
         let first = waitingSession("first", question: "Approve first task?")
         let second = waitingSession("second", question: "Approve second task?")
@@ -81,6 +89,65 @@ final class MonitorAttentionSelectionTests: XCTestCase {
             controlFocusedSessionID: exact.id)?.id, fallback.id,
                        "A folded display alias cannot make another session the control-focused card")
     }
+
+    #if os(macOS)
+    func testKeyboardCannotRedirectAnInspectedWaitOrStopToOpenClaw() throws {
+        var state = DashboardState()
+        state.bridgeConnected = true
+        state.gatewayConnected = true
+        let gateway = SessionInfo(id: "openclaw-gateway", port: 18789, projectName: "Gateway",
+                                  agentType: "openclaw", state: "processing")
+        var observed = SessionInfo(id: "observed:hermes:1", port: 0, projectName: "Chat",
+                                   agentType: "hermes", state: "processing", controlMode: "observed")
+        state.siblingSessions = [gateway, observed]
+        state.sessionId = gateway.id
+        XCTAssertNil(MonitorShortcut.command(".", state: state, inspectedID: nil))
+        state.focusedSessionId = gateway.id
+        XCTAssertNil(MonitorShortcut.command(".", state: state, inspectedID: observed.id))
+        XCTAssertNil(MonitorShortcut.command(".", state: state, inspectedID: "gone"))
+        let stop = try XCTUnwrap(MonitorShortcut.command(".", state: state, inspectedID: gateway.id))
+        let frame = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(stop)) as? [String: Any])
+        XCTAssertEqual(frame["type"] as? String, "session_command")
+        XCTAssertEqual(frame["sessionId"] as? String, gateway.id)
+        XCTAssertEqual((frame["command"] as? [String: String])?["type"], "interrupt")
+        observed.state = "awaiting_option"
+        observed.liveAnswerable = false
+        state.siblingSessions = [gateway, observed]
+        state.state = .awaitingPermission
+        state.options = [PromptOption(index: 0, label: "Yes", shortcut: "y")]
+        XCTAssertNil(MonitorShortcut.command("y", state: state, inspectedID: observed.id))
+        XCTAssertTrue(AttentionAnswer.responseHint(observed).contains("Hermes"))
+    }
+
+    func testKeyboardAnswersOnlyDisplayedChoicesForTheSpecificQuestion() throws {
+        var state = DashboardState()
+        state.bridgeConnected = true
+        var row = waitingSession("openclaw-gateway", question: "Allow this task?")
+        row.agentType = "openclaw"
+        row.promptInstanceId = "instance"
+        row.liveAnswerable = true
+        state.siblingSessions = [row]
+        XCTAssertNil(MonitorShortcut.command("y", state: state, inspectedID: row.id))
+        row.options = [PromptOption(index: 0, label: "Yes", shortcut: "y")]
+        state.siblingSessions = [row]
+        for key in ["1", "y"] {
+            let answer = try XCTUnwrap(MonitorShortcut.command(key, state: state, inspectedID: row.id))
+            guard case let .promptDecision(session, instance, _, question, index) = answer else {
+                return XCTFail("An instance-bound choice must keep its identity")
+            }
+            XCTAssertEqual(session, row.id)
+            XCTAssertEqual(instance, "instance")
+            XCTAssertEqual(question, row.question)
+            XCTAssertEqual(index, 0)
+        }
+        XCTAssertNil(MonitorShortcut.command("n", state: state, inspectedID: row.id))
+        state.siblingSessions[0].controllerInput = false
+        XCTAssertNil(MonitorShortcut.command("y", state: state, inspectedID: row.id))
+        state.bridgeConnected = false
+        state.siblingSessions = [row]
+        XCTAssertNil(MonitorShortcut.command("1", state: state, inspectedID: row.id))
+    }
+    #endif
 
     private func waitingSession(_ id: String, question: String) -> SessionInfo {
         var session = SessionInfo(id: id, port: 9120, projectName: "Same project")

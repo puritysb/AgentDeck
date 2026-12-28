@@ -20,7 +20,7 @@ import kotlin.math.round
 import kotlin.math.sin
 
 /**
- * Water surface line at the top ~4% of the canvas.
+ * With a sky, the wave and the rain splashes share one waterline.
  * Two-sine composite wave with meniscus curves at edges,
  * subtle air/water gradient above, and sparkle highlights on crests.
  */
@@ -41,11 +41,14 @@ class WaterSurface : Creature {
         time += dt
     }
 
-    override fun draw(scope: DrawScope) {
+    override fun draw(scope: DrawScope) = draw(scope, hasSky = false)
+
+    fun draw(scope: DrawScope, hasSky: Boolean) {
         val w = scope.size.width
         val h = scope.size.height
         val baseWidth = minOf(w, h * 2f)
-        val surfaceY = h * SURFACE_Y_FRACTION
+        val surfaceY = if (hasSky) h * TerrariumRules.SKY_FRACTION * TerrariumRules.SKY_WATERLINE
+            else h * SURFACE_Y_FRACTION
 
         val amplitude1 = when (envState) {
             EnvironmentVisualState.DARK -> baseWidth * 0.001f

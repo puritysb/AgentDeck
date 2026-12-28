@@ -128,8 +128,8 @@ enum PreviewDevice: String, CaseIterable, Identifiable {
         case .esp32Ips10:         return "10.1\" 1280×800 — office scene + session cards (D1)."
         case .ulanziMatrix:       return "8×32 WS2812B matrix — ultra-minimal HUD."
         case .pixoo64:            return "64×64 pixel art canvas, dot-matrix simplified."
-        case .timeboxMini:        return "11×11 BLE pixel display — native micro glyphs."
-        case .iDotMatrix:         return "32×32 BLE LED — downscaled 64×64 aquarium."
+        case .timeboxMini:        return "11×11 BLE panel with one service per page."
+        case .iDotMatrix:         return "32×32 BLE panel with two services per page."
         case .terminalTerrarium:  return "agentdeck dashboard TUI — characters-only aquarium."
         }
     }
@@ -162,10 +162,8 @@ struct DevicePreviewSelection {
 /// the second emulator step — the previews stop approximating and mirror the
 /// exact sessions/usage a physical device is rendering right now.
 struct LivePreviewData {
-    /// The full daemon state, verbatim. The Pixoo-pipeline previews
-    /// (Pixoo 64 / Timebox / iDotMatrix) feed this straight into the real
-    /// `PixooRenderer`, so they become pixel-exact emulators with no separate
-    /// synthesis. The fields below are pre-extracted conveniences for the
+    /// The full daemon state for PixooRenderer, MatrixExpression and the
+    /// dashboards. The fields below are pre-extracted conveniences for the
     /// schematic previews (D200H, ESP32, TRMNL 7.5", …). Defaulted only so the
     /// snapshot tests can build a synthetic snapshot without a full state;
     /// the production path (`from`) always sets the real state.
@@ -196,17 +194,20 @@ struct LivePreviewData {
 
     /// Extract the live snapshot from the daemon state. Usage windows are
     /// hide-if-absent, mirroring the real device renderers.
-    static func from(_ state: DashboardState) -> LivePreviewData {
-        LivePreviewData(
+    static func from(_ snapshot: DashboardState) -> LivePreviewData {
+        // The bridge can retain its last frame during a reconnect. Project an
+        // empty offline frame without clearing the dashboard's session cache.
+        let state = snapshot.bridgeConnected ? snapshot : DashboardState()
+        return LivePreviewData(
             source: state,
-            sessions: state.siblingSessions.filter(\.alive),
+            sessions: state.siblingSessions.filter { $0.alive && $0.agentType != "daemon" },
             topLevelState: state.state.rawValue,
             focusedSessionId: state.focusedSessionId ?? state.sessionId,
             navigable: state.navigable,
             focusedOptions: state.options,
             fiveHourPercent: state.fiveHourPercent,
             sevenDayPercent: state.sevenDayPercent,
-            usageKnown: !(state.usageStale ?? false),
+            usageKnown: state.bridgeConnected && !(state.usageStale ?? false),
             codexPrimaryPercent: state.codexRateLimits?.primary?.usedPercent,
             codexPrimaryWindowMinutes: state.codexRateLimits?.primary?.windowMinutes,
             codexPrimaryStale: state.codexRateLimits?.primary?.stale ?? false,

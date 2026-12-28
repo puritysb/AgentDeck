@@ -113,7 +113,8 @@ describe('buildSessionDeck — daemon offline', () => {
     const svg = [...deck.values()].map((cell) => cell.svg).join('\n');
     expect(svg).toContain('HUB READY');
     expect(svg).toContain('NO SESSION');
-    expect(svg).toContain('AgentDeck');
+    expect(deck.get('0_0')!.svg).toContain('NO SESSION');
+    expect(deck.get('1_0')!.svg).toContain('OPEN SLOT');
   });
 
   // Regression: the daemon reports state:'disconnected' whenever no managed /

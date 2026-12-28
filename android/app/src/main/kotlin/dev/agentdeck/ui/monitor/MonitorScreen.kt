@@ -58,9 +58,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -264,7 +266,8 @@ fun MonitorScreen(
             if (nativeAquarium) {
                 dev.agentdeck.AquariumBackground(
                     Modifier.fillMaxSize(),
-                    terrariumState, inspection?.sessionId, viewingMode = hudHidden, onUnavailable = { aquariumUnavailable = true },
+                    terrariumState.copy(aquariumAssistants = if (skyEnabled) dashState.assistants else emptyList()),
+                    inspection?.sessionId, viewingMode = hudHidden, onUnavailable = { aquariumUnavailable = true },
                     onHitTestReady = { creatureHitTest = it })
 
             } else ColorTerrariumBackground(
@@ -351,9 +354,11 @@ fun MonitorScreen(
                 // intersect.
                 MonitorHUD(
                     dashState = dashState,
+                    showAgents = !attentionVisible && connectionStatus == ConnectionStatus.CONNECTED,
                     onInspectSession = inspectSession,
                     inspectedSessionId = inspection?.sessionId,
                     hudHidden = hudHidden,
+                    nativeAquarium = nativeAquarium,
                     showSessionList = showSessionList,
                     showTopologyRail = showTankStatus || showDeviceDiagnostic,
                 )
@@ -959,17 +964,29 @@ private fun OpenClawForegroundLayer(
     }
 }
 
+// With no visible agent strip the panel still provides setup and connection status.
+// The daemon and OpenClaw gateway only have rows through their sibling sessions.
+internal fun DashboardState.shouldShowSessionList(besideAgents: Boolean): Boolean {
+    if (!besideAgents) return true
+    if ((workerSessionCount ?: 0) > 0 || siblingSessions.any { it.agentType != "daemon" }) return true
+    if (agentType == "daemon" || agentType == "openclaw") return false
+    return agentType != null || sessionId != null || projectName != null ||
+        (agentState != AgentState.IDLE && agentState != AgentState.DISCONNECTED)
+}
+
 /**
  * HUD overlay — semi-transparent panels positioned over the terrarium.
  * Top-left: agent list (logo + sessions + mode badge).
  * Top-right: tank status (aquarium-themed engine panel).
  */
 @Composable
-private fun MonitorHUD(
+internal fun MonitorHUD(
     dashState: DashboardState,
+    showAgents: Boolean,
     onInspectSession: (String) -> Unit,
     inspectedSessionId: String?,
     hudHidden: Boolean = false,
+    nativeAquarium: Boolean = false,
     showSessionList: Boolean = true,
     showTopologyRail: Boolean = true,
 ) {
@@ -991,14 +1008,46 @@ private fun MonitorHUD(
         // topology rail simply drew through each other for ~109dp, and the HUD
         // was two unreadable columns of overlapping text.
         val parentWidth = maxWidth
-        val compactRailHeightCap = maxHeight * 0.54f
-        val dualRailHeightCap = maxHeight * 0.60f
+        val sessionPanelWidth = minOf(parentWidth * scale.sessionPanelWidthFraction, scale.sessionPanelMaxWidth)
+        val topologyPanelWidth = minOf(parentWidth * scale.topologyPanelWidthFraction, scale.topologyPanelMaxWidth)
+        val right = if (showTopologyRail && !hudHidden) topologyPanelWidth + scale.panelEdgeInset else 0.dp
+        val density = LocalDensity.current
+        // Never draw through the roster or topology. Reserve a short line above
+        // the rails when the open water cannot hold both names at the user's text size.
+        val assistants = if (showAgents) dashState.assistants else emptyList()
+        val residents = if (showAgents) PersonalAgentSummary.make(dashState.siblingSessions) else emptyList()
+        val dot = dashState.dot?.takeIf { showAgents && it.configured }
+        val count = assistants.size + residents.size + if (dot != null) 1 else 0
+        val needsPanel = dashState.shouldShowSessionList(besideAgents = count > 0)
+        val sessionsVisible = showSessionList && needsPanel
+        val left = if (sessionsVisible && !hudHidden) sessionPanelWidth + scale.panelEdgeInset else 0.dp
+        val groups = (if (assistants.any { !it.personal }) 1 else 0) +
+            (if (residents.isNotEmpty() || dot != null || assistants.any { it.personal }) 1 else 0)
+        val desired = (if (assistants.any { it.taskProvider != null }) 140.dp else 100.dp) * count + 70.dp * groups
+        val narrow = (isPhonePortrait && !hudHidden) ||
+            parentWidth - left - right < desired * density.fontScale.coerceAtLeast(1f)
+        val header = if (narrow && count > 0)
+            with(density) {
+                maxOf(48.dp, scale.fontBody.toDp() * 2.4f + 12.dp, scale.fontSub.toDp() * 1.1f + 36.dp)
+            } else 0.dp
+        if (!nativeAquarium && hudHidden && assistants.isNotEmpty()) {
+            SwimmingAgents(assistants, scale, Modifier.fillMaxWidth().padding(top = 12.dp).height(76.dp))
+        } else if (!hudHidden && count > 0) {
+            val area = when {
+                narrow -> Modifier.fillMaxWidth().height(header)
+                !needsPanel -> Modifier.align(BiasAlignment(0f, -0.2f)).padding(end = right).fillMaxWidth()
+                else -> Modifier.padding(start = left, end = right, top = 8.dp).fillMaxWidth()
+            }
+            DeckAssistantLayer(assistants, scale, narrow, area, residents, dot, onInspectSession)
+        }
+        val compactRailHeightCap = (maxHeight * 0.54f - header).coerceAtLeast(0.dp)
+        val dualRailHeightCap = (maxHeight * 0.60f - header).coerceAtLeast(0.dp)
         if (isPhonePortrait) {
             // A compact portrait cannot carry two readable rails at once.
             // Keep every row available, but let one nearly-full-width panel
             // own the water region with an explicit Sessions/System switch.
             val pages = buildList {
-                if (showSessionList) add(CompactHudPage.Sessions)
+                if (sessionsVisible) add(CompactHudPage.Sessions)
                 if (showTopologyRail) add(CompactHudPage.System)
             }
             val resolvedPage = compactPage.takeIf { it in pages } ?: pages.firstOrNull()
@@ -1015,7 +1064,7 @@ private fun MonitorHUD(
             ) {
                 Column(
                     modifier = Modifier
-                        .padding(top = readableScale.panelEdgeInset)
+                        .padding(top = readableScale.panelEdgeInset + header)
                         .width(readableWidth),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -1035,13 +1084,12 @@ private fun MonitorHUD(
                             agentState = dashState.agentState,
                             sessionId = dashState.sessionId,
                             siblingSessions = dashState.siblingSessions,
-                            dot = dashState.dot,
+                            dot = dashState.dot.takeUnless { showAgents },
                             workerSessionCount = dashState.workerSessionCount
                                 ?.takeIf { dashState.gatewayConnected == true },
-                            permissionMode = dashState.permissionMode,
                             scale = readableScale,
                             onFocusSession = onInspectSession,
-                    inspectedSessionId = inspectedSessionId,
+                            inspectedSessionId = inspectedSessionId,
                             modifier = Modifier
                                 .heightIn(max = compactRailHeightCap)
                                 .fillMaxWidth(),
@@ -1058,13 +1106,11 @@ private fun MonitorHUD(
                 }
             }
         } else {
-            val sessionPanelWidth = minOf(parentWidth * scale.sessionPanelWidthFraction, scale.sessionPanelMaxWidth)
-            val topologyPanelWidth = minOf(parentWidth * scale.topologyPanelWidthFraction, scale.topologyPanelMaxWidth)
             // Top-left: Agent list (logo + sessions + mode). AnimatedVisibility
             // both fades AND removes from composition when hidden so the
             // collapsed panels stop intercepting any future tap dispatch.
             AnimatedVisibility(
-                visible = !hudHidden && showSessionList,
+                visible = !hudHidden && sessionsVisible,
                 enter = fadeIn(animationSpec = tween(durationMillis = 250)),
                 exit = fadeOut(animationSpec = tween(durationMillis = 250)),
                 modifier = Modifier.align(Alignment.TopStart),
@@ -1077,14 +1123,13 @@ private fun MonitorHUD(
                     agentState = dashState.agentState,
                     sessionId = dashState.sessionId,
                     siblingSessions = dashState.siblingSessions,
-                            dot = dashState.dot,
+                    dot = dashState.dot.takeUnless { showAgents },
                     workerSessionCount = dashState.workerSessionCount?.takeIf { dashState.gatewayConnected == true },
-                    permissionMode = dashState.permissionMode,
                     scale = scale,
                     onFocusSession = onInspectSession,
                     inspectedSessionId = inspectedSessionId,
                     modifier = Modifier
-                        .padding(start = scale.panelEdgeInset, top = scale.panelEdgeInset)
+                        .padding(start = scale.panelEdgeInset, top = scale.panelEdgeInset + header)
                         // Cap the panel height so a long session list scrolls inside
                         // the panel instead of painting over the timeline strip that
                         // occupies the bottom third of the screen.
@@ -1106,7 +1151,7 @@ private fun MonitorHUD(
                     state = dashState,
                     scale = scale,
                     modifier = Modifier
-                        .padding(end = scale.panelEdgeInset, top = scale.panelEdgeInset)
+                        .padding(end = scale.panelEdgeInset, top = scale.panelEdgeInset + header)
                         .heightIn(max = dualRailHeightCap)
                         .width(topologyPanelWidth),
                 )

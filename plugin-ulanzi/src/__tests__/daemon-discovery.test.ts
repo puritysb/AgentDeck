@@ -64,6 +64,21 @@ describe('bounded loopback health probe', () => {
   ])('rejects an invalid, incomplete, or unauthorized health response %#', async (body) => {
     expect(await probeDaemon(await endpoint(body))).toBe(false);
   });
+  it.runIf(process.platform === 'darwin')('accepts a verified health reply after a slow Mac ownership check', async () => {
+    const server = createServer((_req, res) => res.end('{"status":"ok","mode":"daemon"}'));
+    servers.push(server);
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const pending = probeDaemon((server.address() as AddressInfo).port);
+      // Advance before giving the loopback server its first event-loop turn.
+      vi.advanceTimersByTime(5_128);
+      expect(await pending).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('rejects HTTP errors and bounds silent peers', async () => {
     expect(await probeDaemon(await endpoint('{"status":"ok","mode":"daemon"}', 500))).toBe(false);
     expect(await probeDaemon(await endpoint(), 25)).toBe(false);

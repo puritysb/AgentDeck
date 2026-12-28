@@ -1,11 +1,7 @@
 // MatrixTerminalPreviews.swift — Ulanzi TC001/TC100 8×32 LED matrix + TUI terrarium.
 //
-// The matrix preview draws the Pixoo-style 64×64 frame from PixooPreview,
-// then crops the top 8 rows and the middle 32 columns so the result has the
-// correct 8×32 aspect. This reuses the real renderer pipeline for visual
-// parity with the actual WS2812B hardware. Note: the production matrix code
-// path lives in the bridge/ESP32 firmware — this is a *visual approximation*
-// sufficient for the "what does it look like" preview, not a driver test.
+// The 8×32 preview samples the first AGENTS frame. Hardware additionally
+// scrolls overflowing entries and cycles usage pages.
 //
 // The terminal preview uses TUITerrariumRenderer directly.
 
@@ -165,7 +161,9 @@ private struct PixooPixelGrid: View {
 //
 // 2026-11-03: firmware adds USB PAIR only for a confirmed authentication refusal.
 // This preview samples the normal OFFLINE branch; its pixels are unchanged.
-// SYNC-HASH esp32/src/ui/matrix/matrix_pages.cpp 0142f749d7ed046293d15612263cb13518a6e528
+// SYNC-HASH esp32/src/ui/matrix/matrix_pages.cpp 3b2f57877abb90b1aaa0451b25027373fe3cf832
+// SYNC-HASH esp32/src/state/assistant_snapshot.h 3d23c5e6d08bdea9dad0940d77743fb52c93d856
+// SYNC-HASH esp32/src/ui/companion/assistant_status.h ac95aefa90ff4632d9145a3d5f3343233efdd95f
 // scripts/check-preview-mirror-sync.mjs fails CI when the origin above drifts
 // from this pin — re-verify AGENTS-page parity and bump the hash together.
 
@@ -179,14 +177,44 @@ struct UlanziMatrixPreview: View {
     private let matrixW = 32
     private let matrixH = 8
 
+    private var residents: [PreviewDisplaySession] {
+        // Live-follow → real sessions (per-session agent + state); manual → the
+        // synthesized palette. One creature per alive session, like the firmware.
+        //
+        // One slot per DISTINCT agent before any agent takes a second, mirroring
+        // the two-pass fill in matrix_pages.cpp. The strip holds only a handful
+        // of glyphs and the daemon hands them over sorted by agentType RANK, so
+        // a straight walk drops the lowest-ranked agent first: five Claudes and
+        // a Codex filled it exactly and Kiro never appeared. A preview that
+        // keeps the old order would disagree with the panel beside it.
+        var peers=selection.displaySessions
+        #if AGENTDECK_DOT_PREVIEW
+        if let dot=selection.live?.source.dot, dot.configured {
+            let code=dot.effectiveCode
+            peers.append(PreviewDisplaySession(id:"habitat:dot",agent:.hermes,projectName:"Dot",state:code == 2 ? .processing : code == 3 || code == 5 ? .awaitingPrompt : .idle))
+        }
+        #endif
+        return distinctAgentsFirst(peers)
+    }
+
+    // Keep the caption and the four physical slots in sync. Multiple
+    // OpenClaw sessions share the rightmost sprite.
+    static func visibleReports(_ reports: [DeckAssistant], beside residents: [PreviewDisplaySession]) -> [DeckAssistant] {
+        let gateways = residents.count { $0.agent == .openclaw }
+        let slotsUsed = residents.count - gateways + min(gateways, 1)
+        return CompactAssistantPreview(reports, limit: 4 - slotsUsed).rows
+    }
+
     var body: some View {
+        let sessions = residents
+        let assistants = Self.visibleReports(selection.liveReports, beside: sessions)
         VStack(spacing: 10) {
             DeviceBezel(cornerRadius: 10, bezelWidth: 8, bezelColor: Color(white: 0.12)) {
                 GeometryReader { _ in
                     ZStack {
                         Color.black
                         Canvas { ctx, size in
-                            drawMatrix(ctx: &ctx, size: size)
+                            drawMatrix(ctx: &ctx, size: size, sessions: sessions, assistants: assistants)
                         }
                         .padding(2)
                     }
@@ -197,11 +225,14 @@ struct UlanziMatrixPreview: View {
             Text("Ulanzi TC001 • 8×32 WS2812B")
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(.secondary)
-            Text("AGENTS page — one creature sprite per alive session; OpenClaw crayfish pins to the right edge. Firmware also rotates provider usage gauges and stationary reset countdowns with their quota labels. Background work adds cyan moving dots.")
-                .font(.system(size: 9))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 380)
+            if !assistants.isEmpty {
+                Text(verbatim: assistants.map { $0.name + " · " + $0.label }.joined(separator: "     "))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: CGFloat(matrixW) * ledPixel + 28)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -209,7 +240,8 @@ struct UlanziMatrixPreview: View {
     // per "lit" LED. Mirrors matrix_pages.cpp renderAgents: agents left-to-
     // right at the 8px official-mark stride, crayfish pinned at x=24 when
     // OpenClaw is in the mix.
-    private func drawMatrix(ctx: inout GraphicsContext, size: CGSize) {
+    private func drawMatrix(ctx: inout GraphicsContext, size: CGSize,
+                            sessions: [PreviewDisplaySession], assistants: [DeckAssistant]) {
         let cellW = size.width / CGFloat(matrixW)
         let cellH = size.height / CGFloat(matrixH)
 
@@ -228,36 +260,19 @@ struct UlanziMatrixPreview: View {
             }
         }
 
-        if selection.state == .disconnected {
+        let connected = selection.live?.source.bridgeConnected ?? (selection.state != .disconnected)
+        if !connected {
             drawOffline(ctx: &ctx, cellW: cellW, cellH: cellH)
             return
         }
 
-        // Live-follow → real sessions (per-session agent + state); manual → the
-        // synthesized palette. One creature per alive session, like the firmware.
-        //
-        // One slot per DISTINCT agent before any agent takes a second, mirroring
-        // the two-pass fill in matrix_pages.cpp. The strip holds only a handful
-        // of glyphs and the daemon hands them over sorted by agentType RANK, so
-        // a straight walk drops the lowest-ranked agent first: five Claudes and
-        // a Codex filled it exactly and Kiro never appeared. A preview that
-        // keeps the old order would disagree with the panel beside it.
-        var peers=selection.displaySessions
-        #if AGENTDECK_DOT_PREVIEW
-        if let dot=selection.live?.source.dot, dot.configured {
-            let code=dot.effectiveCode
-            peers.append(PreviewDisplaySession(id:"habitat:dot",agent:.hermes,projectName:"Dot",state:code == 2 ? .processing : code == 3 || code == 5 ? .awaitingPrompt : .idle))
-        }
-        #endif
-        let sessions = distinctAgentsFirst(peers)
         // This preview can sample local time but has no portable weather feed.
-        if sessions.allSatisfy({ $0.agent == .openclaw }) && selection.state != .awaitingPrompt {
+        if assistants.isEmpty && sessions.allSatisfy({ $0.agent == .openclaw }) && selection.state != .awaitingPrompt {
             let sky = AquariumSky(date: Date(), reading: AquariumReading())
             let stamp = Array(sky.displayStamp.utf8)
             for (i, palette) in [TerrariumRules.skyPhaseInk, TerrariumRules.skySeasonInk].enumerated() {
                 let rgb = Int(palette[Int(stamp[i]) - 48], radix: 16) ?? 0
-                let tint = Color(red: Double(rgb >> 16) / 255, green: Double((rgb >> 8) & 255) / 255,
-                                 blue: Double(rgb & 255) / 255)
+                let tint = pixelColor(rgb >> 16, (rgb >> 8) & 255, rgb & 255)
                 plot(ctx: &ctx, x: i * 2, y: 0, color: tint, cellW: cellW, cellH: cellH)
             }
         }
@@ -309,6 +324,13 @@ struct UlanziMatrixPreview: View {
             cursorX += 8
         }
 
+        // Desktop reports follow residents without displacing the pinned gateway.
+        for app in assistants {
+            guard cursorX <= agentMaxX else { break }
+            drawAssistant(app, ctx: &ctx, x: cursorX, cellW: cellW, cellH: cellH)
+            cursorX += 8
+        }
+
         // OpenClaw crayfish pinned at the right edge — the firmware's
         // Gateway-presence signal (uses the OpenClaw session's own state).
         if hasOpenClaw {
@@ -325,7 +347,7 @@ struct UlanziMatrixPreview: View {
 
         // Empty aquarium → idle breathing octopus, matching the firmware's
         // agentCount == 0 branch (dim terracotta, mid-breath).
-        if sessions.isEmpty {
+        if sessions.isEmpty && assistants.isEmpty {
             drawSprite(
                 ctx: &ctx, atX: 12,
                 alpha: Tc001Sprites.mask(for: .claudeCode),
@@ -335,6 +357,46 @@ struct UlanziMatrixPreview: View {
                 cellW: cellW, cellH: cellH
             )
         }
+    }
+
+    /// Dynamic sRGB samples from device palettes and RGB332 artwork.
+    private func pixelColor(_ r: Int, _ g: Int, _ b: Int) -> Color {
+        Color(red: Double(r) / 255, green: Double(g) / 255, blue: Double(b) / 255)
+    }
+
+    private func drawAssistant(_ app: DeckAssistant, ctx: inout GraphicsContext, x: Int,
+                               cellW: CGFloat, cellH: CGFloat) {
+        // The panel reserves the lower right pixel for the local receipt.
+        if let tile = app.tile, let bytes = Data(base64Encoded: tile), bytes.count == 64,
+           bytes.contains(where: { $0 != 0 }) {
+            for (i, byte) in bytes.enumerated() where byte != 0 {
+                let value = Int(byte)
+                let r = ((value >> 5) * 255 + 3) / 7
+                let g = (((value >> 2) & 7) * 255 + 3) / 7
+                let b = (value & 3) * 85
+                let ink = pixelColor(r, g, b)
+                plot(ctx: &ctx, x: x + i % 8, y: i / 8, color: ink, cellW: cellW, cellH: cellH)
+            }
+        } else {
+            guard DeckAssistant.ids.contains(app.id) else { return }
+            let initial: [UInt8] = app.id == "muse"
+                ? [0, 0x42, 0x66, 0x5a, 0x42, 0x42, 0x42, 0]
+                : [0, 0x7c, 0x42, 0x42, 0x7c, 0x40, 0x40, 0]
+            for (y, row) in initial.enumerated() {
+                for column in 0..<8 where row & (0x80 >> column) != 0 {
+                    plot(ctx: &ctx, x: x + column, y: y, color: DesignTokens.UI.hudText,
+                         cellW: cellW, cellH: cellH)
+                }
+            }
+        }
+        let color: Color = switch app.phase {
+        case "opening", "waiting", "working": DesignTokens.UI.cyan
+        case "answered": DesignTokens.UI.ok
+        case "blocked", "input_requested": DesignTokens.UI.attn
+        case "error", "failed": DesignTokens.UI.error
+        default: DesignTokens.UI.idle
+        }
+        plot(ctx: &ctx, x: x + 7, y: 7, color: color, cellW: cellW, cellH: cellH)
     }
 
     /// Firmware-exact 3×5 OFFLINE word plus four dim cyan edge pixels. The N
@@ -542,11 +604,15 @@ private enum Tc001Sprites {
 }
 
 // MARK: - Divoom Timebox Mini (11×11)
-//
-// Renders the EXACT native micro frame the Timebox module pushes over BLE:
-// `PixooRenderer.renderMicro` composes the hand-authored 11×11 MicroGlyphs
-// creature on its status field. The preview shows the same bytes on a
-// dot-matrix grid — no separate drawing code to drift.
+
+private extension DevicePreviewSelection {
+    func matrixImage(size: Int) -> CGImage? {
+        let config = PixooPreviewConfig(agent: agent, state: state, sessionCount: sessionCount,
+                                        liveState: live?.source)
+        let stamp = Date(timeIntervalSinceReferenceDate: Double(animationFrame) / 10)
+        return PixooPreview.matrixImage(config, size: size, now: stamp.timeIntervalSince1970 * 1000)
+    }
+}
 
 struct TimeboxMiniPreview: View {
     let selection: DevicePreviewSelection
@@ -554,22 +620,14 @@ struct TimeboxMiniPreview: View {
     var body: some View {
         VStack(spacing: 12) {
             DeviceBezel(cornerRadius: 18, bezelWidth: 18, bezelColor: Color(white: 0.16)) {
-                let config = PixooPreviewConfig(
-                    agent: selection.agent,
-                    state: selection.state,
-                    sessionCount: selection.sessionCount,
-                    fiveHourPercent: nil,
-                    gatewayAvailable: false,
-                    liveState: selection.live?.source
-                )
-                MatrixFrameView(cgImage: PixooPreview.previewMicroCGImage(config), gridSide: 11)
+                MatrixFrameView(cgImage: selection.matrixImage(size: 11), gridSide: 11)
                     .frame(width: 286, height: 286)
             }
             .frame(width: 340, height: 340)
             Text("Divoom Timebox Mini • 11×11 BLE")
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(.secondary)
-            Text("Native micro-glyph frame — the same renderMicro output the daemon uploads to the panel.")
+            Text("Tasks rotate one at a time while the session list is empty.")
                 .font(.system(size: 9))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -579,10 +637,6 @@ struct TimeboxMiniPreview: View {
 }
 
 // MARK: - iDotMatrix 32×32
-//
-// Renders the EXACT frame pipeline the iDotMatrix module ships over BLE:
-// 64×64 PixooRenderer scene → box downscale to 32×32 → the same
-// brightness/contrast boost. See PixooPreview.preview32RGB.
 
 struct IDotMatrixPreview: View {
     let selection: DevicePreviewSelection
@@ -590,22 +644,14 @@ struct IDotMatrixPreview: View {
     var body: some View {
         VStack(spacing: 12) {
             DeviceBezel(cornerRadius: 14, bezelWidth: 12, bezelColor: Color(white: 0.1)) {
-                let config = PixooPreviewConfig(
-                    agent: selection.agent,
-                    state: selection.state,
-                    sessionCount: selection.sessionCount,
-                    fiveHourPercent: nil,
-                    gatewayAvailable: selection.agent == .openclaw,
-                    liveState: selection.live?.source
-                )
-                MatrixFrameView(cgImage: PixooPreview.preview32CGImage(config), gridSide: 32)
+                MatrixFrameView(cgImage: selection.matrixImage(size: 32), gridSide: 32)
                     .frame(width: 320, height: 320)
             }
             .frame(width: 370, height: 370)
             Text("iDotMatrix • 32×32 BLE LED")
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(.secondary)
-            Text("Downscaled 64×64 aquarium with the device's brightness boost — the exact BLE frame pipeline.")
+            Text("The panel shows up to two services per page when there are no active sessions.")
                 .font(.system(size: 9))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -679,15 +725,28 @@ struct TerminalTerrariumPreview: View {
     var body: some View {
         VStack(spacing: 10) {
             let (agents, states) = agentsAndStates
+            let tasks = selection.liveReports.filter { $0.task != nil }
             let config = TerrariumPreviewConfig(
                 agents: agents,
                 states: states,
                 animationFrame: selection.animationFrame,
                 width: 60,
-                height: 20
+                height: 20 - min(3, tasks.count)
             )
             DeviceBezel(cornerRadius: 10, bezelWidth: 10, bezelColor: Color(white: 0.18), screenColor: .black) {
-                TUITerrariumRenderer(config: config, cellWidth: 8, cellHeight: 16)
+                VStack(spacing: 0) {
+                    ForEach(DeckAssistant.stableTabPositions(Array(tasks.prefix(3)))) { task in
+                        HStack {
+                            Text(verbatim: task.name)
+                            Spacer()
+                            Text(verbatim: task.status(in: tasks))
+                        }
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(DesignTokens.UI.hudText)
+                        .frame(width: 480, height: 16)
+                    }
+                    TUITerrariumRenderer(config: config, cellWidth: 8, cellHeight: 16)
+                }
             }
             .frame(width: 540, height: 360)
             Text("Terminal • agentdeck dashboard")

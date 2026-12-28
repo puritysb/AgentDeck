@@ -75,6 +75,13 @@
       "additionalProperties": false,
       "description": "Self-announcement from a rich UI client (Elgato Stream Deck plugin, a future Android companion app, etc.) so the daemon can surface the hardware under its rightful Downstream row instead of treating every WS connection as an anonymous dashboard viewer. Sent once per connect, immediately after the WebSocket opens. Daemon wipes the cached entry when the WS connection closes.",
       "properties": {
+        "assistants": {
+          "description": "Private read-only advertisement from an authenticated local plugin.",
+          "items": {
+            "$ref": "#/definitions/DeckAssistant"
+          },
+          "type": "array"
+        },
         "clientLabel": {
           "description": "Human-readable label for the surface (appears verbatim in diagnostics).",
           "type": "string"
@@ -186,6 +193,47 @@
       "required": [
         "type",
         "checkpointId"
+      ],
+      "type": "object"
+    },
+    "DeckAssistant": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "enum": [
+            "muse",
+            "pickle"
+          ],
+          "type": "string"
+        },
+        "phase": {
+          "enum": [
+            "ready",
+            "opening",
+            "waiting",
+            "answered",
+            "blocked",
+            "unknown",
+            "error"
+          ],
+          "type": "string"
+        },
+        "portrait": {
+          "description": "16 × 16 straight RGBA pixels. No URLs, executable content or file names.",
+          "type": "string"
+        },
+        "portrait2x": {
+          "description": "Optional 32 × 32 straight RGBA on private dashboards. Omit on compact links.",
+          "type": "string"
+        },
+        "tile": {
+          "description": "8 × 8 RGB332 for small displays. Zero is transparent.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "phase"
       ],
       "type": "object"
     },

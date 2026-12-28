@@ -55,7 +55,14 @@ fun BrandIcon(
             val features = dev.agentdeck.terrarium.CreatureBrandFeatures
             val largeMonochrome = isEink && size.value >= features.MONOCHROME_MINIMUM_SIZE
             val canonical = features.canonical(agentType)
-            val bodyTint = if (largeMonochrome && canonical in features.monochromeLightBodyAgents) dev.agentdeck.ui.theme.DesignTokens.Tide.s50 else color
+            val lightBody = largeMonochrome && canonical in features.monochromeLightBodyAgents
+            val bodyTint = if (lightBody) dev.agentdeck.ui.theme.DesignTokens.Tide.s50 else color
+            // At 24 dp on mdpi a 0.4-unit outline can vanish completely
+            // after thresholding. Keep the edge above half coverage even
+            // when it straddles two pixels. Preserve the large artwork.
+            val outline = if (lightBody && s > 0f) {
+                maxOf(features.MONOCHROME_OUTLINE_WIDTH, 1.25f / s)
+            } else features.MONOCHROME_OUTLINE_WIDTH
             for (path in paths) {
                 if (rainbowBrush != null) {
                     drawPath(path, rainbowBrush)
@@ -64,7 +71,7 @@ fun BrandIcon(
                 }
                 if (largeMonochrome) {
                     drawPath(path, dev.agentdeck.ui.theme.DesignTokens.Ink.s900,
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(features.MONOCHROME_OUTLINE_WIDTH))
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(outline))
                 }
             }
             features.draw(this, agentType, compactInkMonochrome = isEink && !largeMonochrome,

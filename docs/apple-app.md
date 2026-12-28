@@ -23,7 +23,12 @@ On iOS 17, only Pixel Aquarium is available.
 
 Both aquariums follow the device’s local clock. Seasonal colors follow the
 calendar month, with seasons reversed for a configured location south of the
-equator. On Mac, the aquarium follows the dashboard’s weather source, including
+equator. The Moon follows its current phase even when the weather feed is
+unavailable. A configured southern location also reverses the bright side.
+The Sun and Moon follow an illustrative path, so their positions do not give
+local rise and set times.
+
+On Mac, the aquarium follows the dashboard’s weather source, including
 Apple Weather when available. iPhone and iPad use the paired daemon’s MET Norway
 data. Reduce Motion keeps precipitation still. Without fresh weather, the light
 still changes through the day and the surface shows no precipitation.
@@ -52,6 +57,24 @@ One window holds the whole desk: the session roster, the habitat, the timeline, 
 </p>
 
 <a id="collaboration-beta"></a>
+
+[Linked Gemini and Claude Duet tabs](cli.md#external-tasks) appear on the
+Dashboard with the other personal agents. With multiple tabs from the same
+service, match the short code beside the status to the Chrome icon’s tooltip.
+
+On the same Mac, select the agent to return to its original tab. When the
+pencil appears, select it to write one message in Chrome. Check the
+conversation before pressing **Send** in the extension. **Turn ended** means
+the visible reply signal stopped. Check the original tab for the result.
+
+The **Personal agents** row groups connected tabs with OpenClaw and Hermes.
+Select a single OpenClaw or Hermes session to inspect it. If the row shows
+a count, use the session list to choose a session. A moving mark means the
+agent is working or waiting for a reply. The text remains visible when
+Reduce Motion is on.
+
+Direct connections on iPhone and iPad show status only. The iCloud summary
+omits these tasks.
 
 ## Work on Mac
 

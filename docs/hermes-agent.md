@@ -2,7 +2,7 @@
 
 Tracked in [#423](https://github.com/puritysb/AgentDeck/issues/423). Research pinned
 to `NousResearch/hermes-agent@16c59d0e7876383de7377f12bf0708f08246d063` on
-2026-09-30. This is an opt-in Node/deck preview, not whole-product support.
+2026-09-30. The observer is opt-in. See the [receiver setup](#try-the-preview) for current Node and macOS support.
 
 ## What actually identifies Hermes
 
@@ -359,6 +359,14 @@ Actual simulator composition must be assessed separately. Keep #427 Draft;
 | Control | Gateway supports prompt/abort/approval RPCs | Observation only; no device approvals, prompt injection, terminal steering, or voice targeting |
 | Memory and skills | Existing agent-specific telemetry | Report observed tool names; do not infer learning, intelligence, or growth from time/tokens |
 | Model | Separate from harness identity | Always `agentType: hermes`; preserve supplied model name, do not relabel it as Claude/Codex |
+
+The installed observer sends a profile-scoped hash of the conversation ID.
+It provides no channel for returning a command to the live conversation.
+[Hermes’s API server](https://hermesagent.com/docs/user-guide/features/api-server)
+restricts writes to sessions it owns. To send a prompt to an existing shared
+session, a client must attach through the [authenticated gateway that owns it](https://hermesagent.com/docs/developer-guide/programmatic-integration).
+AgentDeck keeps the original conversation in charge of replies and model
+selection. A working indicator or a request for input grants no control.
 
 Primary contract: [observer hooks](https://hermes-agent.nousresearch.com/docs/developer-guide/observer-hooks/)
 and [plugin API](https://hermes-agent.nousresearch.com/docs/developer-guide/plugins/).

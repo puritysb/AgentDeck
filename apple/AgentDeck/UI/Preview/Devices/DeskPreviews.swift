@@ -15,43 +15,16 @@ import SwiftUI
 struct StreamDeckKeyPreview: View {
     let selection: DevicePreviewSelection
 
-    private var session: SessionInfo {
-        // Live-follow: render the real focused session verbatim.
-        if let live = liveFocusedSession(selection) { return live }
-        return SessionInfo(
-            id: "preview-sd-key",
-            port: 9120,
-            projectName: selection.agent.displayName,
-            agentType: selection.agent.rawValue,
-            alive: true,
-            state: selection.state.sessionStateStringForUI,
-            modelName: modelName,
-            startedAt: nil
-        )
-    }
-
-    private var modelName: String {
-        switch selection.agent {
-        case .claudeCode:  return "opus-4-7"
-        case .codex:       return "gpt-5"
-        case .opencode:    return "router"
-        case .openclaw:    return "router"
-        case .antigravity: return "gemini-3"
-        case .kiro:        return "auto"
-        case .hermes:      return "auto"
-        }
-    }
-
     var body: some View {
         VStack(spacing: 14) {
-            SessionSlotView(
-                session: session,
-                animFrame: selection.animationFrame,
-                lowResolutionKey: true
-            )
-                .scaleEffect(0.5)
-                .frame(width: 72, height: 72)
-                .shadow(color: .black.opacity(0.4), radius: 6, y: 3)
+            if let slot = selection.liveKeyWithoutSession {
+                D200HSlotTile(slot: slot, size: 72)
+            } else if let session = selection.deckSession {
+                SessionSlotView(session: session, animFrame: selection.animationFrame, lowResolutionKey: true)
+                    .scaleEffect(0.5)
+                    .frame(width: 72, height: 72)
+                    .shadow(color: .black.opacity(0.4), radius: 6, y: 3)
+            }
             Text("Stream Deck • 72×72")
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(.secondary)
@@ -65,37 +38,14 @@ struct StreamDeckKeyPreview: View {
 struct StreamDeckPlusPreview: View {
     let selection: DevicePreviewSelection
 
-    private var session: SessionInfo {
-        // Live-follow: render the real focused session verbatim.
-        if let live = liveFocusedSession(selection) { return live }
-        return SessionInfo(
-            id: "preview-sd",
-            port: 9120,
-            projectName: selection.agent.displayName,
-            agentType: selection.agent.rawValue,
-            alive: true,
-            state: selection.state.sessionStateStringForUI,
-            modelName: modelName,
-            startedAt: nil
-        )
-    }
-
-    private var modelName: String {
-        switch selection.agent {
-        case .claudeCode:  return "opus-4-7"
-        case .codex:       return "gpt-5"
-        case .opencode:    return "router"
-        case .openclaw:    return "router"
-        case .antigravity: return "gemini-3"
-        case .kiro:        return "auto"
-        case .hermes:      return "auto"
-        }
-    }
-
     var body: some View {
         VStack(spacing: 14) {
-            SessionSlotView(session: session, animFrame: selection.animationFrame)
-                .shadow(color: .black.opacity(0.4), radius: 8, y: 4)
+            if let slot = selection.liveKeyWithoutSession {
+                D200HSlotTile(slot: slot, size: 144)
+            } else if let session = selection.deckSession {
+                SessionSlotView(session: session, animFrame: selection.animationFrame)
+                    .shadow(color: .black.opacity(0.4), radius: 8, y: 4)
+            }
             Text("Stream Deck+ • 144×144")
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(.secondary)
@@ -103,26 +53,26 @@ struct StreamDeckPlusPreview: View {
     }
 }
 
-/// The live focused session (or the first live session) for single-tile
-/// previews, or nil in manual mode / when no sessions are live. Returned
-/// `SessionInfo` values are the daemon's real sessions, so the SessionSlotView
-/// renders the true project name, model, and state.
-private func liveFocusedSession(_ selection: DevicePreviewSelection) -> SessionInfo? {
-    guard let live = selection.live else { return nil }
-    if let fid = live.focusedSessionId,
-       let match = live.sessions.first(where: { $0.id == fid }) {
-        return match
+extension DevicePreviewSelection {
+    var deckSession: SessionInfo? {
+        if live != nil { return focusedSession }
+        return SessionInfo(id: "preview-sd", port: 9120, projectName: agent.displayName,
+                           agentType: agent.rawValue, state: state.sessionStateStringForUI,
+                           modelName: previewModel)
     }
-    return live.sessions.first
+
+    /// Use the deck's task, ready or offline tile when the bridge has no session.
+    var liveKeyWithoutSession: D200HKeySlot? {
+        guard live?.sessions.isEmpty == true, let input = liveD200HInput(for: self) else { return nil }
+        return D200HLayoutModel.buildSessionDeck(input, view: .init(), positions: ["0_0"]).first
+    }
 }
 
 // MARK: - D200H layout input (shared by key + deck previews)
 
 private func d200hDeckSlots(for selection: DevicePreviewSelection) -> [D200HKeySlot] {
-    // Live-follow: feed the daemon's real sessions + usage straight into the
-    // shared layout engine — a true emulator frame (real project names, models,
-    // states, and usage %), identical to what the Ulanzi plugin drives onto the
-    // physical D200H. Falls through to the synthetic sample when not following.
+    // Sessions and usage come from the daemon. The plugin's local shortcut
+    // preferences are not present here and cannot be inferred from reports.
     if let input = liveD200HInput(for: selection) {
         return D200HLayoutModel.buildSessionDeck(input, view: D200HDeckView(mode: .list))
     }
@@ -231,10 +181,9 @@ func liveD200HInput(for selection: DevicePreviewSelection) -> D200HDeckInput? {
         focusedSessionId: live.focusedSessionId,
         navigable: live.navigable
     )
-    #if AGENTDECK_DOT_PREVIEW
-    input.dotLabel = live.source.dot?.configured == true ? live.source.dot?.label : nil
-    input.dotAppearance = live.source.dot?.appearance
-    #endif
+    if live.source.bridgeConnected {
+        input.linkedTasks = live.source.assistants.filter { $0.task?.valid == true }
+    }
     return input
 }
 
@@ -282,6 +231,7 @@ struct D200HKeyPreview: View {
     private var slot: D200HKeySlot? {
         d200hDeckSlots(for: selection).first {
             if case .session = $0.kind { return true }
+            if case .externalTask = $0.kind { return true }
             if case .offlineGrid = $0.kind { return true }
             return false
         }
@@ -295,7 +245,7 @@ struct D200HKeyPreview: View {
                 }
             }
             .frame(width: 140, height: 140)
-            Text("D200H key • 120×120")
+            Text("D200H · Sample key · 120×120")
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(.secondary)
         }
@@ -328,7 +278,7 @@ struct D200HDeckPreview: View {
                 }
             }
             .frame(width: 380, height: 260)
-            Text("Ulanzi D200H • 5×3 keys + 2 encoders")
+            Text("Ulanzi D200H · Example layout without local shortcuts")
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(.secondary)
         }
@@ -338,7 +288,7 @@ struct D200HDeckPreview: View {
 // MARK: - D200H slot tile renderer
 
 /// Maps a layout-engine slot to its visual. Style approximates the Node SVG
-/// renderers (session-slot / usage-gauge / info) — the ARRANGEMENT is exact.
+/// renderers (session-slot / usage-gauge / info) — local launcher and shortcut settings stay on the plugin host.
 private struct D200HSlotTile: View {
     let slot: D200HKeySlot
     var size: CGFloat = 58
@@ -370,6 +320,25 @@ private struct D200HSlotTile: View {
     @ViewBuilder
     private var content: some View {
         switch slot.kind {
+        case .externalTask(let provider):
+            if let task = slot.task {
+                let tint = switch task.state {
+                case "failed": DesignTokens.UI.error
+                case "working": DesignTokens.UI.cyan
+                case "input_requested": DesignTokens.UI.attn
+                default: DesignTokens.UI.hudSubtext
+                }
+                let focus = task.canFocus && ExternalTaskArt.providers[provider]?.tab == true
+                let hint = task.offersComposer && slot.taskTag == nil ? "OPEN · HOLD TO WRITE" :
+                    (focus ? "OPEN TAB" : "READ ONLY") + (slot.taskTag.map { " · " + $0 } ?? "")
+                AgentKeyFace(provider: provider, status: slot.subtitle ?? "", detail: hint, tint: tint, size: size)
+            }
+        case .session(let provider, let state, let label) where ExternalTaskArt.sessionMarks.contains(where: { $0.id == provider }):
+            let name = ExternalTaskArt.sessionMarks.first { $0.id == provider }?.name
+            let detail = slot.label.lowercased() != name?.lowercased() ? slot.label :
+                (state.hasPrefix("awaiting") ? "Review" : state == "processing" ? "Details" : slot.subtitle ?? "Details")
+            AgentKeyFace(provider: provider, status: label, detail: detail,
+                         tint: state == "idle" ? DesignTokens.UI.hudSubtext : StateColors.color(for: state), size: size)
         case .session(let agentType, let state, let stateLabel):
             VStack(spacing: size * 0.03) {
                 CanonicalCreatureView(
@@ -571,30 +540,12 @@ private struct D200HSlotTile: View {
                 )
                 .padding(size * 0.055)
             }
-        case .info(let icon, _):
-            #if AGENTDECK_DOT_PREVIEW
-            if icon == "dot" {
-                VStack(spacing: 3) {
-                    DotCharacterImage(appearance: slot.dotAppearance,
-                        tint: DotSurfaceView.tint(DotAppearanceRules.labels.firstIndex(of: slot.subtitle ?? "") ?? 7))
-                        .frame(width: size * 0.32, height: size * 0.32)
-                    Text("DOT").font(.system(size: size * 0.11, weight: .semibold))
-                    Text(slot.subtitle ?? DotAppearanceRules.labels[0]).font(.system(size: size * 0.08)).lineLimit(1)
-                }.foregroundStyle(DesignTokens.UI.hudText)
-            } else {
+        case .info:
             Text(slot.label)
                 .font(.system(size: size * 0.11, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.7))
                 .multilineTextAlignment(.center)
                 .padding(size * 0.06)
-            }
-            #else
-            Text(slot.label)
-                .font(.system(size: size * 0.11, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.7))
-                .multilineTextAlignment(.center)
-                .padding(size * 0.06)
-            #endif
         case .detailInfo(_, _, let question, let why):
             VStack(alignment: .leading, spacing: size * 0.04) {
                 Text(slot.label).font(.system(size: size * 0.11, weight: .bold)).lineLimit(1)

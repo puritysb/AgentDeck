@@ -7,7 +7,7 @@ locale: en
 canonical: true
 status: stable
 owner: Design system maintainers
-reviewed: 2026-11-02
+reviewed: 2026-12-28
 revision: 2026-12-19
 source_of_truth: design/RESOURCES.md
 validators: [node scripts/build-design-system-viewer.mjs --check, python3 design/verify-tokens-sync.py]
@@ -51,6 +51,9 @@ variant used by older design studies.
 | Real photography / captures | `assets/` (sources: `assets/hardware-photos/`) | `scripts/crop-hardware-images.mjs` crop table |
 | Android LCD aquarium habitat | `assets/terrarium/aquarium-habitat.blend` | `assets/terrarium/export-habitat.py`; manual Blender export and on-device visual review |
 | Native 3D aquarium study / TRMNL plate | `assets/terrarium/living-aquarium.blend` | `export-living-aquarium.py` / `export-paper-aquarium.py` in the same directory; native preview and panel review |
+| Dot fallback | OpenAI’s [Blossie](https://chatgpt.com/dots/) [transparent portrait](https://images.ctfassets.net/8su2tbn87fck/3rbiYW92skiqHDD1vCpFgQ/855e637ffb8a0366eacefa9f11b671bd/blossie-portrait-3d.png?w=240&fm=png) in `design/brand/dot-blossie.png` | `scripts/generate-dot-portrait.mjs` derives the small portrait, contours and compact pixels. `assets/terrarium/build-dot-pearl.py` uses the contour for Android’s bundled mesh. A manually imported portrait has priority. OpenAI retains the rights to its artwork. |
+| Personal agent portraits | OpenClaw, Hermes, Gemini and Claude Duet in `design/brand/` | On macOS the connectors can crop Hatch and Pieup from the verified local Muse and Pickle installations. No local application assets are bundled. `shared/src/assistant-portrait-mac.ts` falls back to the app icon when a character is absent. |
+| Personal agent 3D residents | `apple/AgentDeck/Terrarium/PersonalSwimmer.swift` builds the RealityKit meshes in code; `assets/terrarium/build-personal-swimmers.mjs` writes the matching Android `gemini.glb`, `claude-duet.glb`, `muse.glb` and `pickle.glb` | Original geometry that depicts characters owned by Google, Anthropic and the makers of Muse and Pickle. No file from those apps is included. Gemini reuses the color badge from `external-task-art.generated.ts` as its texture. Confirm that each likeness may ship before a store submission. Run the Node builder after changing either file and review both renderers. |
 | Dot companion surface contract | [docs/dot-creature-surfaces.md](../docs/dot-creature-surfaces.md); native references `DotCompanionView.swift` / `DotAquariumResident.swift` | Docs/catalog checks; `DotDirectHostingTests` checks current native behavior. Shared vector/pixel/paper assets and native/remote renderers are implemented; per-surface acceptance is recorded in the creature audit linked below. |
 | Background jar buddies | Apple `BackgroundWorkPresentation` / `BuddyPaths` in `AquariumResidents.swift` / `TerrariumRenderer.swift` | `generate-background-presentation.mjs` exports dimensions and Canvas paths to Kotlin; `assets/terrarium/export-android-background-buddies.py` mirrors native meshes, with source and GLB digest checks in the generator. `BackgroundWorkTest` verifies lifecycle and orbit behavior. |
 | Native 3D agent residents | `assets/terrarium/3d-residents.blend`, built from `design/brand/*.svg` | `build-3d-residents.py` + `export-android-residents.py`; Apple import and Android asset tests |
@@ -95,6 +98,23 @@ or fall together, and they stand: the path geometry of the original six is byte-
 to upstream (verified 2026-08-16 against the packed tarball; `kiro.svg` differs
 only by a trailing newline and `antigravity.svg` only by a self-closing `<path/>`).
 
+The Gemini and Copilot CLI badges use unmodified SVGs from that same package.
+The [MIT notice](LobeHub-LICENSE.txt) identifies the [upstream release](https://github.com/lobehub/lobe-icons/blob/v1.94.0/LICENSE).
+Run `pnpm generate-external-tasks` to update the device assets. The generator
+renders 96-pixel PNGs for app and key displays, 32-pixel LCD artwork stored
+in firmware flash, 16-pixel portraits and 8-pixel matrix tiles. The monochrome
+Copilot mark uses Tide 50. Each display shows state separately from the mark.
+
+[Claude Duet](https://apps.apple.com/us/app/claude-duet-by-anthropic/id6803276000)
+uses two linked loops on orange. The file `claude-duet.svg` preserves the
+[Android adaptive foreground](https://techdevnotes.com/api/app-icons/file?store=google&app=com.anthropic.aibo&version=1.261217.17&file=adaptive_foreground-76eb5956.svg)
+from Anthropic’s `com.anthropic.aibo` version 1.261217.17, retrieved on 2026-12-28
+(SHA-256 `a39ac43cc7cb42f93bbd21c2d017f93242b4a573ca741b236684d3480887d947`).
+Anthropic retains the rights to the artwork. The generator trims the launcher
+padding, omits the separate background and preserves both paths. Android
+paper displays, the native preview and ESP32 use the same 32-pixel mask,
+which leaves both dark loops clear of ink.
+
 The trademark column is a *statement of whose mark it is*, not an open question
 per row. Nominative use — naming a tool AgentDeck interoperates with — is the
 posture for all of them equally, and none of the holders has granted or been
@@ -103,6 +123,9 @@ asked for anything beyond that.
 | Mark | Upstream file | Trademark holder |
 |---|---|---|
 | Claude Code | `icons/claudecode.svg` | Anthropic |
+| Claude Duet | Android adaptive foreground in `claude-duet.svg` | Anthropic |
+| Gemini | `icons/gemini-color.svg` | Google |
+| GitHub Copilot CLI | `icons/githubcopilot.svg` | GitHub, Inc. |
 | Codex | `icons/codex.svg` | OpenAI |
 | Antigravity | `icons/antigravity.svg` | Google |
 | Antigravity full-color texture | [Official press PNG](https://antigravity.google/assets/image/brand/antigravity-icon__full-color.png), captured 2026-09-23; `antigravity-color.png` is byte-identical | Google |
@@ -202,6 +225,9 @@ coverage decision. `docs/esp32.md` (already cataloged) carries its documentation
    the viewer publishes it; `docs/design/` HTML is frozen.
 3. Anything under a "Derived" row is disposable output: fixes go to its source.
 
-Dot manual character format, budgets and generated default pixel geometry: `shared/src/dot-appearance.ts`; portable pixel overlay: `shared/src/dot-pixels.ts`; generator: `services/dot-relay/generate-native.mjs`; canonical contract: [Dot Creature Surface Design](../docs/dot-creature-surfaces.md).
+`shared/src/dot-appearance.ts` defines the user portrait format and budgets.
+`shared/src/dot-portrait.generated.ts` holds the bundled fallback.
+Run `pnpm generate-dot-contract` to regenerate the native copies.
+See [Dot Creature Surface Design](../docs/dot-creature-surfaces.md) for the display rules.
 
 Creature coverage and panel-specific acceptance: [surface acceptance](../docs/devices.md#creature-surface-acceptance). Local captures remain diagnostics, not published assets.

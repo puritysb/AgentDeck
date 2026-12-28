@@ -18,8 +18,15 @@ private struct DashboardWeatherFeed: Decodable {
     let glance: Glance?
 }
 
-private struct DashboardWeatherSnapshot: Decodable {
-    struct Source: Decodable {
+struct DashboardWeatherKey: PreferenceKey {
+    static let defaultValue: DashboardWeatherSnapshot? = nil
+    static func reduce(value: inout DashboardWeatherSnapshot?, nextValue: () -> DashboardWeatherSnapshot?) {
+        value = nextValue()
+    }
+}
+
+struct DashboardWeatherSnapshot: Decodable, Equatable, Sendable {
+    struct Source: Decodable, Equatable, Sendable {
         let id: String?
         let displayName: String
         let attributionUrl: String
@@ -87,6 +94,17 @@ enum DashboardHUDLayout {
 
     static func usageWidth(availableWidth: CGFloat) -> CGFloat {
         min(300, max(216, availableWidth * 0.30))
+    }
+
+    static let weatherMinimumWidth: CGFloat = 900
+    static let usageButtonWidth: CGFloat = 24
+
+    /// Leave the entire arc visible even at dusk, when the disk reaches the right rail.
+    static func weatherWidth(availableWidth: CGFloat, hasUsageButton: Bool) -> CGFloat {
+        let radius = AquariumSky.macBandLimit * TerrariumRules.skyDiskSize / 2
+        let controls = hasUsageButton ? usageButtonWidth + edgePadding : 0
+        let room = availableWidth * TerrariumRules.skyOrbitInset - radius - 2 * edgePadding - controls
+        return max(0, min(usageWidth(availableWidth: availableWidth), room))
     }
     #endif
 
@@ -156,6 +174,38 @@ enum DashboardHUDLayout {
         return (gap, (leading - trailing) / 2)
     }
 
+    /// The strip never covers another touch target. On phones in portrait
+    /// it gets a row above the rails. A book uses the leading pane only.
+    static func assistantFrame(size: CGSize, fold: DashboardFoldFrames?, height: CGFloat,
+                               sessions: Bool, system: Bool, hiddenHUD: Bool) -> CGRect {
+        let water = fold?.notice ?? CGRect(origin: .zero, size: size)
+        if let fold, case .sideBySide = fold.posture {
+            var row = fold.attention
+            row.size.height = height
+            return row
+        }
+        var left = edgePadding
+        var right = edgePadding
+        var centerY = water.minY + water.height * 0.42
+        if fold == nil && !hiddenHUD {
+            #if os(macOS)
+            let rails = showsDashboardRails(availableWidth: size.width)
+            if rails && sessions { left += sessionPanelWidth(availableWidth: size.width) + timelineClearance }
+            if rails && system { right += usageWidth(availableWidth: size.width) + timelineClearance }
+            centerY = max(centerY, headerHeight + height / 2)
+            #else
+            if size.width > size.height {
+                if sessions { left += sessionPanelWidth(availableWidth: size.width) + timelineClearance }
+                if system { right += rightRailWidth(availableWidth: size.width) + timelineClearance }
+            } else {
+                centerY = height / 2
+            }
+            #endif
+        }
+        return CGRect(x: water.minX + left, y: max(water.minY, centerY - height / 2),
+                      width: max(1, water.width - left - right), height: height)
+    }
+
     static func usesCompactSessionRows(sessionCount: Int) -> Bool {
         sessionCount > 6
     }
@@ -177,6 +227,8 @@ struct MonitorHUD: View {
     @EnvironmentObject private var preferences: AppPreferences
     /// Folded-display frames (iPhone Duo); nil keeps the form-factor layouts.
     var fold: DashboardFoldFrames? = nil
+    var assistantHeaderHeight: CGFloat = 0
+    let showsSessionList: Bool
     @State private var compactPage: CompactDashboardHUDPage = .sessions
     #if os(macOS)
     @EnvironmentObject private var daemonService: DaemonService
@@ -220,7 +272,7 @@ struct MonitorHUD: View {
                 ZStack(alignment: .topLeading) {
                     // Top-left: bounded session roster. Unlike the previous
                     // natural-height card, this can never paint into Timeline.
-                    if preferences.showSessionList {
+                    if showsSessionList {
                         if panelMaxHeight >= DashboardHUDLayout.minimumPanelHeight {
                             SessionListPanel(maxHeight: panelMaxHeight)
                                 .frame(width: DashboardHUDLayout.sessionPanelWidth(
@@ -271,17 +323,17 @@ struct MonitorHUD: View {
                     }
 
                     HStack(alignment: .top, spacing: 8) {
-                        if preferences.showSessionList {
-                            SessionListPanel(maxHeight: panelMaxHeight)
+                        if showsSessionList {
+                            SessionListPanel(maxHeight: max(0, panelMaxHeight - assistantHeaderHeight))
                                 .frame(maxWidth: .infinity)
                         }
                         if showsRightPanel {
-                            dashboardRightRail(maxHeight: panelMaxHeight)
+                            dashboardRightRail(maxHeight: max(0, panelMaxHeight - assistantHeaderHeight))
                                 .frame(maxWidth: .infinity)
                         }
                     }
                     .padding(.horizontal, 8)
-                    .padding(.top, 8)
+                    .padding(.top, 8 + assistantHeaderHeight)
 
                     Spacer()
                 }
@@ -290,6 +342,7 @@ struct MonitorHUD: View {
         }
         #if os(macOS)
         .preference(key: AquariumReadingKey.self, value: aquariumReading)
+        .preference(key: DashboardWeatherKey.self, value: weather)
         .task(id: "\(daemonService.port)-\(weatherRevision)") { await weatherRefreshLoop() }
         .onReceive(NotificationCenter.default.publisher(for: .weatherSettingsChanged)) { _ in
             weatherDeckSig = nil
@@ -310,7 +363,7 @@ struct MonitorHUD: View {
         let brandClearance = DashboardHUDLayout.brandClearance
         let hasRails = DashboardHUDLayout.showsDashboardRails(availableWidth: size.width)
         let showsUsage = hasRails && showsRightPanel
-        let showSessions = hasRails && preferences.showSessionList
+        let showSessions = hasRails && showsSessionList
         let maxHeight = DashboardHUDLayout.landscapePanelMaxHeight(
             availableHeight: size.height, showsTimeline: preferences.showTimeline
         ) - DashboardHUDLayout.headerHeight
@@ -332,10 +385,6 @@ struct MonitorHUD: View {
                 .padding(.horizontal, edge)
                 .padding(.top, DashboardHUDLayout.headerHeight + 2)
             }
-            if size.width >= 900, let weather {
-                DashboardWeatherPill(weather: weather)
-                    .padding(.top, DashboardHUDLayout.headerHeight + 2)
-            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
@@ -356,9 +405,9 @@ struct MonitorHUD: View {
             availableHeight: geo.size.height,
             showsTimeline: preferences.showTimeline
         )
-        switchedRail(contentMaxHeight: contentMaxHeight)
+        switchedRail(contentMaxHeight: contentMaxHeight - assistantHeaderHeight)
             .frame(width: DashboardHUDLayout.compactPanelWidth(availableWidth: geo.size.width))
-            .padding(.top, 8)
+            .padding(.top, 8 + assistantHeaderHeight)
             .frame(maxWidth: .infinity, alignment: .top)
     }
 
@@ -366,7 +415,7 @@ struct MonitorHUD: View {
     /// own bounded scroll. Shared by compact portrait and the folded deck.
     @ViewBuilder
     private func switchedRail(contentMaxHeight: CGFloat) -> some View {
-        let showsSessions = preferences.showSessionList
+        let showsSessions = showsSessionList
         let pages: [CompactDashboardHUDPage] = [
             showsSessions ? .sessions : nil,
             showsRightPanel ? .system : nil,
@@ -403,7 +452,7 @@ struct MonitorHUD: View {
     private func foldHUD(_ fold: DashboardFoldFrames) -> some View {
         ZStack(alignment: .topLeading) {
             if fold.sharesRail, let rail = fold.sessions {
-                let pageCount = (preferences.showSessionList ? 1 : 0) + (showsRightPanel ? 1 : 0)
+                let pageCount = (showsSessionList ? 1 : 0) + (showsRightPanel ? 1 : 0)
                 let switcher = pageCount > 1
                     ? DashboardHUDLayout.compactSwitcherHeight + DashboardHUDLayout.compactSwitcherGap : 0
                 switchedRail(contentMaxHeight: rail.height - switcher)
@@ -521,28 +570,42 @@ struct MonitorHUD: View {
 }
 
 #if os(macOS)
-private struct DashboardWeatherPill: View {
+struct DashboardWeatherPill: View {
     let weather: DashboardWeatherSnapshot
+    let reading: AquariumReading
 
-    private var symbol: String {
-        switch weather.code ?? 2 {
-        case 0: "sun.max.fill"
-        case 1...2: "cloud.sun.fill"
+    private func symbol(night: Bool) -> String {
+        switch weather.code ?? -1 {
+        case 0, 1: "sun.max.fill"
+        case 2: night ? "cloud.fill" : "cloud.sun.fill"
         case 3: "cloud.fill"
         case 45, 48: "cloud.fog.fill"
         case 71...77, 85, 86: "cloud.snow.fill"
         case 95...99: "cloud.bolt.rain.fill"
         case 51...67, 80...82: "cloud.rain.fill"
-        default: "cloud.sun.fill"
+        default: "cloud.fill"
         }
     }
 
     var body: some View {
         HStack(spacing: 9) {
-            Image(systemName: symbol)
-                .font(.system(size: 18, weight: .medium))
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(TerrariumHUD.tetraNeon)
+            TimelineView(.periodic(from: .now, by: 60)) { clock in
+                let sky = AquariumSky(date: clock.date, reading: reading)
+                if sky.night, weather.code == 0 || weather.code == 1 {
+                    if sky.moon.fraction < TerrariumRules.skyMoonCutoff {
+                        Image(systemName: "sparkles")
+                    } else {
+                        sky.moon.fill().frame(width: 18, height: 18)
+                    }
+                } else {
+                    Image(systemName: symbol(night: sky.night))
+                }
+            }
+            .frame(width: 24, height: 22)
+            .font(.system(size: 18, weight: .medium))
+            .symbolRenderingMode(.hierarchical)
+            .foregroundStyle(TerrariumHUD.tetraNeon)
+            .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
                     if let tempC = weather.tempC { Text("\(tempC)°") }
@@ -581,12 +644,14 @@ private struct DashboardWeatherPill: View {
                     .foregroundStyle(TerrariumHUD.subtext)
                 }
                 .buttonStyle(.plain)
+                .layoutPriority(1)
                 .help("Weather data attribution")
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(TerrariumHUD.bg.opacity(0.82), in: Capsule())
+        .lineLimit(1)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .background(DesignTokens.UI.popupBgDeep.opacity(0.88), in: Capsule())
         .overlay(Capsule().stroke(TerrariumHUD.tetraNeon.opacity(0.18), lineWidth: 0.5))
         .accessibilityElement(children: .combine)
     }

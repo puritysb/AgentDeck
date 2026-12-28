@@ -81,7 +81,8 @@ int main(int argc, char** argv) {
   const char* label = arg(argc, argv, "--label", "trmnl_75");
   auto one = [&](const char* scene, const char* path) {
     bool ok = SimEink::renderToPng(scene, path);
-    std::fprintf(stderr, "[sim] %-11s → %s (800x480 e-ink) %s\n", scene, path, ok ? "ok" : "FAILED");
+    std::fprintf(stderr, "[sim] %-11s → %s (%dx%d e-ink) %s\n", scene, path,
+                 SCREEN_W, SCREEN_H, ok ? "ok" : "FAILED");
     return ok;
   };
   if (flag(argc, argv, "--all")) {
@@ -134,25 +135,15 @@ namespace {
 constexpr uint32_t FRAME_MS = 33;                 // ~30fps
 constexpr float    FRAME_DT = FRAME_MS / 1000.0f;
 static bool checkingHabitat=false;
-#if defined(BOARD_IPS10)
-static bool visibleProject(lv_obj_t* obj, const char* text) {
+#if defined(BOARD_IPS10) || defined(BOARD_TTGO)
+static bool visibleLabel(lv_obj_t* obj, const char* text) {
   if (lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN)) return false;
   if (lv_obj_check_type(obj, &lv_label_class) && !std::strcmp(lv_label_get_text(obj), text)) return true;
   for (uint32_t i=0;i<lv_obj_get_child_count(obj);++i)
-    if (visibleProject(lv_obj_get_child(obj,i),text)) return true;
+    if (visibleLabel(lv_obj_get_child(obj,i),text)) return true;
   return false;
 }
 #endif
-#if defined(BOARD_TTGO)
-static bool visibleDotTag(lv_obj_t* obj) {
-  if(lv_obj_has_flag(obj,LV_OBJ_FLAG_HIDDEN))return false;
-  if(lv_obj_check_type(obj,&lv_label_class) && !std::strcmp(lv_label_get_text(obj),"Dot"))return true;
-  for(uint32_t i=0;i<lv_obj_get_child_count(obj);++i)
-    if(visibleDotTag(lv_obj_get_child(obj,i)))return true;
-  return false;
-}
-#endif
-
 // Board render tree: build the screen once, then advance it per frame.
 #if defined(BOARD_T_EMBED)
 void treeCreate() { Knob::create(); }             // loads its own screen
@@ -190,7 +181,7 @@ bool renderScene(const char* scene, const char* path, int frames, const char* pa
 #if defined(BOARD_BOX_86) || defined(BOARD_IPS35) || defined(BOARD_AMOLED) || defined(BOARD_TTGO)
     if(checkingHabitat && i>=120) {
 #if defined(BOARD_TTGO)
-      if(visibleDotTag(lv_screen_active())) {
+      if(visibleLabel(lv_screen_active(),"Dot")) {
         std::fprintf(stderr,"[sim] crowded compact habitat leaked a body tag into its short viewport\n");return false;
       }
 #endif
@@ -236,10 +227,10 @@ bool renderScene(const char* scene, const char* path, int frames, const char* pa
   if (!std::strncmp(scene,"demo:",5)) {
     // Exercise the real project pager until the chosen fixture is on screen.
     const char* project=g_state.sessions[0].projectName;
-    for (int i=0;i<11 && !visibleProject(lv_screen_active(),project);++i) {
+    for (int i=0;i<11 && !visibleLabel(lv_screen_active(),project);++i) {
       SimDisplay::tick(13000); treeUpdate(FRAME_DT); SimDisplay::refresh();
     }
-    if (!visibleProject(lv_screen_active(),project)) return false;
+    if (!visibleLabel(lv_screen_active(),project)) return false;
   }
 #endif
   bool ok = SimPng::writeRgb565(path, SimDisplay::framebuffer(),
@@ -545,6 +536,12 @@ bool verifyIpsInteractions(const char* outdir) {
   if(g_state.sessionCount!=10 || IPS10Workspace::diagnostics().sessions!=10)return ipsFailure(__LINE__);
   dot->configured=false;advance();
   if(!std::strcmp(IPS10Workspace::selectedSession(),"habitat:dot"))return ipsFailure(__LINE__);
+  if(!SimScenes::apply("task-input"))return ipsFailure(__LINE__);
+  advance();
+  if(!IPS10Workspace::diagnostics().overview && !click("Aquarium"))return ipsFailure(__LINE__);
+  if(IPS10Workspace::diagnostics().sessions || !ipsLabel(lv_screen_active(),"Copilot CLI") ||
+     !ipsLabel(lv_screen_active(),"Input request") || !ipsLabel(lv_screen_active(),"Gemini") ||
+     !save("ips10-task-input")) return ipsFailure(__LINE__);
   std::fprintf(stderr,"[sim] IPS10 observation, voice states, stable placement, pages, quotas, selection, attribution, drawer, offline: ok\n");
   return true;
 }
@@ -623,6 +620,19 @@ int main(int argc, char** argv) {
     }
     const std::string closed=std::string(arg(argc,argv,"--outdir","sim-out"))+"/habitat-returned.png";
     if(!SimPng::writeRgb565(closed.c_str(),SimDisplay::framebuffer(),SimDisplay::width(),SimDisplay::height()))return 1;
+    // Exercise the real HUD exclusions. A bottom card on the round screen
+    // used to hide both reports even though the task snapshot was correct.
+    checkingHabitat=false;
+    const std::string tasks=std::string(arg(argc,argv,"--outdir","sim-out"))+"/task-input.png";
+    if(!renderScene("task-input",tasks.c_str(),60,page))return 1;
+    if(g_state.sessionCount || Terrarium::layoutDiagnostics().reports!=2) {
+      std::fprintf(stderr,"[sim] task-only view lost a service mark or created a session\n");return 1;
+    }
+#if defined(BOARD_TTGO)
+    if(!visibleLabel(lv_screen_active(),"Gemini") || !visibleLabel(lv_screen_active(),"Working"))return 1;
+    for(int i=0;i<100;++i){ SimDisplay::tick(FRAME_MS);treeUpdate(FRAME_DT);SimDisplay::refresh(); }
+    if(!visibleLabel(lv_screen_active(),"Copilot CLI") || !visibleLabel(lv_screen_active(),"Input request"))return 1;
+#endif
     std::fprintf(stderr,"[sim] all species + Dot clear HUD, shell and peers through swimming and return: ok\n");return 0;
   }
 #endif

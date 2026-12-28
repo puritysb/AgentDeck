@@ -30,6 +30,7 @@
     "!dist/__tests__",
     "assets/fonts",
     "assets/learning",
+    "assets/task-tabs",
     "fm-helper",
     "scripts/build-fm-helper.mjs",
     "python",
@@ -43,7 +44,7 @@
     "agentdeck": "./dist/cli.js"
   },
   "scripts": {
-    "build": "tsc && node ../services/dot-relay/bundle.mjs",
+    "build": "tsc && node scripts/bundle-task-host.mjs && node ../services/dot-relay/bundle.mjs",
     "build:fm-helper": "node scripts/build-fm-helper.mjs",
     "dev": "tsc --watch",
     "clean": "rm -rf dist",
