@@ -28,9 +28,7 @@ struct DiscoveredBridge: Identifiable, Sendable {
             }
             return host
         }()
-        var url = "ws://\(hostLiteral):\(port)"
-        if let token { url += "?token=\(token)" }
-        return url
+        return "ws://\(hostLiteral):\(port)"
     }
 }
 
@@ -231,25 +229,23 @@ final class BridgeDiscovery: ObservableObject, @unchecked Sendable {
             }
         }
 
-        var needsResolve: [(name: String, endpoint: NWEndpoint, port: Int, token: String?, project: String?, agentType: String?)] = []
+        var needsResolve: [(name: String, endpoint: NWEndpoint, port: Int, project: String?, agentType: String?)] = []
 
         for result in uniqueResults {
             guard case .service(let name, _, _, _) = result.endpoint else { continue }
 
             // Extract TXT metadata
-            var token: String?
             var project: String?
             var agentType: String?
             var port: Int?
 
             if case .bonjour(let txtRecord) = result.metadata {
-                token = txtRecord.getDictionaryValue(for: "token")
                 project = txtRecord.getDictionaryValue(for: "project")
                 agentType = txtRecord.getDictionaryValue(for: "agent")
                 if let portStr = txtRecord.getDictionaryValue(for: "port") {
                     port = Int(portStr)
                 }
-                print("[Discovery] TXT for \(name): port=\(port ?? -1) agent=\(agentType ?? "nil") token=\(token != nil)")
+                print("[Discovery] TXT for \(name): port=\(port ?? -1) agent=\(agentType ?? "nil")")
             } else {
                 // No metadata yet — parse port from service name (e.g., "Project-9121")
                 let parts = name.split(separator: "-")
@@ -262,8 +258,8 @@ final class BridgeDiscovery: ObservableObject, @unchecked Sendable {
 
             // Always resolve via endpoint — TXT ip field can be stale (Bonjour cache
             // after DHCP renewal). Endpoint resolution uses the system's live mDNS resolver.
-            // TXT metadata (token, agent, project) is still extracted above for use after resolve.
-            needsResolve.append((name, result.endpoint, port!, token, project, agentType))
+            // TXT metadata (agent, project) is still extracted above for use after resolve.
+            needsResolve.append((name, result.endpoint, port!, project, agentType))
         }
 
         // Resolve all endpoints via NWConnection (live mDNS, not cached TXT)
@@ -286,8 +282,6 @@ final class BridgeDiscovery: ObservableObject, @unchecked Sendable {
                     print("[Discovery] resolve rejected for \(item.name): host=\(resolvedHost ?? "nil")")
                     return
                 }
-                // If we have no token from TXT, try to fetch it from /health
-                let token = item.token
                 let port = item.port
                 let name = item.name
                 let project = item.project
@@ -296,16 +290,15 @@ final class BridgeDiscovery: ObservableObject, @unchecked Sendable {
                 // Always fetch /health to get agentType (TXT records may be empty)
                 self.fetchHealthInfo(host: resolvedHost, port: port) { [weak self] health in
                     guard let self, !self.isTerminating else { return }
-                    let resolvedToken = token ?? health.token
                     let resolvedAgent = agent ?? health.agentType
-                    print("[Discovery] resolved \(name) to \(resolvedHost):\(port) token=\(resolvedToken != nil ? "yes" : "nil") agent=\(resolvedAgent ?? "nil")")
+                    print("[Discovery] resolved \(name) to \(resolvedHost):\(port) agent=\(resolvedAgent ?? "nil")")
                     DispatchQueue.main.async {
                         guard !self.isTerminating else { return }
                         let bridge = DiscoveredBridge(
                             name: name,
                             host: resolvedHost,
                             port: port,
-                            token: resolvedToken,
+                            token: nil,
                             project: project,
                             agentType: resolvedAgent
                         )
@@ -327,29 +320,13 @@ final class BridgeDiscovery: ObservableObject, @unchecked Sendable {
         }
     }
 
-    // MARK: - Token Fetch
+    // MARK: - Public discovery
+    private struct HealthInfo: Sendable { let agentType: String? }
 
-    /// Health info from bridge /health endpoint
-    private struct HealthInfo: Sendable {
-        let token: String?
-        let agentType: String?  // "daemon", "session", etc.
-    }
-
-    /// Fetch token and agentType from bridge /health endpoint
     private func fetchHealthInfo(host: String, port: Int, completion: @escaping @Sendable (HealthInfo) -> Void) {
-        // macOS: read auth-token from AgentDeckPaths (App Store sandbox
-        // container for signed builds, ~/.agentdeck/ for dev).
-        #if os(macOS)
-        let tokenURL = AgentDeckPaths.authToken
-        let localToken = try? String(contentsOf: tokenURL, encoding: .utf8)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        #else
-        let localToken: String? = nil
-        #endif
-
         guard let url = makeHealthURL(host: host, port: port) else {
             print("[Discovery] invalid health URL host=\(host) port=\(port)")
-            completion(HealthInfo(token: localToken, agentType: nil))
+            completion(HealthInfo(agentType: nil))
             return
         }
         var request = URLRequest(url: url, timeoutInterval: 3)
@@ -358,20 +335,17 @@ final class BridgeDiscovery: ObservableObject, @unchecked Sendable {
         URLSession.shared.dataTask(with: request) { data, response, error in
             if let error {
                 print("[Discovery] /health fetch error: \(error.localizedDescription)")
-                completion(HealthInfo(token: localToken, agentType: nil))
+                completion(HealthInfo(agentType: nil))
                 return
             }
             guard let data,
                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                 print("[Discovery] /health parse failed")
-                completion(HealthInfo(token: localToken, agentType: nil))
+                completion(HealthInfo(agentType: nil))
                 return
             }
-            let token = (json["pairingToken"] as? String) ?? localToken
             let mode = json["mode"] as? String  // "daemon" or "session"
-            // Presence only: this reaches the Xcode console and diagnostic bundles.
-            print("[Discovery] /health got token=\(token != nil ? "yes" : "nil") mode: \(mode ?? "nil")")
-            completion(HealthInfo(token: token, agentType: mode))
+            completion(HealthInfo(agentType: mode))
         }.resume()
     }
 

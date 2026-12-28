@@ -780,7 +780,8 @@ export function probeHealthAt(host: string, port: number, timeoutMs = 2000): Pro
 export interface DaemonTarget {
   host: string;
   port: number;
-  /** Pairing token — required when `host` is not this machine. */
+  /** The operator passes a profile path for WSS. Explicit legacy tokens stay on loopback. */
+  profilePath?: string;
   token?: string;
   httpPort?: number;
   /**
@@ -875,19 +876,28 @@ export function warnRemoteOnce(key: string, message: string): void {
  * Under remote intent every accepted target must support sameSocketControl,
  * including a loopback target reached through an SSH tunnel.
  *
- * Remote targets need the hub's pairing `token`; local targets need none (the
- * daemon treats same-machine connections as authenticated). Token sourcing
- * (issue #145): explicit `tokenHint` (`--daemon-token` / AGENTDECK_DAEMON_TOKEN)
- * first, then whatever a legacy daemon still advertises in `/health` — current
- * daemons no longer serve their token to unauthenticated LAN peers.
+ * An explicit worker profile selects a pinned WSS listener without a
+ * plaintext health probe. Legacy host hints can target loopback only.
  */
 export async function resolveDaemonTarget(
-  opts?: { remote?: boolean; hostHint?: string; tokenHint?: string },
+  opts?: { remote?: boolean; hostHint?: string; tokenHint?: string; profilePath?: string },
   deps?: Partial<ResolveDaemonDeps>,
 ): Promise<DaemonTarget | null> {
   const findLocal = deps?.findLocal ?? findDaemonPortAsync;
   const probeHealth = deps?.probeHealth ?? probeHealthAt;
   const warn = deps?.warn ?? warnRemoteOnce;
+
+  if (opts?.remote && opts.profilePath) {
+    try {
+      const { loadWorkerProfile } = await import('./worker-tls.js');
+      const { host, port } = loadWorkerProfile(opts.profilePath, 'worker.attach');
+      if (opts.hostHint && opts.hostHint !== host && opts.hostHint !== `${host}:${port}`) throw new Error();
+      return {host, port, profilePath: opts.profilePath, sameSocketControl: true};
+    } catch {
+      warn('remote:profile', 'Cannot load a private worker.attach profile matching the requested endpoint.');
+      return null;
+    }
+  }
 
   // 1. Local first. Without the opt-in switch this is identical to the
   //    pre-remote behavior (returned unconditionally). Under remote intent the
@@ -923,19 +933,18 @@ export async function resolveDaemonTarget(
   //    hear about failure.
   if (opts?.hostHint) {
     const { host, port } = parseHostHint(opts.hostHint);
-    const health = await probeHealth(host, port);
+    if (!isLoopbackHost(host)) {
+      warn(`${host}:${port}`, 'LAN attach requires a private AGENTDECK_DAEMON_PROFILE. A plaintext pairing token cannot authorize it.');
+      return null;
+    }
+    const health = await probeHealth('127.0.0.1', port);
     if (health?.mode === 'daemon') {
       if (health.sameSocketControl !== true) {
         warn(`${host}:${port}`,
           `Daemon at ${host}:${port} does not support remote attach (no sameSocketControl capability — Node CLI daemon required); session stays local-only.`);
         return null;
       }
-      const advertised = typeof health.pairingToken === 'string' ? health.pairingToken : undefined;
-      const token = opts?.tokenHint ?? advertised;
-      if (!token) {
-        warn(`token:${host}:${port}`,
-          `No pairing token for remote daemon ${host}:${port} — it will reject this session. Pass --daemon-token <token> or set AGENTDECK_DAEMON_TOKEN (the value is in ~/.agentdeck/auth-token on the hub machine).`);
-      }
+      const token = opts.tokenHint;
       return { host, port, token, sameSocketControl: true };
     }
     return null;

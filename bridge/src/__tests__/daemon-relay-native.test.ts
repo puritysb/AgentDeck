@@ -114,16 +114,21 @@ describe.skipIf(process.platform!=='darwin')('real mixed Node/Swift relay socket
    await vi.waitFor(()=>expect(process.frames).toContainEqual({event:'executed',command:{type:'session_command',sessionId:row.id,command:{type:'select_option',index:2,question:'Which path?'}}}),{timeout:3000});
   } finally {process.child.kill('SIGTERM');for(const ws of wss.clients)ws.terminate();await new Promise<void>(r=>wss.close(()=>r()));await new Promise<void>(r=>http.close(()=>r()));}
  },20_000);
- it('Node worker publishes to Swift hub and receives same-socket controls; real native WS rejects missing/wrong token for a browser-origin peer',async()=>{
+ it('Node worker publishes to Swift hub and receives same-socket controls; real native WS rejects browser origins and query credentials',async()=>{
   const port=await freePort(),process=native('hub',port);
   let uplink:RelayUplink|undefined;const executed:unknown[]=[];
   try {
    await waitForReady(process);
-   for(const token of ['', 'wrong']) {
-    const status=await new Promise<number>((resolve,reject)=>{const ws=new WebSocket(`ws://127.0.0.1:${port}?token=${token}`,{origin:'https://untrusted.example',handshakeTimeout:2000});ws.on('unexpected-response',(_,res)=>{resolve(res.statusCode!);ws.terminate();});ws.on('error',()=>{});ws.on('open',()=>{ws.close();reject(new Error('unauthenticated relay upgraded'));});});
+   const headers = { Authorization: `Bearer ${TOKEN}` };
+   for(const [query, options] of [
+    ['', { origin: 'https://untrusted.example' }],
+    ['', { origin: 'https://untrusted.example', headers }],
+    [`?token=${TOKEN}`, {}],
+   ] as const) {
+    const status=await new Promise<number>((resolve,reject)=>{const ws=new WebSocket(`ws://127.0.0.1:${port}${query}`,{...options,handshakeTimeout:2000});ws.on('unexpected-response',(_,res)=>{resolve(res.statusCode!);ws.terminate();});ws.on('error',()=>{});ws.on('open',()=>{ws.close();reject(new Error('unauthenticated relay upgraded'));});});
     expect(status).toBe(401);
    }
-   const paired=new WebSocket(`ws://127.0.0.1:${port}?token=${TOKEN}`,{origin:'https://untrusted.example',handshakeTimeout:2000});
+   const paired=new WebSocket(`ws://127.0.0.1:${port}`,{headers,handshakeTimeout:2000});
    await new Promise<void>((resolve,reject)=>{paired.once('open',()=>resolve());paired.once('error',reject);});paired.close();
    uplink=new RelayUplink({target:{host:'127.0.0.1',port,token:TOKEN},instanceId:'node-worker',hostLabel:'node',snapshot:async()=>[{id:'observed:claude:node',agentType:'claude-code',controlMode:'observed',projectName:'fixture',state:'processing',port:0,alive:true}] as never,execute:cmd=>executed.push(cmd),probeHealth:async()=>{const response=await fetch(`http://127.0.0.1:${port}/health`);return await response.json();},log:()=>{}});
    uplink.start();await vi.waitFor(()=>expect(process.frames.some(f=>f.event==='roster'&&f.sessions?.some((s:any)=>s.id==='observed:claude:node'))).toBe(true),{timeout:6000});
@@ -153,7 +158,7 @@ describe.skipIf(process.platform!=='darwin')('real mixed Node/Swift relay socket
     await new Promise<void>((resolve,reject)=>{held.once('connect',resolve);held.once('error',reject);});
     held.write('GET /held-stream HTTP/1.1\r\nHost: localhost:'+port+'\r\n\r\n');
     await vi.waitFor(()=>expect(data).toContain('data: ready'),{timeout:3000});
-    ws=new WebSocket(`ws://127.0.0.1:${port}?token=${TOKEN}`,{handshakeTimeout:2000});
+    ws=new WebSocket(`ws://127.0.0.1:${port}`,{headers:{Authorization:`Bearer ${TOKEN}`},handshakeTimeout:2000});
     await new Promise<void>((resolve,reject)=>{ws!.once('open',resolve);ws!.once('error',reject);});
     const closed=new Promise<void>(resolve=>ws!.once('close',()=>resolve()));
     const receipt=await fetch(`http://127.0.0.1:${port}/retire-sockets`,{method:'POST',signal:AbortSignal.timeout(3000)});
@@ -184,7 +189,6 @@ describe.skipIf(process.platform!=='darwin')('real mixed Node/Swift relay socket
     const token = existsSync(credentials) ? JSON.parse(readFileSync(credentials, 'utf8')).token : TOKEN;
     // Require pairing even on loopback, and keep the rotating fixture token out of URLs.
     const openPairedSocket = () => new WebSocket(`ws://127.0.0.1:${port}`, {
-      origin: 'https://untrusted.example',
       headers: { Authorization: `Bearer ${token}` },
       handshakeTimeout: 2000,
     });

@@ -306,15 +306,19 @@ Daemon이 Gateway adapter의 `connection` 이벤트를 WS 클라이언트에 포
 
 ## LAN security model (issue #145)
 
-The daemon deliberately binds `0.0.0.0` — companion apps, ESP32 boards, and pull-sync e-ink clients live on the LAN — so the security boundary is **authentication, not the bind address**:
+The ordinary hub accepts local programs on its configured port. A LAN client
+can read only minimal `GET /health` there. A valid legacy bearer, an address
+approval and a device ID cannot authorize a remote HTTP request or WebSocket.
+The dedicated TLS listener handles LAN devices. Its identity and revocations
+move together during an admitted owner transfer. A missing identity, an
+inactive replica or an unavailable listener leaves LAN control unavailable.
 
-- **HTTP default-deny** (`bridge/src/http-auth-gate.ts`, mirrored in Swift `DaemonServer.httpAccessResponse` + `HTTPServer.setAccessPolicy`): a request that has neither local trust nor a token (`?token=` / `Authorization: Bearer`) reaches exactly one route — a minimal `GET /health` (`{status, mode, port, sameSocketControl, daemonRelay, authRequired}`) with **no `pairingToken`, no module/device inventory, no session state**. Everything else 401s before route dispatch. The full `/health` (with `pairingToken`, for same-machine consumers) is only served to authorized requests.
 - **Local trust requires more than an address.** On macOS and Linux the Node daemon checks the peer socket owner against its OS account. Both daemons apply the browser checks below. A client without local trust needs an admitted credential or the applicable pairing path.
 - **A web page on this machine is not a local program** (`shared/src/local-trust.ts`; the Swift evaluator `LocalTrustRules.generated.swift` is generated from it, and both suites replay `shared/local-trust-vectors.json`). A browser connects from `127.0.0.1` too, so `isLocalConnection` alone gave every page the user visited what a local program gets, in three ways. A WebSocket has no CORS, so a page could open `ws://127.0.0.1:9120`, read the state stream and send commands. A cross-origin `text/plain` POST needs no preflight, and both daemons parse any body as JSON, so a page could post hooks or `/shutdown`. DNS rebinding makes a page same-origin with the daemon, so it could read `/health` and its `pairingToken`. The rule reads the two headers a page cannot set:
   - **`Host`** must name this machine without asking the network: an IP literal, `localhost`/`*.localhost`, or this machine's own mDNS name exactly as `gethostname` reports it (`<name>.local`). This is what defeats rebinding. A bare host name does not count: macOS resolves a single label through the DNS search domains, so whoever runs the network (a rogue Wi-Fi's DHCP and DNS) can answer it and then rebind it to `127.0.0.1`. Neither does a fully qualified name, or a `.local` name guessed from a bare or fully qualified one, which another machine may hold.
   - On a WebSocket upgrade or any method other than GET/HEAD/OPTIONS, **`Origin`** must be one of three things. It may be absent (local programs send none). It may be the daemon's own origin: this machine at the port the request was addressed to (its `Host`; through a port forward such as `ssh -L 19120:127.0.0.1:9120` that is not the port the daemon listens on) or at the listening port. That is how the APME dashboard it serves keeps working, forwarded or not. Or it may be the literal `file://` that the ESP32 WebSocket library sends.
 
-  A request that fails either check is answered as a LAN peer: it needs the token. A page that holds the token still works, such as the dashboard opened with `?token=`. Operator approval never admits such a request, and it is never recorded as a pairing knock, because approving a loopback address would hand local trust to every page. A refusal is logged at most once a minute per surface, with the offending header clipped. The session bridges' hook server and the legacy OpenClaw bridge apply the same rule. Known limits: a machine whose `gethostname` is a DNS name (set by hand, or adopted from DHCP or reverse DNS) has no trusted `.local` name; a `.local` name that differs from `gethostname` (a renamed Bonjour name) needs the token; and so does Docker's `host.docker.internal`.
+  A failed check denies implicit trust. A browser cannot gain control through an address approval, a URL credential or a cross-origin upgrade.
 
   **Every script that runs on a daemon's or a session bridge's own origin holds that trust**, so a page they serve must never reflect request input into its HTML or script. The session bridge's `/status` put `?token=` unescaped into an inline script, so any site could navigate the browser to `http://127.0.0.1:912x/status?token=…` and run its own script on the bridge's origin, from where `/hooks` and the bridge's WebSocket (`send_prompt`) were open to it. It now writes only the token it issued, as a JSON string. The APME dashboard escapes every field it renders from the database.
 - **A GET keeps local trust whatever its `Origin`, so `Access-Control-Allow-Origin` is what stands between a page and an answer.** A page can make the browser send a GET (an `<img>` is enough) but can read the answer only from a route that sends that header. It therefore goes only on routes that carry no secret:
@@ -323,72 +327,34 @@ The daemon deliberately binds `0.0.0.0` — companion apps, ESP32 boards, and pu
   - The Pixoo frame and stream, which are a rendered terrarium image.
 
   **`/health` must never gain that header**: it carries `pairingToken`. Until this rule, the macOS app sent `Access-Control-Allow-Origin: *` on every response, `/health` included, and the Node APME API and the session bridge's `/sse` sent it on prompts and task history. All three are gone. No GET route takes a privileged action: shutdown, pairing approval, settings and steering are all POST. The GET side effects that remain are device bookkeeping, such as a feed pull's telemetry or a staged voice reply marked fetched, and `GET /opencode/commands`, which hands an OpenCode session's queued deck commands to its observer plugin and drops them from the queue; it needs the session id, so at worst a page that knows one discards that session's queued commands. `/setup-status` is still behind the default-deny gate above, so an unauthenticated LAN peer gets 401, not the payload. CORS governs which *origin* may read a response, not which *host* may ask.
-- **WS auth on both daemons**: non-local WebSocket upgrades require the token (Node `ws-server.ts` closes 4001; Swift `WebSocketServer` rejects the handshake with 401 — added 2026-08-07, previously unauthenticated), and so does a same-machine upgrade from a web page (above).
-- **Discovery never carries the token** — both mDNS TXT and the UDP 9121 fallback beacon are visible to every peer on the segment. The beacon advertises `authRequired: true` (same semantics as the unauthenticated `/health`): discovery says "a daemon is here and pairing is required" and nothing more. Only the daemon hub advertises; session bridges do not expose per-project metadata. Clients that used to self-serve the credential pair explicitly instead: companions via QR (`agentdeck qr`) / manual URL, ESP32 boards via serial provisioning (`wifi_provision.authToken` → NVS), remote workers via `--daemon-token` / `AGENTDECK_DAEMON_TOKEN`.
-- **Pairing grants follow the declared identity.** A client sending a device ID needs its own approval. If a client gains a device ID after an upgrade, approve the new identity once. Address approvals continue to serve clients that send no device ID.
-- **Startup logs never carry the token-bearing pairing URL**. They direct the user to the explicit `agentdeck qr` command instead; this keeps the credential out of long-lived daemon log files.
-- **One machine, one pairing token.** Either daemon can own the port, and they store their credential in different files — the sandboxed app cannot read `~/.agentdeck/auth-token`, and Node must not reach into the app's container (TCC). So the daemon that starts second **adopts the incumbent's token** off the incumbent's loopback `/health` (`adoptPeerToken` in `bridge/src/auth.ts`, `AuthManager.adoptPeerToken` in Swift; the app also re-adopts on each health poll while it is a client). No new trust: the probe dials `127.0.0.1`, and same-machine peers are already fully trusted. Without this, whichever daemon happened to win the port decided whether the paired fleet authenticated, and a handover in either direction closed every board 4001. Before either peer has observed a retirement, the superseded token moves to a bounded **accepted ring** (`auth-token-accepted`, max 4, never handed out) so legacy convergence preserves provisioning. A newer retirement clears that ring; an older or conflicting peer cannot refill it.
-- **Rotation is scoped to the active owner.** `agentdeck token rotate` and macOS Pairing → **Renew pairing token** request the serving daemon's local-only `/pair/rotate`, verify its same-owner receipt, and require re-pairing on that owner. The receipt explicitly reports `scope: active-owner` and `globalRevocation: incomplete`. Its current and accepted tokens are retired together; the pairing-code window closes and previous approval grants become inactive. Existing sockets are disconnected. HTTP replies/streams and WebSocket sends retain their admission generation, so a request started before retirement cannot receive a later credential. New operator approvals carry that same generation and cannot outlive a subsequent retirement. The authoritative private `auth-credentials.json` atomically stores the token, empty accepted ring and retirement revision/event. Corrected peers carry that metadata through health/handover and reject older or conflicting credentials, including legacy health after observing a retirement. A SQLite OS lock serializes retirement-capable Node/Swift writers to the same profile and releases after process death; the lock database contains no credentials. Corrupt/unreadable authoritative state never falls back to old token files. A running process that already observed retirement also refuses mutation if its authority file disappears; deleting or rolling back private profile files is outside the normal persisted-restart guarantee. The legacy token/ring files remain compatibility mirrors only once atomic authority exists. Unfenced legacy convergence can still use mirrors if optional Node SQLite is unavailable; rotation and fenced adoption never use that fallback.
-  **Global revocation is incomplete:** offline, unreachable or older daemons may retain and accept previous tokens. Each profile/host must be checked separately; an offline daemon that never observed a retirement has no evidence of it. This is the explicit operator policy for #673, not a whole-machine revocation guarantee. Older peers that cannot carry retirement state must be updated before handover. A failed/lost rotation receipt may mean the owner already committed: read its state before retrying; there is no inactive-profile fallback or automatic retry. CLI `token show` still reads its local profile and may differ from a separate active native owner.
-
-- **Local token inspection**: `agentdeck token show` reads this CLI profile. For a different active owner, use its pairing UI/QR. Rotation uses the active-owner scope above; it does not claim global revocation.
-- **Re-arming a device**: the daemon pushes `auth_provision` (credential only, no WiFi side effects) to every serial-attached board whose token differs from the one it serves — independent of WiFi auto-provisioning, and *including* boards whose radio is already up, which `wifi_provision` deliberately skips. A board holding a credential the daemon no longer accepts is online and unreachable at the same time, and USB serial is the only channel that still works when authentication is what is broken. All boards persist the paired endpoint, port and token in one NVS binding (`wifiSaveProvisionedBridge`) and restore them together at boot. Once its migration fence exists, a missing or unreadable binding refuses legacy fallback. A legacy token without an endpoint requires trusted USB provisioning; discovery never imports token TXT values.
-- **Pairing a device that has no camera and no cable — `agentdeck pair`** (see below). This is the *only* path by which the token reaches an unauthenticated LAN peer, and it exists because the alternatives cover every device except the ones that need it most: QR needs a camera, `wifi_provision` needs USB serial, and an e-ink reader has neither.
+- **Discovery advertises no credentials.** A discovered address is never a trust anchor.
+- **Local compatibility tokens** are still shared across admitted same-machine owners. `agentdeck token rotate` retires the serving owner's previous tokens. Offline or older owners may still accept them. This operation does not revoke any device grant.
+- **LAN credentials** are unique. Use `agentdeck device-security status` to find a device ID and `agentdeck device-security revoke DEVICE_ID` to retire it. Re-enroll the device for a new credential. Revocations survive handover through the credential ledger.
 - **Loopback-only posture**: `AGENTDECK_LOOPBACK_ONLY=1` (or `agentdeck daemon start --loopback`) binds `127.0.0.1` **and silences everything the daemon emits** — mDNS advertisement, the 2-second UDP beacon, the Pixoo LAN sweep, and the BLE scans. The USB channels keep working: serial, because a board on a cable is not a network peer, and the ADB reverse tunnel, because it rides the cable into the host's own loopback. It used to pick the bind address only, which left the daemon advertising and scanning for a service nobody on the segment could reach. The startup log names what is off. See [Enterprise / shared-network posture](#enterprise-and-shared-network-posture).
 - Tests: `bridge/src/__tests__/http-auth-gate.test.ts`, `pairing-window.test.ts`, `shared/src/__tests__/pairing-code.test.ts`, `mdns-hostname.test.ts` (TXT token absence), `discovery-security.test.ts` (UDP and startup-log absence), `ws-server-auth.test.ts`, `shared/src/__tests__/local-trust.test.ts` + `local-trust-sync.test.ts`, `bridge/src/__tests__/local-trust-servers.test.ts` (the real WebSocket and hook servers), the web-page case in `tests/e2e/daemon-hub.e2e.test.ts`, Swift `HttpAccessPolicyTests`, `PairingWindowStoreTests`, `LocalTrustVectorsTests`, `HTTPCrossOriginTests`.
 
 ### Pairing codes (operator-held window)
 
-```
-$ agentdeck pair
-  Pairing code:  482 913
-  On the device: Settings → Connection → "Pair with code", enter it there.
-  The device finds this Mac itself (192.168.68.60:9120) — no cable, no QR scan.
-  Valid for 120s, 1 device(s), 5 wrong tries.
-  ✓ Paired  CREMA_0680S (android-eink) at 192.168.68.50
-```
+Install a [private TLS identity](../integrations/vobot/README.md#device-tls-transport)
+on the current owner. A Mac running the built-in daemon can import an
+owner-only identity JSON file in **Pair a Device**. It cannot overwrite an
+existing identity or forward the private file to an external daemon.
+The server certificate must cover its configured DNS
+name and support TLS server authentication. Choose a dedicated port outside
+9120–9139. Use a trusted local channel to transfer the public identity file
+generated by [the CLI](cli.md#pairing-a-device-with-no-camera-and-no-cable).
+It contains the LAN address, DNS name, TLS port, trust anchor and SHA-256
+fingerprint of the verified server certificate. Substituting a file from
+discovery would allow the sender to select the server.
 
-The device already knows *where* the daemon is (mDNS); what it lacks is the credential. A pairing code is a six-digit secret the operator reads off the host and types on the device, which is the thing a reader's keyboard can actually do — unlike a 32-hex-character `ws://…?token=…` URL, which was the previous advice and is why these readers stayed on `adb reverse`.
+1. The local operator opens a short window in **Pair a Device** or with `agentdeck pair`. Only the operator receives the code. The default is one device in 120 seconds, with five wrong guesses shared across all addresses.
+2. The client checks the trust anchor, hostname, certificate lifetime and leaf fingerprint before sending the code to HTTPS `POST /pair`. The server checks expiry on redemption. Each success issues a fresh credential with read and dashboard control scopes. Neither the client label nor the device type selects the scopes.
+3. The dashboard reconnects to WSS `/device/control` with an `Authorization: Bearer` header. The listener sends session, usage and display events up to 8 KiB each. If a prompt would be incomplete or its private context cannot be displayed, its row is read-only. The remaining rows stop at the frame limit. It accepts explicit permission decisions and session-specific option, interrupt and escape commands. It never attaches a dashboard to the local event stream. A read-only snapshot credential cannot control a session.
+4. Private operator routes open, close and inspect the window. Status omits the code. Failed enrollment or certificate replacement requires checking the host and transferring a new trust file if necessary. Clients do not follow redirects or fall back to an older server.
 
-| Route | Reachable by | Purpose |
-|---|---|---|
-| `POST /pair` | unauthenticated LAN peer, **only while a window is open** | redeem `{code, name?, kind?}` → `{token, port}` |
-| `POST /pair/open` | same-machine / token-bearing | `{ttlMs?, redemptions?}` → `{code, expiresAt, redemptions}` |
-| `GET /pair/status` | same-machine / token-bearing | who paired, who guessed wrong; **never the code** |
-| `POST /pair/close` | same-machine / token-bearing | cancel early |
-
-Why it does not widen the boundary:
-
-- **No standing pre-auth route.** With no window open, `POST /pair` is refused by the same default-deny branch as `POST /nonsense`, byte for byte. That equality is deliberate: a distinguishable answer would tell any LAN peer *when somebody is pairing*, which is exactly the moment worth attacking.
-- **The operator side is behind the gate.** A remote peer that could `POST /pair/open` would be granting itself a credential.
-- **Expiry is enforced on read, never by the timer.** The timer only *reports* the close; `getPairingWindow` re-checks the clock. A timer that fires late — a sleeping laptop, a saturated executor — would otherwise extend the window past its promise.
-- **The guess budget is global, not per-IP** (`PAIRING_MAX_FAILED_ATTEMPTS` = 5). An attacker picks their source address, so a per-peer budget is a budget per attempt. Five tries at one-in-a-million, inside two minutes, once, while the operator is watching every attempt scroll past in the CLI.
-- **A malformed submission spends nothing** (400, not 401): a typo of the wrong length is not a guess, and burning the operator's window on one would be its own denial of service.
-- **`--devices N`** pairs a fleet from one window (the three readers here), capped at 16.
-
-#### Re-arming an ESP32 without a cable — `agentdeck pair --adopt <ip>`
-
-First pair the board over USB. Current firmware will only dial a stored server
-address and port with a provisioned token. A factory-reset board, a board with
-an incomplete binding or one waiting for USB after an authentication failure
-cannot receive a wireless update. For boards that still dial the daemon, the
-operator can authorize a credential update by naming the address in the
-daemon's refusal log.
-
-```
-Rejected 192.168.68.54 (esp32): no pairing token. Attach it over USB serial…
-$ agentdeck pair --adopt 192.168.68.54 192.168.68.76
-```
-
-During the window, a peer at a named address that tags itself `clientType=esp32` gets `auth_provision` pushed down the socket it just opened — the same message and the same firmware handler as the serial path, which persists to NVS (`Protocol::parseMessage` is shared between `ws_client.cpp` and `serial_client.cpp`). The socket stays unauthenticated throughout: it is never registered as a client, receives that one frame, and is closed `1000` so the board redials with its new credential.
-
-Deliberately **not** "any peer claiming `clientType=esp32` while a window is open" — that claim is unverifiable, and a window opened to pair a phone would then hand the token to anything on the segment that asked. The grant is per-address, one push per board (`noteEsp32Adopted` removes it from the set, so a reconnecting board is not re-provisioned on every dial), and it expires with the window.
-
-A window has **two halves** — the code, for devices with a keyboard, and the adopt list, for boards without one — and closes only when both are spent. Closing on the code alone abandons a board that dials on its own schedule and will always lose a race against a human typing six digits.
-
-**Firmware floor.** The board must apply a token *and re-dial with it*. The token rides the WebSocket URL, fixed at `wsConnect` time, and the WebSockets library auto-reconnects using that same path — which keeps `connected || connecting` true, and `wsConnect` early-returns on exactly that. So `handleAuthProvision` storing the token was not enough: nothing ever asked for a new URL. It now drops the stale socket on a real change and lets `networkTask` rebuild it. Boards flashed before that fix accept the push, save it, and keep dialing the old credential until they **reboot** (boot reads the token from NVS) — so a power-cycle is the cheapest way to bring an older board over.
-
-Rules SSOT is `shared/src/pairing-code.ts`; `pnpm generate-pairing-code-rules` emits the Swift evaluator and the Kotlin client mirror behind a vitest drift gate. The HTTP status per outcome is part of the contract — 401 means "ask the human for the code again", 410/429 mean "the window is gone, stop retrying" — which is why the evaluator is generated rather than hand-ported into the Swift daemon.
+The full local hub API, legacy IP-based adoption, Wi-Fi firmware updates and
+media uploads are outside this dedicated control channel. Use USB for board
+provisioning and firmware maintenance.
 
 ### Verifying the boundary by hand
 
@@ -401,12 +367,13 @@ adb -s <serial> shell "curl -s http://<daemon-LAN-IP>:9120/health"
 # {"status":"ok","mode":"daemon","port":9120,"sameSocketControl":true,"daemonRelay":true,"authRequired":true}
 ```
 
-Expected results from a genuinely remote peer: `GET /health` → 200 with that minimal body; `/status`, `/sessions`, `/timeline`, `/devices` and a wrong `?token=` → 401.
-
-Two traps when reading the results:
-
-- **A WebSocket upgrade answering `101` is not a failure.** Both daemons complete the handshake and then close `4001 Unauthorized` before registering the socket or sending any state. Check for the close code, not the status line.
-- **Not every device image has `curl`** — several e-ink Android builds do not. Pick the device before concluding the daemon is unreachable.
+A remote peer should receive only the minimal health body. Sensitive
+paths and plaintext pairing must be denied even during an open window.
+An HTTP upgrade followed immediately by WebSocket close 4001 is a refusal.
+Verify the dedicated TLS listener separately with a test identity. Check wrong
+hostname and pin, wrong code, reuse after redemption, a read-only credential
+on the control channel, live revocation and reconnect with a second device.
+Never send a real credential to a cleartext endpoint to perform these checks.
 
 The other two discovery transports are checkable locally, since neither is request-scoped:
 
@@ -417,11 +384,14 @@ dns-sd -Z _agentdeck._tcp local     # TXT must carry project/agent/v/port/ip onl
 
 ### Migrating LAN devices to authenticated transport
 
-For new Vobot Mini Dock connections, use [USB provisioning with device TLS](../integrations/vobot/README.md#device-tls-transport). Updated docks can still read their existing legacy pairing file. The current Stream Deck and Ulanzi Studio plugins connect to the daemon on the same computer. ESP32 and other LAN clients still need authenticated enrollment and transport for the controls they use.
-
-For each LAN client family, ship and verify authenticated enrollment first. Authenticate the daemon before sending a credential, and keep that requirement on reconnect when discovery finds an older daemon or the configured server is unavailable. Issue device-specific credentials so revoking one device leaves the others connected.
-
-Update and re-pair existing devices as their client support becomes available. Keep their legacy endpoint available during the transition. Retire plaintext access only after verifying the migrated fleet with both daemon implementations, including reconnect, revocation and owner handover.
+Before rollout, inventory old clients and upgrade both prospective daemon
+owners together. Distribute each dashboard's public trust file through a
+trusted channel, then enroll it. Give each ESP32 its own USB enrollment and
+each [Vobot Mini Dock](../integrations/vobot/README.md#device-tls-transport)
+its own read-only configuration. Upgrading the daemon cannot stop an old
+client from continuing to transmit a previously saved token. Isolate old
+clients and retire their old shared credential. Check restart, wrong server,
+loss, revocation and owner handover with each client family before release.
 
 ## Enterprise and shared-network posture
 
@@ -437,7 +407,7 @@ deliberately answer different questions:
 | `--loopback` / `AGENTDECK_LOOPBACK_ONLY=1` | May this daemon be seen or heard on the LAN? | `127.0.0.1` | off | off | **on** |
 
 `--local` keeps the all-interfaces bind, so a paired phone or tablet companion
-still reaches the daemon with its token; it only stops the daemon driving
+still reaches the dedicated TLS listener with its device credential; it only stops the daemon driving
 devices. `--loopback` is the stricter posture — nothing goes on the wire — but
 keeps the USB channels: serial, because a board on a cable is not a network
 peer, and ADB reverse for **USB-attached** devices, because over a cable
@@ -508,7 +478,7 @@ peer regardless of UID. See [ENTERPRISE-ROADMAP.md](ENTERPRISE-ROADMAP.md) §1.
 ## Multi-surface monitoring
 
 - mDNS (`_agentdeck._tcp`, daemon only), auth token (`~/.agentdeck/auth-token`), SSE (`/sse`), remote WS token validation
-- `0.0.0.0` binding for LAN access (token-gated — see LAN security model above)
+- `0.0.0.0` offers minimal health on the hub port and scoped device access on a configured TLS port
 - `isLocalConnection()` recognizes localhost and the machine’s own IPs via `os.networkInterfaces()`. The [LAN security model](#lan-security-model-issue-145) defines the additional checks for local trust.
 - **Client discovery**: Local clients (TUI, CLI, session bridge) read `~/.agentdeck/daemon.json` for port (legacy App Group path is read as a fallback on macOS). The App Store Swift daemon's own `daemon.json` lives in its private sandbox container, which non-sandboxed Node processes deliberately do NOT read (TCC would hang them on a permissions dialog) — cross-implementation discovery of an App Store daemon therefore relies on the `/health` port probe: `findDaemonPortAsync()` and the daemon startup guard both sweep the 9120–9139 window. Swift paths always route through `AgentDeckPaths.swift`. Remote clients (Android, Apple iOS) use mDNS — only daemon advertises, so no preference logic needed
 - **macOS App Sandbox**: App Store 빌드는 앱 sandbox container (`~/Library/Containers/bound.serendipity.agent.deck/Data/Library/Application Support/AgentDeck/`) 로 **정상 read/write 가능** — 여기서 `daemon.json`/`sessions.json` 읽음. 차단되는 건 외부 홈 경로 (`~/.openclaw/`, `~/.codex/`, `/Library/pnpm/`) 뿐. macOS 는 실제로 mDNS 로 daemon 발견 (daemon만 광고하므로 단순)
@@ -525,9 +495,8 @@ is the [daemon relay](#daemon-relay-worker-daemon-to-hub) below. It is
 experimental and relays observed sessions, so the managed path stays the way to
 get managed PTY controls on a remote session.
 
-- **Enable remote attach** with `--remote-daemon` and select the hub explicitly using `--daemon-host <host[:port]>` (or `AGENTDECK_REMOTE_DAEMON=1` and `AGENTDECK_DAEMON_HOST`). The resolver considers the local daemon first, then the named hub. A failed probe leaves the worker local-only.
-- **Capability negotiation** requires the Node CLI daemon and `sameSocketControl: true` on every target under remote intent, including loopback endpoints reached through an SSH tunnel. The WebSocket client checks the capability again before connecting. On reconnect the resolver replaces the previous target with the current result.
-- **Upward auth (session → daemon)**: `DaemonWsClient` connects `ws://<host>:<port>?token=<token>` for remote, `ws://127.0.0.1:<port>` for local. The URL (which can carry the token) is never logged — only host:port plus a token yes/no marker. **Token sourcing (issue #145)**: current daemons no longer serve their token to unauthenticated LAN peers, so the worker must be provisioned — `--daemon-token <token>` or `AGENTDECK_DAEMON_TOKEN` (value in `~/.agentdeck/auth-token` on the hub machine); a legacy daemon's advertised token remains the fallback. Without a token the resolver warns once with that hint and the hub rejects the socket.
+- **LAN attach** requires a private `worker.attach` profile, `AGENTDECK_DAEMON_PROFILE` and `--remote-daemon`. The profile selects the pinned Node TLS listener and `/device/attach`. If supplied, a host hint must match. An unreadable profile or an unpinned LAN host fails closed.
+- **Loopback** still checks the hub's same-socket control capability. An SSH tunnel may use the local compatibility path. An explicit LAN credential never goes to that endpoint.
 - **Remote classification (`remoteAttach`)**: the worker's registration carries an explicit `remoteAttach: true` flag when the user opted in AND the target daemon advertises the capability. The daemon trusts the flag over the socket's source IP — an `ssh -L`-forwarded worker arrives on loopback and is indistinguishable from a local session by IP alone (the non-local-IP heuristic remains as back-compat for older workers). Handled by `bridge/src/session-push-channel.ts` (extracted, integration-tested).
 - **Reverse control (daemon → session) — same-socket only**: the worker's outbound push socket is **bidirectional**. When the daemon focuses a remote session it sends command frames back **down the socket the worker already opened** — the daemon never dials back, so a NAT'd / SSH-only worker needs no inbound reachability at all. The daemon stores the live push socket (`remote-sessions.ts` `sender`, `getRemoteSender`); the focus relay drives it (`setSameSocketResolver`) with `session_command_down` frames. On focus it sends `session_focus_down` (worker emits an initial state snapshot up); the worker forwards its `RELAYED_EVENTS` back up as `session_event_up` while focused; unfocus sends `session_unfocus_down`. Commands run through the **same** `applyPluginCommand` handler the local WS server uses (`index.ts`), so local and remote control never diverge. A remote session with no live push socket is unreachable until its worker reconnects.
 - **Sender-identity guards**: registration, state updates, event ingestion, and teardown are all keyed to the session's **registered sender socket**. A worker reconnect migrates focus to the new socket (`migrateSender`) before the old close fires; a stale socket's close, state push, or `session_event_up` cannot affect the newer registration; a worker ignores down-frames whose `sessionId` isn't its own. The guard covers the shared push-state **aggregator cache** too, not just the remote registry — in the local + `--remote-daemon` dual-registration case the sessions list dedups to the local row, whose displayed state comes from that cache.
@@ -541,41 +510,9 @@ daemon** publishes the sessions it observes — Claude, Codex, OpenCode and the
 rest, launched normally — to a hub daemon, and the hub's decks steer them.
 Managed remote attach keeps working unchanged alongside it.
 
-- **Enable (Node worker)**: `agentdeck relay set <host[:port]> --token <hub token>`
-  writes `relay.json` (0600, this daemon's data dir); `agentdeck daemon restart`
-  starts publishing. It is read once at daemon start, so an autostart unit
-  picks it up with no credential in its argv. `agentdeck relay clear` removes
-  it; `agentdeck relay status` shows the configured hub and what the running
-  daemon reports (`/health.relay`), including why it is not connected (missing
-  capability, rejected token, refusal). For an `ssh -L` forward, name the local
-  end (`agentdeck relay set 127.0.0.1:19120`) — loopback needs no token.
-- **Enable (Swift worker)**: macOS Settings → Integrations → Daemon relay asks for
-  the hub host, port, optional pairing token for loopback and explicit consent
-  to publish observed session metadata/accept supported controls. The target and
-  token stay in the app’s own device-local Data Protection Keychain; only the
-  consent bit goes into preferences. Changes apply without a daemon restart.
-  **Disable relay** invalidates the live generation before deleting storage;
-  failed deletion cannot restore consent after relaunch. No Node `relay.json`,
-  environment credential or another tool’s Keychain is imported. The Settings
-  card configures only the native owner and is hidden in external-daemon mode.
-  [Signed two-Mac acceptance](appstore-feature-matrix.md#signed-daemon-relay-two-mac-acceptance-2026-10-31)
-  covers real Keychain save/relaunch/disable and mixed Node/Swift control.
-  macOS permits HTTP/WebSocket to explicit RFC 6598 `100.64.0.0/10` targets
-  through a CIDR-scoped ATS exception, fixing the earlier numeric Tailscale
-  `-1022` failure. It does not enable arbitrary loads, public DNS exceptions,
-  lower TLS versions or custom certificate trust. This shared-address range
-  alone proves neither Tailscale membership nor hub identity; endpoint consent,
-  pairing authentication and the trusted-network/tunnel guidance still apply.
-- **Same boundary as remote attach**: opt-in per worker, never discovered;
-  outbound only — the worker dials, commands come back down that socket, and the
-  hub never dials a worker; a non-loopback hub needs its pairing token, which
-  is never logged; the worker refuses a hub whose `/health` lacks
-  `daemonRelay: true` (both Node and Swift hubs advertise it) and a hub
-  refuses a relay from its own process. As with remote attach, the link is
-  plain `ws://` and the token rides its query string, and the hub is not
-  authenticated to the worker — anyone able to impersonate the hub's address
-  learns the token and can queue prompts into the worker's sessions. Use it
-  on a network you trust, or through `ssh -L`.
+- **Node workers** use a private `worker.relay` profile and `/device/relay` on a Node hub. [Configure the worker](cli.md#relaying-observed-sessions-to-another-machine-with-agentdeck-relay) with the exact TLS address. The worker reads the selected profile when reconnecting. Replace it only with a trusted operator export.
+- **Native Mac relay** supports loopback. A direct LAN relay requires the Node profile flow. A Swift owner preserves worker grants during custody transfers but does not serve these two worker paths.
+- **Direction** remains outbound from the worker. Neither worker grant can open the dashboard control channel, acquire the other role, or claim operator access. The hub refuses self-relay.
 - **What is relayed**: rows of the worker's own `sessions_list`, so the hub shows
   a remote observed session exactly as it shows a local one (prompt, options,
   `liveAnswerable`, model, context). Never managed rows, the Gateway row, or
@@ -648,8 +585,7 @@ their order.
 
 - **Surface**: `GET /sessions/order` lists pins; `POST /sessions/order` with
   `{ sessionId, weight }` sets one and `{ sessionId, clear: true }` (or weight
-  `0`/`null`) removes it. Both sit behind the standard LAN auth gate — the
-  same-machine CLI needs no token, a remote peer needs the pairing token. A
+  `0`/`null`) removes it. Both use the local hub. LAN credentials cannot call these routes. A
   mutation triggers an immediate `sessions_list` rebroadcast. `sessionId`
   accepts the exact id, a device-truncated echo, or the bare uuid; a prefix
   must match exactly one live observed session (ambiguity is refused with the
@@ -693,39 +629,16 @@ their order.
 
 ## Multiple hosts and client approval
 
-Discovery shows reachable AgentDeck advertisements; it does not grant access.
-Each computer owns its own pairing credentials and device approvals. Approval
-on one host does not authorize a client on another host.
+Choose the host whose public trust file you imported through a trusted
+channel. Each host issues its own credentials. A discovered address is
+only a hint. It cannot change the selected TLS endpoint, CA, DNS name
+or certificate pin. If the endpoint or identity changes, import a fresh
+profile and pair again. Never transfer a credential from one host to another.
 
-Apple and Android clients retain pairing URLs per endpoint and migrate the
-previously saved URL. Selecting another host keeps the first host's credential;
-a tokenless discovery result never clears it or copies it to a different host.
-Reconnection stays with the selected endpoint. A saved or manually entered
-endpoint is still tried when only other computers advertise mDNS. Exhausting a
-network retry budget ends the active attempt but keeps recovery on a later
-advertisement from that same host; an explicit stop or authentication refusal
-continues to suppress passive retries on Apple. When discovery returns multiple
-hosts without a previous selection, the client asks the user to choose.
-
-An HTTP 401 handshake refusal or WebSocket 4001 close enters **Approval required**
-and stops rapid network-error retries. Android rechecks only the selected host
-after the existing 30-second refusal holdoff, so host-side approval still works
-without touching a reader. Explicit retry is available immediately on both
-clients. The client identifies the refused host and directs
-the operator to that computer's **Devices › Pair Device › Waiting to Connect**.
-Approve the client there, then use **Retry Connection**. The connection screen
-keeps this action available for the selected address even when it is absent
-from discovery. Approval, network failure, and choosing a discovered host have
-distinct status labels; a previous host's refusal never describes a new host's
-network failure. The approval list
-identifies the requesting client; do not confuse that address with the host
-address shown in the client's connection error. QR and manual pairing remain
-available. A changed host address is a new endpoint and is not silently trusted.
-
-Regression coverage uses real loopback refusal handshakes on both native clients,
-plus host-selection and credential-retention tests. Tracking:
-[#493](https://github.com/puritysb/AgentDeck/issues/493).
-
+An HTTP 401 or a WebSocket 4001 means the client needs a valid grant.
+Check the device list on that host and repeat [secure enrollment](cli.md#pairing-a-device-with-no-camera-and-no-cable).
+Older approvals by IP or installation id cannot restore access. A TLS failure
+requires checking the host profile and clock before trying a pairing code.
 
 ## Session-pin and Pixoo configuration handover
 

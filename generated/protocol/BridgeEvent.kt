@@ -164,7 +164,7 @@ data class BridgeEvent (
     val options: List<PromptOption>? = null,
 
     /**
-     * Authenticated WS URL for remote pairing (ws://ip:port?token=hex)
+     * Legacy field for decoding only. Never emit a credential or enroll from a discovered URL.
      */
     @Json(name = "pairingUrl")
     val pairingURL: String? = null,

@@ -185,7 +185,7 @@ fun EinkMonitorScreen(
                 retryUrl = currentUrl ?: connection.selectedUrl,
                 onRetry = { (connection.url.value ?: connection.selectedUrl)?.let { connection.connect(it) } },
                 onConnectToBridge = { bridge ->
-                    connection.connect(bridge.wsUrl(), bridge.fallbackWsUrl())
+                    connection.connectDiscovered(bridge)
                 },
                 onConnectLocalhost = {
                     connection.connect(BridgeConstants.LOCALHOST_WS_URL)
@@ -200,7 +200,7 @@ fun EinkMonitorScreen(
                 lastError = lastError,
                 discoveredBridges = discoveredBridges,
                 onConnectToBridge = { bridge ->
-                    connection.connect(bridge.wsUrl(), bridge.fallbackWsUrl())
+                    connection.connectDiscovered(bridge)
                 },
                 onStopReconnecting = { connection.disconnect() },
                 onSettingsClick = { showSettings = true },

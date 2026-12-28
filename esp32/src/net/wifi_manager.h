@@ -1,6 +1,7 @@
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
+#include "wifi_bridge_binding.h"
 
 // Battery-capable e-ink panels boot with the radio parked and join WiFi only
 // when USB serial stays silent past RadioPark::BOOT_GRACE_MS (see
@@ -81,33 +82,13 @@ bool wifiSaveProvisionedCredentials(const char* ssid, const char* password, cons
  * parked radio reads unconfigured on most boards. The board never computes an
  * id, only remembers one, and forgets it whenever its credentials can change
  * without a provision (portal, reset) — net/wifi_cred_id_store.h. Report it
- * over USB serial only: beside the pairing token on the WebSocket it would be
- * an offline test for WiFi password guesses.
+ * over USB serial only. A controller does not need this identifier.
  */
 bool wifiLoadCredId(char* out, size_t outLen);
 
-/**
- * Store/load one endpoint+credential binding on every board. Failed or unknown
- * storage never falls back to legacy keys after the migration fence is saved.
- * On IPS10 this lets a WiFi-only boot connect directly without waiting for mDNS.
- */
-bool wifiSaveProvisionedBridge(const char* ip, uint16_t port, const char* token);
-bool wifiLoadProvisionedBridge(char* ip, size_t ipLen, uint16_t* port, char* token, size_t tokenLen);
-bool wifiPairingStoreUnavailable();
-
-/**
- * Mirror the daemon pairing token on every board for older firmware.
- *
- * New provisions must save the complete binding.
- * A board that cannot remember its token across a reboot has no way back
- * onto the daemon at all, because the daemon rejects an unauthenticated peer
- * (#145) and discovery stopped carrying the token (#149). That is precisely
- * how a WiFi-only 86 Box ended up dialing tokenless every few seconds forever
- * with no channel left to fix it over.
- *
- * An empty token never clears the stored one — absence is "no information".
- */
-void wifiSaveAuthToken(const char* token);
+/** USB-only installation and boot restoration of a complete pinned binding. */
+bool wifiSaveProvisionedBridge(const WifiBridgeBinding::Record& binding);
+WifiBridgeBinding::Read wifiLoadProvisionedBridge(WifiBridgeBinding::Record& binding);
 
 /**
  * True when firmware intentionally powered WiFi down because another transport

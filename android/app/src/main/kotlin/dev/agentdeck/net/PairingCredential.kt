@@ -6,29 +6,9 @@ import java.net.URI
 // in plain JUnit without pulling Robolectric in for a string parse.
 
 /**
- * How a discovered endpoint and a stored credential combine.
- *
- * Discovery answers WHERE the daemon is. It has never been allowed to answer
- * WHAT the pairing token is — the daemon stopped advertising the token over
- * mDNS TXT, the UDP beacon, and unauthenticated `/health` (GitHub #145, #149),
- * because a credential handed out over the same channel that needs
- * authenticating is not a credential. Tokens now arrive only from a manually
- * typed URL (Android has no QR scanner).
- *
- * That left a stale assumption behind: "a discovered bridge URL is a complete,
- * dialable URL". It is not — it is an endpoint with no credential attached.
- * Dialing it verbatim gets the socket closed 4001, and persisting it on the
- * (handshake-early) CONNECTED edge overwrote the user's typed, token-bearing
- * URL with a tokenless one.
- *
- * The two rules, which any new call site must follow:
- *  1. Compare bridges by ENDPOINT (host + port), never by full URL string — a
- *     credential is not part of a daemon's identity.
- *  2. An endpoint we already hold a credential for INHERITS it. Absent means
- *     "no information", never "the credential is now empty".
- *
- * Mirrored in Swift as `apple/AgentDeck/Net/PairingCredential.swift`; the two
- * test suites share their cases.
+ * Endpoint and migration rules. Historical URL credentials are retained for
+ * upgrade compatibility only. BridgeConnection accepts only a saved LanPairing
+ * or a credential-free local USB endpoint for transport.
  */
 object PairingCredential {
 
@@ -61,7 +41,7 @@ object PairingCredential {
     }
 
     /**
-     * The URL to actually dial for [discoveredUrl].
+     * Resolve a historical profile for storage compatibility only.
      *
      * When [savedUrl] holds a credential for the same endpoint, that credential
      * is carried over — discovery relocated the daemon, it did not un-pair the
@@ -118,7 +98,7 @@ object PairingCredential {
      * the Mac.
      */
     fun disconnectedDetail(lastError: String?, unauthorizedEndpoints: Set<String>, currentUrl: String? = null, selectedUrl: String? = null): String? {
-        if (lastError?.startsWith("Approval required") == true) return lastError
+        if (lastError?.startsWith("Approval required") == true || (currentUrl ?: selectedUrl)?.startsWith("wss://") == true) return lastError
         // The socket URL is cleared on exhaustion; the user's selection is not.
         val target = currentUrl ?: selectedUrl
         val current = endpointOf(target)
@@ -132,7 +112,7 @@ object PairingCredential {
     /** True for the `adb reverse` loopback endpoint, which needs no credential. */
     fun isLoopback(url: String?): Boolean {
         if (url.isNullOrBlank()) return false
-        return url.contains("127.0.0.1") || url.contains("localhost")
+        return UsbControl.accepts(url) && !url.startsWith("ws://[::1]")
     }
 
     /**

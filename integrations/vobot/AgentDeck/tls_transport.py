@@ -50,8 +50,7 @@ def configuration():
     value["ca_bytes"] = binascii.a2b_base64(ca)
     if not isinstance(value.get("trust"), dict):
         raise ValueError("Missing TLS peer policy")
-    # Persist the upgrade before connecting so a missing configuration on a
-    # later launch cannot restore an older saved plaintext connection.
+    # Preserve the marker for older app builds that honor TLS enrollment.
     marker = CONFIG_PATH + ".required"
     try:
         os.stat(marker)
@@ -192,11 +191,6 @@ class TLSConnection:
             await asyncio.sleep(2)
             await asyncio.wait_for(self._poll(), 5)
         return self.pending.pop(0) if self.pending else None
-
-    async def send(self, opcode, payload):
-        # Usage is included in each snapshot. No control message is transmitted.
-        if opcode != 1 or payload != b'{"type":"query_usage"}':
-            raise ValueError("Read-only device connection")
 
     async def close(self):
         if self.stream is not None:

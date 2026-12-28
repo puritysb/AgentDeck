@@ -12,11 +12,11 @@ struct DaemonRelaySettings: View {
     var body: some View {
         VStack(alignment:.leading,spacing:8) {
             Text("Daemon relay").font(.headline)
-            Text("Publish this Mac’s observed sessions to a hub. Controls return over the same connection; only supported hook controls are accepted.")
+            Text("Choose a hub on this Mac. Remote relay is unavailable until both ends support authenticated TLS.")
                 .font(.caption).foregroundStyle(TerrariumHUD.subtext)
             TextField("Hub host",text:$host).textFieldStyle(.roundedBorder)
             TextField("Hub port",text:$port).textFieldStyle(.roundedBorder)
-            SecureField("Hub pairing token · required beyond loopback",text:$token).textFieldStyle(.roundedBorder)
+            SecureField("Local hub token (optional)",text:$token).textFieldStyle(.roundedBorder)
             Toggle("Allow sharing observed session metadata and accepting supported controls from this hub",isOn:$consent).font(.caption)
             HStack {
                 Button("Save relay") {

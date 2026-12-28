@@ -8,6 +8,42 @@
 import CryptoKit
 import Foundation
 
+/// Native APME callers can present a legacy credential only to our fixed
+/// loopback HTTP endpoint. WebKit uses the server's owner check separately.
+enum ApmeLoopbackHTTP {
+    private static func permits(_ url: URL) -> Bool {
+        guard let port = url.port, (1...65535).contains(port),
+              url.absoluteString.hasPrefix("http://127.0.0.1:\(port)/apme/"),
+              url.host == "127.0.0.1", url.user == nil, url.password == nil, url.fragment == nil,
+              let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.queryItems?.contains(where: { $0.name == "token" }) != true else { return false }
+        return true
+    }
+
+    static func request(_ url: URL, token: String) throws -> URLRequest {
+        guard permits(url), !DeviceCredentialRules.reserved(token), !token.isEmpty,
+              token.utf8.allSatisfy({ (33...126).contains($0) }) else { throw URLError(.badURL) }
+        var request = URLRequest(url: url)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        return request
+    }
+
+    static func session(timeout: TimeInterval) -> URLSession {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = timeout
+        config.timeoutIntervalForResource = timeout
+        config.connectionProxyDictionary = [:]
+        return DashboardTransport.session(config, profile: nil)
+    }
+
+    static func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        guard let url = request.url, permits(url) else { throw URLError(.badURL) }
+        let session = Self.session(timeout: request.timeoutInterval)
+        defer { session.invalidateAndCancel() }
+        return try await session.data(for: request, delegate: session.delegate as? DashboardTransport)
+    }
+}
+
 enum ApmeActivityHistory {
     static let schema = "agentdeck-activity/v1"
     private static let maxRows = 500
@@ -153,16 +189,10 @@ enum ApmeActivityHistory {
         components.host = "127.0.0.1"
         components.port = port
         components.path = "/apme/activity"
-        components.queryItems = [URLQueryItem(name: "token", value: token)]
-        if recent { components.queryItems?.append(URLQueryItem(name: "recent", value: "1")) }
-        guard let url = components.url else { return nil }
-
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 2.5
-        config.timeoutIntervalForResource = 2.5
-        let session = URLSession(configuration: config)
-        defer { session.finishTasksAndInvalidate() }
-        guard let (data, response) = try? await session.data(from: url),
+        if recent { components.queryItems = [URLQueryItem(name: "recent", value: "1")] }
+        guard let url = components.url, var request = try? ApmeLoopbackHTTP.request(url, token: token) else { return nil }
+        request.timeoutInterval = 2.5
+        guard let (data, response) = try? await ApmeLoopbackHTTP.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200,
               data.count <= 5 * 1024 * 1024,
               let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data),

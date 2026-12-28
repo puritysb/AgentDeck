@@ -333,7 +333,7 @@ actor WebSocketServer {
 
     /// Answer an upgrade that did not authenticate with a 401 and close.
     private static func refuseUpgrade(_ nwConn: NWConnection) {
-        let body = Data("{\"error\":\"Unauthorized — pairing token required\"}".utf8)
+        let body = Data("{\"error\":\"Unauthorized\"}".utf8)
         let response = "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
         nwConn.send(content: Data(response.utf8) + body, completion: .contentProcessed({ _ in nwConn.cancel() }))
     }
@@ -387,69 +387,40 @@ actor WebSocketServer {
         // unauthenticated surface at zero frames.
         let credentialGeneration = AuthManager.shared.credentialGeneration
         let remoteIP = ownerSocket ? "127.0.0.1" : Self.remoteIPString(nwConn.endpoint)
-        let sameMachine = AuthManager.shared.isLocalConnection(remoteIP)
-        let parsed = HTTPServer.parseHTTPRequest(requestData, remoteIP: remoteIP)
-        if DeviceCredentialRules.reserved(parsed.queryParams["token"] ?? "") ||
-            DeviceCredentialRules.reserved((parsed.headers["authorization"] ?? "").replacingOccurrences(of: "Bearer ", with: "", options: .anchored)) {
+        // The public TCP port never accepts LAN WebSockets. Neither a
+        // legacy bearer nor an operator-approved address proves a TLS peer.
+        guard ownerSocket || AuthManager.isLoopbackPeer(remoteIP) else {
             Self.refuseUpgrade(nwConn)
             return
         }
-        // A web page in a browser here connects from this machine too, and a
-        // WebSocket has no CORS to keep it from reading what the daemon sends.
-        // Its Host and Origin tell it from a local program (LocalTrust).
-        let localTrust = sameMachine
-            ? LocalTrust.verdict(for: parsed, upgrade: true, port: Int(listeningPort)) : nil
-        let token = parsed.queryParams["token"] ?? ""
+        let parsed = HTTPServer.parseHTTPRequest(requestData, remoteIP: remoteIP)
+        let localTrust = LocalTrust.verdict(for: parsed, upgrade: true, port: Int(listeningPort))
         let bearer = parsed.headers["authorization"].flatMap { value in
-            value.hasPrefix("Bearer ") ? String(value.dropFirst("Bearer ".count)) : nil
+            value.hasPrefix("Bearer ") ? String(value.dropFirst(7)) : nil
         }
-        let paired = AuthManager.shared.validateToken(token) || bearer.map(AuthManager.shared.validateToken) == true
-        if sameMachine {
-            let sameAccount: Bool
-            if ownerSocket { sameAccount = true }
-            else if let httpHandler { sameAccount = await httpHandler.verifiedLocalAccount(parsed, on: nwConn) }
-            else { sameAccount = LocalTCPPeer.sameUser(on: nwConn) }
-            guard acceptedConnections[ObjectIdentifier(nwConn)] != nil,
-                  credentialGeneration == AuthManager.shared.credentialGeneration else {
-                nwConn.cancel()
-                return
+        guard localTrust == .trusted, parsed.queryParams["token"] == nil,
+              !DeviceCredentialRules.reserved(bearer ?? "") else {
+            if localTrust != .trusted {
+                LocalTrust.logRefusal(surface: "WebSocket", verdict: localTrust, headers: parsed.headers)
             }
-            guard paired || (sameAccount && localTrust == .trusted) else {
-                if let localTrust, localTrust != .trusted {
-                    LocalTrust.logRefusal(surface: "WebSocket", verdict: localTrust, headers: parsed.headers)
-                }
-                Self.refuseUpgrade(nwConn)
-                return
-            }
-        } else {
-            // A peer the operator approved in the app authenticates by address.
-            // That is the same grant a pairing code would have minted, made
-            // without asking the device to type anything — which is the only
-            // form a camera-less reader can actually complete. See
-            // PairingKnockStore for why the IP is the identity here: this
-            // decision happens at the handshake, and `client_register` (where a
-            // device says what it is) cannot arrive until after a socket exists.
-            // Sent by clients that know how to identify themselves; absent from
-            // every device that predates the header, which then falls back to
-            // being approved by address.
-            let deviceId = parsed.headers[PairingCodeRules.DEVICE_ID_HEADER]
-            let approvedPeer = PairingKnockStore.shared.isApproved(ip: remoteIP, deviceId: deviceId, credentialGeneration: credentialGeneration)
-            guard approvedPeer || paired else {
-                // Record before refusing: the refusal is the only moment the
-                // daemon learns this device wants in, and until it was surfaced
-                // a device with no credential retried forever into a log.
-                PairingKnockStore.shared.record(ip: remoteIP, deviceId: deviceId, staleToken: !token.isEmpty, credentialGeneration: credentialGeneration)
-                // The two cases read very differently to an operator: a peer
-                // that presented nothing is usually an unpaired client, while a
-                // peer presenting a token we do not accept is a provisioned
-                // device whose credential went stale — which USB serial can
-                // re-arm and nothing else can.
-                DaemonLogger.shared.info(token.isEmpty
-                    ? "WS: rejected \(remoteIP) — no pairing token"
-                    : "WS: rejected \(remoteIP) — pairing token not accepted; a looping device needs re-arming over USB serial")
-                Self.refuseUpgrade(nwConn)
-                return
-            }
+            Self.refuseUpgrade(nwConn)
+            return
+        }
+        let sameAccount: Bool
+        if ownerSocket { sameAccount = true }
+        else if let httpHandler { sameAccount = await httpHandler.verifiedLocalAccount(parsed, on: nwConn) }
+        else { sameAccount = LocalTCPPeer.sameUser(on: nwConn) }
+        guard acceptedConnections[ObjectIdentifier(nwConn)] != nil,
+              credentialGeneration == AuthManager.shared.credentialGeneration else {
+            nwConn.cancel()
+            return
+        }
+        // A header authenticates the transport only. It never proves that
+        // the caller owns the local account.
+        let isLocalOwner = sameAccount && localTrust == .trusted
+        guard isLocalOwner || bearer.map(AuthManager.shared.validateToken) == true else {
+            Self.refuseUpgrade(nwConn)
+            return
         }
 
         // Extract Sec-WebSocket-Key
@@ -466,8 +437,7 @@ actor WebSocketServer {
             return
         }
 
-        // ESP32 boards self-identify in the upgrade URL (firmware ws_client:
-        // "/?token=…&clientType=esp32") — Node parity (ws-server.ts tags
+        // Local ESP32 adapters self-identify on upgrade (ws-server.ts tags
         // esp32Clients from the same query). Knowing this BEFORE any frame is
         // exchanged closes the race where the connect burst fired ahead of
         // the board's device_info and blasted an unshaped full-state frame.
@@ -670,6 +640,13 @@ final class WebSocketConnection: Hashable, Sendable {
         self.isEsp32 = isEsp32
     }
 
+    /// Configure the isolated parser before publishing this connection.
+    static func deviceControl(connection: NWConnection) -> WebSocketConnection {
+        let socket = WebSocketConnection(connection: connection)
+        socket.frameParser.requireDeviceControlFrames()
+        return socket
+    }
+
     func startReceiveLoop() {
         receiveLoop()
     }
@@ -821,6 +798,11 @@ final class WebSocketConnection: Hashable, Sendable {
 final class WebSocketFrameParser: @unchecked Sendable {
     private let lock = NSLock()
     private var buffer = Data()
+    private var controlFrameLimit: Int?
+
+    func requireDeviceControlFrames() {
+        lock.withLock { controlFrameLimit = DeviceControlRules.frameBytes }
+    }
 
     /// Feed raw TCP data, returns parsed frames as (opcode, payload)
     func feed(_ data: Data) -> [(UInt8, Data)] {
@@ -855,6 +837,19 @@ final class WebSocketFrameParser: @unchecked Sendable {
             }
 
             let maskLen = masked ? 4 : 0
+            // The TLS control profile permits only complete, masked client
+            // messages and RFC 6455 control frames. Reject the declared size
+            // before converting it to Int or waiting for the rest of a frame.
+            if let limit = controlFrameLimit,
+               !masked || byte0 & 0xF0 != 0x80 || ![1, 8, 9, 10].contains(opcode)
+                || payloadLen > UInt64(limit) || (opcode >= 8 && payloadLen > 125) {
+                buffer.removeAll()
+                return [(0x8, Data([0x03, 0xEA]))]
+            }
+            guard payloadLen <= UInt64(Int.max - headerLen - maskLen) else {
+                buffer.removeAll()
+                return [(0x8, Data([0x03, 0xF1]))]
+            }
             let totalLen = headerLen + maskLen + Int(payloadLen)
             guard buffer.count >= totalLen else { break }
 

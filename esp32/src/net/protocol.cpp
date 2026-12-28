@@ -1020,9 +1020,6 @@ static void handleTimelineHistory(JsonObject& obj) {
 static void handleWifiProvision(JsonObject& obj) {
     const char* ssid = obj["ssid"] | "";
     const char* password = obj["password"] | "";
-    const char* bridgeIp = obj["bridgeIp"] | "";
-    uint16_t bridgePort = obj["bridgePort"] | BRIDGE_DEFAULT_PORT;
-    const char* authToken = obj["authToken"] | "";
     // Which credentials these are, recorded beside them for device_info. A
     // provision without one (an older daemon) clears the record.
     const char* credId = obj["credId"] | "";
@@ -1035,29 +1032,8 @@ static void handleWifiProvision(JsonObject& obj) {
 
     Serial.printf("[Provision] Received WiFi credentials: SSID=%s\n", ssid);
 
-    // Store bridge endpoint for direct WebSocket connection after WiFi connects.
-    // Serial provisioning is the authoritative credential channel, so a token it
-    // carries replaces whatever we hold (that is how `agentdeck token rotate`
-    // reaches a board). An ABSENT one still means "no information" — same rule
-    // discovery follows — so it must not blank a working credential.
-    lockState();
-    strncpy(g_state.bridgeIp, bridgeIp, sizeof(g_state.bridgeIp) - 1);
-    g_state.bridgePort = bridgePort;
-    if (authToken[0] != '\0') {
-        strncpy(g_state.authToken, authToken, sizeof(g_state.authToken) - 1);
-        g_state.authToken[sizeof(g_state.authToken) - 1] = '\0';
-    }
-    unlockState();
-    // Persist the endpoint and credential together on every board before dialing.
-    char persistedToken[sizeof(g_state.authToken)] = {};
-    lockState(); snprintf(persistedToken,sizeof(persistedToken),"%s",g_state.authToken); unlockState();
-    if (!Net::wifiSaveProvisionedBridge(bridgeIp,bridgePort,persistedToken)) {
-        Net::wsRequirePairing();
-        Serial.println("{\"type\":\"wifi_provision_ack\",\"success\":false,\"joined\":false,\"error\":\"pairing not saved\"}");
-        return;
-    }
-    Net::wsAuthenticationProvisioned();
-
+    // Wi-Fi provisioning carries no authority over a pinned control
+    // connection. Ignore any fleet credential sent by an older host.
     bool ok = false;
     // Whether this provision joined the network, as opposed to saving the
     // credentials for when USB goes away: the ack says which, so a daemon
@@ -1084,22 +1060,6 @@ static void handleWifiProvision(JsonObject& obj) {
         joined = ok;
         if (refused) failure = "credentials not saved";
     }
-    if (ok) {
-        // A voice-capable IPS10 is deliberately dual-home: its 115200-baud
-        // CH340 cannot carry real-time PCM, so state stays serial-primary while
-        // voice rides WS. Every other board preserves the single-path rule.
-#if defined(BOARD_IPS10) && defined(BOARD_HAS_VOICE_CAPTURE)
-        constexpr bool allowWifiAlongsideSerial = true;
-#else
-        constexpr bool allowWifiAlongsideSerial = false;
-#endif
-        if (!Net::wifiRadioParked() &&
-            (!Net::serialConnected() || allowWifiAlongsideSerial) &&
-            bridgeIp[0] != '\0' && bridgePort != 0 && !Net::wsConnected()) {
-            Net::wsConnect(bridgeIp, bridgePort, persistedToken);
-        }
-    }
-
     // Build ack response with ArduinoJson for safe serialization
     JsonDocument resp;
     resp["type"] = "wifi_provision_ack";
@@ -1121,91 +1081,26 @@ static void handleWifiProvision(JsonObject& obj) {
     Net::serialWriteJsonLine(buf);
 }
 
-/**
- * Re-arm the pairing token without touching WiFi.
- *
- * `wifi_provision` is the first-setup message: it demands SSID + password and,
- * on most boards, joins the AP. That makes it the wrong tool for the common
- * case of a board that is already online but holding a credential the daemon no
- * longer accepts — re-injecting credentials there fights the firmware's own
- * radio policy (parking, deferred join, brownout deferral). This message
- * carries the credential alone.
- *
- * It does not CONNECT anything — `networkTask` owns that, under policy guards
- * (radio parking, serial primacy, brownout deferral) that must not be duplicated
- * here. But it must DISCONNECT a socket carrying the superseded token, and that
- * distinction is what this handler originally got wrong.
- *
- * The token rides the WebSocket URL, so it is fixed at `wsConnect` time. The
- * WebSockets library then auto-reconnects on its own using the path string built
- * back then, which keeps `connected || connecting` true — and `wsConnect`
- * early-returns on exactly that. So `networkTask` never rebuilt anything: it saw
- * a live socket and left it alone, forever, dialing the old credential. Measured
- * on two boards (2026-08-09): both accepted `auth_provision` over WiFi, saved it
- * to NVS, and went on being closed 4001 for as long as anyone watched, because
- * nothing ever asked for a new URL. Dropping the stale socket lets the
- * supervisor's next tick rebuild it with the credential we just stored.
- */
-static void handleAuthProvision(JsonObject& obj) {
-    const char* authToken = obj["authToken"] | "";
-    const char* bridgeIp = obj["bridgeIp"] | "";
-    uint16_t bridgePort = obj["bridgePort"] | 0;
+static const char* exactString(JsonVariantConst value) {
+    const auto s = value.as<JsonString>();
+    return s.c_str() && strlen(s.c_str()) == s.size() ? s.c_str() : nullptr;
+}
 
-    JsonDocument resp;
-    resp["type"] = "auth_provision_ack";
-
-    if (authToken[0] == '\0') {
-        // An absent token means "no information", never "clear it".
-        resp["success"] = false;
-        resp["error"] = "missing token";
-    } else {
-        lockState();
-        const bool changed = strncmp(g_state.authToken, authToken, sizeof(g_state.authToken) - 1) != 0;
-        strncpy(g_state.authToken, authToken, sizeof(g_state.authToken) - 1);
-        g_state.authToken[sizeof(g_state.authToken) - 1] = '\0';
-        if (bridgeIp[0] != '\0') {
-            strncpy(g_state.bridgeIp, bridgeIp, sizeof(g_state.bridgeIp) - 1);
-            g_state.bridgeIp[sizeof(g_state.bridgeIp) - 1] = '\0';
-        }
-        if (bridgePort != 0) g_state.bridgePort = bridgePort;
-        unlockState();
-
-        char endpoint[sizeof(g_state.bridgeIp)]={}; uint16_t endpointPort;
-        lockState(); snprintf(endpoint,sizeof(endpoint),"%s",g_state.bridgeIp); endpointPort=g_state.bridgePort; unlockState();
-        const bool saved=Net::wifiSaveProvisionedBridge(endpoint,endpointPort,authToken);
-        if (saved) Net::wsAuthenticationProvisioned(); else Net::wsRequirePairing();
-        if (changed && saved) Serial.println("[Provision] Pairing token re-armed");
-        resp["success"] = saved;
-        if (!saved) resp["error"] = "pairing not saved";
-        resp["changed"] = changed;
-
-        // Drop a socket that is still presenting the superseded token, so the
-        // supervisor rebuilds the URL with the new one. Only on a real change:
-        // the daemon re-arms idempotently on every device_info, and tearing down
-        // a healthy socket each time would be a self-inflicted flap.
-        //
-        // Ack first, below — this disconnect can take the very socket the ack
-        // would leave on, so it happens after the reply is on the wire.
-        if (changed) {
-            char ackBuf[128];
-            serializeJson(resp, ackBuf, sizeof(ackBuf));
-            Net::serialWriteJsonLine(ackBuf);
-            if (Net::wsConnected()) Net::wsSend(ackBuf);
-            if (Net::wsConnected() || Net::wsConnecting()) {
-                Serial.println("[Provision] Dropping WS so it redials with the new token");
-                Net::wsDisconnect();
-            }
-            return;
-        }
-    }
-
-    char buf[128];
-    serializeJson(resp, buf, sizeof(buf));
-    Net::serialWriteJsonLine(buf);
-    // Also answer on the WebSocket: this message now arrives over WiFi too (a
-    // cable-free re-arm), and a serial-only ack left the daemon unable to tell
-    // "understood" from "ignored" — which is the one thing the ack is for.
-    if (Net::wsConnected()) Net::wsSend(buf);
+static bool handleDeviceProvision(JsonObject& obj, size_t length) {
+    JsonObjectConst trust = obj["trust"].as<JsonObjectConst>();
+    if (length > DeviceControl::maxProvisionBytes ||
+        !obj["version"].is<int>() || obj["version"].as<int>() != 1 ||
+        !trust["version"].is<int>() || trust["version"].as<int>() != 1 ||
+        !obj["port"].is<uint16_t>()) return false;
+    // At most 3.2 KiB per USB import. Too large for the network stack or
+    // static DRAM on TTGO. On success this becomes the runtime binding.
+    auto binding = makeUniqueNoThrow<WifiBridgeBinding::Record>();
+    if (!binding) { Serial.println("[Provision] Out of memory"); return false; }
+    logHeap("usb-control");
+    if (!binding->assign(exactString(obj["host"]), obj["port"].as<uint16_t>(),
+                         exactString(obj["hostname"]), exactString(obj["token"]),
+                         exactString(obj["ca_der"]), exactString(trust["sha256"]))) return false;
+    return Net::wsInstallDevice(std::move(binding));
 }
 
 static void sendOtaAck(const char* otaId, const char* stage, uint32_t seq, uint32_t offset, uint32_t written) {
@@ -1220,7 +1115,6 @@ static void sendOtaAck(const char* otaId, const char* stage, uint32_t seq, uint3
     char buf[192];
     serializeJson(resp, buf, sizeof(buf));
     Net::serialWriteJsonLine(buf);
-    if (Net::wsConnected()) Net::wsSend(buf);
 }
 
 static void sendOtaError(const char* otaId, const char* stage, const char* error) {
@@ -1233,7 +1127,6 @@ static void sendOtaError(const char* otaId, const char* stage, const char* error
     char buf[192];
     serializeJson(resp, buf, sizeof(buf));
     Net::serialWriteJsonLine(buf);
-    if (Net::wsConnected()) Net::wsSend(buf);
 }
 
 static void resetOtaRx() {
@@ -1399,9 +1292,7 @@ static void sendDeviceInfo() {
     JsonDocument resp;
     resp["type"] = "device_info";
 
-    // One definition, in board_config.h — the WebSocket URL now carries the same
-    // string (so a REFUSED board can still identify itself), and two #ifdef
-    // ladders for one wire name is how they would come to disagree.
+    // Both device_info producers use the same board name from board_config.h.
     resp["board"] = agentdeckBoardName();
 
     resp["version"] = FIRMWARE_VERSION;
@@ -1551,9 +1442,8 @@ static void sendDeviceInfo() {
         }
     }
 #endif
-    // NOTE (ips10): the audio capabilities are deliberately NOT added here —
-    // this frame is serialized to BOTH transports below, and the serial copy
-    // must not claim audio_out. See the transport split at the tail.
+    // IPS10 does not advertise audio. Its legacy pull route used an
+    // independent plaintext transport and cannot take the device credential.
 #if defined(BOARD_T_DISPLAY_PRO)
     {
         // Remote peripheral diag — lets /devices answer "did touch/ALS init?"
@@ -1636,43 +1526,18 @@ static void sendDeviceInfo() {
 #else
     char buf[896];
 #endif
-#if defined(BOARD_IPS10)
-    // Per-transport capability split. This board's host link is a CH340
-    // pinned at 115200 (~11.5 KB/s) while a base64'd PCM16 reply needs
-    // ~44 KB/s — serial physically cannot carry audio, and the daemon keys
-    // spoken-reply routing off each transport's OWN advertisement. The first
-    // attempt gated the caps on wsConnected(), which still leaked: this one
-    // frame is serialized to BOTH transports, so the serial line carried the
-    // caps whenever WS happened to be up (observed 2026-07-31: a spoken reply
-    // armed onto the 11 KB/s pipe). Serialize the capability-free serial copy
-    // FIRST, then add the audio caps for the WS copy only.
-    {
-        // audio_http_pull is transport-independent (the notify frame is tiny
-        // JSON and the audio moves over its own HTTP GET), so BOTH copies
-        // carry it — a serial-only board can still fetch and play a reply.
-        JsonArray caps = resp["capabilities"].to<JsonArray>();
-        if (Audio::playbackReady()) caps.add("audio_http_pull");
-        if (Audio::micReady()) caps.add("audio");
-    }
-    sendDeviceInfoFrame(resp, buf, sizeof(buf), true, false);
-    if (Net::wsConnected()) {
-        resp.remove("wifiCredId");  // serial only, as below
-        JsonArray caps = resp["capabilities"].as<JsonArray>();
-        if (Audio::speakerAudible()) caps.add("audio_out");
-        sendDeviceInfoFrame(resp, buf, sizeof(buf), false, true);
-    }
-#else
-    // Both transports: serial for the USB-attached identify flow, WS so a
-    // WiFi-only board (TRMNL 7.5") is registrable by the daemon without a cable.
-    // The credential id stays on the serial copy: the WebSocket carries the
-    // pairing token in plaintext, and the two together are an offline test for
-    // WiFi password guesses. Only the serial copy decides provisioning.
+    // Provisioning receipts and media capabilities belong only to USB.
+    // A scoped control socket is neither a microphone nor a camera upload.
     sendDeviceInfoFrame(resp, buf, sizeof(buf), true, false);
     if (Net::wsConnected()) {
         resp.remove("wifiCredId");
+        JsonArray caps = resp["capabilities"].as<JsonArray>();
+        for (size_t i = caps.size(); i > 0; --i) {
+            const char* capability = caps[i - 1] | "";
+            if (!strcmp(capability, "camera") || !strncmp(capability, "audio", 5)) caps.remove(i - 1);
+        }
         sendDeviceInfoFrame(resp, buf, sizeof(buf), false, true);
     }
-#endif
 }
 
 static_assert(sizeof(SessionOption::label) - 1 == DeviceController::optionLabelBytes, "controller label bound drift");
@@ -1682,7 +1547,7 @@ namespace Protocol {
 
 void announceDeviceInfo() { sendDeviceInfo(); }
 
-void detail::parseTrustedMessage(const char* json, size_t length) {
+void detail::parseTrustedMessage(const char* json, size_t length, Source source) {
     // Reject oversized frames before feeding the elastic JsonDocument — an
     // unbounded sessions_list/timeline_history would otherwise grow the doc
     // until it fragments/exhausts the heap on no-PSRAM boards.
@@ -1699,7 +1564,8 @@ void detail::parseTrustedMessage(const char* json, size_t length) {
     }
 
     JsonObject obj = doc.as<JsonObject>();
-    const char* type = obj["type"] | "";
+    const char* type = exactString(obj["type"]);
+    if (!type || !permits(source, type)) return;
 
     if (strcmp(type, "state_update") == 0) {
         handleStateUpdate(obj);
@@ -1770,7 +1636,12 @@ void detail::parseTrustedMessage(const char* json, size_t length) {
     } else if (strcmp(type, "wifi_provision") == 0) {
         handleWifiProvision(obj);
     } else if (strcmp(type, "auth_provision") == 0) {
-        handleAuthProvision(obj);
+        Net::serialWriteJsonLine("{\"type\":\"auth_provision_ack\",\"success\":false,\"error\":\"device provisioning required\"}");
+    } else if (strcmp(type, DeviceControl::provision) == 0) {
+        const bool saved = handleDeviceProvision(obj, length);
+        Net::serialWriteJsonLine(saved ? "{\"type\":\"device_provision_ack\",\"success\":true}"
+            : "{\"type\":\"device_provision_ack\",\"success\":false,\"error\":\"device binding not installed\"}");
+        doc.clear();
     } else if (strcmp(type, "device_info_request") == 0) {
         sendDeviceInfo();
 #if defined(BOARD_IPS10)

@@ -1,27 +1,30 @@
 #pragma once
-
 #include <cstddef>
+#include <cstring>
+#include "device_control.h"
 
 namespace Protocol {
+enum class Source { USB, SecureSocket };
 
-namespace detail {
-void parseTrustedMessage(const char* json, size_t length);
+inline bool permits(Source source, const char* type) {
+    if (source == Source::USB) return true;
+    // The dashboard socket grants no provisioning, firmware update, media
+    // or hardware management authority. Unknown events are not commands.
+    return !std::strcmp(type, "connection") || !std::strcmp(type, "sessions_list") ||
+           !std::strcmp(type, "usage_update") || !std::strcmp(type, "display_state");
 }
 
-// Both transports enter here. An unbound WiFi peer must never reach the
-// parser, including the provisioning handlers that can authorize a later OTA.
-inline bool parseMessage(const char* json, size_t length, bool trusted) {
+namespace detail {
+void parseTrustedMessage(const char* json, size_t length, Source source);
+}
+
+// Transport is supplied by the receiving code, never by a frame field.
+inline bool parseMessage(const char* json, size_t length, Source source, bool trusted) {
     if (!trusted) return false;
-    detail::parseTrustedMessage(json, length);
+    detail::parseTrustedMessage(json, length, source);
     return true;
 }
 
-/**
- * Emit device_info (board / version / buildHash / wifi) on every available
- * transport. Serial-attached boards answer device_info_request with this; a
- * WiFi-only board (e.g. TRMNL 7.5") calls it on WS connect so the daemon can
- * register the device without a USB cable.
- */
+/** Announce device_info on the available transports. */
 void announceDeviceInfo();
-
 }  // namespace Protocol

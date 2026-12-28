@@ -44,7 +44,8 @@ The upgrade story exists in README, web, and developer documentation only. App S
 
 | Capability | Standalone macOS | Node daemon | Verification status |
 | --- | --- | --- | --- |
-| TLS device listener and individually revocable read-only credentials | Native Security and Network APIs; no helper process | Dedicated HTTPS listener alongside legacy transport | Opt-in owner configuration. Both TLS listeners, cross-profile custody and Vobot RAM transport are verified; installed rollout and Gallery publication require separate evidence. Legacy pairing remains intact during migration. |
+| TLS device listener and individually revocable read-only credentials | Native Security and Network APIs | Dedicated HTTPS listener | Opt-in owner configuration. Snapshot credentials cannot open a control connection. Installed rollout and Gallery publication require separate evidence. |
+| LAN enrollment and dashboard control | In development. The Mac can import an operator-selected TLS identity file and host HTTPS pairing and WSS control. Companion devices import the operator’s server identity. | Dedicated TLS listener and local operator tools | The operator opens a short pairing window. Each dashboard gets a revocable credential. Plain HTTP on the LAN offers only minimal health information. Existing LAN clients must pair again. |
 
 ## Node-only Hermes attention pilot
 

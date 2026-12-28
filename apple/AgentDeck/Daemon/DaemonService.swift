@@ -1575,6 +1575,17 @@ final class DaemonService: ObservableObject {
         return origin
     }
 
+    /// A private identity stays in this process even if the local port changes
+    /// owners while the user is choosing the file. Never fall back to HTTP.
+    func installDeviceIdentity(_ data: Data, expectedPort: Int) async throws {
+        guard isSelfDaemon, let daemon = server as? DaemonServer,
+              expectedPort > 0, Int(daemon.port) == expectedPort, daemon.port == port else {
+            throw DeviceSecurityRules.Failure.unavailable
+        }
+        try await daemon.installDeviceIdentity(data)
+        guard isSelfDaemon, server === daemon else { throw DeviceSecurityRules.Failure.unavailable }
+    }
+
     // MARK: - Device Summary Refresh
 
     /// Refresh only the edited provider; keep sessions and devices connected.

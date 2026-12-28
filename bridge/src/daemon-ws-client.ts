@@ -16,7 +16,8 @@ import { connect } from 'node:net';
 import { sessionWeight } from '@agentdeck/shared';
 import { swiftOwnerSocketPath } from '@agentdeck/shared/mac-owner-socket';
 import { debug } from './logger.js';
-import { isLoopbackHost, formatHostForUrl, type DaemonTarget } from './session-registry.js';
+import { openWorkerSocket } from './worker-tls.js';
+import { isLoopbackHost, type DaemonTarget } from './session-registry.js';
 // Canonical relayed-event set — shared with the daemon side so the two ends of
 // the push socket cannot drift on which events are worth forwarding.
 import { RELAYED_EVENTS } from './session-focus-relay.js';
@@ -255,17 +256,24 @@ export class DaemonWsClient {
       this.disposeSocket();
     }
 
-    const { host, port, token } = this.target;
-    const local = isLoopbackHost(host);
-    const socketPath = local ? swiftOwnerSocketPath(port) : undefined;
-    const url = `ws://${local ? '127.0.0.1' : formatHostForUrl(host)}:${port}${token ? `?token=${encodeURIComponent(token)}` : ''}`;
-    // Never log the URL itself — it can carry the daemon's pairing token.
-    debug(TAG, `Connecting to daemon at ws://${formatHostForUrl(host)}:${port} (token: ${token ? 'yes' : 'no'})`);
-
-    this.ws = new WebSocket(url, {
-      handshakeTimeout: this.handshakeTimeout,
-      ...(socketPath ? { createConnection: () => connect(socketPath) } : {}),
-    });
+    const { host, port, token, profilePath } = this.target;
+    try {
+      if (profilePath && this.remoteEnabled) {
+        this.ws = openWorkerSocket(profilePath, this.target, 'worker.attach', this.handshakeTimeout);
+      } else {
+        if (!isLoopbackHost(host) || profilePath) throw new Error('Missing TLS profile');
+        const socketPath = swiftOwnerSocketPath(port);
+        this.ws = new WebSocket(`ws://127.0.0.1:${port}`, {
+          handshakeTimeout: this.handshakeTimeout, followRedirects: false,
+          ...(token ? {headers:{Authorization:`Bearer ${token}`}} : {}),
+          ...(socketPath ? { createConnection: () => connect(socketPath) } : {}),
+        });
+      }
+    } catch {
+      debug(TAG, 'Daemon connection refused. Check the endpoint and worker TLS profile.');
+      this.scheduleReconnect();
+      return;
+    }
 
     this.ws.on('open', () => {
       debug(TAG, `Connected to daemon ${host}:${port}`);

@@ -10,7 +10,8 @@ using Binding = WsAuthRecovery::Binding;
 // Stop at the real dispatch boundary. No Arduino JSON, flash driver or board
 // is needed to prove which frames can reach the firmware's handlers.
 static unsigned parsed = 0;
-void Protocol::detail::parseTrustedMessage(const char* data, size_t length) {
+void Protocol::detail::parseTrustedMessage(const char* data, size_t length, Source source) {
+    assert(source == Source::USB || source == Source::SecureSocket);
     assert(data && std::strlen(data) == length);
     ++parsed;
 }
@@ -24,7 +25,7 @@ static void checkWifiFrames(const WsAuthRecovery& state, Binding trusted, Bindin
     };
     for (const char* frame : frames) {
         const unsigned before = parsed;
-        assert(Protocol::parseMessage(frame, std::strlen(frame), state.permits(trusted, socket)) == expected);
+        assert(Protocol::parseMessage(frame, std::strlen(frame), Protocol::Source::SecureSocket, state.permits(trusted, socket)) == expected);
         assert(parsed == before + (expected ? 1u : 0u));
     }
 }
@@ -33,7 +34,8 @@ int main() {
     WsAuthRecovery state;
     const Binding empty{"", 0, ""};
     const Binding advertised{"192.0.2.1", 9120, ""};
-    const Binding paired{"192.0.2.1", 9120, "test-credential"};
+    const Binding paired{"192.0.2.1", 9443, "addev1.0123456789abcdef0123456789abcdef."
+        "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"};
     assert(state.required);
     MdnsPolicy::Choice discovered(nullptr, 0);
     discovered.consider(0, advertised.host, advertised.port, true);
@@ -42,9 +44,7 @@ int main() {
     checkWifiFrames(state, paired, paired, false);  // no trusted provision yet
 
     // A previous version could save a syntactically valid tokenless endpoint.
-    WifiBridgeBinding::Record<16, 40> record;
-    assert(record.assign(advertised.host, advertised.port, advertised.token));
-    const Binding old{record.ip(), record.port(), record.token()};
+    const Binding old{"192.0.2.1", 9120, "legacy-fleet"};
     state.provisioned(old);
     assert(state.required);
     checkWifiFrames(state, old, old, false);
@@ -56,7 +56,7 @@ int main() {
     // USB provisioning remains available on factory boards. A complete
     // binding unlocks only its exact endpoint and credential.
     const char usb[] = R"({"type":"auth_provision"})";
-    assert(Protocol::parseMessage(usb, sizeof(usb) - 1, true));
+    assert(Protocol::parseMessage(usb, sizeof(usb) - 1, Protocol::Source::USB, true));
     state.provisioned(paired);
     assert(!state.required);
     checkWifiFrames(state, paired, paired, true);
@@ -76,7 +76,8 @@ int main() {
     state.provisioned(paired); assert(!state.required);
     state.httpStatus(401); assert(state.required);
     checkWifiFrames(state, paired, paired, false);
-    const Binding rotated{paired.host, paired.port, "replacement"};
+    const Binding rotated{paired.host, paired.port, "addev1.0123456789abcdef0123456789abcdef."
+        "2234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"};
     state.provisioned(rotated); state.closeFrame(other, 2); assert(!state.required);
     checkWifiFrames(state, rotated, paired, false);
     checkWifiFrames(state, rotated, rotated, true);

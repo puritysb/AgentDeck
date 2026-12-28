@@ -250,15 +250,14 @@ struct ConnectionOverlay: View {
                 }
             }
 
+            #if os(iOS)
+            if presentation != .onboarding { SecurePairingForm() }
+            #else
             // Manual entry — toggle to expand inline TextField
             if showManualEntry {
                 HStack {
-                    TextField("ws://192.168.1.x:9120", text: $manualUrl)
+                    TextField("ws://127.0.0.1:9120", text: $manualUrl)
                         .textFieldStyle(.roundedBorder)
-                        #if os(iOS)
-                        .autocapitalization(.none)
-                        .keyboardType(.URL)
-                        #endif
 
                     Button("Connect") {
                         guard !manualUrl.isEmpty else { return }
@@ -274,6 +273,7 @@ struct ConnectionOverlay: View {
             }
             .font(.caption)
             .foregroundStyle(slateText.opacity(0.7))
+            #endif
         }
         .padding(24)
         .frame(maxWidth: 360)

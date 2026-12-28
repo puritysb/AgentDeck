@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'fs';
 import { join } from 'path';
 import { homedir, hostname, networkInterfaces } from 'os';
 import type { IncomingHttpHeaders } from 'http';
-import { getLanIp, localTrustVerdict, type LocalTrustVerdict } from '@agentdeck/shared';
+import { localTrustVerdict, type LocalTrustVerdict } from '@agentdeck/shared';
 import { debug, log } from './logger.js';
 import { adoptPairingCredentials, rotatePairingCredentials, pairingCredentialGeneration, type PairingCredentials, type PairingRetirement } from '@agentdeck/shared';
 import { closePairingWindow, setPairingCredentialGeneration } from './pairing-window.js';
@@ -303,7 +303,7 @@ export function logLocalTrustRefusal(
   const value = firstHeader(verdict === 'foreign-host' ? req.headers.host : req.headers.origin) ?? '';
   const shown = value.replace(/[^a-zA-Z0-9:/._\-[\]%]/g, '').slice(0, 80) || '(empty)';
   log(`[agentdeck] A same-machine ${surface} request with ${header} ${shown} is a web page, not a local program; `
-    + 'it was answered as a LAN peer (pairing token required)');
+    + 'it was denied local access');
 }
 
 /**
@@ -345,9 +345,7 @@ export function validateToken(token: unknown): boolean {
   return ok;
 }
 
-/** Build a ws:// URL with auth token for QR code pairing. */
+/** A local endpoint is not a portable enrollment credential. */
 export function getWsUrl(port: number): string {
-  const ip = getLanIp();
-  const token = getOrCreateToken();
-  return `ws://${ip}:${port}?token=${token}`;
+  return `ws://127.0.0.1:${port}`;
 }

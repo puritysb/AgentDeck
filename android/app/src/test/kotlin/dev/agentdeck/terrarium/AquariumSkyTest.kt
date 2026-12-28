@@ -25,9 +25,13 @@ class AquariumSkyTest {
         assertNull(report.copy(validUntil = Long.MAX_VALUE).condition(1 + TerrariumRules.SKY_MAX_AGE_MS))
     }
 
-    @Test fun keepsCredentialsOffTheWeatherUrl() {
-        val request = SkyWeather.request("wss://example.org:9120/ws?token=demo&x=1", "unit")
-        assertEquals("https://example.org:9120/dashboard/atmosphere", request.url.toString())
-        assertEquals("Bearer demo", request.header("Authorization"))
+    @Test fun weatherIsLimitedToCredentialFreeUsb() {
+        val request = SkyWeather.request("ws://127.0.0.1:9120", "unit")
+        assertEquals("http://127.0.0.1:9120/dashboard/atmosphere", request.url.toString())
+        assertNull(request.header("Authorization"))
+        for (endpoint in listOf("wss://example.org:9120/ws?token=demo", "ws://example.org:9120",
+            "ws://127.0.0.1:9120?token=demo", "ws://localhost.example.org:9120")) {
+            assertThrows(IllegalArgumentException::class.java) { SkyWeather.request(endpoint, "unit") }
+        }
     }
 }

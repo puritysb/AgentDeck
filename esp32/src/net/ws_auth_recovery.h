@@ -3,17 +3,18 @@
 #include <cstdint>
 #include <cstring>
 #include "transport_auth_policy.generated.h"
+#include "device_control.h"
 
 // No allocation or credential erasure. Network silence and non-auth closes are
 // unknown, not evidence of an invalid token. Only trusted provisioning retries
 // the same rejected credential; discovery never authorizes a pairing change.
 struct WsAuthRecovery {
-    // Borrow the state's strings only while the caller holds its lock.
+    // Both tuples are owned exclusively by the network task.
     struct Binding {
         const char* host;
         uint16_t port;
         const char* token;
-        bool complete() const { return host && *host && port && token && *token; }
+        bool complete() const { return DeviceControl::validAddress(host) && DeviceControl::validPort(port) && DeviceControl::validToken(token); }
     };
 
     // A fresh board has no trusted endpoint. An old, tokenless mDNS record

@@ -881,11 +881,8 @@ actor ESP32Serial {
             .filter(\.send).map(\.index)
     }
 
-    /// A `wifi_provision` for one send. The credential id comes from the token
-    /// placed in the same message, so a board stores the id beside exactly the
-    /// credentials and token that produced it; build it per send, since the
-    /// token can change under a running daemon (Node: buildWifiProvision in
-    /// bridge/src/esp32-wifi-cred.ts).
+    /// Keep the opaque Wi-Fi credential id for deduplication. The
+    /// derivation key and dashboard credentials stay off the serial wire.
     static func wifiProvisionMessage(
         ssid: String, password: String, bridgeIP: String, bridgePort: Int, authToken: String
     ) -> [String: Any] {
@@ -893,9 +890,6 @@ actor ESP32Serial {
             "type": "wifi_provision",
             "ssid": ssid,
             "password": password,
-            "bridgeIp": bridgeIP,
-            "bridgePort": bridgePort,
-            "authToken": authToken,
         ]
         if let credId = ESP32WifiProvisionRules.credId(authToken: authToken, ssid: ssid, password: password) {
             msg["credId"] = credId
@@ -936,45 +930,6 @@ actor ESP32Serial {
         _ decision: ESP32WifiProvisionRules.Decision, legacyFingerprintSent: Bool
     ) -> Bool {
         decision.legacy ? !legacyFingerprintSent : decision.send
-    }
-
-    /// Push the current pairing token to every serial-attached board that is
-    /// not already holding it (Node parity: `sendAuthProvisionToAll`).
-    ///
-    /// Deliberately separate from `sendWifiProvisionToAll` on both axes: it is
-    /// not gated on the WiFi auto-provision setting, and it does not skip a
-    /// board whose radio is up. That skip is right for credentials — re-joining
-    /// an AP fights the firmware's own radio policy — and wrong for the token,
-    /// which is exactly what an online board can be missing while the daemon
-    /// closes it 4001 on every dial. USB serial is the authoritative credential
-    /// channel because it is the one that still works when authentication is
-    /// what is broken.
-    /// Returns the ports actually written, so the caller can watch for an ack
-    /// and fall back for firmware that predates this message.
-    func sendAuthProvisionToAll(token: String, bridgeIP: String, bridgePort: Int) -> [String] {
-        guard !token.isEmpty else { return [] }
-        let msg: [String: Any] = [
-            "type": "auth_provision",
-            "authToken": token,
-            "bridgeIp": bridgeIP,
-            "bridgePort": bridgePort,
-        ]
-        guard let data = try? JSONSerialization.data(withJSONObject: msg),
-              let json = String(data: data, encoding: .utf8) else { return [] }
-
-        var armed: [String] = []
-        for i in connections.indices {
-            guard connections[i].connected else { continue }
-            // No device_info yet means we have not confirmed an AgentDeck board
-            // on this tty; a credential is not something to write speculatively.
-            guard Self.hasIdentified(connections[i].deviceInfo) else { continue }
-            if connections[i].authTokenSent == token { continue }
-            sendToConnection(&connections[i], json: json)
-            guard connections[i].connected else { continue }
-            connections[i].authTokenSent = token
-            armed.append(connections[i].port)
-        }
-        return armed
     }
 
     func noteAuthProvisionAck(port: String) {

@@ -1999,7 +1999,7 @@
           "type": "array"
         },
         "pairingUrl": {
-          "description": "Authenticated WS URL for remote pairing (ws://ip:port?token=hex)",
+          "description": "Legacy field for decoding only. Never emit a credential or enroll from a discovered URL.",
           "type": "string"
         },
         "permissionMode": {

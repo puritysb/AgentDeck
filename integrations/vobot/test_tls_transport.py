@@ -13,11 +13,12 @@ from unittest.mock import patch
 
 sys.modules.setdefault("lvgl", types.ModuleType("lvgl"))
 sys.modules.setdefault("peripherals", types.ModuleType("peripherals"))
-from AgentDeck import tls_transport as transport
+import AgentDeck
+from AgentDeck import pairing, tls_transport as transport
 
 
 class BundleTest(unittest.TestCase):
-    def test_manifest_covers_nested_imports_and_matches_wire_version(self):
+    def test_manifest_covers_nested_imports_and_excludes_plaintext_adapter(self):
         root = Path(__file__).parent / "AgentDeck"
         manifest = (root / "manifest.yml").read_text()
         includes = set(re.findall(r"^    - (.+)$", manifest.split("files:", 1)[1], re.M))
@@ -28,8 +29,8 @@ class BundleTest(unittest.TestCase):
                 for node in ast.walk(ast.parse((root / name).read_text())):
                     if isinstance(node, ast.ImportFrom) and node.level:
                         self.assertIn(node.module + ".py", includes)
-        version = re.search(r"^  version: (.+)$", manifest, re.M).group(1)
-        self.assertIn('"clientVersion": "' + version + '"', (root / "transport.py").read_text())
+        self.assertNotIn("transport.py", includes)
+        self.assertIn("tls_transport.py", includes)
 
 
 class Socket:
@@ -83,8 +84,28 @@ class TLSTransportTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(b"Authorization: Bearer addev1.",stream.writes[0])
         self.assertNotIn(b"?token",stream.writes[0])
         self.assertTrue(stream.closed)
-        await connection.send(1,b'{"type":"query_usage"}')
-        with self.assertRaises(ValueError): await connection.send(1,b'{"type":"session_command"}')
+        self.assertFalse(hasattr(connection, "send"))
+
+    async def test_runtime_never_downgrades_after_failed_tls_connection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "pairing.txt"
+            path.write_text("127.0.0.1\n" + "b" * 32 + "\n9120\n")
+            sock = Socket()
+            with patch.object(pairing, "PAIRING_PATH", str(path)), \
+                 patch.object(transport, "configuration", return_value=self.config), \
+                 patch.object(transport.socket, "socket", return_value=sock), \
+                 patch.object(transport.ssl, "wrap_socket", create=True, side_effect=OSError("untrusted")) as wrap, \
+                 patch.object(AgentDeck, "_show") as show, \
+                 patch.object(AgentDeck, "_clear_usage"), patch.object(AgentDeck, "_reset_attention"), \
+                 patch.object(AgentDeck, "_set_dark"), \
+                 patch.object(asyncio, "open_connection") as plain, \
+                 patch.object(asyncio, "sleep", side_effect=asyncio.CancelledError):
+                with self.assertRaises(asyncio.CancelledError):
+                    await AgentDeck._listen()
+                wrap.assert_called_once()
+                show.assert_called_once_with("Offline - reconnecting")
+                plain.assert_not_called()
+                self.assertTrue(sock.closed)
 
     async def test_full_snapshot_delivers_partial_display_events_unchanged(self):
         for display in ({"displayOn": False}, {"dim": {"enabled": False}}, {}, {"displayOn": True}):

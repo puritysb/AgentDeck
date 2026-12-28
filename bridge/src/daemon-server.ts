@@ -132,14 +132,6 @@ const OBSERVED_APPROVAL_ENABLED = process.env.AGENTDECK_OBSERVED_APPROVAL !== '0
 /** How long a held gate waits for a device decision before releasing the tool
  *  call to Claude's own permission flow. Must stay well under the hook curl's
  *  --max-time 60 so the release reaches Claude before curl gives up. */
-/**
- * How long a board gets to answer `auth_provision` before the daemon assumes
- * its firmware predates the message and falls back to the legacy WiFi provision
- * path. Generous relative to a serial round-trip (a board acks in ms) but short
- * enough that a locked-out fleet heals within one connect.
- */
-const LEGACY_REARM_GRACE_MS = 3_000;
-
 const OBSERVED_APPROVAL_HOLD_MS = Math.min(
   50_000,
   Math.max(5_000, Number(process.env.AGENTDECK_APPROVAL_HOLD_MS) || 25_000),
@@ -232,13 +224,10 @@ import {
   closePairingWindow,
   getPairingWindowStatus,
   openPairingWindow,
-  pairingWindowOpen,
-  redeemPairingCode,
 } from './pairing-window.js';
 import {
   approvePeer,
   dismissKnock,
-  isApprovedPeer,
   pairingApprovals,
   pairingKnocks,
   recordKnock,
@@ -251,7 +240,6 @@ import { triggerMdnsRecovery } from './mdns.js';
 import { rgbToBmp, pixooLiveHtml } from './pixoo/pixoo-preview.js';
 import { prepareDaemonData, repairLegacyHistory } from './daemon-private-data.js';
 import { enableDebugLog, debug, debugThrottled } from './logger.js';
-import { LegacyRearmLedger } from './legacy-rearm-ledger.js';
 import { CodexOtelTracker, CODEX_OTEL_TRACES_PATH, spanNameSummary } from './codex-otel.js';
 import { CodexDesktopApprovals } from './codex-desktop-status.js';
 import { CodexHookReplayGuard } from './codex-hook-replay.js';
@@ -298,7 +286,7 @@ import {
   describeDaemonPosture,
   resolveDaemonPosture,
 } from './network-posture.js';
-import { describeWifiProvisionAck, esp32ConnectionCount, esp32SerialRunning, getESP32DeviceInfo, onESP32Message, parseWifiProvisionAck, provisionSerialBoards, sendAuthProvisionToAll, sendLegacyRearmProvision, sendWifiProvisionToAll, handleESP32Wake, getESP32Ports, getSerialConnectionStatus, getSerialLastError, getSerialReachableBoards, releaseESP32SerialPorts, holdESP32SerialBoard, releaseESP32SerialHold, sanitizeRssiDbm, wifiSetupBoards } from './esp32-serial.js';
+import { describeWifiProvisionAck, esp32ConnectionCount, esp32SerialRunning, getESP32DeviceInfo, onESP32Message, parseWifiProvisionAck, provisionSerialBoards, sendWifiProvisionToAll, handleESP32Wake, getESP32Ports, getSerialConnectionStatus, getSerialLastError, getSerialReachableBoards, releaseESP32SerialPorts, holdESP32SerialBoard, releaseESP32SerialHold, sanitizeRssiDbm, wifiSetupBoards } from './esp32-serial.js';
 import { buildWifiProvision } from './esp32-wifi-cred.js';
 import { applyWifiSetup, parseWifiSetupBody, readWifiSetupBody, wifiSetupAuthorized, wifiSetupRefusal, wifiSetupStatus, type WifiSetupDeps } from './esp32-wifi-setup.js';
 import { clampLeaseSeconds, clearLease, readLease, writeLease } from './esp32-flash-lease.js';
@@ -2279,12 +2267,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     const credentialGeneration = getPairingGeneration();
     let permitsCredentialChange = false;
     fenceCredentialResponse(res, () => permitsCredentialChange || credentialGeneration === getPairingGeneration());
-    // LAN default-deny (issue #145): a request that is neither from a local
-    // program nor token-bearing reaches exactly one route — a minimal GET
-    // /health with no pairingToken, no module/device inventory, no session
-    // state. A web page on this machine is not a local program here.
-    // Everything else 401s here, before any route dispatch. The per-route
-    // token checks further down remain as defense in depth.
+    // Cleartext LAN peers reach only minimal health. Enrollment is on the TLS listener.
     {
       const gatePathname = (() => {
         try { return new URL(req.url ?? '/', 'http://localhost').pathname; } catch { return '/'; }
@@ -2294,7 +2277,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
         req.method ?? 'GET',
         gatePathname,
         authorized,
-        pairingWindowOpen(),
       );
       if (!authorized && isLocalConnection(req.socket.remoteAddress ?? '')) {
         const verdict = localTrustOf(req);
@@ -2305,47 +2287,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
         res.end(JSON.stringify(buildPublicHealth(port)));
         return;
       }
-      if (decision === 'pair-redeem') {
-        // The one path by which an unauthenticated LAN peer can obtain the
-        // pairing token, and only while the operator is holding a window open.
-        // Body: { code: "482913", name?: string, kind?: string }
-        void (async () => {
-          const peerIp = req.socket.remoteAddress ?? '';
-          let body: Record<string, unknown> = {};
-          try {
-            body = await readJsonBody(req, 4096);
-          } catch {
-            // A body we cannot parse is a malformed submission, not a guess —
-            // fall through with an empty object so it burns no attempt.
-          }
-          const result = redeemPairingCode(
-            body.code,
-            { ip: peerIp, name: body.name, kind: body.kind },
-            // Live read, not core.authToken: a token handover (adoptPeerToken)
-            // must reach a device pairing right now, exactly as it reaches the
-            // serial fleet.
-            getOrCreateToken,
-          );
-          res.writeHead(result.status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-          if (result.outcome === 'accepted' && result.token) {
-            res.end(JSON.stringify({ token: result.token, port }));
-          } else {
-            res.end(JSON.stringify({
-              error: result.outcome,
-              attemptsRemaining: result.attemptsRemaining,
-            }));
-          }
-        })().catch(() => {
-          try {
-            res.writeHead(500, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ error: 'pairing failed' }));
-          } catch { /* client gone */ }
-        });
-        return;
-      }
       if (decision === 'deny') {
         res.writeHead(401, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'Unauthorized — pairing token required for LAN access' }));
+        res.end(JSON.stringify({ error: 'Unauthorized — use the device TLS listener for LAN access' }));
         return;
       }
     }
@@ -2360,16 +2304,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     }
     // APME routes: auth-gated (task prompts, project paths, hook payloads are sensitive).
     if ((req.url ?? '').startsWith('/apme')) {
-      const ip = req.socket.remoteAddress ?? '';
-      if (!isLocalConnection(ip)) {
-        const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
-        const token = url.searchParams.get('token') ?? '';
-        if (!validateToken(token)) {
-          res.writeHead(401, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: 'Unauthorized — token required for APME routes' }));
-          return;
-        }
-      }
       void handleApmeRequest(req, res, apme).catch((err) => {
         try {
           res.writeHead(500, { 'Content-Type': 'application/json' });
@@ -2400,7 +2334,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
       return;
     }
 
-    // Full health — only reachable same-machine or with a valid pairing token
+    // Full health requires local authorization
     // (the LAN gate above serves unauthenticated peers buildPublicHealth
     // instead). pairingToken stays here for local consumers: sibling bridges,
     // the TUI, and the macOS companion's file-less fallback.
@@ -2543,19 +2477,26 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     // POST /pair/open  { ttlMs?, redemptions? } → { code, expiresAt, redemptions }
     // GET  /pair/status                        → who redeemed, who guessed wrong
     // POST /pair/close                         → cancel early
+    if (pathname.startsWith('/pair/') && !localOwner) {
+      res.writeHead(403).end();
+      return;
+    }
     if (req.method === 'POST' && pathname === '/pair/open') {
+      if (deviceSecurity?.status().state !== 'listening') {
+        res.writeHead(409, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'device-tls-not-active' }));
+        return;
+      }
       void (async () => {
         let body: Record<string, unknown> = {};
         try { body = await readJsonBody(req, 4096); } catch { /* defaults */ }
         const ttlMs = typeof body.ttlMs === 'number' ? body.ttlMs : undefined;
         const redemptions = typeof body.redemptions === 'number' ? body.redemptions : undefined;
-        // Operator-named ESP32 peers for a cable-free re-arm. A board cannot type
-        // a code, so the address the operator read off the refusal log is what
-        // authorizes it — see pairing-window.ts `mayAdoptEsp32`.
-        const adoptEsp32Ips = Array.isArray(body.adoptEsp32Ips)
-          ? body.adoptEsp32Ips.filter((x): x is string => typeof x === 'string')
-          : undefined;
-        const opened = openPairingWindow({ ttlMs, redemptions, adoptEsp32Ips });
+        if (Array.isArray(body.adoptEsp32Ips) && body.adoptEsp32Ips.length > 0) {
+          res.writeHead(400).end();
+          return;
+        }
+        const opened = openPairingWindow({ ttlMs, redemptions });
         res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
         res.end(JSON.stringify(opened));
       })().catch(() => {
@@ -2912,15 +2853,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     // partial JPEG is worthless, so a board with WiFi posts the image over
     // plain TCP and lets the kernel handle ordering and retransmit.
     if (req.method === 'POST' && pathname === '/esp32/photo') {
-      const ip = req.socket.remoteAddress ?? '';
-      if (!isLocalConnection(ip)) {
-        const token = parsedUrl.searchParams.get('token') ?? '';
-        if (!validateToken(token)) {
-          res.writeHead(401, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: 'Unauthorized' }));
-          return;
-        }
-      }
       (async () => {
         const chunks: Buffer[] = [];
         let total = 0;
@@ -2960,15 +2892,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     // buffering on-device and letting TCP handle delivery loses nothing.
     // Mirrors /esp32/photo, including replying on the board's own transport.
     if (req.method === 'POST' && pathname === '/esp32/voice') {
-      const ip = req.socket.remoteAddress ?? '';
-      if (!isLocalConnection(ip)) {
-        const token = parsedUrl.searchParams.get('token') ?? '';
-        if (!validateToken(token)) {
-          res.writeHead(401, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: 'Unauthorized' }));
-          return;
-        }
-      }
       (async () => {
         const chunks: Buffer[] = [];
         let total = 0;
@@ -3005,15 +2928,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     // The board fetches at its own pace (TCP flow control), which is what
     // keeps the hosted-C6 RX path from being burst-fed and asserting.
     if (req.method === 'GET' && pathname === '/esp32/voice-reply') {
-      const ip = req.socket.remoteAddress ?? '';
-      if (!isLocalConnection(ip)) {
-        const token = parsedUrl.searchParams.get('token') ?? '';
-        if (!validateToken(token)) {
-          res.writeHead(401, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: 'Unauthorized' }));
-          return;
-        }
-      }
       const board = parsedUrl.searchParams.get('board') ?? '';
       const staged = board ? stagedVoiceReplies.get(board) : undefined;
       if (!staged) {
@@ -3249,17 +3163,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     }
     // ===== Pull OTA (feed-carried) — staged firmware download =====
     // The board saw `fw: {size, md5}` on its feed pull and fetches the image
-    // here. Auth mirrors the feed routes (LAN needs the pairing token).
+    // here. The hub permits local requests only.
     if (req.method === 'GET' && pathname === '/esp32/fw') {
       const ip = req.socket.remoteAddress ?? '';
-      if (!isLocalConnection(ip)) {
-        const token = parsedUrl.searchParams.get('token') ?? '';
-        if (!validateToken(token)) {
-          res.writeHead(401, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: 'Unauthorized — token required for firmware download' }));
-          return;
-        }
-      }
       let surfaceIdentity;
       try {
         surfaceIdentity = parseHttpSurfaceIdentity(req.headers, 'ota.feed');
@@ -3484,23 +3390,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     }
 
     // ===== Card Feed pull sync (M6) — wake-sync-sleep battery clients =====
-    // Auth mirrors /apme: local connections are free; anything else needs the
-    // pairing token (?token=). Devices hold it from provisioning — since
-    // issue #145 the daemon no longer hands it to unauthenticated LAN peers.
+    // This listener serves local pulls only. A device grant never admits these routes.
     // ===== Glance Frame (M8) — daemon-rendered pixels of the glance =====
     // The device-side glance renderer is the offline fallback; this is the
     // rich face. `?format=png` returns the exact dithered panel pixels, so a
     // browser preview IS the production frame (protocol.ts § Glance Frame).
     if (req.method === 'GET' && pathname === GLANCE_FRAME_PATH) {
       const ip = req.socket.remoteAddress ?? '';
-      if (!isLocalConnection(ip)) {
-        const token = parsedUrl.searchParams.get('token') ?? '';
-        if (!validateToken(token)) {
-          res.writeHead(401, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: 'Unauthorized — token required for glance frame' }));
-          return;
-        }
-      }
       let surfaceIdentity;
       try {
         surfaceIdentity = parseHttpSurfaceIdentity(req.headers, 'glance.read');
@@ -3574,14 +3470,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     if ((req.method === 'GET' && pathname === CARD_FEED_PATH)
       || (req.method === 'POST' && pathname === CARD_OUTBOX_PATH)) {
       const ip = req.socket.remoteAddress ?? '';
-      if (!isLocalConnection(ip)) {
-        const token = parsedUrl.searchParams.get('token') ?? '';
-        if (!validateToken(token)) {
-          res.writeHead(401, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: 'Unauthorized — token required for card feed routes' }));
-          return;
-        }
-      }
       let surfaceIdentity;
       try {
         surfaceIdentity = parseHttpSurfaceIdentity(req.headers,
@@ -5093,12 +4981,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     if (!socket.destroyed) socket.destroy();
   });
 
-  // All-interfaces bind is deliberate — companion apps, ESP32 boards, and
-  // pull-sync e-ink clients live on the LAN — and the security boundary is the
-  // pairing token (http-auth-gate.ts default-denies unauthenticated LAN
-  // requests; the WS server has always token-gated non-local peers). Users
-  // with no LAN devices can opt into a loopback-only posture (issue #145),
-  // which also silences everything the daemon emits (see network-posture.ts).
+  // Only minimal health is visible to LAN peers on this listener.
   const bindHost = bindHostFor(posture);
   if (port === requestedPort) {
     const budgetMs = preferredPortReclaimBudgetMs();
@@ -5182,7 +5065,21 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
   deviceSecurity = new DeviceSecurityManager(getDataDir(), async () => ({
     sessions: await core.buildSessionsSnapshot(), usage: core.buildUsage(),
     display: deviceDisplayState(),
-  }), posture.loopbackOnly ? '127.0.0.1' : '0.0.0.0');
+  }), posture.loopbackOnly ? '127.0.0.1' : '0.0.0.0', command => {
+    if (!ownerStopping) handleDeviceCommand(command);
+  }, (role, frame, sender) => {
+    if (ownerStopping) return;
+    if (role === 'worker.relay') {
+      relayHub.handleFrame(frame, sender);
+    } else {
+      if (typeof frame.sessionId !== 'string' || listActiveSessions().some(row => row.id === frame.sessionId)
+        || (localRosterIds.has(frame.sessionId) && !getRemoteSession(frame.sessionId))) {
+        sender.close(1008, 'Session unavailable');
+        return;
+      }
+      handlePushChannelMessage(frame, sender);
+    }
+  });
   // lsof can exceed the entire hook budget under load. A private socket
   // proves the local account before the short-lived producer disappears.
   const hookPath = nodeHookSocketPath(port);
@@ -5723,21 +5620,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     core.setExternalClientCountProvider(() => esp32ConnectionCount());
   }
 
-  // Cable-free ESP32 re-arm (daemon only — a session bridge shares WsServer and
-  // has no business provisioning boards). Reads the token live, like every other
-  // provisioning path, so a handover reaches a board re-arming right now.
-  core.wsServer.setEsp32AdoptionProvider(() => ({
-    authToken: getOrCreateToken(),
-    bridgeIp: getLanIp(),
-    bridgePort: port,
-  }));
-
-  // Operator-approval authentication (daemon only, for the same reason). The
-  // roster belongs to the process that serves the operator's approval routes;
-  // a session bridge sharing WsServer must not answer "is this peer approved?"
-  // from a second, unowned copy of it.
+  // Preserve historical approvals and refusal diagnostics without granting plaintext access.
   core.wsServer.setPairingApprovalHooks({
-    isApproved: (ip, deviceId) => isApprovedPeer(ip, deviceId, getPairingGeneration()),
     record: (ip, deviceId, staleToken) => recordKnock(ip, deviceId, staleToken, Date.now(), getPairingGeneration()),
   });
 
@@ -5766,88 +5650,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     }, 30_000);
     wifiDeviceInfoPoll.unref?.();
 
-    // ONE serial message handler. `onESP32Message` REPLACES rather than adds,
-    // so a second registration silently unhooks the first — which is why the
-    // credential re-arm below shares this callback with WiFi auto-provisioning
-    // instead of registering beside it. The WiFi config is read on each
-    // device_info rather than once here, so credentials saved after startup
-    // (POST /esp32/wifi, `agentdeck wifi-setup`, a hand edit) apply without a
-    // restart.
+    // Network settings and per-board TLS identity have separate custody.
+    // An old firmware image must never receive a fleet token as a fallback.
     const lanIp = getLanIp();
-    // Boards flashed before `auth_provision` existed cannot be re-armed by it —
-    // they drop the unknown type silently, and the daemon has no way to tell
-    // "understood" from "ignored" except by the ack not arriving. So a board
-    // that stays quiet falls back to the one message its firmware does
-    // understand. It is a FALLBACK because it costs a WiFi re-associate: it
-    // fires once per board per token, only after the silence, and only when the
-    // user has auto-provisioning on (it carries their WiFi credentials). A board
-    // reporting `wifiCredId` is never sent it (`sendLegacyRearmProvision`).
-    const legacyRearmTimers = new Map<string, NodeJS.Timeout>();
-    // Bounds the fallback to once per board per token. The rule and the
-    // measurement that forced it live in the module.
-    const legacyRearm = new LegacyRearmLedger();
-    const cancelLegacyRearm = (portPath: string): void => {
-      const timer = legacyRearmTimers.get(portPath);
-      if (!timer) return;
-      clearTimeout(timer);
-      legacyRearmTimers.delete(portPath);
-    };
     onESP32Message((portPath, msg) => {
       const wifiConfig = msg.type === 'device_info' ? loadWifiConfig() : null;
-      // Keep every serial-attached board armed with the token this daemon is
-      // actually serving. Deliberately not gated on auto-provision: a board
-      // needs a valid credential whether or not this machine hands out WiFi
-      // credentials, and it needs one most when its radio is already up — the
-      // case `shouldSendWifiProvision` skips on purpose. Reads the token live
-      // rather than through `core.authToken` so a handover adoption reaches
-      // the fleet.
-      if (msg.type === 'device_info') {
-        const armed = sendAuthProvisionToAll({
-          type: 'auth_provision',
-          authToken: getOrCreateToken(),
-          bridgeIp: lanIp,
-          bridgePort: port,
-        });
-        if (armed.length > 0) log(`[agentdeck] Pairing token armed on ${armed.length} ESP32 device(s) after ${portPath}`);
-        if (wifiConfig?.autoProvision) {
-          const currentToken = getOrCreateToken();
-          for (const armedPort of armed) {
-            if (legacyRearmTimers.has(armedPort)) continue;
-            if (!legacyRearm.needsRearm(armedPort, currentToken)) continue;
-            const timer = setTimeout(() => {
-              legacyRearmTimers.delete(armedPort);
-              // Record BEFORE the send: a write that fails is still an attempt
-              // this token made, and retrying it on the next device_info is the
-              // loop this map exists to end. A board that stays unreachable is
-              // re-armed again when the token next changes, or when the daemon
-              // restarts — both of which are real events, unlike a 30s poll.
-              legacyRearm.markRearmed(armedPort, currentToken);
-              // The credentials as they are now, not as they were 1.5 s ago.
-              const rearmConfig = loadWifiConfig() ?? wifiConfig;
-              const sent = sendLegacyRearmProvision(armedPort, buildWifiProvision({
-                ssid: rearmConfig.ssid,
-                password: rearmConfig.password,
-                bridgeIp: lanIp,
-                bridgePort: port,
-                authToken: getOrCreateToken(),
-              }));
-              if (sent) {
-                log(`[agentdeck] ${armedPort}: firmware predates auth_provision — re-armed over the legacy WiFi provision path`);
-              }
-            }, LEGACY_REARM_GRACE_MS);
-            timer.unref?.();
-            legacyRearmTimers.set(armedPort, timer);
-          }
-        }
-      } else if (msg.type === 'auth_provision_ack') {
-        // The board understood `auth_provision`, so the legacy WiFi re-provision
-        // is not needed for it at all. Mark the current token as handled so a
-        // later device_info cannot schedule one behind the cancelled timer.
-        cancelLegacyRearm(portPath);
-        legacyRearm.markUnderstood(portPath, getOrCreateToken());
-        if (msg.changed) log(`[agentdeck] ESP32 pairing token re-armed on ${portPath}`);
-      }
-
       if (msg.type === 'wifi_provision_ack') {
         log(`[agentdeck] ESP32 ${describeWifiProvisionAck(parseWifiProvisionAck(msg, Date.now()))} (${portPath})`);
         return;
@@ -5858,8 +5665,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
         msg.wifiConnected &&
         !msg.wifiRadioParked;
       if (msg.type === 'device_info' && (!msg.wifiConnected || shouldRefreshIps10Endpoint)) {
-        // Built per send: the credential id each board is compared against is
-        // derived from the token this very message carries.
+        // Only the derived credential ID leaves the host with the network settings.
         const sent = sendWifiProvisionToAll(buildWifiProvision({
           ssid: wifiConfig.ssid,
           password: wifiConfig.password,
@@ -5873,7 +5679,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
   }
 
   log(`[agentdeck] WebSocket server ready on port ${port}`);
-  log('[agentdeck] Pairing credential ready; run "agentdeck qr" to pair a device.');
+  log('[agentdeck] For LAN enrollment, configure device TLS and run "agentdeck pair".');
 
   // Initialize APME store + collector so the daemon can serve /apme/* HTTP
   // routes. `setApme` on core is gated against the `daemon` meta-session so

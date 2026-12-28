@@ -16,10 +16,8 @@
  * - **Outbound only.** The worker dials the hub; commands come back down that
  *   socket. The hub never dials a worker, so an SSH-only / NAT'd worker needs
  *   no inbound reachability (an `ssh -L` forward is enough).
- * - **Capability-gated.** The worker refuses a hub whose `/health` does not
- *   advertise `daemonRelay` (Node or Swift).
- * - **Token-authenticated.** Non-loopback hubs require the hub's pairing
- *   token; the token is never logged.
+ * - Loopback checks the local health capability. LAN peers require an
+ *   operator-issued worker.relay credential with a pinned TLS identity.
  *
  * What is relayed is a row of the worker's own `sessions_list` — the same
  * object every deck on the worker already renders — so the hub shows a remote
@@ -40,6 +38,7 @@ import { swiftOwnerSocketPath } from '@agentdeck/shared/mac-owner-socket';
 import type { EnrichedSession } from './session-aggregator.js';
 import type { PluginCommand } from './types.js';
 import { debug } from './logger.js';
+import { openWorkerSocket } from './worker-tls.js';
 import { formatHostForUrl, isLoopbackHost } from './session-registry.js';
 
 const TAG = 'relay';
@@ -497,6 +496,7 @@ export interface RelayTarget {
   host: string;
   port: number;
   token?: string;
+  profilePath?: string;
 }
 
 export interface RelayUplinkOptions {
@@ -583,34 +583,44 @@ export class RelayUplink {
     if (this.closed) return;
     const { host, port, token } = this.opts.target;
     const label = `${formatHostForUrl(host)}:${port}`;
-    const health = await this.opts.probeHealth(host, port).catch(() => null);
+    const { profilePath } = this.opts.target;
+    if (!profilePath && !isLoopbackHost(host)) {
+      this.setRefused('LAN relay requires a private TLS relay profile. A pairing token cannot authorize it.');
+      this.scheduleReconnect(RELAY_REFUSED_RETRY_MS);
+      return;
+    }
+    // The TLS endpoint itself accepts only relay grants. Never probe an
+    // untrusted plain HTTP endpoint to determine whether to send a secret.
+    const health = profilePath ? undefined : await this.opts.probeHealth('127.0.0.1', port).catch(() => null);
     if (this.closed) return;
-    if (!health || health.mode !== 'daemon') {
+    if (!profilePath && (!health || health.mode !== 'daemon')) {
       debug(TAG, `hub ${label} not answering /health — retrying`);
       this.scheduleReconnect();
       return;
     }
-    if (health.daemonRelay !== true) {
+    if (!profilePath && health?.daemonRelay !== true) {
       this.setRefused(`hub ${label} does not support the daemon relay (no daemonRelay capability — a compatible daemon is required)`);
       this.scheduleReconnect(RELAY_REFUSED_RETRY_MS);
       return;
     }
-    if (!isLoopbackHost(host) && !token) {
-      this.setRefused(`no pairing token for hub ${label} — run \`agentdeck relay set ${label} --token <token>\` (the value is in ~/.agentdeck/auth-token on the hub)`);
+    let ws: WebSocket;
+    try {
+      if (profilePath) {
+        ws = openWorkerSocket(profilePath, this.opts.target, 'worker.relay', RELAY_POLICY.RELAY_CONNECT_TIMEOUT_MS);
+      } else {
+        const socketPath = swiftOwnerSocketPath(port);
+        ws = new WebSocket(`ws://127.0.0.1:${port}`, {
+          handshakeTimeout: RELAY_POLICY.RELAY_CONNECT_TIMEOUT_MS, followRedirects: false,
+          maxPayload: RELAY_POLICY.RELAY_MAX_MESSAGE_BYTES,
+          ...(token ? {headers:{Authorization:`Bearer ${token}`}} : {}),
+          ...(socketPath ? { createConnection: () => connect(socketPath) } : {}),
+        });
+      }
+    } catch {
+      this.setRefused('The worker TLS profile or relay target is invalid.');
       this.scheduleReconnect(RELAY_REFUSED_RETRY_MS);
       return;
     }
-    // Honor explicit pairing on same-host relays as well as remote relays.
-    // Never log the URL, which can carry the token.
-    const local = isLoopbackHost(host);
-    const socketPath = local ? swiftOwnerSocketPath(port) : undefined;
-    const url = `ws://${local ? `127.0.0.1:${port}` : label}${token ? `?token=${encodeURIComponent(token)}` : ''}`;
-    debug(TAG, `connecting to hub ws://${label} (token: ${token ? 'yes' : 'no'})`);
-    const ws = new WebSocket(url, {
-      handshakeTimeout: RELAY_POLICY.RELAY_CONNECT_TIMEOUT_MS,
-      maxPayload: RELAY_POLICY.RELAY_MAX_MESSAGE_BYTES,
-      ...(socketPath ? { createConnection: () => connect(socketPath) } : {}),
-    });
     this.ws = ws;
 
     ws.on('open', () => {
@@ -676,7 +686,7 @@ export class RelayUplink {
       const wasAcked = this.acked;
       this.disposeSocket();
       if (code === WS_CLOSE_UNAUTHORIZED) {
-        this.setRefused(`hub ${label} rejected the pairing token — run \`agentdeck relay set ${label} --token <token>\` with the value in ~/.agentdeck/auth-token on the hub`);
+        this.setRefused(profilePath ? 'Hub rejected the TLS relay credential.' : `hub ${label} rejected the pairing token`);
         this.refusedUntilRetry = true;
       } else if (wasAcked) {
         this.opts.log(`[relay] hub ${label} disconnected — reconnecting`);

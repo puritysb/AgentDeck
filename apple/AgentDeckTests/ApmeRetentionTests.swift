@@ -201,10 +201,14 @@ final class ApmeRetentionTests: XCTestCase {
         let db = try Database(); try db.seed(fixture())
         let http = HTTPServer(); await ApmeHttpRoutes.register(on: http, store: db.store)
         func request(_ path: String, method: String = "GET", token: String? = nil, ip: String = "127.0.0.1", body: Data? = nil, days: String? = nil) -> HTTPServer.HTTPRequest {
-            var query: [String: String] = ["token": token ?? AuthManager.shared.token]
+            let auth = ["authorization": "Bearer \(token ?? AuthManager.shared.token)"]
+            var query: [String: String] = [:]
             if let days { query["days"] = days }
-            return HTTPServer.HTTPRequest(method: method, path: path, headers: [:], body: body, queryParams: query, remoteIP: ip)
+            return HTTPServer.HTTPRequest(method: method, path: path, headers: auth, body: body, queryParams: query, remoteIP: ip)
         }
+        let queryOnly = await http.route(.init(method: "GET", path: "/apme/storage", headers: [:],
+            body: nil, queryParams: ["token": AuthManager.shared.token], remoteIP: "127.0.0.1", peerOwnedByUser: true))
+        XCTAssertEqual(queryOnly.status, 401)
         let denied = await http.route(request("/apme/storage", token: "")); XCTAssertEqual(denied.status, 401)
         let remote = await http.route(request("/apme/storage", ip: "192.0.2.1")); XCTAssertEqual(remote.status, 403)
         let invalid = await http.route(request("/apme/storage/preview", days: "nan")); XCTAssertEqual(invalid.status, 400)

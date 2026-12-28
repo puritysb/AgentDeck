@@ -166,9 +166,20 @@ final class BridgeConnection: ObservableObject, @unchecked Sendable {
         connectTimeoutWork?.cancel()
         connectTimeoutWork = nil
 
-        guard let wsUrl = URL(string: urlString) else {
+        guard let (request, profile) = DashboardTransport.request(urlString) else {
             endpointURL = nil
-            DispatchQueue.main.async { self.lastError = "Invalid URL: \(urlString)" }
+            shouldReconnect = false
+            let generation = connectionGeneration
+            let host = PairingCredential.endpoint(of: urlString)
+            DispatchQueue.main.async {
+                guard self.connectionGeneration == generation else { return }
+                self.status = .disconnected
+                self.url = nil
+                self.authenticationRequiredURL = host.map { "ws://" + $0 }
+                self.lastError = PairingCredential.approvalMessage(for: urlString)
+                self.isReconnecting = false
+                self.onAuthenticationRequired?()
+            }
             return
         }
         endpointURL = urlString
@@ -186,7 +197,7 @@ final class BridgeConnection: ObservableObject, @unchecked Sendable {
 
         print("[BridgeConnection] connecting to \(PairingCredential.redacted(urlString))")
 
-        let config = URLSessionConfiguration.default
+        let config = URLSessionConfiguration.ephemeral
         // timeoutIntervalForRequest applies per outstanding URLSession receive
         // call for WebSocketTask. When no server push arrives within the window
         // the pending `ws.receive` fails with "Operation timed out" and we tear
@@ -204,14 +215,8 @@ final class BridgeConnection: ObservableObject, @unchecked Sendable {
         // task deadline, NOT an idle timeout: 120s disconnected healthy sockets
         // every two minutes even while state frames and pongs kept arriving.
         // The bounded connect and ping deadlines below detect silent peers.
-        let session = URLSession(configuration: config)
+        let session = DashboardTransport.session(config, profile: profile)
         self.urlSession = session
-        // A URLRequest rather than the bare URL so the handshake can carry this
-        // install's id: the daemon decides whether to accept us before any frame
-        // is sent, so an identity that arrives later cannot reach that decision.
-        // See DeviceIdentity.
-        var request = URLRequest(url: wsUrl)
-        request.setValue(DeviceIdentity.current, forHTTPHeaderField: PairingCodeRules.DEVICE_ID_HEADER)
         let task = session.webSocketTask(with: request)
 
         // Half-open detection: idle timeout

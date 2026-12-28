@@ -2,7 +2,7 @@
 export const DEVICE_CREDENTIALS = {
   version: 1, prefix: 'addev1.', file: 'device-credentials.json',
   maxDevices: 256, maxBytes: 131_072, maxNameBytes: 160,
-  scopes: ['sessions.read', 'usage.read', 'display-state.read'],
+  scopes: ['sessions.read', 'usage.read', 'display-state.read', 'dashboard.control', 'worker.attach', 'worker.relay'],
 } as const;
 export type DeviceScope = typeof DEVICE_CREDENTIALS.scopes[number];
 export interface DeviceCredentialRecord {
@@ -79,7 +79,7 @@ export function mergeDeviceCredentialState(local: DeviceCredentialState, peer: D
   return merged;
 }
 
-/** The secure listener has no legacy routes or command handlers. */
+/** The read-only snapshot does not grant any control authority. */
 export function deviceHttpAllowed(method: string, target: string): boolean {
   return method === 'GET' && target === '/device/snapshot';
 }
@@ -89,5 +89,47 @@ export function deviceMessageAllowed(value: unknown): boolean {
   return surface.protocol === 1 && Array.isArray(surface.profiles) && surface.profiles.length === 1
     && record(surface.profiles[0]) && surface.profiles[0].id === 'display-only/v1'
     && Array.isArray(surface.profiles[0].capabilities)
-    && surface.profiles[0].capabilities.every(s => DEVICE_CREDENTIALS.scopes.some(known => known === s));
+    && surface.profiles[0].capabilities.every(s => DEVICE_CREDENTIALS.scopes.some(known => known.endsWith('.read') && known === s));
+}
+
+
+/** A separate credential grant and socket. Never attach it to the local hub's fan-out. */
+export const DEVICE_CONTROL = {
+  path: '/device/control', pairPath: '/pair', scope: 'dashboard.control',
+  pairBytes: 4096, frameBytes: 8192, refreshMs: 5000, idBytes: 256, questionBytes: 4096, maxIndex: 255, maxOptions: 16,
+  provision: 'device_provision', tokenLength: 104, maxCaDer: 2048, maxHostname: 253, maxProvisionBytes: 4094,
+} as const;
+
+type DeviceAction = { type: 'interrupt' | 'escape' } | { type: 'select_option'; index: number; question?: string };
+export type DeviceControlCommand =
+  | { type: 'permission_decision'; requestId: string; decision: 'allow' | 'deny' }
+  | { type: 'session_command'; sessionId: string; command: DeviceAction };
+
+const utf8 = new TextEncoder();
+const validId = (v: unknown): v is string => typeof v === 'string' && !!v.trim()
+  && !/[\u0000-\u001f\u007f]/.test(v) && utf8.encode(v).length <= DEVICE_CONTROL.idBytes;
+const only = (obj: Record<string, unknown>, ...keys: string[]) => Object.keys(obj).every(k => keys.includes(k));
+
+/** Reconstruct every accepted command, including its inner payload. Never delegate a raw envelope. */
+export function deviceControlCommand(raw: unknown): DeviceControlCommand | null {
+  if (!record(raw)) return null;
+  if (raw.type === 'permission_decision' && only(raw, 'type', 'requestId', 'decision') && validId(raw.requestId)
+    && (raw.decision === 'allow' || raw.decision === 'deny')) {
+    return { type: raw.type, requestId: raw.requestId, decision: raw.decision };
+  }
+  if (!validId(raw.sessionId)) return null;
+  const sessionId = raw.sessionId;
+  const nested = raw.type === 'session_command' && only(raw, 'type', 'sessionId', 'command');
+  const cmd = nested ? raw.command : raw.type === 'select_option' ? raw : null;
+  if (!record(cmd)) return null;
+  if (nested && only(cmd, 'type') && (cmd.type === 'interrupt' || cmd.type === 'escape')) {
+    return { type: 'session_command', sessionId, command: { type: cmd.type } };
+  }
+  if (cmd.type !== 'select_option' || !only(cmd, 'type', 'index', 'question', ...(nested ? [] : ['sessionId']))
+    || typeof cmd.index !== 'number' || !Number.isInteger(cmd.index) || cmd.index < 0 || cmd.index > DEVICE_CONTROL.maxIndex
+    || (cmd.question !== undefined && (typeof cmd.question !== 'string'
+      || utf8.encode(cmd.question).length > DEVICE_CONTROL.questionBytes))) return null;
+  return { type: 'session_command', sessionId, command: {
+    type: 'select_option', index: cmd.index, ...(cmd.question === undefined ? {} : { question: cmd.question }),
+  } };
 }

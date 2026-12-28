@@ -71,41 +71,28 @@ private suspend fun NsdManager.resolveOnce(info: NsdServiceInfo, listener: NsdMa
 
 private fun isUsableBridgeHost(host: String?): Boolean {
     if (host.isNullOrBlank()) return false
-    if (host.startsWith("169.254.")) return false
+    if (host.startsWith("169.254.") || host.startsWith("127.")) return false
     // The daemon advertises/listens on IPv4 today, and raw IPv6 strings need
     // bracketed URL handling. Keep discovery URLs IPv4-only until IPv6 is owned.
-    if (host.contains(":")) return false
-    return true
+    val octets = host.split('.')
+    return octets.size == 4 && octets.all { (it.toIntOrNull() ?: -1) in 0..255 && it.toInt().toString() == it }
 }
 
 data class DiscoveredBridge(
     val name: String,
     val host: String,
     val port: Int,
-    val token: String? = null,
     val agentType: String? = null,
-    /**
-     * Secondary address from the NSD-resolved hostname, kept only when it differs
-     * from the primary [host] (which prefers the TXT `ip`). On a dual-homed daemon
-     * the advertised TXT ip can sit on an interface whose return path is broken; the
-     * connection layer retries this resolved address before giving up and re-discovering.
-     */
+    /** Untrusted display metadata. Never overrides an imported address. */
     val fallbackHost: String? = null,
 ) {
-    /** Build WebSocket URL with auth token if available */
+    /** An advertisement supplies an address only, never trust or credentials. */
     fun wsUrl(): String = wsUrlFor(host)
 
-    /**
-     * WS URL for the secondary [fallbackHost], or null when there is no distinct
-     * fallback. Pass alongside [wsUrl] to `BridgeConnection.connect` so a failing
-     * primary (TXT-ip) endpoint can fail over to the NSD-resolved one.
-     */
+    /** Alternate advertised address, never an automatic TLS fallback. */
     fun fallbackWsUrl(): String? = fallbackHost?.let { wsUrlFor(it) }
 
-    private fun wsUrlFor(h: String): String {
-        val base = "ws://$h:$port"
-        return if (token != null) "$base?token=$token" else base
-    }
+    private fun wsUrlFor(h: String): String = "ws://$h:$port"
 }
 
 class BridgeDiscovery(context: Context) {
@@ -243,9 +230,6 @@ class BridgeDiscovery(context: Context) {
                                 @Suppress("DEPRECATION") // Only address accessor on API 29–33.
                                 si.host?.hostAddress
                             }
-                            val token = try {
-                                si.attributes["token"]?.let { String(it, Charsets.UTF_8) }
-                            } catch (_: Exception) { null }
                             val agentType = try {
                                 si.attributes["agent"]?.let { String(it, Charsets.UTF_8) }
                             } catch (_: Exception) { null }
@@ -263,7 +247,6 @@ class BridgeDiscovery(context: Context) {
                                 name = si.serviceName,
                                 host = host,
                                 port = si.port,
-                                token = token,
                                 agentType = agentType,
                                 fallbackHost = fallbackHost,
                             )
@@ -329,9 +312,6 @@ class BridgeDiscovery(context: Context) {
                     val txtIp = try {
                         serviceInfo.attributes["ip"]?.let { String(it, Charsets.UTF_8) }
                     } catch (_: Exception) { null }
-                    val token = try {
-                        serviceInfo.attributes["token"]?.let { String(it, Charsets.UTF_8) }
-                    } catch (_: Exception) { null }
 
                     // Fast path: TXT provides ip (+port). Emit immediately and
                     // skip resolveService() entirely — this avoids the platform's
@@ -343,7 +323,6 @@ class BridgeDiscovery(context: Context) {
                             name = serviceInfo.serviceName,
                             host = txtIp,
                             port = port,
-                            token = token,
                             agentType = agentType,
                             fallbackHost = null,
                         )

@@ -14,12 +14,12 @@ struct DaemonRelayTarget: Codable, Sendable, Equatable {
         let token = token?.trimmingCharacters(in:.whitespacesAndNewlines)
         guard token == nil || (token!.utf8.count <= DaemonRelayPolicy.RELAY_MAX_STRING && token!.unicodeScalars.allSatisfy({ $0.value >= 33 && $0.value <= 126 })) else { throw URLError(.userAuthenticationRequired) }
         self.host = host; self.port = port; self.token = token?.isEmpty == false ? token : nil
-        guard loopback || self.token != nil, url(scheme:"ws") != nil else { throw URLError(.userAuthenticationRequired) }
+        guard loopback, url(scheme:"ws") != nil else { throw URLError(.userAuthenticationRequired) }
     }
     func url(scheme: String, health: Bool = false) -> URL? {
-        var c = URLComponents(); c.scheme = scheme; c.host = loopback ? "127.0.0.1" : (host.contains(":") ? "[\(host)]" : host); c.port = port
+        guard loopback else { return nil }
+        var c = URLComponents(); c.scheme = scheme; c.host = "127.0.0.1"; c.port = port
         c.path = health ? "/health" : ""
-        if !health, let token { c.queryItems = [URLQueryItem(name:"token",value:token)] }
         return c.url
     }
 }

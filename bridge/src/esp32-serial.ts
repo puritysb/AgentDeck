@@ -41,7 +41,7 @@ import { homedir } from 'os';
 import { dirname, join } from 'path';
 import type { BridgeEvent } from './types.js';
 import { SERIAL_FORWARDED_EVENTS } from '@agentdeck/shared/protocol';
-import type { AuthProvisionMessage, ESP32ToHostMessage, WifiProvisionMessage } from '@agentdeck/shared/protocol';
+import type { ESP32ToHostMessage, WifiProvisionMessage } from '@agentdeck/shared/protocol';
 import {
   formatResetTime,
   truncateUtf8Bytes,
@@ -289,9 +289,6 @@ export interface SerialConnection {
   wifiProvisionAck?: WifiProvisionAckRecord;
   /** The acks this connection is owed, so an earlier provision's is not shown as the latest's. */
   wifiProvisionAckLedger?: WifiProvisionAckLedger;
-  /** Pairing token most recently pushed over this connection, so a re-arm costs
-   *  one write per board per token rather than one per device_info frame. */
-  authTokenSent?: string;
   connectedAt: number;
   lastReadAt: number;  // Timestamp of last successful read from ESP32
   lastWriteAt: number; // Timestamp of last successful write to ESP32
@@ -2083,7 +2080,9 @@ export function provisionSerialBoards(
 
 /** @internal Exported for testing only */
 export function writeWifiProvision(conn: SerialConnection, msg: WifiProvisionMessage, now = Date.now()): void {
-  sendToConnection(conn, JSON.stringify(msg), true);
+  // Explicit projection: even a legacy caller cannot put the host's bearer on a board.
+  const { type, ssid, password, credId } = msg;
+  sendToConnection(conn, JSON.stringify({ type, ssid, password, credId }), true);
   conn.provisionSent = true;
   conn.wifiProvisionSentAt = now;
   conn.wifiProvisionAckLedger = wifiProvisionAckWritten(
@@ -2197,76 +2196,6 @@ export function wifiSetupBoardRow(
 /** Whether this process runs the serial channel (a `--local` daemon does not). */
 export function esp32SerialRunning(): boolean {
   return pollTimer !== null;
-}
-
-/**
- * Push the current pairing token to every serial-attached board that is not
- * already holding it.
- *
- * Deliberately separate from `sendWifiProvisionToAll`, on both axes:
- *  - It is NOT gated on the WiFi auto-provision setting. A board needs a valid
- *    credential whether or not this machine hands out WiFi credentials.
- *  - It does not care whether the board's radio is up. `shouldSendWifiProvision`
- *    skips every `wifiConnected` board on purpose (re-injecting credentials
- *    fights the firmware's radio policy), and that exemption is what left a
- *    fleet of online boards holding a token the daemon had stopped accepting,
- *    with no way to hand them a new one.
- *
- * USB serial is the authoritative credential channel precisely because it is
- * the one that still works when authentication is what is broken.
- */
-export function sendAuthProvisionToAll(msg: AuthProvisionMessage): string[] {
-  const armed: string[] = [];
-  for (const conn of connections) {
-    if (!shouldSendAuthProvision(conn, msg.authToken)) continue;
-    sendToConnection(conn, JSON.stringify(msg), true);
-    conn.authTokenSent = msg.authToken;
-    armed.push(conn.port);
-    debug('ESP32', `→ ${conn.port}: auth_provision`);
-  }
-  return armed;
-}
-
-/** @internal Exported for testing only */
-export function shouldSendAuthProvision(
-  conn: Pick<SerialConnection, 'connected' | 'deviceInfo' | 'deviceInfoFresh' | 'authTokenSent'>,
-  token: string,
-): boolean {
-  if (!conn.connected) return false;
-  // Only a board that identified on THIS connection. No device_info means no
-  // AgentDeck board is confirmed on this tty, and a cache-seeded record
-  // describes an earlier connection: the path may now belong to another
-  // device, or to a board still booting after the open reset it, which loses
-  // the frame while `authTokenSent` stops the retry. The board's own
-  // device_info runs this fan-out again.
-  if (!conn.deviceInfoFresh || !conn.deviceInfo?.board) return false;
-  if (!token) return false;
-  return conn.authTokenSent !== token;
-}
-
-/**
- * The legacy re-arm (daemon-server.ts): a full `wifi_provision` to a board that
- * stayed silent after `auth_provision`. Unlike the fan-out it skips the
- * credential-id decision, because old firmware can take a token no other way.
- * So it goes only to a board that identified on this connection and reports no
- * credential id. Firmware that knows `wifiCredId` also knows `auth_provision`:
- * its silence is a lost frame, not old firmware, and a full provision would
- * wake a parked radio for credentials it already holds.
- */
-export function sendLegacyRearmProvision(port: string, msg: WifiProvisionMessage): boolean {
-  const conn = connections.find(c => c.port === port && c.connected);
-  if (!conn || !shouldSendLegacyRearm(conn)) return false;
-  writeWifiProvision(conn, msg);
-  debug('ESP32', `→ ${port}: wifi_provision (legacy re-arm, SSID: ${msg.ssid})`);
-  return true;
-}
-
-/** @internal Exported for testing only */
-export function shouldSendLegacyRearm(
-  conn: Pick<SerialConnection, 'connected' | 'deviceInfo' | 'deviceInfoFresh'>,
-): boolean {
-  if (!conn.connected || !conn.deviceInfoFresh || !conn.deviceInfo?.board) return false;
-  return typeof conn.deviceInfo.wifiCredId !== 'string';
 }
 
 /**

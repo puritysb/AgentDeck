@@ -12,18 +12,17 @@ import kotlinx.coroutines.test.advanceTimeBy
 class BridgeDiscoveryTest {
 
     @Test
-    fun `ws url uses primary host and preserves pairing token`() {
+    fun `discovery supplies addresses only`() {
         val bridge = DiscoveredBridge(
             name = "daemon-9120",
             host = "192.168.1.20",
             port = 9120,
-            token = "abcdef0123456789",
             agentType = "daemon",
             fallbackHost = "192.168.1.21",
         )
 
-        assertEquals("ws://192.168.1.20:9120?token=abcdef0123456789", bridge.wsUrl())
-        assertEquals("ws://192.168.1.21:9120?token=abcdef0123456789", bridge.fallbackWsUrl())
+        assertEquals("ws://192.168.1.20:9120", bridge.wsUrl())
+        assertEquals("ws://192.168.1.21:9120", bridge.fallbackWsUrl())
     }
 
     @Test
@@ -32,11 +31,10 @@ class BridgeDiscoveryTest {
             name = "daemon-9120",
             host = "192.168.1.20",
             port = 9120,
-            token = "abcdef0123456789",
             agentType = "daemon",
         )
 
-        assertEquals("ws://192.168.1.20:9120?token=abcdef0123456789", bridge.wsUrl())
+        assertEquals("ws://192.168.1.20:9120", bridge.wsUrl())
         assertNull(bridge.fallbackWsUrl())
     }
 }
@@ -100,7 +98,9 @@ class BridgeDiscoveryLifecycleTest {
             BridgeDiscovery.rawDiscover(context).collect { emissions.add(it) }
         }
         runCurrent()
-        fake.discovery.onServiceFound(service("custom", 19200, ip = "192.0.2.1"))
+        fake.discovery.onServiceFound(service("custom", 19200, ip = "192.0.2.1").apply {
+            setAttribute("token", "untrusted")
+        })
         fake.discovery.onServiceFound(service("legacy-session", 9121, "claude", "192.0.2.2"))
         fake.discovery.onServiceFound(service("invalid", 99999, ip = "192.0.2.3"))
         fake.discovery.onServiceFound(service("standard", 9120, null, "192.0.2.4"))
@@ -112,7 +112,7 @@ class BridgeDiscoveryLifecycleTest {
         runCurrent()
         val bridges = emissions.last()
         assertEquals(setOf("custom", "standard", "resolved-custom"), bridges.map { it.name }.toSet())
-        assertEquals(19200, bridges.first { it.name == "custom" }.port)
+        assertEquals("ws://192.0.2.1:19200", bridges.first { it.name == "custom" }.wsUrl())
         assertEquals("ws://192.0.2.5:19201", bridges.first { it.name == "resolved-custom" }.wsUrl())
         job.cancel()
     }

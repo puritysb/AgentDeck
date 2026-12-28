@@ -88,11 +88,11 @@ describe('daemon-target helpers', () => {
       expect(deps.probeHealth).not.toHaveBeenCalled();
     });
 
-    it('falls through to a capable named host when the loopback daemon is incapable', async () => {
+    it('refuses a named LAN host without a TLS profile when the loopback daemon is incapable', async () => {
       const deps = makeDeps({ findLocal: vi.fn(async () => ({ port: 9120, sameSocketControl: false })) });
       const target = await resolveDaemonTarget({ remote: true, hostHint: 'mainnode.lan:9125' }, deps);
-      expect(target).toEqual({ host: 'mainnode.lan', port: 9125, token: 'tok-123', sameSocketControl: true });
-      expect(deps.probeHealth).toHaveBeenCalledWith('mainnode.lan', 9125);
+      expect(target).toBeNull();
+      expect(deps.probeHealth).not.toHaveBeenCalled();
     });
 
     it('refuses an ssh -L tunnel to an incapable daemon named via --daemon-host 127.0.0.1', async () => {
@@ -109,22 +109,20 @@ describe('daemon-target helpers', () => {
       expect(deps.warn).toHaveBeenCalledWith('127.0.0.1:9120', expect.stringContaining('does not support remote attach'));
     });
 
-    // Issue #145: current daemons no longer serve pairingToken to
-    // unauthenticated LAN peers, so the worker-side tokenHint
-    // (--daemon-token / AGENTDECK_DAEMON_TOKEN) is the primary source; a
-    // legacy daemon's advertised token remains the fallback.
-    it('prefers an explicit tokenHint over the daemon-advertised token', async () => {
+    it('never treats a raw bearer as authority to probe or attach to a LAN host', async () => {
       const deps = makeDeps();
       const target = await resolveDaemonTarget(
-        { remote: true, hostHint: 'mainnode.lan:9125', tokenHint: 'provisioned-tok' }, deps);
-      expect(target?.token).toBe('provisioned-tok');
+        { remote:true, hostHint:'mainnode.lan:9125', tokenHint:'provisioned-tok' }, deps);
+      expect(target).toBeNull();
+      expect(deps.probeHealth).not.toHaveBeenCalled();
+      expect(deps.warn).toHaveBeenCalledWith('mainnode.lan:9125', expect.stringContaining('AGENTDECK_DAEMON_PROFILE'));
     });
 
-    it('warns once (with provisioning hint) when a remote target has no token at all', async () => {
-      const deps = makeDeps({ probeHealth: vi.fn(async () => ({ mode: 'daemon', sameSocketControl: true })) });
-      const target = await resolveDaemonTarget({ remote: true, hostHint: 'mainnode.lan:9125' }, deps);
-      expect(target).toEqual({ host: 'mainnode.lan', port: 9125, token: undefined, sameSocketControl: true });
-      expect(deps.warn).toHaveBeenCalledWith('token:mainnode.lan:9125', expect.stringContaining('--daemon-token'));
+    it('refuses unreadable profiles without falling back to a legacy endpoint', async () => {
+      const deps = makeDeps();
+      expect(await resolveDaemonTarget({remote:true,profilePath:'not-an-absolute-file',hostHint:'127.0.0.1'},deps)).toBeNull();
+      expect(deps.probeHealth).not.toHaveBeenCalled();
+      expect(deps.findLocal).not.toHaveBeenCalled();
     });
 
     it('still returns an incapable local daemon without the switch (local default untouched)', async () => {
@@ -153,11 +151,11 @@ describe('daemon-target helpers', () => {
       expect(deps.probeHealth).not.toHaveBeenCalled();
     });
 
-    it('resolves an explicit host with --remote-daemon, without touching mDNS', async () => {
+    it('does not use an unpinned explicit LAN host even with --remote-daemon', async () => {
       const deps = makeDeps();
       const target = await resolveDaemonTarget({ remote: true, hostHint: 'mainnode.lan:9125' }, deps);
-      expect(target).toEqual({ host: 'mainnode.lan', port: 9125, token: 'tok-123', sameSocketControl: true });
-      expect(deps.probeHealth).toHaveBeenCalledWith('mainnode.lan', 9125);
+      expect(target).toBeNull();
+      expect(deps.probeHealth).not.toHaveBeenCalled();
     });
 
     it('returns null for an unreachable explicit host without falling through to mDNS', async () => {
@@ -173,7 +171,7 @@ describe('daemon-target helpers', () => {
       });
       const target = await resolveDaemonTarget({ remote: true, hostHint: 'macmini.lan' }, deps);
       expect(target).toBeNull();
-      expect(deps.warn).toHaveBeenCalledWith('macmini.lan:9120', expect.stringContaining('does not support remote attach'));
+      expect(deps.warn).toHaveBeenCalledWith('macmini.lan:9120', expect.stringContaining('AGENTDECK_DAEMON_PROFILE'));
     });
 
     it('refuses to send a remote token when no endpoint has been specified', async () => {

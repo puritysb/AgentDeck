@@ -357,7 +357,8 @@ data class DeckSlotConfig(
 @Serializable
 data class SessionInfo(
     val id: String,
-    val port: Int,
+    // Scoped LAN snapshots omit the internal bridge address.
+    val port: Int = 0,
     val projectName: String? = null,
     val agentType: String? = null,
     val alive: Boolean = true,
@@ -836,7 +837,7 @@ fun parseBridgeMessage(text: String): BridgeEvent? {
             else -> null
         }
     } catch (e: Exception) {
-        Log.e("Terrarium", "parseBridgeMessage failed: ${e.message}, raw=${text.take(300)}")
+        Log.e("Terrarium", "parseBridgeMessage failed: ${e.javaClass.simpleName}")
         null
     }
 }

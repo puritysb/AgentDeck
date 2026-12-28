@@ -767,7 +767,8 @@ export async function startSession(opts: SessionOptions): Promise<void> {
   });
 
   const daemonTargetProvider = async (): Promise<DaemonTarget | null> => {
-    const resolved = await resolveDaemonTarget({ remote: remoteEnabled, hostHint: daemonHost, tokenHint: daemonToken });
+    const resolved = await resolveDaemonTarget({ remote: remoteEnabled, hostHint: daemonHost, tokenHint: daemonToken,
+      profilePath: process.env.AGENTDECK_DAEMON_PROFILE });
     if (!resolved) return null;
     // Never attach to our own port — but only when the resolved target is
     // actually this machine. A remote daemon legitimately shares the port

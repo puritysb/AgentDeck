@@ -67,8 +67,8 @@ print('struct Portal { std::vector<std::string> routes,menu; bool started=false,
 print('void registerPortal(Portal* server) {\n'+portal+'\n}')
 from pathlib import Path
 wifi=Path('esp32/src/net/wifi_manager.cpp').read_text()
-start=wifi.index('    // Firmware updates use the paired daemon WS protocol')
-end=wifi.index('    // Credentials typed into the portal',start)
+start=wifi.index('    const char* portalMenu[]')
+end=wifi.index('    wm.setPreSaveConfigCallback(',start)
 print('Portal wm; void configurePortal() {\n'+wifi[start:end]+'\n}')
 print(r'''
 int main() {

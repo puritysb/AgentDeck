@@ -188,7 +188,7 @@ final class CommunicationPersistenceTests: XCTestCase {
         await ApmeHttpRoutes.register(on: http, store: store)
         func get(_ path: String, query: [String: String] = [:]) async throws -> Data {
             let response = await http.route(.init(method: "GET", path: path, headers: [:], body: nil,
-                queryParams: query.merging(["token": AuthManager.shared.token]) { _, token in token }, remoteIP: "127.0.0.1"))
+                queryParams: query, remoteIP: "127.0.0.1", peerOwnedByUser: true))
             XCTAssertEqual(response.status, 200)
             return try XCTUnwrap(response.body)
         }
