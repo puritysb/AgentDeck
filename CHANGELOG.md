@@ -40,6 +40,12 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ### Apple
 
+- The aquarium shows linked personal agents as animated 3D characters: Gemini, Claude Duet,
+  Muse and Pickle. A separate row lists what each one is doing. They stay out of session counts
+  and cannot approve anything. Each appears only after you connect its source.
+  Thanks to @puritysb (PR #956).
+- On Mac, a linked Gemini or Claude Duet conversation can be reopened from the Dashboard.
+  The pencil opens a message editor in Chrome, where you confirm before sending (PR #956).
 - The Dashboard shows the current Moon phase on clear nights. Stars and waves leave
   the Moon visible, and rain and snow move differently over the water.
   This extends the aquariums introduced by @puritysb in PR #896 (update `d84ae0562`).
@@ -52,12 +58,22 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ### Android
 
+- The aquarium shows personal agents linked on your computer as animated 3D characters.
+  E-paper displays list their status. Both are read-only. Thanks to @puritysb (PR #956).
+- Pairing and dashboard connections refuse redirects to another address, and logs no longer
+  include connection addresses (PR #956).
 - The aquarium shows the current Moon phase, keeps waves below the Moon and
   distinguishes low fog from clouds. This extends the aquariums introduced by
   @puritysb in PR #896 (update `d84ae0562`).
 
 ### Stream Deck
 
+- Personal agents linked on your computer appear as keys marked **AGENT**. Press a Gemini or
+  Claude Duet key to return to its tab, or hold it to write a message in Chrome.
+  Thanks to @puritysb (PR #956).
+- On Mac, optional Muse and Pickle keys open the app or run a task you saved (PR #956).
+- Each Stream Deck remembers its own page, and a changing prompt can no longer redirect a key
+  that you are already holding (PR #956).
 - On Mac, an optional Dot key opens the panel or runs a saved task. The launcher dial can also open the panel.
   Thanks to @puritysb (PR #952).
 - Stream Deck reads the system volume only while a volume dial is visible.
@@ -65,6 +81,12 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ### npm
 
+- `agentdeck tasks` follows Copilot CLI through its hooks. On macOS and Linux it also links
+  Gemini and Claude Duet tabs through a Chrome extension. Displays receive a status and an opaque ID, never the
+  conversation or its address. Every source is off until you connect it.
+  Thanks to @puritysb (PR #956).
+- The daemon keeps its data directory, logs and session records readable only by your
+  account on macOS and Linux (PR #956).
 - The terminal aquarium follows the Moon’s phase. Small displays use a single
   symbol, and larger displays draw the illuminated part of the disk.
   This extends the sky display introduced by @puritysb in PR #896 (update `d84ae0562`).
@@ -89,6 +111,8 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ### ESP32
 
+- Boards show the status of personal agents linked on your computer. Sessions and waiting
+  approvals keep priority on small screens. Thanks to @puritysb (PR #956).
 - A USB-connected IPS10 can request the Dot panel when the Mac user enables the shortcut.
   Thanks to @puritysb (PR #952).
 - P4 boards report heap use and failed allocations in `device_info` and log stack headroom by task ID.
@@ -109,6 +133,9 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ### Ulanzi
 
+- Personal agents linked on your computer appear on LCD keys. On Mac, optional Muse and
+  Pickle keys open the app or run a task you saved. Thanks to @puritysb (PR #956).
+- A changing prompt can no longer redirect a key that you are already pressing (PR #956).
 - On Mac, an optional LCD key opens the Dot panel or runs a saved task.
   Thanks to @puritysb (PR #952).
 

@@ -1405,6 +1405,13 @@
       "match": ["services/dot-relay/src/__tests__/*.test.ts", "bridge/src/__tests__/dot-*.test.ts", "shared/src/__tests__/dot-*.test.ts", "shared/src/__tests__/agent-connector.test.ts"]
     },
     {
+      "id": "external-tasks",
+      "name": "Personal agents & linked tasks",
+      "question": "Do linked browser tabs, Copilot CLI hooks and deck assistants stay out of the session list, expire on time and reach only first-party displays? Fixtures stand in for Chrome and the provider sites, so a site redesign can still break detection.",
+      "icon": "◈",
+      "match": ["bridge/src/__tests__/external-task-*.test.ts", "bridge/src/__tests__/assistant-*.test.ts", "shared/src/__tests__/personal-agents.test.ts", "scripts/__tests__/external-task-art.test.ts"]
+    },
+    {
       "id": "security",
       "name": "LAN security & pairing",
       "question": "Is the LAN surface default-deny, does a browser page on this machine get no more than a LAN peer, and does pairing hand out credentials only with the operator's consent?",
