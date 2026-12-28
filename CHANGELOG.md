@@ -117,6 +117,8 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
   Thanks to @puritysb (PR #952).
 - P4 boards report heap use and failed allocations in `device_info` and log stack headroom by task ID.
   Part of #939 (PR #950). Thanks to @andre68723.
+- The other boards report the same heap figures. A board short on memory leaves them out
+  and still identifies itself. Extends the work by @andre68723 for #939 (PR #960).
 - IPS 10.1" and Waveshare P4 86 join a network only after their C6 radio has
   started. Joining too early restarted an IPS 10.1" over and over when its C6 ran
   ESP-Hosted 3.x. If the radio stays silent, Wi-Fi stays off and USB keeps

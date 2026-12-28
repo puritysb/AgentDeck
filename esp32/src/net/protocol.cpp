@@ -1421,24 +1421,36 @@ static void handleOtaAbort(JsonObject& obj) {
     sendOtaAck(otaId, "abort", UINT32_MAX, 0, 0);
 }
 
+static constexpr const char* kHeapCensusKeys[] = {
+    "heapIntTotalKb", "heapIntFreeKb", "heapIntMinKb", "heapDmaFreeKb", "heapDmaMinKb",
+    "heapDmaLargestKb", "heapPsramTotalKb", "heapPsramFreeKb",
+    "allocFailInternal", "allocFailDma", "allocFailPsram", "allocFailPlain"};
+
 // serializeJson() truncates silently, and a truncated device_info is not JSON
 // at all: the daemon drops the line and the board stays unidentified. The
 // T-Display-S3-Pro's frame already came to 832-878 of the 896 bytes below
 // (rebuilt from its live field values, 2026-10-18), so a frame that outgrows
 // the caller's buffer is serialized into a heap buffer of its measured size.
-static void sendDeviceInfoFrame(const JsonDocument& doc, char* buf, size_t cap,
+static void sendDeviceInfoFrame(JsonDocument& doc, char* buf, size_t cap,
                                 bool toSerial, bool toWs) {
-    const size_t need = measureJson(doc) + 1;
+    size_t need = measureJson(doc) + 1;
     std::unique_ptr<char[]> grown;
     if (need > cap) {
         // Held for this one send; on the PSRAM boards malloc retries in PSRAM.
         grown = makeUniqueNoThrow<char[]>(need);
-        if (!grown) {
-            Serial.printf("[Protocol] device_info needs %u bytes: not sent\n", (unsigned)need);
-            return;
+        if (grown) {
+            buf = grown.get();
+            cap = need;
+        } else {
+            // The heap census is what pushes a board without PSRAM past the
+            // caller's buffer. Identity matters more than diagnostics.
+            for (const char* key : kHeapCensusKeys) doc.remove(key);
+            need = measureJson(doc) + 1;
+            if (need > cap) {
+                Serial.printf("[Protocol] device_info needs %u bytes: not sent\n", (unsigned)need);
+                return;
+            }
         }
-        buf = grown.get();
-        cap = need;
     }
     serializeJson(doc, buf, cap);
     if (toSerial) Net::serialWriteJsonLine(buf);
