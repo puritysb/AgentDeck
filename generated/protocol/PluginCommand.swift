@@ -266,22 +266,22 @@ extension ADPluginCommand {
 }
 
 enum ADAction: String, Codable, Equatable {
-    case adjustBrightness = "adjust_brightness"
-    case adjustVolume = "adjust_volume"
-    case analyze = "analyze"
-    case cancel = "cancel"
-    case dump = "dump"
-    case mediaNext = "media_next"
-    case mediaPlayPause = "media_play_pause"
-    case mediaPrev = "media_prev"
     case start = "start"
     case stop = "stop"
+    case cancel = "cancel"
+    case dump = "dump"
+    case analyze = "analyze"
+    case adjustVolume = "adjust_volume"
     case toggleMute = "toggle_mute"
+    case adjustBrightness = "adjust_brightness"
+    case mediaPlayPause = "media_play_pause"
+    case mediaNext = "media_next"
+    case mediaPrev = "media_prev"
 }
 
 enum ADAgent: String, Codable, Equatable {
-    case claudeCode = "claude-code"
     case openclaw = "openclaw"
+    case claudeCode = "claude-code"
 }
 
 //
@@ -292,7 +292,7 @@ enum ADAgent: String, Codable, Equatable {
 
 // MARK: - ADDeckAssistant
 struct ADDeckAssistant: Codable, Equatable {
-    var id: ADID
+    var id: ADId
     var phase: ADPhase
     /// 16 × 16 straight RGBA pixels. No URLs, executable content or file names.
     var portrait: String?
@@ -329,7 +329,7 @@ extension ADDeckAssistant {
     }
 
     func with(
-        id: ADID? = nil,
+        id: ADId? = nil,
         phase: ADPhase? = nil,
         portrait: String?? = nil,
         portrait2X: String?? = nil,
@@ -353,19 +353,19 @@ extension ADDeckAssistant {
     }
 }
 
-enum ADID: String, Codable, Equatable {
+enum ADId: String, Codable, Equatable {
     case muse = "muse"
     case pickle = "pickle"
 }
 
 enum ADPhase: String, Codable, Equatable {
+    case ready = "ready"
+    case opening = "opening"
+    case waiting = "waiting"
     case answered = "answered"
     case blocked = "blocked"
-    case error = "error"
-    case opening = "opening"
-    case ready = "ready"
     case unknown = "unknown"
-    case waiting = "waiting"
+    case error = "error"
 }
 
 //
@@ -491,19 +491,19 @@ extension ADDevice {
 }
 
 enum ADDirection: String, Codable, Equatable {
-    case down = "down"
     case up = "up"
+    case down = "down"
 }
 
 enum ADKey: String, Codable, Equatable {
-    case effort = "effort"
     case model = "model"
+    case effort = "effort"
 }
 
 enum ADMode: String, Codable, Equatable {
+    case plan = "plan"
     case acceptEdits = "acceptEdits"
     case modeDefault = "default"
-    case plan = "plan"
 }
 
 //
@@ -629,35 +629,35 @@ extension ADProfile {
 }
 
 enum ADType: String, Codable, Equatable {
-    case apmeRecommend = "apme_recommend"
-    case apmeVibe = "apme_vibe"
-    case clearSessionFocus = "clear_session_focus"
-    case clientRegister = "client_register"
+    case respond = "respond"
+    case selectOption = "select_option"
+    case navigateOption = "navigate_option"
+    case sendPrompt = "send_prompt"
+    case switchMode = "switch_mode"
+    case interrupt = "interrupt"
+    case escape = "escape"
+    case voice = "voice"
+    case queryUsage = "query_usage"
     case daemonCheckpointAck = "daemon_checkpoint_ack"
     case deviceSecurityAck = "device_security_ack"
     case deviceSecurityRestore = "device_security_restore"
+    case querySessionTimeline = "query_session_timeline"
     case diag = "diag"
-    case escape = "escape"
-    case esp32OtaAck = "esp32_ota_ack"
-    case esp32OtaError = "esp32_ota_error"
+    case utility = "utility"
+    case switchAgent = "switch_agent"
     case focusSession = "focus_session"
-    case interrupt = "interrupt"
-    case navigateOption = "navigate_option"
+    case clearSessionFocus = "clear_session_focus"
+    case sessionCommand = "session_command"
+    case clientRegister = "client_register"
+    case apmeVibe = "apme_vibe"
+    case apmeRecommend = "apme_recommend"
     case permissionDecision = "permission_decision"
+    case reviewRun = "review_run"
     case promptDecision = "prompt_decision"
     case querySessionSettings = "query_session_settings"
-    case querySessionTimeline = "query_session_timeline"
-    case queryUsage = "query_usage"
-    case respond = "respond"
-    case reviewRun = "review_run"
-    case selectOption = "select_option"
-    case sendPrompt = "send_prompt"
-    case sessionCommand = "session_command"
     case setSessionSetting = "set_session_setting"
-    case switchAgent = "switch_agent"
-    case switchMode = "switch_mode"
-    case utility = "utility"
-    case voice = "voice"
+    case esp32OtaAck = "esp32_ota_ack"
+    case esp32OtaError = "esp32_ota_error"
 }
 
 enum ADValue: Codable, Equatable {
@@ -697,8 +697,8 @@ enum ADValue: Codable, Equatable {
 
 enum ADVerdict: String, Codable, Equatable {
     case approve = "approve"
-    case neutral = "neutral"
     case reject = "reject"
+    case neutral = "neutral"
 }
 
 // MARK: - Helper functions for creating encoders and decoders

@@ -15,16 +15,16 @@ private fun <T> Klaxon.convert(k: kotlin.reflect.KClass<*>, fromJson: (JsonValue
     })
 
 private val klaxon = Klaxon()
-    .convert(GatewayEventName::class,       { GatewayEventName.fromValue(it.string!!) },       { "\"${it.value}\"" })
-    .convert(GatewayMethodName::class,      { GatewayMethodName.fromValue(it.string!!) },      { "\"${it.value}\"" })
-    .convert(Mode::class,                   { Mode.fromValue(it.string!!) },                   { "\"${it.value}\"" })
-    .convert(ExecApprovalDecision::class,   { ExecApprovalDecision.fromValue(it.string!!) },   { "\"${it.value}\"" })
-    .convert(ApprovalKind::class,           { ApprovalKind.fromValue(it.string!!) },           { "\"${it.value}\"" })
-    .convert(PluginApprovalSeverity::class, { PluginApprovalSeverity.fromValue(it.string!!) }, { "\"${it.value}\"" })
-    .convert(State::class,                  { State.fromValue(it.string!!) },                  { "\"${it.value}\"" })
-    .convert(Status::class,                 { Status.fromValue(it.string!!) },                 { "\"${it.value}\"" })
-    .convert(ConnectResultType::class,      { ConnectResultType.fromValue(it.string!!) },      { "\"${it.value}\"" })
-    .convert(GatewayFrameType::class,       { GatewayFrameType.fromValue(it.string!!) },       { "\"${it.value}\"" })
+    .convert(GatewayEventName::class,       { GatewayEventName.fromValue(it.string!!) },       { Klaxon().toJsonString(it.value) })
+    .convert(GatewayMethodName::class,      { GatewayMethodName.fromValue(it.string!!) },      { Klaxon().toJsonString(it.value) })
+    .convert(Mode::class,                   { Mode.fromValue(it.string!!) },                   { Klaxon().toJsonString(it.value) })
+    .convert(ExecApprovalDecision::class,   { ExecApprovalDecision.fromValue(it.string!!) },   { Klaxon().toJsonString(it.value) })
+    .convert(ApprovalKind::class,           { ApprovalKind.fromValue(it.string!!) },           { Klaxon().toJsonString(it.value) })
+    .convert(PluginApprovalSeverity::class, { PluginApprovalSeverity.fromValue(it.string!!) }, { Klaxon().toJsonString(it.value) })
+    .convert(State::class,                  { State.fromValue(it.string!!) },                  { Klaxon().toJsonString(it.value) })
+    .convert(Status::class,                 { Status.fromValue(it.string!!) },                 { Klaxon().toJsonString(it.value) })
+    .convert(ConnectResultType::class,      { ConnectResultType.fromValue(it.string!!) },      { Klaxon().toJsonString(it.value) })
+    .convert(GatewayFrameType::class,       { GatewayFrameType.fromValue(it.string!!) },       { Klaxon().toJsonString(it.value) })
     .convert(Gateway::class,                { Gateway.fromJson(it) },                          { it.toJson() }, true)
 
 /**
@@ -68,79 +68,79 @@ data class GatewayError (
 )
 
 enum class GatewayEventName(val value: String) {
-    Chat("chat"),
     ConnectChallenge("connect.challenge"),
-    ExecApprovalRequested("exec.approval.requested"),
-    ExecApprovalResolved("exec.approval.resolved"),
+    Chat("chat"),
     Health("health"),
-    PluginApprovalRemoved("plugin.approval.removed"),
-    PluginApprovalRequested("plugin.approval.requested"),
-    PluginApprovalResolved("plugin.approval.resolved"),
-    Presence("presence"),
     SessionMessage("session.message"),
     SessionTool("session.tool"),
     SessionsChanged("sessions.changed"),
-    Shutdown("shutdown"),
+    ExecApprovalRequested("exec.approval.requested"),
+    ExecApprovalResolved("exec.approval.resolved"),
+    PluginApprovalRequested("plugin.approval.requested"),
+    PluginApprovalResolved("plugin.approval.resolved"),
+    PluginApprovalRemoved("plugin.approval.removed"),
+    Presence("presence"),
     SystemPresence("system-presence"),
-    Tick("tick");
+    Tick("tick"),
+    Shutdown("shutdown");
 
     companion object {
         public fun fromValue(value: String): GatewayEventName = when (value) {
-            "chat"                      -> Chat
             "connect.challenge"         -> ConnectChallenge
-            "exec.approval.requested"   -> ExecApprovalRequested
-            "exec.approval.resolved"    -> ExecApprovalResolved
+            "chat"                      -> Chat
             "health"                    -> Health
-            "plugin.approval.removed"   -> PluginApprovalRemoved
-            "plugin.approval.requested" -> PluginApprovalRequested
-            "plugin.approval.resolved"  -> PluginApprovalResolved
-            "presence"                  -> Presence
             "session.message"           -> SessionMessage
             "session.tool"              -> SessionTool
             "sessions.changed"          -> SessionsChanged
-            "shutdown"                  -> Shutdown
+            "exec.approval.requested"   -> ExecApprovalRequested
+            "exec.approval.resolved"    -> ExecApprovalResolved
+            "plugin.approval.requested" -> PluginApprovalRequested
+            "plugin.approval.resolved"  -> PluginApprovalResolved
+            "plugin.approval.removed"   -> PluginApprovalRemoved
+            "presence"                  -> Presence
             "system-presence"           -> SystemPresence
             "tick"                      -> Tick
+            "shutdown"                  -> Shutdown
             else                        -> throw IllegalArgumentException()
         }
     }
 }
 
 enum class GatewayMethodName(val value: String) {
-    ChatAbort("chat.abort"),
-    ChatSend("chat.send"),
     Connect("connect"),
-    ExecApprovalList("exec.approval.list"),
-    ExecApprovalResolve("exec.approval.resolve"),
     Health("health"),
-    LogsTail("logs.tail"),
     ModelsList("models.list"),
-    PluginApprovalList("plugin.approval.list"),
+    LogsTail("logs.tail"),
+    ChatSend("chat.send"),
+    ChatAbort("chat.abort"),
+    ExecApprovalResolve("exec.approval.resolve"),
+    ExecApprovalList("exec.approval.list"),
     PluginApprovalResolve("plugin.approval.resolve"),
+    PluginApprovalList("plugin.approval.list"),
     SessionsList("sessions.list"),
-    SessionsMessagesSubscribe("sessions.messages.subscribe"),
-    SessionsMessagesUnsubscribe("sessions.messages.unsubscribe"),
     SessionsPatch("sessions.patch"),
     SessionsSubscribe("sessions.subscribe"),
+    SessionsMessagesSubscribe("sessions.messages.subscribe"),
+    SessionsMessagesUnsubscribe("sessions.messages.unsubscribe"),
     SystemPresence("system-presence");
 
     companion object {
         public fun fromValue(value: String): GatewayMethodName = when (value) {
-            "chat.abort"                    -> ChatAbort
-            "chat.send"                     -> ChatSend
             "connect"                       -> Connect
-            "exec.approval.list"            -> ExecApprovalList
-            "exec.approval.resolve"         -> ExecApprovalResolve
             "health"                        -> Health
-            "logs.tail"                     -> LogsTail
             "models.list"                   -> ModelsList
-            "plugin.approval.list"          -> PluginApprovalList
+            "logs.tail"                     -> LogsTail
+            "chat.send"                     -> ChatSend
+            "chat.abort"                    -> ChatAbort
+            "exec.approval.resolve"         -> ExecApprovalResolve
+            "exec.approval.list"            -> ExecApprovalList
             "plugin.approval.resolve"       -> PluginApprovalResolve
+            "plugin.approval.list"          -> PluginApprovalList
             "sessions.list"                 -> SessionsList
-            "sessions.messages.subscribe"   -> SessionsMessagesSubscribe
-            "sessions.messages.unsubscribe" -> SessionsMessagesUnsubscribe
             "sessions.patch"                -> SessionsPatch
             "sessions.subscribe"            -> SessionsSubscribe
+            "sessions.messages.subscribe"   -> SessionsMessagesSubscribe
+            "sessions.messages.unsubscribe" -> SessionsMessagesUnsubscribe
             "system-presence"               -> SystemPresence
             else                            -> throw IllegalArgumentException()
         }
@@ -234,15 +234,15 @@ data class Client (
 enum class Mode(val value: String) {
     Backend("backend"),
     Frontend("frontend"),
-    Node("node"),
-    Operator("operator");
+    Operator("operator"),
+    Node("node");
 
     companion object {
         public fun fromValue(value: String): Mode = when (value) {
             "backend"  -> Backend
             "frontend" -> Frontend
-            "node"     -> Node
             "operator" -> Operator
+            "node"     -> Node
             else       -> throw IllegalArgumentException()
         }
     }
@@ -259,14 +259,14 @@ enum class Mode(val value: String) {
  * not have to import the exec module for a type alias.
  */
 enum class ExecApprovalDecision(val value: String) {
-    AllowAlways("allow-always"),
     AllowOnce("allow-once"),
+    AllowAlways("allow-always"),
     Deny("deny");
 
     companion object {
         public fun fromValue(value: String): ExecApprovalDecision = when (value) {
-            "allow-always" -> AllowAlways
             "allow-once"   -> AllowOnce
+            "allow-always" -> AllowAlways
             "deny"         -> Deny
             else           -> throw IllegalArgumentException()
         }
@@ -304,8 +304,6 @@ sealed class Gateway {
 }
 
 /**
- * Same element shape as the requested event, minus the envelope.
- *
  * `exec.approval.requested` payload. The nested `request` is the real shape; the flat
  * fields are tolerated so a future/legacy Gateway that inlines them still parses instead of
  * silently producing an empty prompt.
@@ -522,15 +520,15 @@ data class PluginApprovalScopeLike (
  * a request the Gateway itself treats as needing the 🛡️ icon.
  */
 enum class PluginApprovalSeverity(val value: String) {
-    Critical("critical"),
     Info("info"),
-    Warning("warning");
+    Warning("warning"),
+    Critical("critical");
 
     companion object {
         public fun fromValue(value: String): PluginApprovalSeverity = when (value) {
-            "critical" -> Critical
             "info"     -> Info
             "warning"  -> Warning
+            "critical" -> Critical
             else       -> throw IllegalArgumentException()
         }
     }
@@ -571,8 +569,6 @@ enum class PluginApprovalSeverity(val value: String) {
  * event): the tool facts live under `data`, not at the top level. A flat `{name, tool,
  * input, output, status}` was assumed here previously and matches no frame the Gateway
  * sends.
- *
- * Same element shape as the requested event, minus the envelope.
  *
  * `exec.approval.requested` payload. The nested `request` is the real shape; the flat
  * fields are tolerated so a future/legacy Gateway that inlines them still parses instead of
@@ -964,17 +960,17 @@ data class SessionThinkingLevel (
 )
 
 enum class State(val value: String) {
-    Aborted("aborted"),
     Delta("delta"),
-    Error("error"),
-    Final("final");
+    Final("final"),
+    Aborted("aborted"),
+    Error("error");
 
     companion object {
         public fun fromValue(value: String): State = when (value) {
-            "aborted" -> Aborted
             "delta"   -> Delta
-            "error"   -> Error
             "final"   -> Final
+            "aborted" -> Aborted
+            "error"   -> Error
             else      -> throw IllegalArgumentException()
         }
     }
@@ -988,15 +984,15 @@ data class ChatToolInvocation (
 )
 
 enum class Status(val value: String) {
-    Error("error"),
     Pending("pending"),
-    Success("success");
+    Success("success"),
+    Error("error");
 
     companion object {
         public fun fromValue(value: String): Status = when (value) {
-            "error"   -> Error
             "pending" -> Pending
             "success" -> Success
+            "error"   -> Error
             else      -> throw IllegalArgumentException()
         }
     }
@@ -1014,15 +1010,15 @@ enum class ConnectResultType(val value: String) {
 }
 
 enum class GatewayFrameType(val value: String) {
-    Event("event"),
     Req("req"),
-    Res("res");
+    Res("res"),
+    Event("event");
 
     companion object {
         public fun fromValue(value: String): GatewayFrameType = when (value) {
-            "event" -> Event
             "req"   -> Req
             "res"   -> Res
+            "event" -> Event
             else    -> throw IllegalArgumentException()
         }
     }

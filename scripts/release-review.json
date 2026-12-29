@@ -13,5 +13,7 @@
   "949": "Bridge and native regression tests and iOS simulator verification",
   "951": "Test inventory, native fixture timing, ESP32 host coverage and hardware test selection",
   "953": "Vobot Mini Dock full-color Antigravity tile and USB recovery guide. The standalone Vobot package ships outside the six tracked release channels.",
+  "954": "Development tools, Rollup resolver patch, generated protocol types and verification scripts",
+  "955": "Bridge dependency update to strip-ansi 8 for supported Node versions",
   "961": "Local verification speed, worktree-independent Xcode project generation and CI fixture selection"
 }
