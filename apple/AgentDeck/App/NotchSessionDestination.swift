@@ -76,10 +76,19 @@ struct NotchSessionDestination {
             // A multiplexer can reattach to a different terminal. Its original
             // app ancestor and inherited iTerm2 ID cannot locate the pane.
             guard command != "screen", !command.hasPrefix("tmux") else { return nil }
+            // Persistent iTerm sessions survive the GUI quitting or upgrading.
+            // Their server is a child of launchd, not of the running GUI.
+            if command.hasPrefix("itermserver-") {
+                guard isITermServer(process) else { return nil }
+                let apps = NSRunningApplication.runningApplications(withBundleIdentifier: iTermBundleID)
+                    .filter { !$0.isTerminated && $0.activationPolicy == .regular }
+                guard apps.count == 1, let app = apps.first else { return nil }
+                return Self(target: .app(app, iTermSessionURL(app: app, origin: origin)))
+            }
             if let app = NSRunningApplication(processIdentifier: process.identity.pid),
                app.activationPolicy == .regular, !app.isTerminated,
                app.processIdentifier != ProcessInfo.processInfo.processIdentifier {
-                let link = iTermSessionURL(app: app, sessionID: origin.iTermSessionID)
+                let link = iTermSessionURL(app: app, origin: origin)
                     ?? desktopURL(bundle: app.bundleIdentifier, chat: chat)
                 return Self(target: .app(app, link))
             }
@@ -119,12 +128,42 @@ struct NotchSessionDestination {
         return nil
     }
 
-    private static func iTermSessionURL(app: NSRunningApplication,
-                                        sessionID: String?) -> URL? {
-        guard app.bundleIdentifier == "com.googlecode.iterm2", let bundleURL = app.bundleURL,
+    private static let iTermBundleID = "com.googlecode.iterm2"
+
+    // p_comm is truncated (e.g. "iTermServer-3.7."). Check the actual
+    // executable in this account's home, independent of the GUI version.
+    private static func isITermServer(_ process: ProcessEnumerator.LocalProcess) -> Bool {
+        var path = [UInt8](repeating: 0, count: Int(MAXPATHLEN) * 4)
+        let pid = process.identity.pid
+        guard proc_pidpath(pid, &path, UInt32(path.count)) > 0,
+              ProcessEnumerator.localProcess(pid: Int(pid))?.identity == process.identity,
+              let home = accountHome else { return false }
+        return isITermServer(path: String(decoding: path.prefix { $0 != 0 }, as: UTF8.self), home: home)
+    }
+
+    private static let accountHome: String? = {
+        var entry = passwd()
+        var result: UnsafeMutablePointer<passwd>?
+        var buffer = [CChar](repeating: 0, count: 16384)
+        return buffer.withUnsafeMutableBufferPointer { ptr in
+            guard getpwuid_r(getuid(), &entry, ptr.baseAddress, ptr.count, &result) == 0,
+                  result != nil, let home = entry.pw_dir else { return nil }
+            return String(cString: home)
+        }
+    }()
+
+    static func isITermServer(path: String, home: String) -> Bool {
+        let prefix = home + "/Library/Application Support/iTerm2/iTermServer-"
+        guard path.hasPrefix(prefix) else { return false }
+        let version = String(path.dropFirst(prefix.count))
+        return version.range(of: #"\A[0-9]+(?:\.[0-9]+){1,3}\z"#, options: .regularExpression) != nil
+    }
+
+    private static func iTermSessionURL(app: NSRunningApplication, origin: LocalSessionOrigin) -> URL? {
+        guard app.bundleIdentifier == iTermBundleID, let bundleURL = app.bundleURL,
               let version = Bundle(url: bundleURL)?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
               version.compare("3.7", options: .numeric) != .orderedAscending,
-              let id = sessionID else { return nil }
+              let id = origin.iTermSessionID ?? ProcessEnumerator.iTermSessionID(for: origin.identity) else { return nil }
         return iTermRevealURL(sessionID: id)
     }
 

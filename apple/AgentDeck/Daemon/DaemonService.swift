@@ -90,7 +90,20 @@ struct IslandOriginResponse: Decodable {
                      id.hasPrefix("observed:claude:") ? claudeChat : nil)
     }
 
-    static func fetch(_ id: String, port: UInt16) async -> IslandOrigin? {
+    // The Node daemon checks socket ownership on each new connection. Share
+    // connections within a receiver generation, never cache an origin answer.
+    static func makeClient() -> URLSession {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpMaximumConnectionsPerHost = 2
+        config.timeoutIntervalForResource = 7 // allow the daemon's bounded owner lookup
+        config.urlCache = nil
+        config.httpCookieStorage = nil
+        config.urlCredentialStorage = nil
+        config.connectionProxyDictionary = [:]
+        return URLSession(configuration: config, delegate: IslandNoRedirect(), delegateQueue: nil)
+    }
+
+    static func fetch(_ id: String, port: UInt16, client: URLSession) async -> IslandOrigin? {
         var parts = URLComponents()
         parts.scheme = "http"
         parts.host = "127.0.0.1"
@@ -98,13 +111,6 @@ struct IslandOriginResponse: Decodable {
         parts.path = "/local/session-origin"
         parts.queryItems = [URLQueryItem(name: "id", value: id)]
         guard let url = parts.url else { return nil }
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForResource = 1.5
-        config.urlCache = nil
-        config.httpCookieStorage = nil
-        config.connectionProxyDictionary = [:]
-        let client = URLSession(configuration: config, delegate: IslandNoRedirect(), delegateQueue: nil)
-        defer { client.invalidateAndCancel() }
         guard let (data, response) = try? await client.data(from: url),
               (response as? HTTPURLResponse)?.statusCode == 200, data.count <= 4096,
               let value = try? JSONDecoder().decode(Self.self, from: data) else { return nil }
@@ -213,9 +219,12 @@ final class DaemonService: ObservableObject {
     private var localTeardownTask: Task<Void, Never>?
 
     private var isStarting = false
+    private var islandOriginClient: URLSession?
     @Published private(set) var islandReceiverGeneration: UInt64 = 0
     private var readyUrl: String? {
         didSet {
+            islandOriginClient?.invalidateAndCancel()
+            islandOriginClient = nil
             islandReceiverGeneration &+= 1
             onLocalReceiverChanged?(readyLocalPort)
         }
@@ -1568,7 +1577,9 @@ final class DaemonService: ObservableObject {
             guard server === daemon else { return nil }
         case .external:
             let generation = externalAttachGeneration
-            origin = await IslandOriginResponse.fetch(reference.sessionID, port: initial.port)
+            let client = islandOriginClient ?? IslandOriginResponse.makeClient()
+            islandOriginClient = client
+            origin = await IslandOriginResponse.fetch(reference.sessionID, port: initial.port, client: client)
             guard externalAttachGeneration == generation else { return nil }
         }
         guard !Task.isCancelled, receiver() == initial else { return nil }
