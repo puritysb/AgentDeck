@@ -6,7 +6,6 @@ import { performance } from 'node:perf_hooks';
 import type { Server, IncomingMessage } from 'http';
 import type { BridgeEvent, PluginCommand } from './types.js';
 import { isLocalConnection, localTrustOf, logLocalTrustRefusal, validateToken } from './auth.js';
-import { mayAdoptEsp32, noteEsp32Adopted } from './pairing-window.js';
 import { debug, log } from './logger.js';
 import { DEVICE_ID_HEADER, normalizeDeviceId, WS_PING_INTERVAL_MS, State, isDeviceCredential } from '@agentdeck/shared';
 
@@ -95,25 +94,9 @@ export class WsServer {
   // connect board-class from byte one, so the ≤4096B invariant holds and a
   // heap-tight board can't be killed by its own welcome payload.
   private knownBoardIps = new Set<string>();
-  /**
-   * Supplies the credential for a cable-free ESP32 re-arm, or null when this
-   * server must not hand one out. Injected rather than imported so the WS layer
-   * never reaches for a token itself — a session bridge shares this class and
-   * has no business provisioning boards.
-   */
-  private esp32AdoptionProvider:
-    | (() => { authToken: string; bridgeIp: string; bridgePort: number } | null)
-    | null = null;
-  /**
-   * The operator-approval half of the credential path, or null when this server
-   * must not consult it. Injected for the same reason as the provider above: a
-   * session bridge shares this class, and an approval roster is the daemon's to
-   * own — a bridge answering "is this peer approved?" would be a second, unowned
-   * copy of the decision.
-   */
+  // Record refusals only. No approval can bypass TLS.
   private pairingApproval:
     | {
-      isApproved: (ip: string, deviceId: string | null) => boolean;
       record: (ip: string, deviceId: string | null, staleToken: boolean) => void;
     }
     | null = null;
@@ -136,6 +119,12 @@ export class WsServer {
       server,
       verifyClient: ({ req }, done) => {
         if (!isLocalConnection(req.socket.remoteAddress ?? '') || localTrustOf(req, true) !== 'trusted') {
+          done(true);
+          return;
+        }
+        // A local worker using an explicit bearer needs no operator authority.
+        // Admit it only through the credential check below, never as an owner.
+        if (req.headers.authorization?.startsWith('Bearer ')) {
           done(true);
           return;
         }
@@ -190,25 +179,25 @@ export class WsServer {
         ws.close(1008, 'Use the secure device endpoint');
         return;
       }
-      // Token auth for remote connections
+      // A URL credential cannot grant access, even via loopback.
       const remoteIp = req.socket.remoteAddress || '';
       const local = isLocalConnection(remoteIp);
       const localTrust = local ? localTrustOf(req, true) : null;
+      if (local && url.searchParams.has('token')) {
+        ws.close(TRANSPORT_AUTH_POLICY.websocketUnauthorized, 'Unauthorized');
+        return;
+      }
       const owner = ownerChecks.get(req);
       if (local && owner !== 'verified') {
-        // A web page in a browser on this machine: a WebSocket has no CORS, so
-        // without this it would read every frame and send device commands. It
-        // needs the token. It is never a pairing knock: approving a
-        // same-machine address would hand local trust to every page.
-        const token = url.searchParams.get('token') || '';
-        if (!validateToken(token)) {
-          // A busy local owner lookup can expire without a verdict. A 4001
-          // would permanently stop the Mac dashboard and ask it to pair again.
-          // Close before admission in both cases. Never retry a bad credential.
-          if (localTrust === 'trusted' && owner === 'unavailable' && !token && !req.headers.authorization) {
-            ws.close(1013, 'Local account check unavailable');
-            return;
-          }
+        const header = req.headers.authorization;
+        // A busy local owner lookup can expire without a verdict. A 4001
+        // would permanently stop the Mac dashboard and ask it to pair again.
+        // Close before admission in both cases. Never retry a bad credential.
+        if (localTrust === 'trusted' && owner === 'unavailable' && !header) {
+          ws.close(1013, 'Local account check unavailable');
+          return;
+        }
+        if (localTrust !== 'trusted' || !header?.startsWith('Bearer ') || !validateToken(header.slice(7))) {
           if (localTrust !== null && localTrust !== 'trusted') logLocalTrustRefusal('WebSocket', localTrust, req);
           ws.close(TRANSPORT_AUTH_POLICY.websocketUnauthorized, 'Unauthorized');
           return;
@@ -224,101 +213,10 @@ export class WsServer {
         const deviceId = normalizeDeviceId(
           Array.isArray(rawDeviceId) ? rawDeviceId[0] : rawDeviceId,
         );
-        // An operator-approved peer authenticates without a token. This is the
-        // credential path for a device that can neither scan a QR nor be
-        // reached over USB — the approval was granted on the host, against the
-        // peer's key, by someone who could see the knock.
-        if (!validateToken(token) && this.pairingApproval?.isApproved(remoteIp, deviceId)) {
-          debug('WS', `Operator-approved peer at ${remoteIp} admitted without a token`);
-        } else if (!validateToken(token)) {
-          // Whatever the peer called itself, bounded and sanitized: it is a
-          // string from an unauthenticated peer heading for a terminal.
-          const claimed = url.searchParams.get('clientType')
-            ?? (url.searchParams.get('esp32') === '1' ? 'esp32' : null);
-          const peerKind = claimed?.replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 24)
-            || (this.knownBoardIps.has(remoteIp) ? 'esp32' : undefined);
-
-          // Cable-free re-arm. A board cannot type a pairing code, so the
-          // operator names its address instead (`agentdeck pair --adopt <ip>`)
-          // and the daemon pushes the credential down the socket the board just
-          // opened. `auth_provision` reaches the same firmware handler over the
-          // WebSocket as over serial, and that handler persists to NVS — so this
-          // survives the board's next reboot, which is the whole point.
-          //
-          // The socket is still unauthenticated and stays that way: it is never
-          // registered as a client, never added to any roster, and receives this
-          // one frame and nothing else. The board reconnects holding the token.
-          // The firmware puts its model in the query of the very connection
-          // being refused (`/?clientType=esp32&board=<name>`), so a refusal can
-          // say WHICH board it is instead of only its address. Without it an
-          // operator has to cross-reference ARP against a DHCP pool to find the
-          // one unit that needs a cable — the same cross-referencing by hand
-          // that `peerKind` was added to end, left half-done because the second
-          // field in the same query string went unread.
-          const board = url.searchParams.get('board')?.replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 24);
-
-          if (peerKind === 'esp32' && this.esp32AdoptionProvider && mayAdoptEsp32(remoteIp)) {
-            const payload = this.esp32AdoptionProvider();
-            if (payload) {
-              try {
-                ws.send(JSON.stringify({ type: 'auth_provision', ...payload }));
-              } catch { /* peer vanished mid-handshake */ }
-              // Listen while the socket is briefly up. Firmware announces
-              // `device_info` the instant a WebSocket connects — precisely so a
-              // WiFi-only board is not anonymous — and the board that most needs
-              // adopting is the one too old to put `board=` in its query string,
-              // so hanging up without reading is throwing away the only
-              // self-identification such a board can make. It stays a LOG: the
-              // peer is unauthenticated, so nothing here registers a client,
-              // enters a roster, or is trusted beyond being printed.
-              let identified = false;
-              const onIdentify = (raw: unknown): void => {
-                if (identified) return;
-                const text = typeof raw === 'string' ? raw : String(raw);
-                // An unauthenticated peer's frame heading for a log line.
-                if (text.length > 4096) return;
-                let msg: { type?: unknown; board?: unknown; version?: unknown };
-                try { msg = JSON.parse(text); } catch { return; }
-                if (!msg || msg.type !== 'device_info') return;
-                identified = true;
-                const clean = (v: unknown, max: number): string | undefined =>
-                  typeof v === 'string' ? v.replace(/[^a-zA-Z0-9._-]/g, '').slice(0, max) || undefined : undefined;
-                const named = clean(msg.board, 24);
-                const version = clean(msg.version, 16);
-                if (named) {
-                  log(`[agentdeck] Adopted board at ${remoteIp} identifies as ${named}`
-                    + (version ? ` v${version}` : ''));
-                }
-              };
-              ws.on('message', onIdentify);
-
-              noteEsp32Adopted(remoteIp, board || undefined);
-              // Normal close, not 4001: the board should redial immediately with
-              // its new credential, not treat this endpoint as one that refused
-              // it. Delayed so the frame flushes first — and so the announcement
-              // above has a moment to arrive.
-              const bye = setTimeout(() => {
-                ws.off('message', onIdentify);
-                try { ws.close(1000, 'Re-armed — reconnect with the new token'); } catch { /* gone */ }
-              }, 500);
-              bye.unref?.();
-              return;
-            }
-          }
-
-          // Turn the refusal into something an operator can act on. A peer that
-          // presented a token we do not accept is recorded as such: that reads
-          // very differently to a new device — usually a provisioned one whose
-          // credential went stale.
-          // Deliberately OUTSIDE `logUnauthorized`'s per-IP 60 s throttle: that
-          // throttle exists so a looping device does not flood a terminal, but
-          // this counts the attempts the operator is shown.
-          this.pairingApproval?.record(remoteIp, deviceId, token.length > 0);
-          this.logUnauthorized(remoteIp, token.length > 0, peerKind, board);
-          ws.close(TRANSPORT_AUTH_POLICY.websocketUnauthorized, 'Unauthorized');
-          return;
-        }
-        debug('WS', `Remote client authenticated from ${remoteIp}`);
+        this.pairingApproval?.record(remoteIp, deviceId, token.length > 0);
+        this.logUnauthorized(remoteIp, token.length > 0);
+        ws.close(TRANSPORT_AUTH_POLICY.websocketUnauthorized, 'Unauthorized');
+        return;
       }
       this.socketRemoteIp.set(ws, remoteIp);
       if (owner === 'verified') this.localProgramClients.add(ws);
@@ -474,8 +372,7 @@ export class WsServer {
   }
 
   private payloadFor(event: BridgeEvent, client: WebSocket, cachedPayload?: string): string | null {
-    // Adoption uses a direct auth_provision send before admission. Ordinary
-    // snapshots and broadcasts must not share that temporary open socket.
+    // A pending or rejected socket must never receive the local broadcast.
     if (!this.socketRemoteIp.has(client)) return null;
     if (!this.eventTransformer) return cachedPayload ?? JSON.stringify(event);
     const transformed = this.eventTransformer(event, client);
@@ -532,27 +429,9 @@ export class WsServer {
     }
   }
 
-  /**
-   * Enable cable-free ESP32 re-arming on this server (daemon only).
-   *
-   * Whether any given board is re-armed is still decided by the operator's
-   * window (`mayAdoptEsp32`); this only grants the server the ability at all.
-   */
-  setEsp32AdoptionProvider(
-    provider: (() => { authToken: string; bridgeIp: string; bridgePort: number } | null) | null,
-  ): void {
-    this.esp32AdoptionProvider = provider;
-  }
-
-  /**
-   * Enable operator-approval authentication on this server (daemon only).
-   *
-   * With no hooks the server behaves exactly as before: a peer authenticates by
-   * token or not at all, and a refusal is only logged.
-   */
+  /** Legacy knock receipts are diagnostics only. */
   setPairingApprovalHooks(
     hooks: {
-      isApproved: (ip: string, deviceId: string | null) => boolean;
       record: (ip: string, deviceId: string | null, staleToken: boolean) => void;
     } | null,
   ): void {
@@ -620,7 +499,7 @@ export class WsServer {
    * companion app") was in the rejected request's own query string the whole
    * time. The firmware tags itself `?clientType=esp32`; log what it said.
    */
-  private logUnauthorized(ip: string, presentedToken: boolean, peerKind?: string, board?: string): void {
+  private logUnauthorized(ip: string, presentedToken: boolean): void {
     const now = Date.now();
     const prev = this.unauthorizedByIp.get(ip);
     if (prev && now - prev.loggedAt < WsServer.UNAUTHORIZED_LOG_INTERVAL_MS) {
@@ -632,24 +511,7 @@ export class WsServer {
     if (this.unauthorizedByIp.size > 64) this.unauthorizedByIp.clear();
     const repeated = prev?.suppressed ? ` — plus ${prev.suppressed} more since the last line` : '';
     this.unauthorizedByIp.set(ip, { loggedAt: now, suppressed: 0 });
-    // `board` is absent on firmware old enough to predate the query parameter,
-    // and that absence is itself dating information — say so rather than
-    // printing an empty pair of parentheses.
-    const what = peerKind && board ? `${peerKind}, ${board}`
-      : peerKind ? `${peerKind}, board not reported — firmware predates the board query param`
-      : undefined;
-    const who = what ? `${ip} (${what})` : ip;
-    // The advice differs by peer: an ESP32 has a USB serial channel that works
-    // precisely when authentication is what is broken, and a companion app or
-    // reader does not — for those, an operator-opened pairing code is the path
-    // that needs no camera and no cable.
-    const howToFix = peerKind === 'esp32'
-      ? 'Attach it over USB serial and the daemon re-arms its token automatically.'
-      : 'Pair it with "agentdeck pair" (code) or "agentdeck qr".';
-    log(presentedToken
-      ? `[agentdeck] Rejected ${who}: pairing token not accepted${repeated}. `
-        + `A provisioned device looping here needs its token re-armed over USB serial.`
-      : `[agentdeck] Rejected ${who}: no pairing token${repeated}. ${howToFix}`);
+    log(`[agentdeck] Rejected cleartext LAN WebSocket from ${ip}${presentedToken ? ' with a legacy token' : ''}${repeated}. Use device TLS pairing.`);
   }
 
   reauthenticateClients(): void {

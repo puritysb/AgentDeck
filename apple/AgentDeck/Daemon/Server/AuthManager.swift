@@ -300,8 +300,14 @@ final class AuthManager: @unchecked Sendable {
 
     // MARK: - Local Connection Detection
 
+    /// A local interface address is useful for Host validation, but only an
+    /// actual loopback transport (or the private socket) admits plaintext.
+    static func isLoopbackPeer(_ ip: String) -> Bool {
+        ip == "127.0.0.1" || ip == "::1" || ip == "::ffff:127.0.0.1"
+    }
+
     func isLocalConnection(_ ip: String) -> Bool {
-        if ip == "127.0.0.1" || ip == "::1" || ip == "::ffff:127.0.0.1" { return true }
+        if Self.isLoopbackPeer(ip) { return true }
 
         // Check against this machine's network interfaces
         let localIPs = Self.getLocalIPAddresses()
@@ -388,10 +394,6 @@ final class AuthManager: @unchecked Sendable {
         return result
     }
 
-    func getWsUrl(port: Int) -> String {
-        let ip = Self.getLanIP() ?? "127.0.0.1"
-        return "ws://\(ip):\(port)?token=\(token)"
-    }
 }
 
 private enum AuthTokenReadResult: Sendable {

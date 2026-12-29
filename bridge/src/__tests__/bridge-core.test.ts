@@ -193,7 +193,7 @@ describe('BridgeCore Orchestration', () => {
       expect(evt.agentType).toBe('claude-code');
       expect(evt.agentCapabilities).toEqual(CLAUDE_CODE_CAPABILITIES);
       expect(evt.projectName).toBe('TestProject');
-      expect(evt.pairingUrl).toContain(`ws://`);
+      expect(evt.pairingUrl).toBeUndefined();
     });
 
     it('includes cached ollamaStatus and gatewayAvailable', () => {

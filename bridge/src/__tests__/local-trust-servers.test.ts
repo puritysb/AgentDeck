@@ -44,8 +44,8 @@ describe('WsServer: a same-machine WebSocket', () => {
   beforeAll(async () => {
     http = createServer();
     server = new WsServer(http);
+    server.onClientConnect(client => client.send('admitted'));
     server.setPairingApprovalHooks({
-      isApproved: () => true,
       record: (ip) => { knocks.push(ip); },
     });
     await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
@@ -59,16 +59,20 @@ describe('WsServer: a same-machine WebSocket', () => {
 
   /** A refused socket completes the handshake and is then closed 4001. */
   function attempt(query: string, headers: Record<string, string> = {}): Promise<{ ok: boolean; code?: number }> {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       const ws = new WebSocket(`ws://127.0.0.1:${port}/${query}`, { headers });
+      // Rejection can follow the HTTP upgrade. The only positive signal is
+      // a message sent from the authorized connection callback.
+      const timer = setTimeout(() => { ws.terminate(); reject(new Error('Missing admission verdict')); }, 8000);
       let settled = false;
       const done = (r: { ok: boolean; code?: number }) => {
         if (settled) return;
         settled = true;
+        clearTimeout(timer);
         resolve(r);
         try { ws.close(); } catch { /* ignore */ }
       };
-      ws.on('open', () => { setTimeout(() => done({ ok: true }), 60); });
+      ws.on('message', data => { if (data.toString() === 'admitted') done({ ok: true }); });
       ws.on('close', (code) => done({ ok: false, code }));
       ws.on('error', () => { /* close follows */ });
     });
@@ -86,7 +90,7 @@ describe('WsServer: a same-machine WebSocket', () => {
     knocks.length = 0;
     const r = await attempt('', { Origin: 'https://evil.example' });
     expect(r).toEqual({ ok: false, code: 4001 });
-    // The approval hook answers yes to everything here: a page must not reach it.
+    // A browser request must never become a device knock.
     expect(knocks).toEqual([]);
   });
 
@@ -100,8 +104,9 @@ describe('WsServer: a same-machine WebSocket', () => {
     expect((await attempt('', { Origin: `http://localhost:${port}` })).ok).toBe(true);
   });
 
-  it('admits a web page that carries the pairing token', async () => {
-    expect((await attempt(`?token=${token}`, { Origin: 'https://evil.example' })).ok).toBe(true);
+  it('denies a foreign web origin even with a valid loopback credential', async () => {
+    expect((await attempt(`?token=${token}`, { Origin: 'https://evil.example' })).code).toBe(4001);
+    expect((await attempt('', { Origin: 'https://evil.example', Authorization: `Bearer ${token}` })).code).toBe(4001);
     expect((await attempt('?token=wrong', { Origin: 'https://evil.example' })).code).toBe(4001);
   });
 });
@@ -152,9 +157,9 @@ describe('HookServer: a same-machine POST', () => {
     expect(status).toBe(401);
   });
 
-  it('accepts such a page with the pairing token', async () => {
+  it('rejects a cross-origin hook with a valid query credential', async () => {
     const status = await post(`/hooks/Notification?token=${token}`, { 'Content-Type': 'text/plain', Origin: 'https://evil.example' }, '{}');
-    expect(status).toBe(200);
+    expect(status).toBe(401);
   });
 
   // A GET keeps local trust whatever page sent it, so a page may open the
@@ -197,8 +202,9 @@ describe('HookServer: a same-machine POST', () => {
     expect(html).toContain('new EventSource("/sse")');
   });
 
-  it('keeps the issued token for a /status page opened with it', async () => {
+  it('omits even the issued token from the /status page and EventSource URL', async () => {
     const html = await page(`/status?token=${token}`);
-    expect(html).toContain(`new EventSource(${JSON.stringify(`/sse?token=${encodeURIComponent(token)}`)})`);
+    expect(html).not.toContain(token);
+    expect(html).toContain('new EventSource("/sse")');
   });
 });

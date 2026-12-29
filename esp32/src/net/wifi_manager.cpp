@@ -2,7 +2,6 @@
 #include "mdns_discovery.h"
 #include "wifi_cred_id_store.h"
 #include "wifi_bridge_binding.h"
-#include "state/agent_state.h"
 #include <WiFi.h>
 #include <WiFiManager.h>
 #include <Preferences.h>
@@ -24,10 +23,7 @@ static bool portalActive = false;
 static bool wifiWasConnected = false;
 static bool radioParked = false;
 
-// Daemon-provisioned store ("adwifi"). The namespace and the pairing-token key
-// are board-agnostic — every board has to be able to remember its credential
-// across a reboot (see `wifiSaveAuthToken`) — while the rest of the store stays
-// with the two boards whose WiFi bring-up is power-sensitive.
+// The control identity always belongs to one USB-provisioned NVS binding.
 namespace {
 constexpr const char* WIFI_PREFS_NS = "adwifi";
 constexpr const char* WIFI_PREFS_BRIDGE_TOKEN = "bridge_token";
@@ -35,8 +31,7 @@ constexpr const char* WIFI_PREFS_BRIDGE_IP = "bridge_ip";
 constexpr const char* WIFI_PREFS_BRIDGE_PORT = "bridge_port";
 constexpr const char* WIFI_PREFS_BINDING = "pair_binding";
 constexpr const char* WIFI_PREFS_BINDING_MARKER = "pair_bound";
-using BridgeBinding = WifiBridgeBinding::Record<sizeof(g_state.bridgeIp),sizeof(g_state.authToken)>;
-bool pairingStoreUnavailable = false;
+using BridgeBinding = WifiBridgeBinding::Record;
 WifiBridgeBinding::Read readBridgeBinding(BridgeBinding& binding) {
     nvs_handle_t handle;
     const esp_err_t opened = nvs_open(WIFI_PREFS_NS,NVS_READONLY,&handle);
@@ -44,8 +39,8 @@ WifiBridgeBinding::Read readBridgeBinding(BridgeBinding& binding) {
     if (opened != ESP_OK) return WifiBridgeBinding::Read::Unavailable;
     uint8_t marker=0;
     const auto mark=nvs_get_u8(handle,WIFI_PREFS_BINDING_MARKER,&marker);
-    size_t bytes = sizeof(binding.bytes);
-    const esp_err_t read = nvs_get_blob(handle,WIFI_PREFS_BINDING,binding.bytes,&bytes);
+    size_t bytes = sizeof(binding);
+    const esp_err_t read = nvs_get_blob(handle,WIFI_PREFS_BINDING,&binding,&bytes);
     nvs_close(handle);
     const auto status=[](esp_err_t value) { return value == ESP_OK ? WifiBridgeBinding::Read::Ready : value == ESP_ERR_NVS_NOT_FOUND ? WifiBridgeBinding::Read::Missing : WifiBridgeBinding::Read::Unavailable; };
     return WifiBridgeBinding::decode(status(mark),marker,status(read),binding,bytes);
@@ -217,7 +212,7 @@ void wifiInit() {
     wm.setConnectTimeout(8);
     wm.setConfigPortalTimeout(0);  // Portal stays open until configured
     wm.setTitle("AgentDeck");
-    // Firmware updates use the paired daemon WS protocol, not the portal's HTTP updater.
+    // Neither the control listener nor the Wi-Fi portal accepts firmware updates.
     // Fixed stack pointers at initialization; WiFiManager retains menu IDs, not this array.
     const char* portalMenu[] = {"wifi", "info", "exit"};
     wm.setMenu(portalMenu, static_cast<uint8_t>(sizeof(portalMenu) / sizeof(portalMenu[0])));
@@ -540,93 +535,32 @@ bool wifiTryDeferredJoin() {
 }
 #endif
 
-void wifiSaveAuthToken(const char* token) {
-    // A caller with no token to offer must not be able to erase the one this
-    // board was provisioned with. Endpoint self-heal (DHCP drift) legitimately
-    // rewrites ip/port while knowing nothing about credentials, and discovery
-    // stopped carrying the token entirely in GitHub #145 — so an empty
-    // argument means "leave it alone", never "clear it". Only provisioning,
-    // which is handed a real token, replaces it.
-    if (!token || token[0] == '\0') return;
-
-    Preferences prefs;
-    if (!prefs.begin(WIFI_PREFS_NS, false)) {
-        Serial.println("[WiFi] Auth token save failed: Preferences open failed");
-        return;
-    }
-    prefs.putString(WIFI_PREFS_BRIDGE_TOKEN, token);
-    prefs.end();
-}
-
-bool wifiLoadAuthToken(char* token, size_t tokenLen) {
-    if (!token || !tokenLen) return false;
-    token[0] = '\0';
-    BridgeBinding binding;
-    const auto status = readBridgeBinding(binding);
-    if (status == WifiBridgeBinding::Read::Unavailable) { pairingStoreUnavailable=true; return false; }
-    if (status == WifiBridgeBinding::Read::Ready) {
-        if (strlen(binding.token()) >= tokenLen) { pairingStoreUnavailable=true; return false; }
-        snprintf(token,tokenLen,"%s",binding.token()); return token[0] != '\0';
-    }
-    // Unfenced legacy token, used only to detect a missing endpoint at startup.
+bool wifiSaveProvisionedBridge(const BridgeBinding& binding) {
+    if (!binding.valid()) return false;
     nvs_handle_t handle;
-    const auto opened=nvs_open(WIFI_PREFS_NS,NVS_READONLY,&handle);
-    if (opened == ESP_ERR_NVS_NOT_FOUND) return false;
-    if (opened != ESP_OK) { pairingStoreUnavailable=true; return false; }
-    size_t size=tokenLen; const auto read=nvs_get_str(handle,WIFI_PREFS_BRIDGE_TOKEN,token,&size); nvs_close(handle);
-    if (read != ESP_OK) { token[0]='\0'; if (read != ESP_ERR_NVS_NOT_FOUND) pairingStoreUnavailable=true; return false; }
-    return token[0] != '\0';
-}
-
-bool wifiSaveProvisionedBridge(const char* ip, uint16_t port, const char* token) {
-    BridgeBinding binding;
-    if (!binding.assign(ip,port,token)) return false;
-    BridgeBinding existing;
-    if (readBridgeBinding(existing) == WifiBridgeBinding::Read::Ready && memcmp(existing.bytes,binding.bytes,sizeof(binding.bytes)) == 0) return true;
-    nvs_handle_t handle;
-    if (nvs_open(WIFI_PREFS_NS,NVS_READWRITE,&handle) != ESP_OK) return false;
-    // Persist the fence first. Interrupted or missing snapshots must never
-    // resurrect separate legacy token/endpoint keys after this upgrade.
-    bool saved=nvs_set_u8(handle,WIFI_PREFS_BINDING_MARKER,1) == ESP_OK && nvs_commit(handle) == ESP_OK;
-    if (saved) saved=nvs_set_blob(handle,WIFI_PREFS_BINDING,binding.bytes,sizeof(binding.bytes)) == ESP_OK;
-    if (saved) saved=nvs_commit(handle) == ESP_OK;
+    if (nvs_open(WIFI_PREFS_NS, NVS_READWRITE, &handle) != ESP_OK) return false;
+    // Before replacing the blob, fence both old firmware and interrupted
+    // writes. An unknown outcome must not re-enable the previous credential.
+    bool saved = nvs_set_u8(handle, WIFI_PREFS_BINDING_MARKER, 0) == ESP_OK && nvs_commit(handle) == ESP_OK;
+    const char* legacy[] = {WIFI_PREFS_BRIDGE_TOKEN, WIFI_PREFS_BRIDGE_IP, WIFI_PREFS_BRIDGE_PORT};
+    for (const char* key : legacy) {
+        if (!saved) break;
+        const auto status = nvs_erase_key(handle, key);
+        saved = status == ESP_OK || status == ESP_ERR_NVS_NOT_FOUND;
+    }
+    if (saved) saved = nvs_set_blob(handle, WIFI_PREFS_BINDING, &binding, sizeof(binding)) == ESP_OK &&
+                       nvs_commit(handle) == ESP_OK;
+    if (saved) saved = nvs_set_u8(handle, WIFI_PREFS_BINDING_MARKER, WifiBridgeBinding::version) == ESP_OK &&
+                       nvs_commit(handle) == ESP_OK;
     nvs_close(handle);
-    if (!saved) { Serial.println("[WiFi] Pairing binding not saved"); return false; }
-    pairingStoreUnavailable=false;
-    // Compatibility mirrors follow the authoritative atomic blob, never lead it.
-    wifiSaveAuthToken(token);
-    return true;
+    return saved;
 }
 
-bool wifiLoadProvisionedBridge(char* ip, size_t ipLen, uint16_t* port, char* token, size_t tokenLen) {
-    if (!ip || !port || !token || !ipLen || !tokenLen) return false;
-    ip[0]='\0';token[0]='\0';*port=0;
-    BridgeBinding binding;
-    auto status=readBridgeBinding(binding);
-    if (status == WifiBridgeBinding::Read::Unavailable) { pairingStoreUnavailable=true; return false; }
-    if (status == WifiBridgeBinding::Read::Missing) {
-        // Migrate an older complete endpoint/token tuple once. Missing endpoint
-        // plus a remembered token stays unbound and needs trusted provisioning.
-        nvs_handle_t handle;
-        const auto opened=nvs_open(WIFI_PREFS_NS,NVS_READONLY,&handle);
-        if (opened == ESP_ERR_NVS_NOT_FOUND) return false;
-        if (opened != ESP_OK) { pairingStoreUnavailable=true; return false; }
-        char oldIp[sizeof(g_state.bridgeIp)]={},oldToken[sizeof(g_state.authToken)]={};
-        size_t hostBytes=sizeof(oldIp),tokenBytes=sizeof(oldToken);uint16_t oldPort=0;
-        const auto host=nvs_get_str(handle,WIFI_PREFS_BRIDGE_IP,oldIp,&hostBytes);
-        const auto endpoint=nvs_get_u16(handle,WIFI_PREFS_BRIDGE_PORT,&oldPort);
-        const auto credential=nvs_get_str(handle,WIFI_PREFS_BRIDGE_TOKEN,oldToken,&tokenBytes);
-        nvs_close(handle);
-        if ((host != ESP_OK && host != ESP_ERR_NVS_NOT_FOUND) || (endpoint != ESP_OK && endpoint != ESP_ERR_NVS_NOT_FOUND) || (credential != ESP_OK && credential != ESP_ERR_NVS_NOT_FOUND)) { pairingStoreUnavailable=true; return false; }
-        if (host != ESP_OK || endpoint != ESP_OK || !binding.assign(oldIp,oldPort,oldToken)) return false;
-        if (!wifiSaveProvisionedBridge(binding.ip(),binding.port(),binding.token())) { pairingStoreUnavailable=true; return false; }
-    }
-    if (strlen(binding.ip()) >= ipLen || strlen(binding.token()) >= tokenLen) { pairingStoreUnavailable=true; return false; }
-    snprintf(ip,ipLen,"%s",binding.ip());snprintf(token,tokenLen,"%s",binding.token());*port=binding.port();
-    return true;
+WifiBridgeBinding::Read wifiLoadProvisionedBridge(BridgeBinding& binding) {
+    // No migration from a split endpoint/token or a v1 record. Neither pins
+    // a server identity nor contains a per-device control credential.
+    return readBridgeBinding(binding);
 }
-
-bool wifiPairingStoreUnavailable() { return pairingStoreUnavailable; }
 
 void wifiReset() {
     CredIdStore().forget();  // before the credentials it describes are erased

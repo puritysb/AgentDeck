@@ -8,8 +8,6 @@ struct OnboardingScreen: View {
     @EnvironmentObject private var stateHolder: AgentStateHolder
     @EnvironmentObject private var preferences: AppPreferences
     @State private var connecting = false
-    @State private var showQRScanner = false
-    @State private var scanError: String?
     @State private var showPreview = false
 
     init(connecting: Bool = false) {
@@ -83,35 +81,17 @@ struct OnboardingScreen: View {
             .environmentObject(stateHolder)
             .environmentObject(preferences)
         }
-        .fullScreenCover(isPresented: $showQRScanner) {
-            QRScannerView(onScan: { payload in
-                showQRScanner = false
-                let trimmed = payload.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard let url = URL(string: trimmed),
-                      ["ws", "wss"].contains(url.scheme?.lowercased() ?? ""),
-                      let host = url.host, !host.isEmpty else {
-                    scanError = "That QR code is not an AgentDeck pairing link. Try the code in your Mac's Pair a Device window."
-                    return
-                }
-                scanError = nil
-                stateHolder.connectTo(url: trimmed)
-            }, onCancel: { showQRScanner = false })
-        }
     }
 
     private var connectionGuidance: some View {
         VStack(alignment: .leading, spacing: 12) {
             OnboardingHeader(kicker: String(localized: "Connect"), title: String(localized: "Connect to your Mac"),
-                             lede: String(localized: "Open AgentDeck on your Mac on the same network. Allow Local Network access to find it, then open Devices → Pair Device on your Mac to approve this device or show its QR code."))
+                             lede: String(localized: "Open Devices → Pair Device on your Mac. Scan its secure QR code or import the public profile, then enter the separate pairing code."))
             if stateHolder.connection.status == .connected {
                 Label("Connected to AgentDeck", systemImage: "checkmark.circle")
                 Text("Your Mac shares the agent activity it receives. If no sessions are active, you can still open the dashboard.")
             } else {
-                Button("Scan QR from Mac") { showQRScanner = true }
-                    .buttonStyle(.bordered)
-                Text("QR pairing also needs a network route to your Mac.")
-                    .font(.caption).foregroundStyle(.secondary)
-                if let scanError { Text(scanError).font(.callout).foregroundStyle(DesignTokens.UI.error) }
+                SecurePairingForm()
             }
         }
     }

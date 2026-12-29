@@ -3,9 +3,9 @@ import type { Command } from 'commander';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { networkInterfaces } from 'node:os';
-import { connect, type DetailedPeerCertificate } from 'node:tls';
-import { createHash, X509Certificate } from 'node:crypto';
-import { getLanIp, DEVICE_SECURITY } from '@agentdeck/shared';
+import { inspectDeviceTLS } from './device-tls-identity.js';
+export { inspectDeviceTLS } from './device-tls-identity.js';
+import { getLanIp, DEVICE_SECURITY, DEVICE_CONTROL, deviceCredentialId } from '@agentdeck/shared';
 import { findDaemonPortAsync } from './session-registry.js';
 
 async function ownerRequest(path:string,body?:unknown):Promise<any>{
@@ -24,39 +24,77 @@ async function ownerRequest(path:string,body?:unknown):Promise<any>{
   }
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
-/** Verify the live server, not just a supplied certificate file. Export the
- * intersection of the verified chain's lifetimes for firmware missing that check. */
-export function inspectDeviceTLS(identity:{hostname:string;port:number;caDER:string}):Promise<{sha256:string;not_before:number[];not_after:number[];provisioned_at:number[]}>{
-  return new Promise((resolve,reject)=>{
-    const socket=connect({host:'127.0.0.1',port:identity.port,servername:identity.hostname,ca:new X509Certificate(Buffer.from(identity.caDER,'base64')).toString(),rejectUnauthorized:true,minVersion:'TLSv1.2'});
-    const timer=setTimeout(()=>{socket.destroy();reject(new Error('Device TLS handshake timed out'));},5000);
-    socket.once('error',error=>{clearTimeout(timer);reject(error);});
-    socket.once('secureConnect',()=>{
-      try{
-        let cert:DetailedPeerCertificate|undefined=socket.getPeerCertificate(true);
-        if(!cert?.raw)throw new Error('Device TLS certificate unavailable');
-        const sha256=createHash('sha256').update(cert.raw).digest('hex');
-        let start=-Infinity,end=Infinity;const seen=new Set<string>();
-        for(let depth=0;cert&&depth<8;depth++){
-          const fingerprint=createHash('sha256').update(cert.raw).digest('hex');if(seen.has(fingerprint))break;seen.add(fingerprint);
-          start=Math.max(start,Date.parse(cert.valid_from));end=Math.min(end,Date.parse(cert.valid_to));cert=cert.issuerCertificate;
-        }
-        if(cert&&!seen.has(createHash('sha256').update(cert.raw).digest('hex')))throw new Error('Device TLS certificate chain is too long');
-        const now=Date.now();if(!Number.isFinite(start)||!Number.isFinite(end)||now<start||now>end)throw new Error('Device TLS certificate is outside its validity window');
-        const date=(ms:number)=>{const d=new Date(ms);return [d.getUTCFullYear(),d.getUTCMonth()+1,d.getUTCDate(),d.getUTCHours(),d.getUTCMinutes(),d.getUTCSeconds()];};
-        resolve({sha256,not_before:date(start),not_after:date(end),provisioned_at:date(now)});
-      }catch(error){reject(error);}finally{clearTimeout(timer);socket.destroy();}
-    });
-  });
+export async function enrollmentProfile(address?: string) {
+  const host = address ?? getLanIp();
+  const interfaces = Object.values(networkInterfaces()).flat();
+  if (!interfaces.some(i => i?.family === 'IPv4' && !i.internal && i.address === host)) {
+    throw new Error('Choose a reachable LAN IPv4 address on this host');
+  }
+  const identity = await ownerRequest('identity');
+  const { sha256 } = await inspectDeviceTLS(identity);
+  if (identity.sha256 !== undefined && identity.sha256 !== sha256) throw new Error('Active TLS identity changed');
+  // Only public fields can leave this function, even if a newer owner sends more.
+  return { version: 1, host, hostname: identity.hostname as string, port: identity.port as number,
+    ca_der: identity.caDER as string, trust: {version:1, sha256} };
 }
+
+export function boardProvision(profile: Awaited<ReturnType<typeof enrollmentProfile>>, token: string): string {
+  if (!deviceCredentialId(token) || Buffer.from(profile.ca_der, 'base64').length > DEVICE_CONTROL.maxCaDer
+    || profile.hostname.length > DEVICE_CONTROL.maxHostname) throw new Error('Invalid board credential or CA size');
+  const frame = JSON.stringify({type: DEVICE_CONTROL.provision, ...profile, token});
+  if (Buffer.byteLength(frame) > DEVICE_CONTROL.maxProvisionBytes) throw new Error('USB enrollment frame is too large');
+  return frame + '\n';
+}
+
 export function registerDeviceSecurityCommands(program:Command):void{
-  const command=program.command('device-security').description('Manage opt-in TLS and individual read-only device credentials');
+  const command=program.command('device-security').description('Manage TLS and individually revocable device credentials');
   command.command('status').action(async()=>{console.log(JSON.stringify({status:await ownerRequest('status'),...await ownerRequest('devices')},null,2));});
   command.command('install <configuration>').description('Import a local TLS identity configuration without replacing an existing identity').action(async(path:string)=>{
     const bytes=readFileSync(path);if(bytes.length>DEVICE_SECURITY.maxBytes)throw new Error('Identity configuration is too large');
     await ownerRequest('install',JSON.parse(bytes.toString('utf8')));console.log('Device TLS configured.');
   });
-  command.command('pair <name>').requiredOption('--output <path>','New private device configuration file').option('--host <IPv4>','This Mac LAN address reachable by the device').action(async(name:string,options:{output:string;host?:string})=>{
+  command.command('export').description('Export public TLS trust for dashboard pairing. Transfer it directly to the device.')
+    .requiredOption('--output <path>', 'New trust file').option('--host <IPv4>', 'Local LAN IPv4 address')
+    .action(async (options: {output:string; host?:string}) => {
+      if (!isAbsolute(options.output)) throw new Error('Use an absolute output path');
+      const profile = await enrollmentProfile(options.host);
+      writeFileSync(options.output, JSON.stringify(profile) + '\n', {flag:'wx', mode:0o600});
+      console.log('Public trust file written. Transfer it directly, then open a window with agentdeck pair.');
+    });
+  command.command('worker <name>').description('Issue a private Node worker profile. Choose one role per file.')
+    .requiredOption('--role <role>', 'attach or relay').requiredOption('--output <path>', 'New private file')
+    .option('--host <IPv4>', 'Local LAN IPv4 address')
+    .action(async (name:string, options:{role:string;output:string;host?:string}) => {
+      if (!isAbsolute(options.output)) throw new Error('Use an absolute output path');
+      if (options.role !== 'attach' && options.role !== 'relay') throw new Error('Use --role attach or --role relay');
+      const role = 'worker.' + options.role;
+      const profile = await enrollmentProfile(options.host);
+      const issued = await ownerRequest('issue', {name, scopes:[role]});
+      try {
+        writeFileSync(options.output, JSON.stringify({...profile, role, token:issued.token}) + '\n', {mode:0o600,flag:'wx'});
+      } catch (error) {
+        const revoked = await ownerRequest('revoke',{id:issued.id}).catch(() => null);
+        if (!revoked?.revoked) throw new Error(`Enrollment write failed. Check and revoke credential ${issued.id}.`);
+        throw error;
+      }
+      console.log(`Transfer the private profile directly to the worker. Credential ID: ${issued.id}`);
+    });
+  command.command('provision <name>').description('Create one private dashboard enrollment frame for USB delivery to one ESP32')
+    .requiredOption('--output <path>', 'New private USB input file').option('--host <IPv4>', 'Local LAN IPv4 address')
+    .action(async (name:string, options:{output:string; host?:string}) => {
+      if (!isAbsolute(options.output)) throw new Error('Use an absolute output path');
+      const profile = await enrollmentProfile(options.host);
+      const issued = await ownerRequest('issue', {name, scopes:['sessions.read','usage.read','display-state.read',DEVICE_CONTROL.scope]});
+      try {
+        writeFileSync(options.output, boardProvision(profile,issued.token), {mode:0o600,flag:'wx'});
+      } catch (error) {
+        const revoked = await ownerRequest('revoke',{id:issued.id}).catch(() => null);
+        if (!revoked?.revoked) throw new Error(`Enrollment write failed. Check and revoke credential ${issued.id}.`);
+        throw error;
+      }
+      console.log(`Private enrollment written for one board. Keep the USB input file private. Credential ID: ${issued.id}`);
+    });
+  command.command('pair <name>').description('Issue a read-only snapshot credential').requiredOption('--output <path>','New private device configuration file').option('--host <IPv4>','This Mac LAN address reachable by the device').action(async(name:string,options:{output:string;host?:string})=>{
     if(!isAbsolute(options.output))throw new Error('Use an absolute output path');
     const host=options.host??getLanIp();const addresses=Object.values(networkInterfaces()).flat().filter(Boolean).map(value=>value!.address);
     if(!addresses.includes(host)||host.includes(':')||host.startsWith('127.'))throw new Error('Choose this host’s reachable LAN IPv4 address');

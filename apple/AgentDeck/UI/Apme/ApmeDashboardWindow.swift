@@ -1,11 +1,8 @@
 #if os(macOS)
 // ApmeDashboardWindow.swift — In-app APME dashboard via WKWebView.
 //
-// The rich dashboard is served as HTML + JS + CSS at /apme on the Swift
-// daemon's port. Instead of bouncing users to their browser (which breaks
-// menu-bar-app UX on macOS — the browser steals focus, token is visible
-// in the address bar, tab proliferation), we embed WKWebView inside a
-// SwiftUI Window scene.
+// This WKWebView and its same-origin fetches rely on the verified local
+// account. No credential is embedded in a URL, script or navigation state.
 //
 // Sandbox notes:
 //   - `com.apple.security.network.client` is already granted for WS.
@@ -13,11 +10,6 @@
 //     entitlements. ATS exceptions are not needed for localhost loads
 //     in WKWebView when the scheme is explicitly http (App Transport
 //     Security allows localhost by default in macOS 11+).
-//
-// Token handling: the URL is built fresh each time the view appears so
-// token rotation (future feature) is picked up without a rebuild. Token
-// lives only in the WebView's navigation state — it's never persisted
-// in history because this is a fresh window every time.
 
 import SwiftUI
 import WebKit
@@ -67,14 +59,13 @@ struct ApmeDashboardWindow: View {
     private var dashboardURL: URL? {
         let port = daemonService.port
         guard port > 0 else { return nil }
-        let token = AuthManager.shared.token
         var components = URLComponents(string: "http://127.0.0.1:\(port)/apme")
-        var items = [URLQueryItem(name: "token", value: token)]
+        var items: [URLQueryItem] = []
         if let session = navigation.sessionId, let index = navigation.taskIndex {
             items += [URLQueryItem(name: "session", value: session), URLQueryItem(name: "taskIndex", value: String(index))]
             if let startedAt = navigation.startedAt { items.append(URLQueryItem(name: "startedAt", value: String(startedAt))) }
         }
-        components?.queryItems = items
+        if !items.isEmpty { components?.queryItems = items }
         return components?.url
     }
 
@@ -104,8 +95,7 @@ struct ApmeWebView: NSViewRepresentable {
     func makeNSView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         // No persistent storage between launches — APME data is all
-        // server-side and the dashboard is stateless. Avoids leaking the
-        // token into a shared cache.
+        // server-side and the dashboard is stateless.
         config.websiteDataStore = .nonPersistent()
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.allowsBackForwardNavigationGestures = false
@@ -114,7 +104,7 @@ struct ApmeWebView: NSViewRepresentable {
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {
-        // Re-load if the URL changes (port changed, token rotated).
+        // Re-load if the URL changes (port or selected task changed).
         if webView.url != url {
             webView.load(URLRequest(url: url))
         }

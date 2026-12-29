@@ -20,8 +20,8 @@ export function loadHandoverTimeline(): unknown[] {
 export function capturePeerTimeline(port: number, token: unknown, timeoutMs = 5000): Promise<boolean> {
   return new Promise((resolve) => {
     const url = new URL(`ws://127.0.0.1:${port}`);
-    if (typeof token === 'string' && token) url.searchParams.set('token', token);
-    const socket = new WebSocket(url, { maxPayload: 4 * 1024 * 1024, handshakeTimeout: timeoutMs });
+    const headers = typeof token === 'string' && token ? { Authorization: `Bearer ${token}` } : undefined;
+    const socket = new WebSocket(url, { headers, followRedirects: false, maxPayload: 4 * 1024 * 1024, handshakeTimeout: timeoutMs });
     let settled = false;
     const finish = (ok: boolean) => {
       if (settled) return;

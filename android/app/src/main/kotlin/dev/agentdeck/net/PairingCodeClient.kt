@@ -1,58 +1,22 @@
 package dev.agentdeck.net
 
 import android.os.Build
-import android.util.Log
 import dev.agentdeck.util.DeviceProfileHolder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
-private const val TAG = "PairingCodeClient"
-
-/**
- * Redeems an operator-issued pairing code for the daemon's token.
- *
- * This is the credential path for a device that can do neither of the two
- * things pairing used to require. It has no camera, so `agentdeck qr` is not a
- * flow it can complete; and it is not an ESP32, so there is no USB serial
- * channel to be provisioned over. What is left is `adb reverse`, which is a
- * developer tunnel that dies on reboot — so a reader that was working came back
- * from a power cycle unpaired, hammering an endpoint that closes it 4001, with
- * nothing on screen its user could act on.
- *
- * The exchange is one POST to a daemon the device already found over mDNS:
- * the operator reads a six-digit code off their Mac (`agentdeck pair`), types it
- * here, and the daemon answers with the token. Everything that makes that safe —
- * the window only exists while the operator holds it open, the code is short
- * lived, five wrong guesses close it — lives on the daemon; see
- * shared/src/pairing-code.ts.
- *
- * The token is returned rather than stored here. The caller persists it as a
- * `ws://host:port?token=…` URL through the normal
- * [PairingCredential.mayPersist] path, which is the one place allowed to decide
- * what overwrites a stored credential.
- */
+/** Spend the operator's code only after TLS verifies the imported server identity. */
 object PairingCodeClient {
-
-    private val client = OkHttpClient.Builder()
-        // Only the selected daemon can redeem the code or supply a pairing result.
-        .followRedirects(false)
-        .connectTimeout(3, TimeUnit.SECONDS)
-        .readTimeout(5, TimeUnit.SECONDS)
-        .build()
-
     private val JSON = "application/json; charset=utf-8".toMediaType()
 
     /** What the daemon said, translated into something a screen can show. */
     sealed interface Result {
-        /** Paired. [wsUrl] is ready to be dialled and persisted. */
-        data class Paired(val wsUrl: String, val token: String) : Result
-
+        class Paired internal constructor(internal val token: String) : Result
         /**
          * Refused, and worth another try with a better code.
          * [attemptsRemaining] is what the daemon says is left in this window.
@@ -69,15 +33,8 @@ object PairingCodeClient {
         data class Unreachable(val detail: String) : Result
     }
 
-    /**
-     * Redeem [code] against the daemon at [host]:[port].
-     *
-     * @param code as typed by the user; normalized here so a code entered with
-     *   the space it was displayed with is not spent as a wrong guess.
-     */
     suspend fun redeem(
-        host: String,
-        port: Int,
+        trust: LanTrust,
         code: String,
         deviceName: String = defaultDeviceName(),
         deviceKind: String = defaultDeviceKind(),
@@ -92,23 +49,16 @@ object PairingCodeClient {
             .toString()
             .toRequestBody(JSON)
 
-        val request = Request.Builder()
-            .url("http://$host:$port/pair")
-            .post(body)
-            .build()
-
         try {
+            val request = Request.Builder().url(trust.pairUrl).post(body).build()
+            val client = trust.client.newBuilder().callTimeout(10, TimeUnit.SECONDS).build()
             client.newCall(request).execute().use { response ->
-                return@withContext interpret(
-                    status = response.code,
-                    body = response.body?.string(),
-                    host = host,
-                    port = port,
-                )
+                val bytes = response.peekBody(4097).bytes()
+                if (bytes.size > 4096) return@withContext Result.Unreachable("pairing response too large")
+                interpret(response.code, bytes.decodeToString())
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "pairing request to $host:$port failed", e)
-            return@withContext Result.Unreachable(e.message ?: "could not reach the daemon")
+        } catch (_: Exception) {
+            Result.Unreachable("Check the trust file, server address and device clock.")
         }
     }
 
@@ -121,20 +71,14 @@ object PairingCodeClient {
      * cannot work. The statuses are the shared contract in
      * shared/src/pairing-code.ts, not this client's invention.
      */
-    internal fun interpret(status: Int, body: String?, host: String, port: Int): Result {
+    internal fun interpret(status: Int, body: String?): Result {
         val json = runCatching { JSONObject(body.orEmpty()) }.getOrNull()
         return when (status) {
             200 -> {
-                val token = json?.optString("token").orEmpty()
-                if (token.isEmpty()) {
-                    Result.Unreachable("daemon accepted the code but sent no token")
-                } else {
-                    // Built from the endpoint we actually reached, not from
-                    // anything the daemon told us to dial — the device already
-                    // knows where it is talking, and a credential path is the
-                    // wrong place to start following redirects.
-                    Result.Paired(wsUrl = "ws://$host:$port?token=$token", token = token)
-                }
+                val token = json?.opt("token") as? String
+                if (token == null || !LanPairing.validToken(token)) {
+                    Result.Unreachable("No valid device credential received.")
+                } else Result.Paired(token)
             }
             // 401 covers both "no window" and "wrong code". They are the same
             // status on the wire on purpose — a closed daemon must not reveal
@@ -149,10 +93,6 @@ object PairingCodeClient {
             else -> Result.Unreachable("daemon answered $status")
         }
     }
-
-    /** Redeem against a discovered bridge, using the endpoint it advertised. */
-    suspend fun redeem(bridge: DiscoveredBridge, code: String): Result =
-        redeem(host = bridge.host, port = bridge.port, code = code)
 
     /** What the operator sees in the CLI as this device's name. */
     fun defaultDeviceName(): String {

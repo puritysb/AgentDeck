@@ -24,8 +24,14 @@ describe('generated mirror in sync', () => {
     expect(node).toContain('openClawOperatorScopes(this.deviceAuthToken?.scopes)');
     expect(swift).toContain('OpenClawApprovalRules.operatorScopes(granted: deviceAuthToken?.scopes)');
     expect(swift).not.toContain('disableDeviceAuthForNextConnect ? nil : deviceAuthToken?.scopes');
-    expect(swift).toContain('OpenClawApprovalRules.operatorScopes(granted: canonical.scopes)');
-    expect(swift).toContain('OpenClawApprovalRules.operatorScopes(granted: auth["scopes"] as? [String])');
+    expect(swift).toContain('OpenClawApprovalRules.operatorScopes(granted: stored.scopes)');
+    // Only a complete new grant may replace stored scopes. Passing a missing
+    // grant into operatorScopes would silently authorize the default set.
+    expect(swift).toContain('Self.deviceGrant(payload, requestedScopes: requestedScopes)');
+    expect(swift).toContain('let scopes = auth["scopes"] as? [String]');
+    expect(swift).toContain('Set(scopes).isSubset(of: Set(requestedScopes))');
+    expect(swift).toContain('stored.scopes = grant.scopes');
+    expect(swift).not.toContain('OpenClawApprovalRules.operatorScopes(granted: auth["scopes"] as? [String])');
   });
 
   for (const [rel, emit] of OUTPUTS) {

@@ -20,7 +20,7 @@ final class DaemonAccessPolicyWiringTests: XCTestCase {
     }
 
     private func decision(_ request: HTTPServer.HTTPRequest) -> HTTPServer.HTTPResponse? {
-        DaemonServer.accessPolicyResponse(for: request, daemonPort: 9120, pairingWindowOpen: false)
+        DaemonServer.accessPolicyResponse(for: request, daemonPort: 9120)
     }
 
     func testALocalProgramKeepsSameMachineTrust() {
@@ -114,10 +114,31 @@ final class DaemonAccessPolicyWiringTests: XCTestCase {
         XCTAssertNil(body["pairingToken"], "a rebinding page must not read the token off /health")
     }
 
-    func testAPeerOnTheNetworkStillNeedsTheToken() throws {
-        let peer = try XCTUnwrap(decision(request("GET /status HTTP/1.1\r\nHost: 192.0.2.10:9120", from: "192.0.2.10")))
-        XCTAssertEqual(peer.status, 401)
+    func testOnlyHeaderAuthorizesALoopbackCallerWithoutOwnerProof() {
+        let token = AuthManager.shared.token
+        let query = request("GET /status?token=\(token) HTTP/1.1\r\nHost: 127.0.0.1:9120", ownerVerified: false)
+        XCTAssertEqual(decision(query)?.status, 401)
+        let header = request("GET /status HTTP/1.1\r\nHost: 127.0.0.1:9120\r\nAuthorization: Bearer \(token)", ownerVerified: false)
+        XCTAssertNil(decision(header))
+        let device = request("GET /status?token=addev1.invalid HTTP/1.1\r\nHost: 127.0.0.1:9120", ownerVerified: true)
+        XCTAssertEqual(decision(device)?.status, 401)
     }
+
+    func testNetworkPeerCannotUseFleetCredentialOrAnOpenWindowOverPlaintext() async throws {
+        let bearer = AuthManager.shared.token
+        _ = await PairingWindowStore.shared.open()
+        for path in ["/status", "/pair", "/pair/open", "/shutdown"] {
+            let peer = request("POST \(path) HTTP/1.1\r\nHost: localhost:9120\r\nAuthorization: Bearer \(bearer)", from: "192.0.2.10")
+            XCTAssertEqual(decision(peer)?.status, 401)
+        }
+        await PairingWindowStore.shared.close()
+        let health = request("GET /health HTTP/1.1\r\nHost: localhost:9120\r\nAuthorization: Bearer \(bearer)", from: "192.0.2.10")
+        let body = try XCTUnwrap(decision(health)?.body)
+        XCTAssertFalse(String(decoding: body, as: UTF8.self).contains("pairingToken"))
+        XCTAssertFalse(AuthManager.isLoopbackPeer("192.0.2.10"))
+        XCTAssertTrue(AuthManager.isLoopbackPeer("::ffff:127.0.0.1"))
+    }
+
 }
 
 /// The WebSocket handshake over a real socket: `handleWebSocketUpgrade` is

@@ -104,15 +104,11 @@ final class CollaborationFeed: ObservableObject {
     }
 
     nonisolated static func fetch(_ url: URL) async throws -> Data {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 5
-        configuration.timeoutIntervalForResource = 8
-        let session = URLSession(configuration: configuration)
+        var request = try ApmeLoopbackHTTP.request(url, token: AuthManager.shared.token)
+        request.timeoutInterval = 5
+        let session = ApmeLoopbackHTTP.session(timeout: 8)
         defer { session.invalidateAndCancel() }
-        var authorized = URLComponents(url: url, resolvingAgainstBaseURL: false)!
-        let token = AuthManager.shared.token
-        authorized.queryItems = (authorized.queryItems ?? []) + [URLQueryItem(name: "token", value: token)]
-        let (bytes, response) = try await session.bytes(from: authorized.url!)
+        let (bytes, response) = try await session.bytes(for: request, delegate: session.delegate as? DashboardTransport)
         guard let response = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         if response.statusCode == 404 || response.statusCode == 501 { throw CollaborationReadError.unsupported }
         guard response.statusCode == 200 else { throw URLError(.badServerResponse) }

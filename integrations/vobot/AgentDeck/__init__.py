@@ -7,7 +7,6 @@ import time
 import lvgl as lv
 import peripherals
 
-from .transport import Connection, PROFILE
 from .palette import (
     ATTENTION_RGB, BACKGROUND_RGB, BORDER_RGB, CREATURES, CRITICAL_PERCENT,
     ERROR_RGB, HEALTH_RGB, IDLE_RGB, PANEL_RGB, PULSE_MS, SUBTEXT_RGB,
@@ -15,8 +14,9 @@ from .palette import (
 )
 
 from .usage import claude_rows, codex_age, codex_rows
-from .pairing import connection_settings, settings_form
+from .pairing import forget_connection, settings_form
 
+PROFILE = "display-only/v1"
 NAME = "AgentDeck"
 ICON = "A:apps/" + NAME + "/resources/app-icon.png"
 
@@ -369,24 +369,24 @@ def _clear_usage():
 
 async def _listen():
     try:
-        from .pairing import forget_connection
         if forget_connection(_manager):
-            _show("Pair via USB")
+            _show("Set up TLS via USB")
             return
-        from .tls_transport import configuration
-        secure = configuration()
-        settings = ((secure["host"], secure["port"], secure["token"]) if secure is not None
-                    else connection_settings(_manager))
-    except (OSError, ValueError, TypeError, asyncio.TimeoutError):
-        _show("Pairing failed")
+    except (OSError, ValueError, TypeError):
+        _show("Check settings")
         return
-    if settings is None:
-        _show("Pair via USB")
+    try:
+        from .tls_transport import TLSConnection, configuration
+        secure = configuration()
+    except (ImportError, OSError, ValueError, TypeError):
+        secure = None
+    if secure is None:
+        _show("Set up TLS via USB")
         return
     while True:
-        connection = Connection(secure=secure)
+        connection = TLSConnection(secure)
         try:
-            await asyncio.wait_for(connection.connect(*settings), 5)
+            await asyncio.wait_for(connection.connect(), 5)
             start = time.ticks_ms()
             last_roster = start
             negotiated = False
@@ -398,8 +398,6 @@ async def _listen():
                             or "sessions.read" not in event.get("capabilities", ())):
                         raise ValueError("Wrong Surface profile")
                     negotiated = True
-                    if "usage.read" in event["capabilities"]:
-                        await asyncio.wait_for(connection.send(1, b'{"type":"query_usage"}'), 5)
                 if negotiated and event and event.get("type") == "usage_update":
                     _receive_usage(event)
                 if negotiated and event and event.get("type") == "display_state":

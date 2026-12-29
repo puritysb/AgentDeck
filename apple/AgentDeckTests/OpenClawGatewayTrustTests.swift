@@ -1,10 +1,49 @@
 #if os(macOS)
 import Foundation
 import Security
+import os
 import XCTest
 @testable import AgentDeck
 
 final class OpenClawGatewayTrustTests: XCTestCase {
+    func testNoPinStopsBeforeOpeningASocketOrLoadingAnIdentity() async {
+        let adapter = OpenClawAdapter(trust: nil)
+        let notices = OSAllocatedUnfairLock(initialState: [String]())
+        await adapter.setOnEvent { event in
+            guard event["type"] as? String == "gateway_auth", event["status"] as? String == "auth_failed",
+                  let message = event["message"] as? String else { return }
+            notices.withLock { $0.append(message) }
+        }
+        await adapter.start()
+        await adapter.receiveGatewayEventForTesting("connect.challenge", payload: ["nonce": "fixture"])
+        let identity = await adapter.currentDeviceId()
+        let connected = await adapter.isConnectedSnapshot
+        await adapter.stop()
+        XCTAssertNil(identity)
+        XCTAssertFalse(connected)
+        XCTAssertEqual(notices.withLock { $0 }, [OpenClawGatewayTrust.certificateRequired])
+    }
+
+    func testOnlyCompleteOperatorGrantsWithinTheRequestedScopesCanBeSaved() {
+        var auth: [String: Any] = ["deviceToken": UUID().uuidString, "role": "operator", "scopes": ["operator.read"]]
+        func grant(_ kind: String = "hello-ok", accepted: Bool = true) -> [String]? {
+            OpenClawAdapter.deviceGrant(
+                ["type": kind, "accepted": accepted, "auth": auth], requestedScopes: ["operator.read"]
+            )?.scopes
+        }
+        XCTAssertEqual(grant(), ["operator.read"])
+        XCTAssertNil(grant("other"))
+        XCTAssertNil(grant(accepted: false))
+        auth["scopes"] = ["operator.admin"]
+        XCTAssertNil(grant())
+        auth["scopes"] = nil
+        XCTAssertNil(grant())
+        auth["scopes"] = [String]()
+        XCTAssertEqual(grant(), [])
+        auth["role"] = "node"
+        XCTAssertNil(grant())
+    }
+
     func testOnlyTheSelectedGatewayCertificateAuthenticatesTheLocalEndpoint() async throws {
         // SecTrust evaluation can block. Keep both trust objects on the worker,
         // as the URLSession delegate does during a real handshake.
@@ -23,6 +62,29 @@ final class OpenClawGatewayTrustTests: XCTestCase {
         XCTAssertFalse(saved.accepts(unpinned, host: "localhost", port: 18789))
         XCTAssertFalse(saved.accepts(pinned, host: "elsewhere.invalid", port: 18789))
         XCTAssertFalse(saved.accepts(pinned, host: "localhost", port: 18790))
+    }
+
+    func testAuthenticationBelongsOnlyToTheCurrentPinAndSocket() async throws {
+        try await Task.detached {
+            let name = "OpenClawGatewayTrustTests." + UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+            defer { defaults.removePersistentDomain(forName: name) }
+            let saved = try XCTUnwrap(OpenClawGatewayTrust(certificateData: Data(Self.paired.utf8)))
+            let other = try XCTUnwrap(OpenClawGatewayTrust(certificateData: Data(Self.other.utf8)))
+            saved.save(defaults: defaults)
+            let session = saved.makeSession()
+            let replacement = saved.makeSession()
+            defer { session.invalidateAndCancel(); replacement.invalidateAndCancel() }
+            let delegate = try XCTUnwrap(session.delegate as? OpenClawGatewayTrust.Delegate)
+            XCTAssertFalse(OpenClawGatewayTrust.authenticated(session, defaults: defaults))
+            XCTAssertFalse(delegate.verify(try Self.peerTrust(other), host: "localhost", port: 18789))
+            XCTAssertFalse(OpenClawGatewayTrust.authenticated(session, defaults: defaults))
+            XCTAssertTrue(delegate.verify(try Self.peerTrust(saved), host: "localhost", port: 18789))
+            XCTAssertTrue(OpenClawGatewayTrust.authenticated(session, defaults: defaults))
+            XCTAssertFalse(OpenClawGatewayTrust.authenticated(replacement, defaults: defaults))
+            other.save(defaults: defaults)
+            XCTAssertFalse(OpenClawGatewayTrust.authenticated(session, defaults: defaults))
+        }.value
     }
 
     func testPersistsOnlyThePublicCertificate() throws {

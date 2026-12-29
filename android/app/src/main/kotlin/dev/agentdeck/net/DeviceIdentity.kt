@@ -4,27 +4,8 @@ import android.content.Context
 import dev.agentdeck.AgentDeckApp
 import java.security.SecureRandom
 
-/**
- * A stable random identifier for this install, sent on every WebSocket
- * handshake so the daemon can approve THIS device rather than its address.
- *
- * The daemon decides whether to accept a peer at the HTTP upgrade, before any
- * frame — `client_register`, where this app says its name, has not been sent
- * yet — so an identity that arrives later is no use to it. An address was the
- * only thing available, and behind NAT an address is shared: approving one
- * device approved every device behind it.
- *
- * Random rather than derived from anything about the hardware. `ANDROID_ID`
- * and its relatives are either restricted, shared between apps, or stable
- * across a factory reset, and none of that is wanted here: the daemon needs to
- * tell two of the user's own devices apart, not to recognise a device the user
- * has wiped. A reinstall producing a new id is correct — it IS a new install,
- * and it should be approved again rather than inheriting a grant.
- *
- * Not a secret in transit: the link is plaintext `ws://`, so this is
- * observable on the segment exactly as the `?token=` query already is. It buys
- * granularity and revocation, not confidentiality.
- */
+/** Public per-install metadata for the local USB tunnel. LAN connections use an
+ * individually issued credential over the pinned TLS connection. */
 object DeviceIdentity {
 
     private const val PREFS = "agentdeck_identity"

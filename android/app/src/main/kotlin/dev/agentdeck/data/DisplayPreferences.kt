@@ -2,11 +2,16 @@ package dev.agentdeck.data
 
 import android.app.ActivityManager
 import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import dev.agentdeck.net.PairingCredential
+import dev.agentdeck.net.LanPairing
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.agentdeck.util.PanelOverride
@@ -17,6 +22,30 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 
 private val Context.dataStore by preferencesDataStore("display_prefs")
+
+private val LAST_BRIDGE_URL_KEY = stringPreferencesKey("last_bridge_url")
+private val LAN_PAIRINGS_KEY = stringSetPreferencesKey("lan_pairings_v1")
+
+internal class LanPairingStore(private val store: DataStore<Preferences>) {
+    // Keep the trust anchor, pin and device token in one record. Never interpret an
+    // old URL-based credential as a TLS pairing or let discovery update the binding.
+    suspend fun load(): Map<String, LanPairing> = withContext(Dispatchers.IO) {
+        store.data.first()[LAN_PAIRINGS_KEY].orEmpty()
+            .mapNotNull { runCatching { LanPairing.decode(it) }.getOrNull() }
+            .associateBy { it.wsUrl }
+    }
+
+    suspend fun save(pairing: LanPairing) = withContext(Dispatchers.IO) {
+        store.edit { prefs ->
+            val retained = prefs[LAN_PAIRINGS_KEY].orEmpty().filterNot {
+                runCatching { LanPairing.decode(it).wsUrl }.getOrNull() == pairing.wsUrl
+            }
+            prefs[LAN_PAIRINGS_KEY] = (retained + pairing.encode()).toSet()
+            prefs[LAST_BRIDGE_URL_KEY] = pairing.wsUrl
+        }
+        Unit
+    }
+}
 
 enum class DashboardType(val storageId: String, val title: String, val description: String) {
     Default("standard", "Pixel Aquarium", "Follow live sessions in a retro pixel aquarium."),
@@ -48,7 +77,6 @@ class DisplayPreferences(
         private val ORIENTATION_KEY = intPreferencesKey("orientation")
         private val KEEP_AWAKE_KEY = booleanPreferencesKey("keep_awake")
         private val PAIRED_BRIDGE_URLS_KEY = stringSetPreferencesKey("paired_bridge_urls")
-        private val LAST_BRIDGE_URL_KEY = stringPreferencesKey("last_bridge_url")
         private val DISPLAY_SYNC_ENABLED_KEY = booleanPreferencesKey("display_sync_enabled")
         private val IDLE_TIMEOUT_MINUTES_KEY = intPreferencesKey("idle_timeout_minutes")
         private val SHOW_SESSION_LIST_KEY = booleanPreferencesKey("show_session_list")
@@ -118,6 +146,8 @@ class DisplayPreferences(
         }
     }
 
+    internal val lanPairings get() = LanPairingStore(context.dataStore)
+
     val lastBridgeUrlFlow: Flow<String?> = context.dataStore.data.map { prefs ->
         prefs[LAST_BRIDGE_URL_KEY]
     }
@@ -129,6 +159,12 @@ class DisplayPreferences(
 
     suspend fun setLastBridgeUrl(url: String?) {
         context.dataStore.edit { prefs ->
+            if (url != null && url.startsWith("wss://") && prefs[LAN_PAIRINGS_KEY].orEmpty().any {
+                runCatching { LanPairing.decode(it).wsUrl }.getOrNull() == url
+            }) {
+                prefs[LAST_BRIDGE_URL_KEY] = url
+                return@edit
+            }
             val credentials = (prefs[PAIRED_BRIDGE_URLS_KEY].orEmpty() + listOfNotNull(prefs[LAST_BRIDGE_URL_KEY]))
                 .fold(emptyMap<String, String>()) { saved, item -> PairingCredential.remember(item, saved) }
             val retained = PairingCredential.remember(url, credentials)

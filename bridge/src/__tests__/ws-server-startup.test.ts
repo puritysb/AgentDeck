@@ -7,8 +7,11 @@ import { State } from '@agentdeck/shared';
 import { WsTestClient } from './helpers/ws-test-client.js';
 import { openPairingWindow, resetPairingWindowForTests } from '../pairing-window.js';
 
+const peer = vi.hoisted(() => ({local:true}));
+vi.mock('../local-peer.js', () => ({currentUserTCPPeerStatus: async () => false}));
 vi.mock('../auth.js', () => ({
-  isLocalConnection: () => false,
+  isLocalConnection: () => peer.local,
+  localTrustOf: () => 'trusted',
   validateToken: (token: string) => token === 'paired-test-peer',
 }));
 
@@ -21,6 +24,7 @@ describe('WebSocket clients admitted before daemon initialization finishes', () 
   let clients: WsTestClient[];
 
   beforeEach(async () => {
+    peer.local = true;
     http = createServer();
     server = new WsServer(http);
     clients = [];
@@ -38,7 +42,7 @@ describe('WebSocket clients admitted before daemon initialization finishes', () 
   async function connect(): Promise<WsTestClient> {
     const client = new WsTestClient();
     clients.push(client);
-    await client.connect(`${url}?token=paired-test-peer`);
+    await client.connect(url, { Authorization: 'Bearer paired-test-peer' });
     return client;
   }
 
@@ -96,56 +100,22 @@ describe('WebSocket clients admitted before daemon initialization finishes', () 
     expect(messages).toHaveLength(0);
   });
 
-  it('waits for an adopted ESP32 to reconnect with its credential before initializing it', async () => {
-    openPairingWindow({ adoptEsp32Ips: ['127.0.0.1'] });
-    server.setEsp32AdoptionProvider(() => ({
-      authToken: 'paired-test-peer', bridgeIp: '127.0.0.1', bridgePort: 9120,
-    }));
-    const adopting = new WebSocket(`${url}?clientType=esp32`);
-    const provisioned = once(adopting, 'message');
-    const closed = once(adopting, 'close');
-    const messages: unknown[] = [];
-    adopting.on('message', (message) => messages.push(JSON.parse(message.toString())));
-    expect(JSON.parse((await provisioned)[0].toString())).toMatchObject({ type: 'auth_provision' });
-
-    // Adoption keeps an unauthenticated socket OPEN for 500 ms to flush its
-    // credential. That transport must not join the startup snapshot replay.
-    expect(adopting.readyState).toBe(WebSocket.OPEN);
+  it('never sends a credential, startup replay or broadcast to a legacy device while a pairing window is open', async () => {
+    const admitted = await connect();
     const snapshot = vi.fn(sendSnapshot);
     server.onClientConnect(snapshot);
-    expect(snapshot).not.toHaveBeenCalled();
-    expect((await closed)[0]).toBe(1000);
-    expect(messages).toEqual([expect.objectContaining({ type: 'auth_provision' })]);
-
-    const authenticated = await connect();
-    await authenticated.waitForType('sessions_list');
-    expect(snapshot).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps ordinary broadcasts out of the unauthenticated adoption window', async () => {
-    const admittedPeers: WebSocket[] = [];
-    server.onClientConnect((ws) => { admittedPeers.push(ws); sendSnapshot(ws); });
-    const admitted = await connect();
     await admitted.waitForType('sessions_list');
-    admitted.clear();
-
-    openPairingWindow({ adoptEsp32Ips: ['127.0.0.1'] });
-    server.setEsp32AdoptionProvider(() => ({
-      authToken: 'paired-test-peer', bridgeIp: '127.0.0.1', bridgePort: 9120,
-    }));
-    const adopting = new WebSocket(`${url}?clientType=esp32`);
-    const provisioned = once(adopting, 'message');
-    const closed = once(adopting, 'close');
+    peer.local = false;
+    openPairingWindow();
+    const legacy = new WebSocket(`${url}?clientType=esp32&token=paired-test-peer`);
+    const closed = once(legacy, 'close');
     const messages: unknown[] = [];
-    adopting.on('message', (message) => messages.push(JSON.parse(message.toString())));
-    await provisioned;
-    expect(adopting.readyState).toBe(WebSocket.OPEN);
-
+    legacy.on('message', message => messages.push(message));
+    await once(legacy, 'open');
     server.broadcast({ type: 'state_update', state: State.IDLE, permissionMode: 'default' });
-    server.broadcastExcept({ type: 'sessions_list', sessions: [] }, admittedPeers[0]!);
+    expect((await closed)[0]).toBe(4001);
+    expect(messages).toEqual([]);
+    expect(snapshot).toHaveBeenCalledTimes(1);
     await admitted.waitForType('state_update');
-    expect((await closed)[0]).toBe(1000);
-    expect(messages).toEqual([expect.objectContaining({ type: 'auth_provision' })]);
-    expect(admitted.getMessagesOfType('sessions_list')).toHaveLength(0);
   });
 });

@@ -262,8 +262,7 @@ const B=location.origin;let selId=null;let allRuns=[];
 let selTaskId=null,taskOffset=0,taskTotal=0,tasksLoaded=false,taskSearchTimer=null;const TASK_PAGE=50;
 let graphSim=null;
 let activityRows=[];
-const AUTH=new URLSearchParams(location.search).get('token')||'';
-function api(path){const sep=path.includes('?')?'&':'?';return B+path+(AUTH?sep+'token='+encodeURIComponent(AUTH):'')}
+function api(path){return B+path}
 
 function showTab(n){
   document.querySelectorAll('.panel').forEach(p=>p.classList.remove('visible'));

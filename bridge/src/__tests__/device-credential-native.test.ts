@@ -5,7 +5,41 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DeviceSecurityStore } from '../device-security-store.js';
 import { DeviceCredentialStore } from '../device-credential-store.js';
-import { DEVICE_SECURITY, DEVICE_SNAPSHOT, buildDeviceSnapshot, DEVICE_CREDENTIALS, parseDeviceCredentialState, mergeDeviceCredentialState, deviceMessageAllowed } from '@agentdeck/shared';
+import { DEVICE_CONTROL, deviceControlCommand, DEVICE_SECURITY, DEVICE_SNAPSHOT, buildDeviceSnapshot, DEVICE_CREDENTIALS, parseDeviceCredentialState, mergeDeviceCredentialState, deviceMessageAllowed } from '@agentdeck/shared';
+
+const crowded = {
+  operation: 'snapshot', control: true, scopes: ['sessions.read','usage.read','dashboard.control'],
+  sessions: Array.from({length:64}, (_,i) => ({
+    id: 'device-'+i, state:'awaiting_permission', alive:true, displayName: '이름'.repeat(40),
+    liveAnswerable:true, question:'승인/'.repeat(540), requestId:'request-'+i,
+    options: [{index:0, label:'허용'}, {index:1, label:'거절'}],
+  })),
+  usage: {scopedLimits: Array.from({length:64}, (_, i) => ({label:'한글"'.repeat(32),percent:i}))},
+};
+
+it('keeps each WSS event within the firmware parser budget and never cuts a choice in half', () => {
+  const {events} = buildDeviceSnapshot(crowded.scopes as never, crowded.sessions, crowded.usage, undefined, true);
+  for (const event of events) expect(Buffer.byteLength(JSON.stringify(event))).toBeLessThanOrEqual(DEVICE_CONTROL.frameBytes);
+  const withheld = buildDeviceSnapshot(['sessions.read','dashboard.control'],
+    [{...crowded.sessions[0],questionDetail:'private request context'}],{},undefined,true);
+  expect(withheld.events[1].sessions).toEqual([{id:'device-0',displayName:crowded.sessions[0].displayName,
+    state:'awaiting_permission',alive:true,liveAnswerable:false,port:0}]);
+  // Two complete prompts would exceed the limit. The remaining space
+  // should carry stateless rows without a partial second prompt.
+  const sessions = events[1].sessions as Record<string,unknown>[];
+  expect(sessions.length).toBeGreaterThan(2);
+  expect(sessions.length).toBeLessThan(64);
+  expect(sessions[0]).toMatchObject({liveAnswerable:true, options:crowded.sessions[0].options});
+  for (const row of sessions.filter(s => s.liveAnswerable === false)) {
+    for (const key of ['question','options','promptType','requestId']) expect(row).not.toHaveProperty(key);
+  }
+  expect(sessions.at(-1)?.liveAnswerable).toBe(false);
+  expect((events[2].scopedLimits as unknown[]).length).toBeLessThan(64);
+  const snapshot = buildDeviceSnapshot(['sessions.read'],crowded.sessions,{});
+  expect(snapshot.events[1].sessions).toHaveLength(64);
+  const limits = [...readFileSync('esp32/src/config.h','utf8').matchAll(/PROTOCOL_MAX_MSG_BYTES = (\d+)/g)];
+  expect(Math.min(...limits.map(m => Number(m[1])))).toBe(DEVICE_CONTROL.frameBytes);
+});
 
 it('keeps the native snapshot policy aligned with the shared projection', () => {
   const source = readFileSync('apple/AgentDeck/Daemon/Server/DeviceSnapshotRules.swift','utf8');
@@ -35,6 +69,23 @@ it('keeps native credential policy constants aligned with the shared authority',
   }
 });
 
+it('aligns the transport limits, paths and credential namespace across shipped runtimes', () => {
+  const native = readFileSync(swift, 'utf8').split('enum DeviceControlRules')[1];
+  for (const [key, expected] of Object.entries(DEVICE_CONTROL)) {
+    const raw = native.match(new RegExp(`static let ${key} = ([^\\n]+)`))?.[1];
+    expect(JSON.parse(raw!), key).toEqual(expected);
+  }
+  const firmware = readFileSync('esp32/src/net/device_control.h', 'utf8');
+  const {path, provision, tokenLength, maxCaDer, maxHostname, maxProvisionBytes} = DEVICE_CONTROL;
+  for (const [key,value] of Object.entries({path, provision, prefix:DEVICE_CREDENTIALS.prefix,
+    tokenLength, maxCaDer, maxHostname, maxProvisionBytes})) {
+    expect(firmware).toContain(`${key}${typeof value === 'string' ? '[]' : ''} = ${JSON.stringify(value)};`);
+  }
+  const android = readFileSync('android/app/src/main/kotlin/dev/agentdeck/net/LanPairing.kt','utf8');
+  expect(android).toContain(`PAIR_PATH = "${DEVICE_CONTROL.pairPath}"`);
+  expect(android).toContain(`CONTROL_PATH = "${DEVICE_CONTROL.path}"`);
+});
+
 describe.skipIf(process.platform !== 'darwin')('native device authority', () => {
   it('executes the same validation, conflict, revocation and registration vectors in Swift and Node', () => {
     const record = {id: 'a'.repeat(32), name: 'Vobot', verifier: 'b'.repeat(64), scopes: ['sessions.read'], createdAt: 10, revokedAt: null};
@@ -55,9 +106,27 @@ describe.skipIf(process.platform !== 'darwin')('native device authority', () => 
     for (const display of [{displayOn:false}, {dim:{enabled:false}}, {displayOn:false, dim:{enabled:true, mode:'min', level:25}}, {displayOn:true}]) {
       rows.push({operation:'snapshot', scopes:['display-state.read'], sessions:[], usage:{}, display});
     }
+    rows.push({operation:'snapshot',scopes:['sessions.read','dashboard.control'],sessions:[],usage:{}});
+    for (const value of [
+      {type:'permission_decision', requestId:'r', decision:'allow'},
+      {type:'select_option', sessionId:'s', index:0, question:'answer'},
+      {type:'select_option', sessionId:'s', index:true},
+      {type:'select_option', sessionId:'s', index:256},
+      {type:'select_option', sessionId:'s', index:1, extra:1},
+      ...[{type:'escape'},{type:'interrupt'},{type:'select_option',index:255},
+        {type:'session_command'}, {type:'send_prompt',text:'hidden'}].map(command => ({type:'session_command', sessionId:'s',command})),
+    ]) rows.push({operation:'control',value});
+    for (const options of [[{label:'ok', index:0, extra:'private'}], [{label:'x'.repeat(257)}], Array(17).fill({label:'x'})]) {
+      const item = {id:'row', state:'waiting', alive:true, port:9120, question:'approve', requestId:'r',liveAnswerable:true,options};
+      rows.push({operation:'snapshot',control:true,scopes:['sessions.read','dashboard.control'],sessions:[item],usage:{}});
+      rows.push({operation:'snapshot',control:true,scopes:['sessions.read'],sessions:[item],usage:{}});
+    }
+    rows.push(crowded);
+    rows.push({...crowded,sessions:[{...crowded.sessions[0],questionDetail:'private context'}]});
     const expected = rows.map(row => {
+      if (row.operation === 'control') return deviceControlCommand(row.value);
       try {
-        if (row.operation === 'snapshot') return buildDeviceSnapshot(row.scopes as never,row.sessions,row.usage,row.display);
+        if (row.operation === 'snapshot') return buildDeviceSnapshot(row.scopes as never,row.sessions,row.usage,row.display,row.control === true);
         if (row.operation === 'parse') return parseDeviceCredentialState(row.value);
         if (row.operation === 'message') return deviceMessageAllowed(row.value);
         return mergeDeviceCredentialState(row.local as never, row.peer as never);

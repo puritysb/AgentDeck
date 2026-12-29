@@ -238,21 +238,22 @@ The macOS build ships as a **self-contained Swift daemon** gated by the `AGENTDE
 
 ## OpenClaw Gateway (Gateway-native pairing)
 
-AgentDeck connects to the OpenClaw Gateway over WebSocket (`ws://127.0.0.1:18789`) as an operator client. Pairing uses two handshake formats so both distributions work:
+The native Mac app connects to the local OpenClaw Gateway at `wss://localhost:18789` as an operator client. The Node CLI uses its own connection settings. The two clients use different handshakes.
 
-- **Mac App Store build (v3 self-generated identity)**: on first launch AgentDeck generates an Ed25519 keypair and stores the private key in the macOS Keychain (`accessibleAfterFirstUnlockThisDeviceOnly`). `deviceId = sha256(raw 32-byte public key).hex`. The Gateway returns a `deviceToken` in `hello-ok.auth.deviceToken`; it's persisted and reused on reconnect. No file read of `~/.openclaw/identity/` — sandbox-safe per Apple 2.5.2. Default scopes: `operator.read`, `operator.write`, `operator.approvals`. To pair, run `openclaw devices approve <requestId>` (or use OpenClaw's Web UI) once; the dashboard flips from Pairing required → Connected.
+- **Mac App Store build (v3 self-generated identity)**: when the adapter first starts with a selected Gateway certificate, AgentDeck generates its own Ed25519 key pair and stores the private key in the macOS Keychain (`accessibleAfterFirstUnlockThisDeviceOnly`). `deviceId = sha256(raw 32-byte public key).hex`. The Gateway returns a `deviceToken` in `hello-ok.auth.deviceToken`; it's persisted and reused on reconnect. No file read of `~/.openclaw/identity/` — sandbox-safe per Apple 2.5.2. Default scopes: `operator.read`, `operator.write`, `operator.approvals`. To pair, run `openclaw devices approve <requestId>` (or use OpenClaw's Web UI) once; the dashboard flips from Pairing required → Connected.
 - **CLI / Homebrew build (v2 file-based identity)**: reads `~/.openclaw/identity/device.json` created by `openclaw pair`, for historical parity with the Node bridge.
 
 Both builds share the same RPC surface: `connect`, `health`, `models.list`, `logs.tail`, `sessions.list/subscribe`, `chat.send/abort`, `exec.approval.resolve`, `system-presence`. Events: `connect.challenge`, `health`, `sessions.changed`, `session.message/tool`, `chat`, `exec.approval.requested/resolved`, `presence`, `tick`, `shutdown`. All subprocess-based fallbacks (`openclaw doctor`, `openclaw logs --follow`, `openclaw models list`) are compile-out in the App Store build and replaced with Gateway RPCs. See [gateway-protocol.md](gateway-protocol.md) for wire format + parity fixtures.
 
 Auth failures (`missing_token`, `pairing_required`, `token_mismatch`, `device_auth_invalid`) do **not** auto-loop; the Settings pairing-state UI surfaces each case so the user can resolve deliberately. The native adapter targets loopback.
 
-To use TLS in the native adapter, enable [TLS on the OpenClaw Gateway](https://docs.openclaw.ai/gateway/config-gateway#gatewaytls)
+The native adapter requires TLS, including on loopback. Enable [TLS on the OpenClaw Gateway](https://docs.openclaw.ai/gateway/config-gateway#gatewaytls)
 and configure a certificate valid for `localhost`. In AgentDeck Settings →
 Integrations → OpenClaw → Advanced, choose **Import Gateway certificate** and
-select the public PEM or DER certificate. AgentDeck pins that certificate at
-`wss://localhost:18789` before sending a shared or device token. If the Gateway
-certificate changes, import the replacement public certificate before
-reconnecting.
+select the Gateway's public leaf certificate in PEM or DER format. Verify its
+source before importing it. AgentDeck checks the pinned certificate before
+sending a shared or device token. If the certificate changes, verify the new
+certificate and choose **Replace Gateway certificate** before reconnecting.
+The native adapter never falls back to an unencrypted connection.
 
 ---

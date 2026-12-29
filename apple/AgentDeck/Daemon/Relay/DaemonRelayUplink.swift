@@ -116,7 +116,9 @@ final class DaemonRelayUplink {
                 // Keep the platform's persistent resource lifetime. Per-operation deadlines below.
                 let session = URLSession(configuration:config,delegate:RelayNoRedirect(),delegateQueue:nil)
                 self.session = session
-                let ws = session.webSocketTask(with:url); ws.maximumMessageSize = DaemonRelayPolicy.RELAY_MAX_MESSAGE_BYTES
+                var request = URLRequest(url: url)
+                if let token = target.token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+                let ws = session.webSocketTask(with: request); ws.maximumMessageSize = DaemonRelayPolicy.RELAY_MAX_MESSAGE_BYTES
                 socket = ws; ws.resume()
                 try await send(["type":"relay_hello","v":DaemonRelayPolicy.RELAY_PROTOCOL_VERSION,"instanceId":instanceId,"host":host],ws:ws)
                 let until = Date().addingTimeInterval(Double(DaemonRelayPolicy.RELAY_ACK_TIMEOUT_MS)/1000)

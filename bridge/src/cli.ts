@@ -283,14 +283,8 @@ function realPathOrLiteral(p: string): string {
  * have — Task Scheduler has no environment element at all.
  */
 /**
- * Warn before handing out a LAN credential that cannot be used.
- *
- * `agentdeck qr` and `agentdeck pair` both hand a phone or a board a
- * `ws://<lan-ip>:<port>` endpoint. Against a loopback-only daemon that endpoint
- * refuses every connection, and nothing on either side says why — the user sees
- * a QR that "doesn't work". Ask the daemon what posture it is in (that is what
- * `posture` on `/health` is for) and say so, rather than printing a dead URL.
- * Silent on any probe failure: this is an explanation, never a gate.
+ * A public trust profile does not make a loopback-only listener reachable.
+ * The posture hint explains this before the operator starts pairing.
  */
 async function warnIfLoopbackPosture(port: number): Promise<void> {
   try {
@@ -1049,9 +1043,9 @@ program
   .option('--no-adb', 'Accepted for compatibility; ADB reverse is daemon-owned')
   .option('--no-postit', 'Disable terminal tab title updates')
   .option('--wake-word', 'Enable wake word voice assistant ("오픈클로")')
-  .option('--remote-daemon', 'Opt in to attaching this session to the hub named by --daemon-host')
+  .option('--remote-daemon', 'Attach via AGENTDECK_DAEMON_PROFILE or a loopback hub')
   .option('--daemon-host <host>', 'Explicit remote daemon endpoint (host or host:port); requires --remote-daemon')
-  .option('--daemon-token <token>', 'Pairing token of the remote hub (~/.agentdeck/auth-token there); or set AGENTDECK_DAEMON_TOKEN')
+  .option('--daemon-token <token>', 'Loopback-only compatibility token. For LAN use AGENTDECK_DAEMON_PROFILE')
   .option('--no-env-args', 'Ignore AGENTDECK_COMMANDER_ARGS and AGENTDECK_<AGENT>_ARGS for this invocation')
   .option('--weight <n>', 'Deck/tab sort order override (integer, lower first; default 0)', parseWeight)
   .action(async (opts) => {
@@ -1084,9 +1078,9 @@ program
   .option('--no-adb', 'Accepted for compatibility; ADB reverse is daemon-owned')
   .option('--no-postit', 'Disable terminal tab title updates')
   .option('--no-codex-hooks', 'Skip ~/.codex/config.toml hook install (terminal UI only; lifecycle monitoring is unavailable)')
-  .option('--remote-daemon', 'Opt in to attaching this session to the hub named by --daemon-host')
+  .option('--remote-daemon', 'Attach via AGENTDECK_DAEMON_PROFILE or a loopback hub')
   .option('--daemon-host <host>', 'Explicit remote daemon endpoint (host or host:port); requires --remote-daemon')
-  .option('--daemon-token <token>', 'Pairing token of the remote hub (~/.agentdeck/auth-token there); or set AGENTDECK_DAEMON_TOKEN')
+  .option('--daemon-token <token>', 'Loopback-only compatibility token. For LAN use AGENTDECK_DAEMON_PROFILE')
   .option('--no-env-args', 'Ignore AGENTDECK_COMMANDER_ARGS and AGENTDECK_<AGENT>_ARGS for this invocation')
   .option('--weight <n>', 'Deck/tab sort order override (integer, lower first; default 0)', parseWeight)
   .action(async (opts) => {
@@ -1138,9 +1132,9 @@ program
   .option('--no-adb', 'Accepted for compatibility; ADB reverse is daemon-owned')
   .option('--no-postit', 'Disable terminal tab title updates')
   .option('--no-opencode-hooks', 'Skip OpenCode observer plugin install')
-  .option('--remote-daemon', 'Opt in to attaching this session to the hub named by --daemon-host')
+  .option('--remote-daemon', 'Attach via AGENTDECK_DAEMON_PROFILE or a loopback hub')
   .option('--daemon-host <host>', 'Explicit remote daemon endpoint (host or host:port); requires --remote-daemon')
-  .option('--daemon-token <token>', 'Pairing token of the remote hub (~/.agentdeck/auth-token there); or set AGENTDECK_DAEMON_TOKEN')
+  .option('--daemon-token <token>', 'Loopback-only compatibility token. For LAN use AGENTDECK_DAEMON_PROFILE')
   .option('--no-env-args', 'Ignore AGENTDECK_COMMANDER_ARGS and AGENTDECK_<AGENT>_ARGS for this invocation')
   .option('--weight <n>', 'Deck/tab sort order override (integer, lower first; default 0)', parseWeight)
   .action(async (opts) => {
@@ -1187,9 +1181,9 @@ program
   .option('-p, --port <port>', 'Bridge server port', String(BRIDGE_WS_PORT))
   .option('-d, --debug', 'Enable debug logging')
   .option('--local', 'Disable all device modules')
-  .option('--remote-daemon', 'Opt in to attaching this session to the hub named by --daemon-host')
+  .option('--remote-daemon', 'Attach via AGENTDECK_DAEMON_PROFILE or a loopback hub')
   .option('--daemon-host <host>', 'Explicit remote daemon endpoint (host or host:port); requires --remote-daemon')
-  .option('--daemon-token <token>', 'Pairing token of the remote hub (~/.agentdeck/auth-token there); or set AGENTDECK_DAEMON_TOKEN')
+  .option('--daemon-token <token>', 'Loopback-only compatibility token. For LAN use AGENTDECK_DAEMON_PROFILE')
   // Commander-layer half only: monitor spawns no agent command to weave into.
   .option('--no-env-args', 'Ignore AGENTDECK_COMMANDER_ARGS for this invocation')
   .option('--weight <n>', 'Deck/tab sort order override (integer, lower first; default 0)', parseWeight)
@@ -3164,55 +3158,26 @@ async function runEsp32Flash(target: string, opts: Record<string, any>): Promise
 
 program
   .command('qr')
-  .description('Show pairing URL and QR code')
-  .option('-p, --port <port>', 'Bridge server port (auto-detects from running sessions)')
+  .description('Show the public TLS enrollment profile as a QR code')
+  .option('--host <IPv4>', 'Local LAN address the device can reach')
   .action(async (opts) => {
-    const { getOrCreateToken, getWsUrl } = await import('./auth.js');
-    const { listActive } = await import('./session-registry.js');
-
-    let port: number;
-    if (opts.port) {
-      port = parseInt(opts.port, 10);
-    } else {
-      const sessions = listActive();
-      if (sessions.length > 0) {
-        port = sessions[0].port;
-        if (sessions.length > 1) {
-          log(`Multiple sessions running. Using port ${port} (${sessions[0].projectName}).`);
-        }
-      } else {
-        port = BRIDGE_WS_PORT;
-      }
-    }
-
-    getOrCreateToken();
-    await warnIfLoopbackPosture(port);
-    const url = getWsUrl(port);
-    log(`\nPairing URL:\n  ${url}\n`);
-
-    try {
-      const { default: QRCode } = await import('qrcode');
-      const text = await (QRCode as any).toString(url, { type: 'terminal', small: true });
-      log(text);
-    } catch {
-      // qrcode not available
-    }
+    const { enrollmentProfile } = await import('./device-security-cli.js');
+    const profile = await enrollmentProfile(opts.host);
+    const { default: QRCode } = await import('qrcode');
+    const qr = await QRCode.toString(JSON.stringify(profile), { type: 'terminal', small: true });
+    console.log(qr);
+    console.log('Transfer this public identity directly to the device, then run agentdeck pair.');
   });
-
 
 program
   .command('pair')
-  .description('Pair a device with a one-time code (no camera or USB needed)')
+  .description('Open a pairing window for dashboards with an imported TLS identity')
   .option('-p, --port <port>', 'Daemon port (auto-detected)')
   .option('-t, --ttl <seconds>', 'How long the window stays open')
   .option('-n, --devices <count>', 'How many devices this window may pair', '1')
-  .option(
-    '--adopt <ip...>',
-    'Re-arm ESP32 board(s) at these IPs over WiFi — no cable. Read the address off the daemon\'s "Rejected <ip> (esp32)" line',
-  )
   .action(async (opts) => {
     const { readDaemonInfo, findDaemonPort } = await import('./session-registry.js');
-    const { formatPairingCode, getLanIp, PAIRING_WINDOW_MS, PAIRING_MAX_FAILED_ATTEMPTS } =
+    const { formatPairingCode, PAIRING_WINDOW_MS, PAIRING_MAX_FAILED_ATTEMPTS } =
       await import('@agentdeck/shared');
     const info = readDaemonInfo();
     const port = opts.port != null
@@ -3222,10 +3187,6 @@ program
     const ttlMs = opts.ttl != null ? Math.round(parseFloat(opts.ttl) * 1000) : PAIRING_WINDOW_MS;
     const redemptions = parseInt(opts.devices, 10) || 1;
 
-    const adoptEsp32Ips: string[] = Array.isArray(opts.adopt)
-      ? opts.adopt
-      : (typeof opts.adopt === 'string' ? [opts.adopt] : []);
-
     // A pairing window against a loopback-only daemon can never be redeemed:
     // the peer it is meant for cannot open a socket to this host at all.
     await warnIfLoopbackPosture(port);
@@ -3233,40 +3194,33 @@ program
     type Status = {
       open: boolean; secondsRemaining: number; attemptsRemaining: number;
       redemptionsRemaining: number; redemptions: Redemption[]; failures: Array<{ at: number; ip: string }>;
-      adoptEsp32Pending?: string[];
     };
 
-    let opened: { code: string; expiresAt: number; redemptions: number; adoptEsp32Ips?: string[] };
+    let opened: { code: string; expiresAt: number; redemptions: number };
     try {
       const res = await fetchLocalOperator(port, '/pair/open', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ttlMs, redemptions, adoptEsp32Ips }),
+        body: JSON.stringify({ ttlMs, redemptions }),
         signal: AbortSignal.timeout(3000),
       });
       if (!res.ok) throw new Error(`daemon answered ${res.status}`);
       opened = await res.json() as typeof opened;
     } catch (err) {
       console.error(`Could not reach the daemon on port ${port}: ${err instanceof Error ? err.message : String(err)}`);
-      console.error('Start it with "agentdeck daemon start", then try again.');
+      console.error('Check the local daemon and confirm that device-security status reports a listening TLS owner.');
       process.exitCode = 1;
       return;
     }
 
-    const lanIp = getLanIp();
     log('');
-    log(`  Pairing code:  ${formatPairingCode(opened.code)}`);
+    console.log(`  Pairing code:  ${formatPairingCode(opened.code)}`);
     log('');
     log(`  On the device: Settings → Connection → "Pair with code", enter it there.`);
-    log(`  The device finds this Mac itself (${lanIp}:${port}) — no cable, no QR scan.`);
+    log('  First import the server identity exported with agentdeck device-security export.');
     log('');
     log(`  Valid for ${Math.round((opened.expiresAt - Date.now()) / 1000)}s, `
       + `${opened.redemptions} device(s), ${PAIRING_MAX_FAILED_ATTEMPTS} wrong tries.`);
-    if (opened.adoptEsp32Ips?.length) {
-      log('');
-      log(`  Also re-arming ESP32 board(s) at ${opened.adoptEsp32Ips.join(', ')} —`);
-      log('  they need no code; the credential is pushed on their next connect.');
-    }
     log('');
 
     // Watch the window until it closes, so the operator sees who paired — and
@@ -3322,14 +3276,12 @@ program
         return;
       }
       log('Active daemon pairing token rotated; its previous tokens are retired.');
-      log('All paired clients must re-pair: rescan the QR on companion apps (agentdeck qr),');
-      log('re-provision WiFi ESP32 boards (they re-provision automatically over USB serial),');
-      log('and update AGENTDECK_DAEMON_TOKEN on any remote workers.');
+      log('Device TLS credentials are independent. Use device-security revoke for a lost device.');
       log('Global revocation is incomplete: offline, unreachable or older daemons may still accept previous tokens.');
       log('Updated local peers adopt this retirement on their next health check. Confirm each host separately.');
     } else if (action === 'show') {
-      log(getOrCreateToken());
-      log('(Anyone with this token can control your sessions over the LAN — treat it like a password.)');
+      console.log(getOrCreateToken());
+      log('(Local compatibility credential. Keep it private and never send it over the LAN.)');
     } else {
       console.error(`Unknown action '${action}' — use 'show' or 'rotate'.`);
       process.exitCode = 1;
@@ -3693,8 +3645,9 @@ relay
   .command('set')
   .description('Relay observed sessions to a hub daemon; takes effect on the next `agentdeck daemon restart`')
   .argument('<host>', 'Hub host or host:port (default port 9120); use 127.0.0.1:<port> for an ssh -L forward')
-  .option('--token <token>', 'The hub\'s pairing token (~/.agentdeck/auth-token on the hub); or set AGENTDECK_DAEMON_TOKEN')
-  .action(async (hostArg: string, opts: { token?: string }) => {
+  .option('--token <token>', 'Optional loopback compatibility token')
+  .option('--profile <path>', 'Private worker.relay TLS profile for a LAN hub')
+  .action(async (hostArg: string, opts: { token?: string; profile?:string }) => {
     const { parseHostHint, isLoopbackHost } = await import('./session-registry.js');
     const { saveRelayConfig, relayConfigPath } = await import('./relay-config.js');
     const { host, port } = parseHostHint(hostArg);
@@ -3702,13 +3655,17 @@ relay
       log(`Not a host or host:port: ${hostArg}`);
       process.exit(1);
     }
-    const token = opts.token || process.env.AGENTDECK_DAEMON_TOKEN || undefined;
-    if (!token && !isLoopbackHost(host)) {
-      log('A hub on another machine requires its pairing token: pass --token <token> (the value is in ~/.agentdeck/auth-token on the hub).');
-      process.exit(1);
+    if (opts.profile) {
+      const { loadWorkerProfile } = await import('./worker-tls.js');
+      const profile = loadWorkerProfile(opts.profile,'worker.relay');
+      if (opts.token || profile.host !== host || profile.port !== port) throw new Error('Use the TLS profile’s exact host:port without --token');
+      saveRelayConfig({host, port, profilePath:opts.profile});
+    } else {
+      if (!isLoopbackHost(host)) throw new Error('Use --profile with a private worker.relay file for LAN connections');
+      const token = opts.token || process.env.AGENTDECK_DAEMON_TOKEN || undefined;
+      saveRelayConfig({host, port, ...(token ? {token} : {})});
     }
-    saveRelayConfig({ host, port, ...(token ? { token } : {}) });
-    log(`Relay hub set to ${host}:${port} (token: ${token ? 'stored' : 'none — loopback'}) in ${relayConfigPath()}.`);
+    log(`Relay hub set to ${host}:${port} in ${relayConfigPath()}.`);
     log('Run `agentdeck daemon restart` to start publishing. The hub must run a current Node CLI daemon.');
   });
 
@@ -3730,7 +3687,7 @@ relay
     const { readDaemonInfo, findDaemonPort } = await import('./session-registry.js');
     const config = loadRelayConfig();
     log(config
-      ? `Configured hub: ${config.host}:${config.port} (token: ${config.token ? 'stored' : 'none'})`
+      ? `Configured hub: ${config.host}:${config.port} (${config.profilePath ? 'TLS profile' : config.token ? 'legacy token' : 'loopback'})`
       : 'Configured hub: none (this daemon does not publish its sessions)');
     const info = readDaemonInfo();
     const port = opts.port != null ? parseInt(opts.port, 10) : (info?.httpPort ?? info?.port ?? findDaemonPort());

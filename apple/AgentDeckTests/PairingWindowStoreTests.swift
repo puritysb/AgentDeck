@@ -36,6 +36,148 @@ final class PairingWindowStoreTests: XCTestCase {
         store.resetForTests()
     }
 
+    func testIdentityPickerReadsOnlyBoundedPrivateRegularFiles() async throws {
+        let files = FileManager.default
+        let directory = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try files.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("identity.json")
+        let link = directory.appendingPathComponent("linked.json")
+        let bytes = Data("{}".utf8)
+        try bytes.write(to: file)
+        try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        XCTAssertEqual(try PairingCodeController.readIdentity(file), bytes)
+        try files.createSymbolicLink(at: link, withDestinationURL: file)
+        XCTAssertThrowsError(try PairingCodeController.readIdentity(link))
+        XCTAssertThrowsError(try PairingCodeController.readIdentity(directory))
+        try files.setAttributes([.posixPermissions: 0o640], ofItemAtPath: file.path)
+        XCTAssertThrowsError(try PairingCodeController.readIdentity(file))
+        try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        try Data(repeating: 32, count: DeviceSecurityRules.maxBytes + 1).write(to: file)
+        XCTAssertThrowsError(try PairingCodeController.readIdentity(file))
+    }
+
+    func testIdentityImportRejectsReplicasAndPreservesExistingOwner() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let manager = DeviceSecurityManager(directory: directory, loopbackOnly: true, snapshot: { ([], [], nil) })
+        var config = DeviceSecurityRules.Configuration(version: 1, role: .replica, hostname: "first.example",
+            port: 9443, pfx: "AQ==", password: "test", caDER: "AQ==")
+        do {
+            try await manager.install(JSONEncoder().encode(config))
+            XCTFail("A replica must never be imported as a new owner")
+        } catch DeviceSecurityRules.Failure.invalidConfiguration {}
+        XCTAssertNil(try manager.store.read())
+        config.role = .owner
+        try manager.store.install(config)
+        var replacement = config
+        replacement.hostname = "second.example"
+        XCTAssertThrowsError(try manager.store.install(replacement)) { error in
+            guard case DeviceSecurityRules.Failure.alreadyConfigured = error else {
+                return XCTFail("Expected a refusal to replace the existing identity")
+            }
+        }
+        XCTAssertEqual(try manager.store.read(), config)
+    }
+
+    func testSecureEnrollmentIssuesAnIndependentRevocableDeviceOnlyOnce() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let credentials = DeviceCredentialStore(directory: directory)
+        let window = freshStore()
+        defer {
+            try? FileManager.default.removeItem(at: directory)
+            window.resetForTests()
+        }
+        let code = window.open().code
+        let body = try JSONEncoder().encode(["name": "Test", "kind": "apple", "code": code])
+        let headers = ["content-type": "application/json"]
+        let browser = DeviceHTTPSRequest(method: "POST", target: "/pair",
+            headers: headers.merging(["origin": "https://example.org"]) { _, b in b }, body: body)
+        let denied = DeviceSecurityManager.redeem(browser, ip: peerIP, port: 9443, credentials: credentials)
+        XCTAssertNotEqual(denied.status, 200)
+        XCTAssertNil(try credentials.snapshot())
+
+        let request = DeviceHTTPSRequest(method: "POST", target: "/pair", headers: headers, body: body)
+        let result = DeviceSecurityManager.redeem(request, ip: peerIP, port: 9443, credentials: credentials)
+        XCTAssertEqual(result.status, 200)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: result.body) as? [String: Any])
+        let first = try XCTUnwrap(json["token"] as? String)
+        XCTAssertEqual(json["port"] as? Int, 9443)
+        let grant = try XCTUnwrap(credentials.authenticate(first))
+        XCTAssertEqual(grant.scopes, ["dashboard.control", "display-state.read", "sessions.read", "usage.read"])
+        let replay = DeviceSecurityManager.redeem(request, ip: peerIP, port: 9443, credentials: credentials)
+        XCTAssertNotEqual(replay.status, 200)
+        XCTAssertEqual(try credentials.snapshot()?.devices.count, 1)
+        let other = try credentials.issue(name: "Worker", scopes: ["worker.attach", "worker.relay"])
+        XCTAssertTrue(try credentials.revoke(grant.id))
+        XCTAssertNil(try credentials.authenticate(first))
+        XCTAssertNotNil(try credentials.authenticate(other.token))
+    }
+
+    func testFailedIssuanceDoesNotConsumeCode() async throws {
+        let store = freshStore()
+        defer { store.resetForTests() }
+        let code = store.open().code
+        XCTAssertThrowsError(try store.redeem(submitted: code, ip: peerIP, name: "Test", kind: "apple",
+                                              mintToken: { throw DeviceCredentialStore.Failure.unavailable }))
+        XCTAssertTrue(store.isOpen())
+        let receipt = store.redeem(submitted: code, ip: peerIP, name: "Test", kind: "apple", mintToken: { self.token })
+        XCTAssertEqual(receipt.status, 200)
+    }
+
+    func testSecureTransportRejectsAmbiguousRequestsAndUnscopedCommands() async {
+        let headers = "POST /pair HTTP/1.1\r\nHost: server\r\nContent-Length: 2\r\n"
+        for packet in [headers + "content-length: 2\r\n\r\n{}", headers + "\r\n{}extra",
+                       headers + "Transfer-Encoding: chunked\r\n\r\n{}"] {
+            guard case .invalid = DeviceTLSServer.parse(Data(packet.utf8)) else { return XCTFail("Ambiguous request") }
+        }
+        let valid: [String: Any] = ["type": "select_option", "sessionId": "s", "index": 5, "question": "Pick"]
+        XCTAssertEqual(DeviceControlRules.command(valid)?["type"] as? String, "session_command")
+        for bad in [true, 256, -1, 0.25, "1"] as [Any] {
+            var candidate = valid
+            candidate["index"] = bad
+            XCTAssertNil(DeviceControlRules.command(candidate))
+        }
+        XCTAssertNil(DeviceControlRules.command(["type": "session_command", "sessionId": "s",
+                                                  "command": ["type": "interrupt", "sessionId": "other"]]))
+        XCTAssertNil(DeviceControlRules.command(["type": "session_command", "sessionId": "s",
+                                                  "command": ["type": "send_input", "text": "text"]]))
+        XCTAssertNil(DeviceControlRules.command(["type": "permission_decision", "requestId": "r", "decision": "always"]))
+        XCTAssertNotNil(DeviceControlRules.command(["type": "permission_decision", "requestId": "r", "decision": "deny"]))
+    }
+
+    func testControlFrameBoundsAreCheckedBeforeBufferingThePayload() async {
+        let parser = WebSocketFrameParser()
+        parser.requireDeviceControlFrames()
+        XCTAssertEqual(parser.feed(Data([0x81, 0x00])).first?.0, 8)
+        XCTAssertEqual(parser.feed(Data([0x81, 0xff] + Array(repeating: 0xff, count: 8))).first?.0, 8)
+        XCTAssertEqual(parser.feed(Data([0x81, 0xfe, 0x20, 0x01])).first?.0, 8)
+        XCTAssertEqual(parser.feed(Data([0x81, 0x82, 1, 2, 3, 4, 0x7a, 0x7f])).first?.1, Data("{}".utf8))
+    }
+
+    func testPromptProjectionRequiresControlAndValidCompleteOptions() async throws {
+        let scopes = ["sessions.read", "dashboard.control", "worker.attach"]
+        var session: [String: Any] = ["id": "s", "state": "awaiting_option", "alive": true, "private": "hidden",
+                                      "question": "Pick", "requestId": "r", "liveAnswerable": true,
+                                      "options": [["label": "Allow", "index": 0, "internal": "hidden"]]]
+        func events(_ control: Bool) throws -> [[String: Any]] {
+            try XCTUnwrap(DeviceSnapshotRules.build(scopes: scopes, sessions: [session], usage: [:],
+                                                     control: control)["events"] as? [[String: Any]])
+        }
+        let read = try events(false)
+        XCTAssertEqual(read.first?["capabilities"] as? [String], ["sessions.read"])
+        XCTAssertNil((read.last?["sessions"] as? [[String: Any]])?.first?["question"])
+        let valid = try XCTUnwrap((events(true).last?["sessions"] as? [[String: Any]])?.first)
+        XCTAssertEqual(valid["port"] as? Int, 0)
+        XCTAssertEqual(valid["question"] as? String, "Pick")
+        XCTAssertNil(valid["private"])
+        XCTAssertNil((valid["options"] as? [[String: Any]])?.first?["internal"])
+        session["options"] = Array(repeating: ["label": "Too many"], count: DeviceControlRules.maxOptions + 1)
+        let invalid = try XCTUnwrap((events(true).last?["sessions"] as? [[String: Any]])?.first)
+        XCTAssertEqual(invalid["liveAnswerable"] as? Bool, false)
+        for key in ["question", "requestId", "options"] { XCTAssertNil(invalid[key]) }
+    }
+
     // MARK: - Shape rules (parity with the TS SSOT)
 
     func testCodeShapeMatchesTheSharedRules() async {

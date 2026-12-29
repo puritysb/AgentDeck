@@ -74,16 +74,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.HttpUrl.Companion.toHttpUrl
+import dev.agentdeck.net.UsbControl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import org.json.JSONArray
 
 private val providerNames = linkedMapOf("claude" to "Claude", "codex" to "Codex", "zai" to "z.ai", "openclaw" to "OpenClaw", "mlx" to "MLX", "ollama" to "Ollama", "antigravity" to "Antigravity")
-private val providerClient = okhttp3.OkHttpClient.Builder().callTimeout(5, java.util.concurrent.TimeUnit.SECONDS).build()
+private val providerClient = okhttp3.OkHttpClient.Builder()
+    .proxy(java.net.Proxy.NO_PROXY).followRedirects(false).followSslRedirects(false)
+    .callTimeout(5, java.util.concurrent.TimeUnit.SECONDS).build()
 private suspend fun syncProviders(raw: String, save: List<String>? = null, initialize: Boolean = false): List<String>? = withContext(Dispatchers.IO) {
-    val url = raw.replaceFirst("wss://", "https://").replaceFirst("ws://", "http://").toHttpUrl().newBuilder().encodedPath("/dashboard/providers").build()
+    // Provider configuration is available on the local listener only.
+    val url = UsbControl.request(raw).url.newBuilder().encodedPath("/dashboard/providers").build()
     val request = okhttp3.Request.Builder().url(url)
     if (save != null) request.post(JSONObject().put("providers", JSONArray(save)).put("initialize", initialize).toString().toRequestBody("application/json".toMediaType()))
     providerClient.newCall(request.build()).execute().use { response ->
@@ -136,7 +139,7 @@ fun TopologyRail(
     }
     val latestDiscovered by rememberUpdatedState(discovered)
     LaunchedEffect(connectionUrl) {
-        val url = connectionUrl ?: return@LaunchedEffect
+        val url = connectionUrl?.takeIf(UsbControl::accepts) ?: return@LaunchedEffect
         while (true) {
             try {
                 val saved = syncProviders(url)
@@ -155,7 +158,9 @@ fun TopologyRail(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { SectionHeader("UPSTREAM", scale) }
-            TextButton(onClick = { menu = true }) { Text("Edit", color = TerrariumColors.HUDSubtext) }
+            if (connectionUrl?.let(UsbControl::accepts) == true) {
+                TextButton(onClick = { menu = true }) { Text("Edit", color = TerrariumColors.HUDSubtext) }
+            }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 providerNames.forEach { (id, name) ->
                     DropdownMenuItem(text = { Text((if ((displayed ?: discovered).contains(id)) "✓ " else "") + name) }, onClick = {

@@ -1,5 +1,8 @@
 package dev.agentdeck.ui.common
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,6 +41,8 @@ import androidx.compose.ui.unit.dp
 import dev.agentdeck.net.BridgeConstants
 import dev.agentdeck.net.ConnectionStatus
 import dev.agentdeck.net.DiscoveredBridge
+import dev.agentdeck.net.LanPairing
+import dev.agentdeck.net.LanTrust
 import dev.agentdeck.net.PairingCodeClient
 import dev.agentdeck.net.PairingCodeRules
 import dev.agentdeck.net.PairingCredential
@@ -45,6 +50,9 @@ import dev.agentdeck.ui.theme.DesignTokens
 import dev.agentdeck.ui.theme.AgentDeckColors
 import dev.agentdeck.ui.theme.LocalIsEink
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 // ── Connection-state lexicon ──────────────────────────────────────────
 // Kotlin mirror of shared/src/connection-status.ts. Self-connecting clients
@@ -303,7 +311,7 @@ fun ManualUrlInput(
                 value = urlInput,
                 onValueChange = { urlInput = it },
                 placeholder = {
-                    Text("192.168.1.5:9120", style = MaterialTheme.typography.bodySmall)
+                    Text("192.168.1.5:9443", style = MaterialTheme.typography.bodySmall)
                 },
                 modifier = Modifier.weight(1f),
                 singleLine = true,
@@ -334,13 +342,9 @@ fun ManualUrlInput(
                 value = urlInput,
                 onValueChange = { urlInput = it },
                 modifier = Modifier.fillMaxWidth(),
-                // No token in the hint any more: an address alone is enough now. The
-                // daemon refuses it, records the knock, and the operator approves
-                // it on the Mac — which asks nothing of whoever is holding this
-                // device. A token still works if one is pasted.
-                placeholder = { Text("192.168.1.5:9120") },
+                placeholder = { Text("192.168.1.5:9443") },
                 singleLine = true,
-                label = { Text("Manual URL") },
+                label = { Text("Paired address") },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = { doConnect() }),
             )
@@ -384,48 +388,63 @@ fun DisconnectButton(
 
 // ── Pairing code ──────────────────────────────────────────────────────
 
-/**
- * Redeem an operator-issued pairing code for this daemon's token.
- *
- * The pairing path for a reader with no camera and no cable. Everything above
- * this input either needs a camera (the QR flow this app has never had), a USB
- * tunnel (`adb reverse`, which dies on reboot), or a 32-hex-character URL typed
- * on an e-ink keyboard. Six digits is the thing a person can actually do.
- *
- * Deliberately only offered when mDNS has found a daemon: the code is worthless
- * without an endpoint to spend it at, and asking for both a code and a host is
- * the two-field form this exists to replace.
- */
+/** A file chosen by the operator is the sole source of trust for enrollment. */
 @Composable
 fun PairingCodeInput(
-    bridges: List<DiscoveredBridge>,
-    onPaired: (String) -> Unit,
+    onPaired: suspend (LanPairing) -> Unit,
     modifier: Modifier = Modifier,
-    selectedUrl: String? = null,
 ) {
-    var choice by remember(selectedUrl) { mutableStateOf<String?>(null) }
-    val target = choice ?: selectedUrl?.takeUnless { PairingCredential.isLoopback(it) }
-    val daemon = dev.agentdeck.net.AutoConnectRules.pickDaemon(bridges, target)
-    if (daemon == null) {
-        val hosts = bridges.filter { it.agentType == "daemon" }.distinctBy { PairingCredential.endpointOf(it.wsUrl()) }
-        if (hosts.isNotEmpty()) Column(modifier) {
-            Text("Choose the computer that displayed your pairing code.")
-            hosts.forEach { host ->
-                OutlinedButton(onClick = { choice = host.wsUrl() }) { Text(host.name) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var trust by remember { mutableStateOf<LanTrust?>(null) }
+    var importError by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        loading = true
+        trust = null
+        importError = null
+        scope.launch {
+            try {
+                trust = withContext(Dispatchers.IO) {
+                    require(uri.scheme == "content")
+                    requireNotNull(context.contentResolver.openInputStream(uri)).use(LanTrust::read)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                importError = "Cannot read this trust file. Export a new file from your computer."
+            } finally {
+                loading = false
             }
         }
-        return
     }
-    // A host change cancels the old request and clears its code/result.
-    androidx.compose.runtime.key(daemon.host, daemon.port) {
-        PairingCodeForHost(daemon, onPaired, modifier)
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("For Wi-Fi, import the public trust file directly from your AgentDeck computer.",
+            style = MaterialTheme.typography.bodySmall)
+        Text("agentdeck device-security export --output <path>",
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+        OutlinedButton(
+            enabled = !loading,
+            onClick = {
+                try {
+                    picker.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+                } catch (_: android.content.ActivityNotFoundException) {
+                    importError = "No file picker available. Connect over USB."
+                }
+            },
+        ) { Text(if (trust == null) "Import trust file" else "Choose another trust file") }
+        importError?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        trust?.let { target ->
+            androidx.compose.runtime.key(target) { PairingCodeForHost(target, onPaired, Modifier) }
+        }
     }
 }
 
 @Composable
 private fun PairingCodeForHost(
-    daemon: DiscoveredBridge,
-    onPaired: (String) -> Unit,
+    daemon: LanTrust,
+    onPaired: suspend (LanPairing) -> Unit,
     modifier: Modifier,
 ) {
     val isEink = LocalIsEink.current
@@ -441,12 +460,17 @@ private fun PairingCodeForHost(
         message = null
         scope.launch {
             val result = PairingCodeClient.redeem(daemon, code)
-            busy = false
             when (result) {
                 is PairingCodeClient.Result.Paired -> {
                     code = ""
-                    message = "Paired with ${daemon.name}."
-                    onPaired(result.wsUrl)
+                    try {
+                        onPaired(LanPairing(daemon, result.token))
+                        message = "Paired with ${daemon.hostname}."
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        message = "Could not save this pairing. Revoke the new device on your computer."
+                    }
                 }
                 is PairingCodeClient.Result.WrongCode -> {
                     message = if (result.attemptsRemaining >= 0) {
@@ -459,18 +483,19 @@ private fun PairingCodeForHost(
                 // closed daemon cannot be probed for "is someone pairing"; the
                 // copy here is what turns that into something actionable.
                 PairingCodeClient.Result.NoWindow ->
-                    message = "No pairing window. On your Mac: Devices \u203a Pair Device."
+                    message = "Open a pairing window with agentdeck pair on your computer."
                 PairingCodeClient.Result.WindowClosed ->
-                    message = "That window closed. Open a new one on your Mac."
+                    message = "That window closed. Run agentdeck pair again."
                 is PairingCodeClient.Result.Unreachable ->
-                    message = "Could not reach ${daemon.name}: ${result.detail}"
+                    message = "Could not pair with ${daemon.hostname}. ${result.detail}"
             }
+            busy = false
         }
     }
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
-            text = "Pair with ${daemon.name} · Enter its code from Devices \u203a Pair Device",
+            text = "${daemon.hostname} (${daemon.host}:${daemon.port})\nRun agentdeck pair on that computer and enter the code.",
             style = MaterialTheme.typography.bodySmall,
             color = if (isEink) Color.DarkGray else MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -538,9 +563,7 @@ private fun PairingCodeForHost(
  * mDNS bridges, pairing code, manual URL input, and disconnect.
  * Automatically adapts to e-ink/tablet theme via LocalIsEink.
  *
- * @param onPaired called with a `ws://host:port?token=…` URL once a pairing code
- *   has been redeemed. Null hides the pairing-code section — a caller that
- *   cannot persist the credential must not offer a flow whose result it drops.
+ * @param onPaired persists the authenticated endpoint and per-device credential together.
  */
 @Composable
 fun ConnectionPanel(
@@ -553,7 +576,7 @@ fun ConnectionPanel(
     onConnectManualUrl: (String) -> Unit,
     onDisconnect: () -> Unit,
     modifier: Modifier = Modifier,
-    onPaired: ((String) -> Unit)? = null,
+    onPaired: (suspend (LanPairing) -> Unit)? = null,
     retryUrl: String? = currentUrl,
 ) {
     Column(
@@ -599,7 +622,7 @@ fun ConnectionPanel(
             UsbConnectButton(onClick = onConnectLocalhost)
 
             if (discoveredBridges.size > 1) {
-                Text("Choose a host. Each computer needs its own approval or pairing.")
+                Text("Choose a paired computer or import its trust file below.")
             }
             if (discoveredBridges.isNotEmpty() || (retryUrl == null && lastError == null)) {
                 DiscoveredBridgeList(
@@ -622,11 +645,7 @@ fun ConnectionPanel(
                 currentUrl = currentUrl,
             )
         ) {
-            PairingCodeInput(
-                bridges = discoveredBridges,
-                selectedUrl = retryUrl,
-                onPaired = onPaired,
-            )
+            PairingCodeInput(onPaired = onPaired)
         }
 
         if (connectionStatus == ConnectionStatus.CONNECTING) {

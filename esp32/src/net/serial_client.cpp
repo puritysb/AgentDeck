@@ -236,17 +236,6 @@ static void sendDeviceInfoSerial() {
         }
     }
 #endif
-#if defined(BOARD_VOICE_HTTP_UPLOAD)
-    {
-        // Spoken replies on this board move over their own HTTP GET (the WS
-        // push stream crashed the hosted RX path), so the capability rides
-        // BOTH transports — the notify frame is tiny JSON serial can carry.
-        // audio_out stays WS-only (see protocol.cpp's transport split).
-        JsonArray caps = resp["capabilities"].to<JsonArray>();
-        caps.add("audio_http_pull");
-        caps.add("audio");
-    }
-#endif
 #if defined(BOARD_T_DISPLAY_PRO)
     resp["layout"] = StripLayout::layoutName(StripLayout::portrait());
     resp["layoutSetting"] = StripLayout::settingName(StripLayout::setting());
@@ -291,8 +280,13 @@ void serialInit() {
 }
 
 void serialLoop() {
+    static bool discarding = false;
     while (Serial.available()) {
         char c = Serial.read();
+        if (discarding) {
+            if (c == '\n' || c == '\r') discarding = false;
+            continue;
+        }
 
         if (c == '\n' || c == '\r') {
             if (serialBufPos > 0) {
@@ -315,7 +309,7 @@ void serialLoop() {
                     lastSerialJsonMs = nowMs;
                     const bool firstContact = !hasReceivedJson;
                     hasReceivedJson = true;
-                    Protocol::parseMessage(serialBuf, serialBufPos, true);
+                    Protocol::parseMessage(serialBuf, serialBufPos, Protocol::Source::USB, true);
 
                     lockState();
                     g_state.lastMessageMs = nowMs;
@@ -351,7 +345,8 @@ void serialLoop() {
             if (serialBufPos < SERIAL_BUF_SIZE - 1) {
                 serialBuf[serialBufPos++] = c;
             } else {
-                // Buffer overflow — discard line
+                // Never interpret a suffix of an oversized line as a new provision.
+                discarding = true;
                 serialBufPos = 0;
             }
         }

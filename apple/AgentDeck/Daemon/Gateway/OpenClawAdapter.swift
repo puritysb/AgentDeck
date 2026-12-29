@@ -131,10 +131,14 @@ enum OpenClawDeviceIdentityStore {
         return status == errSecSuccess
     }
 
+    // A late reply and a user-initiated reset can race on different actors.
+    // Serialize the identity read/modify/write with reset, not network I/O.
+    fileprivate static let identityLock = NSLock()
+
     /// Removes the stored Ed25519 key pair + cached deviceToken. The next
     /// adapter start regenerates a fresh identity and re-runs pairing.
     static func deleteIdentity() throws {
-        let status = SecItemDelete(keychainQuery() as CFDictionary)
+        let status = identityLock.withLock { SecItemDelete(keychainQuery() as CFDictionary) }
         guard status == errSecSuccess || status == errSecItemNotFound else {
             throw NSError(domain: NSOSStatusErrorDomain, code: Int(status), userInfo: nil)
         }
@@ -185,9 +189,10 @@ actor OpenClawAdapter {
     private var reconnectTask: Task<Void, Never>?
     private var sessionsPollTask: Task<Void, Never>?
     /// The Gateway WebSocket URL this adapter dials (Control UI links derive from it).
-    nonisolated let gatewayUrl: String
+    nonisolated let gatewayUrl = OpenClawGatewayTrust.url.absoluteString
     private let gatewayTrust: OpenClawGatewayTrust?
     private var gatewaySession: URLSession?
+    private var connectRequested = false
     private var isConnected = false
     private var isStopping = false
     /// Catalog retry — see `emitModelCatalog`. Cancelled on stop and on every
@@ -362,12 +367,15 @@ actor OpenClawAdapter {
     /// Web UI. Returns nil when the identity has not been loaded yet.
     func currentDeviceId() -> String? { deviceIdentity?.deviceId }
 
-    init(gatewayUrl: String = "ws://127.0.0.1:18789", trust: OpenClawGatewayTrust? = nil) {
-        self.gatewayUrl = trust == nil ? gatewayUrl : OpenClawGatewayTrust.url.absoluteString
+    init(trust: OpenClawGatewayTrust?) {
         gatewayTrust = trust
     }
 
     func start() {
+        guard gatewayTrust?.isCurrent() == true else {
+            emitAuthStatus("auth_failed", requestId: nil, message: OpenClawGatewayTrust.certificateRequired)
+            return
+        }
         isStopping = false
         pairingRequired = false
         disableDeviceAuthForNextConnect = false
@@ -382,7 +390,7 @@ actor OpenClawAdapter {
         // `pairingRequired` / `disableDeviceAuthForNextConnect` flags from a
         // prior cycle. Both cases produce identical "WebSocket opened…" lines.
         DaemonLogger.shared.error("OpenClaw adapter start: state reset (pairingRequired=false, disableDeviceAuthForNextConnect=false)")
-        loadDeviceIdentity()
+        guard loadDeviceIdentity() else { return }
         connect()
     }
 
@@ -426,7 +434,7 @@ actor OpenClawAdapter {
     // MARK: - Connection
 
     private func connect() {
-        guard let url = URL(string: gatewayUrl) else { return }
+        guard !isStopping, let gatewayTrust, gatewayTrust.isCurrent() else { return }
         reconnectTask?.cancel()
         reconnectTask = nil
         // Cancel any pre-existing wsTask before allocating a new one.
@@ -448,8 +456,11 @@ actor OpenClawAdapter {
             catalogRetryTask?.cancel()
             catalogRetryTask = nil
         }
-        if gatewaySession == nil { gatewaySession = gatewayTrust?.makeSession() }
-        let task = (gatewaySession ?? URLSession.shared).webSocketTask(with: url)
+        gatewaySession?.invalidateAndCancel()
+        let session = gatewayTrust.makeSession()
+        gatewaySession = session
+        connectRequested = false
+        let task = session.webSocketTask(with: OpenClawGatewayTrust.url)
         self.wsTask = task
         task.resume()
 
@@ -548,6 +559,11 @@ actor OpenClawAdapter {
             return
         }
 
+        guard OpenClawGatewayTrust.authenticated(gatewaySession) else {
+            source.cancel(with: .policyViolation, reason: nil)
+            return
+        }
+
         // Envelope parse via generated ADGatewayFrame — this anchors the Swift
         // adapter to shared/src/gateway-protocol.ts. Field extraction still
         // reads the raw dict because quicktype flattens the payload union,
@@ -596,7 +612,6 @@ actor OpenClawAdapter {
                 DaemonLogger.shared.debug("OpenClaw", "connect.challenge missing nonce")
                 return
             }
-            DaemonLogger.shared.debug("OpenClaw", "Challenge nonce: \(String(nonce.prefix(8)))...")
             sendConnectRequest(nonce: nonce)
         case ADGatewayEventName.chat.rawValue:
             noteDeckVoice(payload)
@@ -810,7 +825,6 @@ actor OpenClawAdapter {
             if method == "connect" {
                 let errorCode = errorInfo?["code"] as? String
                     ?? (errorInfo?["details"] as? [String: Any])?["code"] as? String
-                DaemonLogger.shared.error("OpenClaw handshake failed: \(json["error"] ?? "unknown" as Any)")
 
                 let authStatus = classifyAuthFailure(errorCode: errorCode, error: errorInfo)
 
@@ -891,6 +905,8 @@ actor OpenClawAdapter {
 
         switch method {
         case "connect":
+            guard let socket = wsTask, pending?.task === socket, !isStopping,
+                  OpenClawGatewayTrust.authenticated(gatewaySession) else { return }
             guard validateHelloOk(payload) else {
                 pairingRequired = true
                 emitAuthStatus("unsupported_protocol", requestId: nil, message: "OpenClaw Gateway version not supported")
@@ -1001,6 +1017,9 @@ actor OpenClawAdapter {
         }
 
         guard !isStopping else { return }
+        if !OpenClawGatewayTrust.authenticated(gatewaySession) {
+            emitAuthStatus("auth_failed", requestId: nil, message: OpenClawGatewayTrust.certificateUnverified)
+        }
 
         // Task-scoped suppression: this close suppresses reason classification
         // ONLY if `clientInitiatedCloseTask` was set to the same task we're
@@ -1088,10 +1107,6 @@ actor OpenClawAdapter {
         self._onConnectionChanged?(true)
     }
 
-    private func loadDeviceIdentity() {
-        loadAppStoreDeviceIdentity()
-    }
-
     private struct StoredAppStoreIdentity: Codable {
         var privateKey: String
         var deviceId: String
@@ -1103,45 +1118,43 @@ actor OpenClawAdapter {
     private static let appStoreIdentityService = "bound.serendipity.agent.deck.openclaw.identity"
     private static let appStoreIdentityAccount = "default"
 
-    private func loadAppStoreDeviceIdentity() {
+    private func loadDeviceIdentity() -> Bool {
         do {
-            let stored = try loadOrCreateStoredAppStoreIdentity()
+            let stored = try OpenClawDeviceIdentityStore.identityLock.withLock {
+                try loadOrCreateStoredAppStoreIdentity()
+            }
             guard let rawPrivateKey = Data(base64Encoded: stored.privateKey) else {
                 throw NSError(domain: "OpenClawIdentityStore", code: 1, userInfo: [NSLocalizedDescriptionKey: "invalid stored private key"])
             }
             let privateKey = try Curve25519.Signing.PrivateKey(rawRepresentation: rawPrivateKey)
             let publicKeyRaw = privateKey.publicKey.rawRepresentation
             let deviceId = Data(SHA256.hash(data: publicKeyRaw)).hexString
-            let canonical = StoredAppStoreIdentity(
-                privateKey: stored.privateKey,
-                deviceId: deviceId,
-                deviceToken: stored.deviceToken,
-                role: stored.role,
-                scopes: stored.scopes
-            )
-            if canonical.deviceId != stored.deviceId {
-                try saveStoredAppStoreIdentity(canonical)
+            guard deviceId == stored.deviceId else {
+                throw NSError(domain: "OpenClawIdentityStore", code: 2,
+                              userInfo: [NSLocalizedDescriptionKey: "Stored identity mismatch. Reset pairing in Settings."])
             }
             deviceIdentity = DeviceIdentity(
                 deviceId: deviceId,
                 publicKeyBase64Url: publicKeyRaw.base64URLEncodedString(),
                 privateKey: privateKey
             )
-            if let token = canonical.deviceToken, !token.isEmpty {
+            if let token = stored.deviceToken, !token.isEmpty {
                 deviceAuthToken = DeviceAuthToken(
                     token: token,
-                    role: canonical.role ?? defaultRole,
-                    scopes: OpenClawApprovalRules.operatorScopes(granted: canonical.scopes)
+                    role: stored.role ?? defaultRole,
+                    scopes: OpenClawApprovalRules.operatorScopes(granted: stored.scopes)
                 )
             } else {
                 deviceAuthToken = nil
             }
             DaemonLogger.shared.debug("OpenClaw", "App Store identity ready: \(String(deviceId.prefix(16)))...")
+            return true
         } catch {
             deviceIdentity = nil
             deviceAuthToken = nil
             emitAuthStatus("auth_failed", requestId: nil, message: "OpenClaw identity unavailable")
             DaemonLogger.shared.error("OpenClaw App Store identity load failed: \(error)")
+            return false
         }
     }
 
@@ -1158,7 +1171,7 @@ actor OpenClawAdapter {
             role: defaultRole,
             scopes: OpenClawApprovalRules.defaultOperatorScopes
         )
-        try saveStoredAppStoreIdentity(stored)
+        try saveStoredAppStoreIdentity(stored, creating: true)
         return stored
     }
 
@@ -1175,14 +1188,18 @@ actor OpenClawAdapter {
         return try JSONDecoder().decode(StoredAppStoreIdentity.self, from: data)
     }
 
-    private func saveStoredAppStoreIdentity(_ stored: StoredAppStoreIdentity) throws {
+    private func saveStoredAppStoreIdentity(_ stored: StoredAppStoreIdentity, creating: Bool = false) throws {
         let data = try JSONEncoder().encode(stored)
         let query = Self.appStoreKeychainQuery()
-        SecItemDelete(query as CFDictionary)
-        var attributes = query
-        attributes[kSecValueData as String] = data
-        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        let status = SecItemAdd(attributes as CFDictionary, nil)
+        let status: OSStatus
+        if creating {
+            var attributes = query
+            attributes[kSecValueData as String] = data
+            attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            status = SecItemAdd(attributes as CFDictionary, nil)
+        } else {
+            status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        }
         guard status == errSecSuccess else {
             throw NSError(domain: NSOSStatusErrorDomain, code: Int(status), userInfo: nil)
         }
@@ -1762,7 +1779,7 @@ actor OpenClawAdapter {
         continuation: CheckedContinuation<RPCResponse, Never>?,
         timeoutNanoseconds: UInt64? = nil
     ) {
-        guard let wsTask else {
+        guard let wsTask, OpenClawGatewayTrust.authenticated(gatewaySession) else {
             DaemonLogger.shared.debug("OpenClaw", "Skipping RPC \(method): gateway socket is not connected")
             continuation?.resume(returning: RPCResponse(
                 ok: false,
@@ -1943,6 +1960,9 @@ actor OpenClawAdapter {
     }
 
     private func sendConnectRequest(nonce: String) {
+        guard !isStopping, wsTask != nil, !connectRequested,
+              OpenClawGatewayTrust.authenticated(gatewaySession) else { return }
+        connectRequested = true
         // Fallback suppresses device credentials, but the requested scopes
         // still retain the stored grant exactly, including an empty grant.
         // The shared default applies only when no device grant exists.
@@ -2114,7 +2134,9 @@ actor OpenClawAdapter {
     private func validateHelloOk(_ payload: [String: Any]?) -> Bool {
         guard let payload else { return false }
         let protocolNumber = (payload["protocol"] as? NSNumber)?.intValue ?? payload["protocol"] as? Int
-        if let protocolNumber, protocolNumber > protocolVersion {
+        if let kind = payload["type"] as? String, kind != "hello-ok" { return false }
+        if payload["accepted"] as? Bool == false { return false }
+        if let protocolNumber, protocolNumber != protocolVersion {
             return false
         }
         guard let features = payload["features"] as? [String: Any],
@@ -2126,22 +2148,40 @@ actor OpenClawAdapter {
     }
 
     private func persistHelloAuth(_ payload: [String: Any]?) {
-        guard let auth = payload?["auth"] as? [String: Any],
-              let token = auth["deviceToken"] as? String,
-              !token.isEmpty else { return }
-        let role = auth["role"] as? String ?? defaultRole
-        let scopes = OpenClawApprovalRules.operatorScopes(granted: auth["scopes"] as? [String])
-        deviceAuthToken = DeviceAuthToken(token: token, role: role, scopes: scopes)
+        let requestedScopes = OpenClawApprovalRules.operatorScopes(granted: deviceAuthToken?.scopes)
+        guard !disableDeviceAuthForNextConnect, let deviceIdentity,
+              let grant = Self.deviceGrant(payload, requestedScopes: requestedScopes) else { return }
 
         do {
-            guard var stored = try loadStoredAppStoreIdentity() else { return }
-            stored.deviceToken = token
-            stored.role = role
-            stored.scopes = scopes
-            try saveStoredAppStoreIdentity(stored)
+            try OpenClawDeviceIdentityStore.identityLock.withLock {
+                guard var stored = try loadStoredAppStoreIdentity(),
+                      stored.deviceId == deviceIdentity.deviceId,
+                      stored.deviceToken == deviceAuthToken?.token,
+                      OpenClawGatewayTrust.authenticated(gatewaySession) else { return }
+                stored.deviceToken = grant.token
+                stored.role = defaultRole
+                stored.scopes = grant.scopes
+                try saveStoredAppStoreIdentity(stored)
+                deviceAuthToken = DeviceAuthToken(token: grant.token, role: defaultRole, scopes: grant.scopes)
+            }
         } catch {
             DaemonLogger.shared.error("OpenClaw device token persist failed: \(error)")
         }
+    }
+
+    // Only a complete device grant can update the Keychain. Keep an explicitly
+    // empty grant empty and never turn absent scopes into the default grant.
+    nonisolated static func deviceGrant(
+        _ payload: [String: Any]?, requestedScopes: [String]
+    ) -> (token: String, scopes: [String])? {
+        guard payload?["type"] as? String == "hello-ok",
+              payload?["accepted"] as? Bool != false,
+              let auth = payload?["auth"] as? [String: Any],
+              let token = auth["deviceToken"] as? String, !token.isEmpty,
+              auth["role"] as? String == "operator",
+              let scopes = auth["scopes"] as? [String],
+              Set(scopes).isSubset(of: Set(requestedScopes)) else { return nil }
+        return (token, scopes)
     }
 
     private func classifyAuthFailure(

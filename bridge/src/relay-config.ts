@@ -1,10 +1,9 @@
 /**
  * `relay.json` — the worker side's opt-in to the daemon relay (#273).
  *
- * The hub endpoint and its pairing token live in their own file rather than
- * in `settings.json`: the token is a credential for ANOTHER machine, and
- * `settings.json` is read by more consumers (CLI, device modules, the macOS
- * app's dev build). Written 0600 through tmp+rename, read once at daemon
+ * Store a reference to the private TLS profile for a remote hub. Only a
+ * loopback connection may use a legacy bearer. Written 0600 through
+ * tmp+rename, read once at daemon
  * startup — a change takes effect on `agentdeck daemon restart`, which is
  * also how it reaches an autostart unit without baking a credential into the
  * unit's argv.
@@ -15,12 +14,13 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { randomUUID } from 'crypto';
-import { getDataDir } from './session-registry.js';
+import { getDataDir, isLoopbackHost } from './session-registry.js';
 
 export interface RelayConfig {
   host: string;
   port: number;
   token?: string;
+  profilePath?: string;
 }
 
 const FILE = 'relay.json';
@@ -37,6 +37,11 @@ export function loadRelayConfig(): RelayConfig | null {
     const port = typeof parsed.port === 'number' && Number.isInteger(parsed.port) ? parsed.port : NaN;
     if (!host || !(port > 0 && port < 65536)) return null;
     const token = typeof parsed.token === 'string' && parsed.token ? parsed.token : undefined;
+    if (parsed.profilePath !== undefined) {
+      if (typeof parsed.profilePath !== 'string' || !parsed.profilePath || token) return null;
+      return {host, port, profilePath:parsed.profilePath};
+    }
+    if (!isLoopbackHost(host)) return null;
     return { host, port, ...(token ? { token } : {}) };
   } catch {
     return null;

@@ -82,35 +82,11 @@ describe('gateHttpRequest (issue #145 LAN default-deny)', () => {
   });
 });
 
-describe('POST /pair — only a route while the operator holds a window open', () => {
-  it('is denied exactly like an unknown path when no window is open', () => {
-    // Indistinguishable by design: if a closed daemon answered /pair
-    // differently from /nonsense, the endpoint would tell a LAN peer when
-    // somebody is pairing, which is precisely the moment worth attacking.
-    expect(gateHttpRequest('POST', '/pair', false, false)).toBe('deny');
-    expect(gateHttpRequest('POST', '/nonsense', false, false)).toBe('deny');
-  });
-
-  it('opens for redemption only while a window is open', () => {
-    expect(gateHttpRequest('POST', '/pair', false, true)).toBe('pair-redeem');
-  });
-
-  it('defaults to closed when the caller forgets to pass the window state', () => {
-    // The parameter is optional so existing call sites keep compiling; the
-    // default must be the safe one.
-    expect(gateHttpRequest('POST', '/pair', false)).toBe('deny');
-  });
-
-  it('an open window does not unlock anything else, or any other method', () => {
-    expect(gateHttpRequest('GET', '/pair', false, true)).toBe('deny');
-    expect(gateHttpRequest('POST', '/pair/open', false, true)).toBe('deny');
-    expect(gateHttpRequest('POST', '/pair/', false, true)).toBe('deny');
-    expect(gateHttpRequest('GET', '/status', false, true)).toBe('deny');
-    expect(gateHttpRequest('POST', '/hooks/stop', false, true)).toBe('deny');
-  });
-
-  it('still serves public health while a window is open', () => {
-    expect(gateHttpRequest('GET', '/health', false, true)).toBe('public-health');
+describe('cleartext /pair', () => {
+  it('cannot issue a credential, even during an operator window', () => {
+    for (const path of ['/pair', '/pair/', '/pair/open', '/pair/status', '/unknown']) {
+      expect(gateHttpRequest('POST', path, false)).toBe('deny');
+    }
   });
 });
 
@@ -141,12 +117,12 @@ describe('isAuthorizedHttpRequest', () => {
     }
   });
 
-  it('accepts a valid query token from a remote peer', () => {
-    expect(isAuthorizedHttpRequest(fakeReq({ url: '/status?token=machine-token' }))).toBe(true);
+  it('rejects a valid query token from a remote peer', () => {
+    expect(isAuthorizedHttpRequest(fakeReq({ url: '/status?token=machine-token' }))).toBe(false);
   });
 
-  it('accepts a valid Authorization: Bearer header', () => {
-    expect(isAuthorizedHttpRequest(fakeReq({ authorization: 'Bearer machine-token' }))).toBe(true);
+  it('rejects a valid LAN Authorization: Bearer header', () => {
+    expect(isAuthorizedHttpRequest(fakeReq({ authorization: 'Bearer machine-token' }))).toBe(false);
   });
 
   it('rejects remote peers with a wrong or missing token', () => {
@@ -187,16 +163,15 @@ describe('a same-machine web page is not a local program', () => {
     expect(isAuthorizedHttpRequest(local({ method: 'POST', origin: 'http://127.0.0.1:3000' }), true)).toBe(false);
   });
 
-  it('admits such a page with the pairing token, as it would a LAN peer', () => {
-    expect(isAuthorizedHttpRequest(local({ method: 'POST', origin: 'https://evil.example', url: '/x?token=machine-token' }), true)).toBe(true);
-    expect(isAuthorizedHttpRequest(local({ host: 'rebind.example:9120', authorization: 'Bearer machine-token' }), true)).toBe(true);
+  it('requires trusted local headers even for explicit credentials and ignores query tokens', () => {
+    expect(isAuthorizedHttpRequest(local({ method: 'POST', origin: 'https://evil.example', url: '/x?token=machine-token' }), true)).toBe(false);
+    expect(isAuthorizedHttpRequest(local({ host: 'rebind.example:9120', authorization: 'Bearer machine-token' }), true)).toBe(false);
+    expect(isAuthorizedHttpRequest(local({ url: '/x?token=machine-token' }), false)).toBe(false);
+    expect(isAuthorizedHttpRequest(local({ authorization: 'Bearer machine-token' }), false)).toBe(true);
   });
 });
 
-// The third way a peer is authorized, beside same-machine and a token: the
-// operator approved it. Folded into `isAuthorizedHttpRequest` rather than added
-// as a `gateHttpRequest` parameter, so the truth table above stays pure.
-describe('operator approval authorizes an HTTP request', () => {
+describe('operator approvals cannot authorize plaintext LAN traffic', () => {
   const DEV = 'c'.repeat(32);
   const IP = '192.0.2.77';
   let dir: string;
@@ -249,53 +224,19 @@ describe('operator approval authorizes an HTTP request', () => {
     }
   });
 
-  it('admits it once the operator approves its address', () => {
-    approvePeer(peerKey(IP, null));
-    expect(isAuthorizedHttpRequest(fakeReq({ remoteAddress: IP }))).toBe(true);
-  });
-
-  it('admits a device-approved peer from a DIFFERENT address', () => {
-    // The whole point of keying on a device: a DHCP lease change must not
-    // retire the grant.
-    approvePeer(peerKey(IP, DEV));
-    expect(isAuthorizedHttpRequest(
-      fakeReq({ remoteAddress: '192.0.2.99', deviceId: DEV }),
-    )).toBe(true);
-  });
-
-  it('does not admit a different device sharing an approved device grant', () => {
-    approvePeer(peerKey(IP, DEV));
-    expect(isAuthorizedHttpRequest(
-      fakeReq({ remoteAddress: IP, deviceId: 'd'.repeat(32) }),
-    )).toBe(false);
-  });
-
-  it('still admits a header-less client approved by address', () => {
-    // Every device in the field predates the header; refusing them would turn
-    // an upgrade into a fleet-wide outage.
-    approvePeer(peerKey(IP, null));
-    expect(isAuthorizedHttpRequest(fakeReq({ remoteAddress: IP }))).toBe(true);
-  });
-
-  it('stops admitting once revoked', () => {
-    approvePeer(peerKey(IP, DEV));
-    revokePeer(peerKey(IP, DEV));
-    expect(isAuthorizedHttpRequest(
-      fakeReq({ remoteAddress: IP, deviceId: DEV }),
-    )).toBe(false);
-  });
-
-  it('retires address and device approvals on each credential generation', () => {
-    const address = peerKey(IP, null);
-    const device = peerKey(IP, DEV);
-    const requests = [fakeReq({remoteAddress: IP}), fakeReq({remoteAddress: '192.0.2.99', deviceId: DEV})];
-    approvePeer(address); approvePeer(device);
-    for (const req of requests) expect(isAuthorizedHttpRequest(req)).toBe(true);
-    for (const generation of ['1:' + 'a'.repeat(32), '2:' + 'b'.repeat(32)]) {
+  it('rejects approved addresses and device IDs before and after rotation and revocation', () => {
+    for (const generation of [undefined, '1:' + 'a'.repeat(32), '2:' + 'b'.repeat(32)]) {
       authMocks.generation = generation;
-      for (const req of requests) expect(isAuthorizedHttpRequest(req)).toBe(false);
-      approvePeer(address, Date.now(), generation); approvePeer(device, Date.now(), generation);
-      for (const req of requests) expect(isAuthorizedHttpRequest(req)).toBe(true);
+      for (const key of [peerKey(IP, null), peerKey(IP, DEV)]) {
+        approvePeer(key, Date.now(), generation);
+        for (const remoteAddress of [IP, '192.0.2.99']) {
+          for (const deviceId of [DEV, undefined, 'd'.repeat(32)]) {
+            expect(isAuthorizedHttpRequest(fakeReq({remoteAddress, deviceId}))).toBe(false);
+          }
+        }
+        revokePeer(key);
+        expect(isAuthorizedHttpRequest(fakeReq({remoteAddress: IP, deviceId: DEV}))).toBe(false);
+      }
     }
   });
 });

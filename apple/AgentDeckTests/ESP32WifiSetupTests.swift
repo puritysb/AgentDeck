@@ -364,6 +364,10 @@ final class ESP32WifiSetupTests: XCTestCase {
         let msg = ESP32Serial.wifiProvisionMessage(
             ssid: "DeskNet", password: "correct horse battery staple", bridgeIP: "192.168.1.50",
             bridgePort: 9120, authToken: "fanout-token")
+        XCTAssertNil(msg["authToken"])
+        XCTAssertNil(msg["bridgeIp"])
+        XCTAssertNil(msg["bridgePort"])
+        XCTAssertNotNil(msg["credId"])
         let oldFirmware = ESP32Serial.DeviceInfo(board: "86box", wifiConfigured: true, wifiConnected: false)
         let joined = ESP32Serial.DeviceInfo(board: "ttgo", wifiConfigured: true, wifiConnected: true)
         let views = [

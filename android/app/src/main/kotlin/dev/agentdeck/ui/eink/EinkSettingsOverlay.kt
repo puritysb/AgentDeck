@@ -43,7 +43,7 @@ import dev.agentdeck.data.DisplayPreferences
 import dev.agentdeck.net.BridgeConnection
 import dev.agentdeck.net.BridgeConstants
 import dev.agentdeck.net.DiscoveredBridge
-import dev.agentdeck.net.adoptPairedUrl
+import dev.agentdeck.net.adoptLanPairing
 import dev.agentdeck.state.DashboardState
 import dev.agentdeck.ui.common.ConnectionPanel
 import kotlinx.coroutines.launch
@@ -114,7 +114,7 @@ fun EinkSettingsOverlay(
 
                 SectionTitle(
                     title = "Connection",
-                    subtitle = "How this device pairs with your Mac. mDNS auto-discovery and manual URL.",
+                    subtitle = "Use a trusted computer or connect over USB.",
                 )
                 ConnectionPanel(
                     connectionStatus = connectionStatus,
@@ -122,14 +122,14 @@ fun EinkSettingsOverlay(
                     retryUrl = currentUrl ?: connection.selectedUrl,
                     lastError = lastError,
                     discoveredBridges = discoveredBridges,
-                    onConnectToBridge = { bridge -> connection.connect(bridge.wsUrl(), bridge.fallbackWsUrl()) },
+                    onConnectToBridge = { bridge -> connection.connectDiscovered(bridge) },
                     onConnectLocalhost = { connection.connect(BridgeConstants.LOCALHOST_WS_URL) },
                     onConnectManualUrl = { url -> connection.connect(url) },
                     onDisconnect = {
                         connection.disconnect()
                         scope.launch { displayPrefs.setLastBridgeUrl(null) }
                     },
-                    onPaired = { url -> scope.launch { adoptPairedUrl(connection, displayPrefs, url) } },
+                    onPaired = { adoptLanPairing(connection, displayPrefs, it) },
                 )
 
                 HorizontalDivider(thickness = 1.dp, color = Color.Black)

@@ -2,6 +2,7 @@
 import Foundation
 import Network
 import Security
+import CryptoKit
 
 struct DeviceHTTPSRequest: Sendable {
     let method: String
@@ -24,18 +25,22 @@ enum DeviceHTTPSParse: Sendable {
     case incomplete, invalid, ready(DeviceHTTPSRequest)
 }
 
-/// A dedicated read-only device endpoint. It never uses the LAN HTTPServer's route table or pairing token.
+/// The HTTPS snapshot has no access to local routes. Only the active owner installs control handlers.
 @DaemonActor
 final class DeviceTLSServer {
     private var listener: NWListener?
     private var connections: [UUID: NWConnection] = [:]
     private var deadlines: [UUID: Task<Void, Never>] = [:]
     private var epoch = UUID()
+    var redeem: (@DaemonActor (DeviceHTTPSRequest, NWEndpoint) -> DeviceHTTPSResponse)?
+    var acceptControl: (@DaemonActor (UUID, NWConnection, String) -> Void)?
+    var endControl: (@DaemonActor (UUID) -> Void)?
+    private var controlCredentials: DeviceCredentialStore?
     private(set) var state = "Stopped"
     private static let queue = DispatchQueue(label: "agentdeck.device.https")
 
     nonisolated static func parse(_ data: Data) -> DeviceHTTPSParse {
-        guard data.count <= DeviceSnapshotRules.headerBytes else { return .invalid }
+        guard data.count <= DeviceSnapshotRules.headerBytes + DeviceControlRules.pairBytes else { return .invalid }
         guard let split = data.range(of: Data("\r\n\r\n".utf8)) else {
             return data.count > DeviceSnapshotRules.headerBytes ? .invalid : .incomplete
         }
@@ -51,9 +56,11 @@ final class DeviceTLSServer {
             guard !key.isEmpty, key.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }), headers[key] == nil else { return .invalid }
             headers[key] = String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
         }
-        guard headers["host"] != nil, headers["transfer-encoding"] == nil, headers["expect"] == nil else { return .invalid }
+        guard headers["host"]?.isEmpty == false, headers["transfer-encoding"] == nil, headers["expect"] == nil else { return .invalid }
         let lengthText = headers["content-length"] ?? "0"
-        guard !lengthText.isEmpty, lengthText.allSatisfy({ $0.isASCII && $0.isNumber }), let count = Int(lengthText), count <= 0 else { return .invalid }
+        guard !lengthText.isEmpty, lengthText.allSatisfy({ $0.isASCII && $0.isNumber }), let count = Int(lengthText),
+              count <= (start[0] == "POST" && start[1] == Substring(DeviceControlRules.pairPath)
+                  ? DeviceControlRules.pairBytes : 0) else { return .invalid }
         let available = data.count - split.upperBound
         if available < count { return .incomplete }
         guard available == count else { return .invalid } // One request/connection; no pipelining ambiguity.
@@ -81,7 +88,7 @@ final class DeviceTLSServer {
             guard let authorization = request.headers["authorization"], authorization.hasPrefix("Bearer ") else { return .init(status: 401) }
             let token = String(authorization.dropFirst(7))
             do {
-                guard let device = try credentials.authenticate(token) else { return .init(status: 401) }
+                guard let device = try credentials.authenticate(token), device.scopes.contains(where: { $0.hasSuffix(".read") }) else { return .init(status: 401) }
                 let value = snapshot()
                 let body = DeviceSnapshotRules.build(scopes: device.scopes, sessions: value.sessions, usage: value.usage,
                     display: request.headers["x-agentdeck-display-state"] == "1" ? value.display : nil)
@@ -92,6 +99,7 @@ final class DeviceTLSServer {
             } catch { return .init(status: 503) }
         }
         self.listener = listener; state = "Starting connection"
+        controlCredentials = credentials
         listener.stateUpdateHandler = { [weak self] result in
             Task { @DaemonActor in
                 guard let self, self.epoch == run else { return }
@@ -123,7 +131,7 @@ final class DeviceTLSServer {
     }
     private func receive(_ id: UUID, buffer: Data, handler: @escaping @DaemonActor @Sendable (DeviceHTTPSRequest) -> DeviceHTTPSResponse) {
         guard let connection = connections[id] else { return }
-        connection.receive(minimumIncompleteLength: 1, maximumLength: DeviceSnapshotRules.headerBytes + 1) { [weak self] data, _, complete, error in
+        connection.receive(minimumIncompleteLength: 1, maximumLength: DeviceSnapshotRules.headerBytes + DeviceControlRules.pairBytes + 1) { [weak self] data, _, complete, error in
             Task { @DaemonActor in
                 guard let self, self.connections[id] != nil else { return }
                 guard error == nil, let data, !data.isEmpty else { self.finish(id); return }
@@ -132,14 +140,53 @@ final class DeviceTLSServer {
                 case .incomplete:
                     if complete { self.finish(id) } else { self.receive(id, buffer: bytes, handler: handler) }
                 case .invalid: self.send(.init(status: 400), id: id)
-                case .ready(let request): self.send(handler(request), id: id)
+                case .ready(let request):
+                    if request.target == DeviceControlRules.pairPath, request.method == "POST", let redeem = self.redeem {
+                        self.send(redeem(request, connection.endpoint), id: id)
+                    } else if request.target == DeviceControlRules.path, self.acceptControl != nil {
+                        self.upgrade(request, id: id, connection: connection)
+                    } else {
+                        self.send(handler(request), id: id)
+                    }
                 }
             }
         }
     }
+    nonisolated static func upgradeKey(_ request: DeviceHTTPSRequest) -> String? {
+        let fields = request.headers
+        guard request.method == "GET", request.target == DeviceControlRules.path, request.body.isEmpty,
+              fields["origin"] == nil, fields["sec-websocket-protocol"] == nil, fields["upgrade"]?.lowercased() == "websocket",
+              fields["connection"]?.lowercased().split(separator: ",").contains(where: {
+                  $0.trimmingCharacters(in: .whitespaces) == "upgrade"
+              }) == true, fields["sec-websocket-version"] == "13",
+              let key = fields["sec-websocket-key"], Data(base64Encoded: key)?.count == 16 else { return nil }
+        let digest = Insecure.SHA1.hash(data: Data((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").utf8))
+        return Data(digest).base64EncodedString()
+    }
+
+    private func upgrade(_ request: DeviceHTTPSRequest, id: UUID, connection: NWConnection) {
+        guard let key = Self.upgradeKey(request) else { send(.init(status: 400), id: id); return }
+        guard let auth = request.headers["authorization"], auth.hasPrefix("Bearer "),
+              let store = controlCredentials else { send(.init(status: 401), id: id); return }
+        let token = String(auth.dropFirst(7))
+        guard let grant = try? store.authenticate(token), grant.scopes.contains(DeviceControlRules.scope) else {
+            send(.init(status: 401), id: id)
+            return
+        }
+        let response = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: \(key)\r\n\r\n"
+        connection.send(content: Data(response.utf8), isComplete: false, completion: .contentProcessed { [weak self] error in
+            Task { @DaemonActor in
+                guard let self, self.connections[id] === connection else { connection.cancel(); return }
+                guard error == nil, let accept = self.acceptControl else { self.finish(id); return }
+                self.deadlines.removeValue(forKey: id)?.cancel()
+                accept(id, connection, token)
+            }
+        })
+    }
+
     private func send(_ response: DeviceHTTPSResponse, id: UUID) {
         guard let connection = connections[id] else { return }
-        let labels = [200: "OK", 202: "Accepted", 302: "Found", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed", 413: "Content Too Large", 429: "Too Many Requests", 500: "Internal Server Error"]
+        let labels = [200: "OK", 202: "Accepted", 302: "Found", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed", 413: "Content Too Large", 410: "Gone", 429: "Too Many Requests", 500: "Internal Server Error", 503: "Service Unavailable"]
         var headers = response.headers
         headers["Content-Length"] = String(response.body.count); headers["Connection"] = "close"
         headers["Cache-Control"] = "no-store"; headers["Referrer-Policy"] = "no-referrer"; headers["X-Content-Type-Options"] = "nosniff"
@@ -151,10 +198,15 @@ final class DeviceTLSServer {
         var bytes = Data((text + "\r\n").utf8); bytes.append(response.body)
         connection.send(content: bytes, completion: .contentProcessed { [weak self] _ in Task { @DaemonActor in self?.finish(id) } })
     }
-    private func finish(_ id: UUID) { deadlines.removeValue(forKey: id)?.cancel(); connections.removeValue(forKey: id)?.cancel() }
+    func finish(_ id: UUID, closingWS: Bool = false) {
+        deadlines.removeValue(forKey: id)?.cancel()
+        let connection = connections.removeValue(forKey: id)
+        if !closingWS { connection?.cancel() }
+        endControl?(id)
+    }
     func stop() {
         isReady = false
-        epoch = UUID(); listener?.cancel(); listener = nil
+        epoch = UUID(); listener?.cancel(); listener = nil; controlCredentials = nil
         for id in Array(connections.keys) { finish(id) }; state = "Stopped"
     }
 }

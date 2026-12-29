@@ -11,7 +11,9 @@ private actor StorageReplies {
         requests.append(request)
         XCTAssertEqual(request.url?.host, "127.0.0.1")
         XCTAssertEqual(request.timeoutInterval, 40)
-        XCTAssertEqual(URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "token" })?.value, "fixture-token")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-token")
+        XCTAssertFalse(request.url!.absoluteString.contains("fixture-token"))
+        XCTAssertNil(URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "token" }))
         let next = replies.removeFirst()
         XCTAssertEqual(request.url?.path, next.path)
         if next.status == 0 { throw URLError(.timedOut) }
@@ -25,6 +27,22 @@ final class ApmeStorageModelTests: XCTestCase {
         try JSONEncoder().encode(ApmePrunePreview(cutoffMs: 1000, fingerprint: String(repeating: "a", count: 64),
                                                 steps: ApmePruneEstimate(rows: 2, bytesBefore: 10), sampleEvents: ApmePruneEstimate(rows: 1, bytesBefore: 20)))
     }
+    func testStorageDoesNotSendBearerToNonLoopbackOrCredentialURLs() async throws {
+        for raw in ["http://192.0.2.5:19480", "http://127.0.0.1.example.net:19480",
+                    "http://127.0.0.1@192.0.2.5:19480", "http://127.0.0.1:19480?token=old"] {
+            let model = ApmeStorageModel(endpoint: try XCTUnwrap(URL(string: raw)), token: "fixture-token",
+                transport: { _ in XCTFail("Invalid target reached transport"); throw URLError(.badURL) })
+            await model.refresh()
+            XCTAssertNotNil(model.message)
+        }
+        let local = try XCTUnwrap(URL(string: "http://127.0.0.1:19480/apme/tasks?limit=8"))
+        XCTAssertThrowsError(try ApmeLoopbackHTTP.request(local, token: "addev1.invalid"))
+        XCTAssertThrowsError(try ApmeLoopbackHTTP.request(local, token: "broken\r\nheader"))
+        let request = try ApmeLoopbackHTTP.request(local, token: "fixture-token")
+        XCTAssertEqual(request.url?.query, "limit=8")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-token")
+    }
+
     func testPreviewNeverAppliesAutomaticallyDaysChangeInvalidatesAndStaleApplyClearsPreview() async throws {
         let script = StorageReplies([
             .init(path: "/apme/storage/preview", status: 200, data: try preview()),

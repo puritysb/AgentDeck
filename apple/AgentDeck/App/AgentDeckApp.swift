@@ -137,10 +137,8 @@ struct AgentDeckApp: App {
         .defaultPosition(.center)
         .defaultSize(width: 1100, height: 760)
 
-        // Device pairing window — a QR of the daemon's ws:// URL for devices
-        // with a camera, and a six-digit pairing code for devices without one
-        // (e-ink readers). Covers the case where mDNS fails (Local Network
-        // permission denied, different subnets, etc.).
+        // The QR holds only public TLS enrollment data. Redeeming a
+        // separate six-digit code creates an individually revocable grant.
         // id stays "pairing-qr": openWindow() call sites and
         // DockVisibilityController.trackedWindowIDs key off it.
         Window("Pair a Device", id: "pairing-qr") {

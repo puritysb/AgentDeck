@@ -151,9 +151,10 @@ final class DaemonRelayTests: XCTestCase {
         XCTAssertNoThrow(try DaemonRelayTarget(host:"::1",port:9120,token:nil))
         let memory = RelayMemory(), config = DaemonRelayConnection(storage:memory.storage)
         do { try await config.connect(host:"127.0.0.1",port:9120,token:nil,consent:false); XCTFail("no consent") } catch {}
-        try await config.connect(host:"hub.example",port:9120,token:"synthetic",consent:true)
+        XCTAssertThrowsError(try DaemonRelayTarget(host: "hub.example", port: 9120, token: "synthetic"))
+        try await config.connect(host:"127.0.0.1",port:9120,token:"synthetic",consent:true)
         let restored = DaemonRelayConnection(storage:memory.storage)
-        let target = try await restored.snapshot().1; XCTAssertEqual(target?.host,"hub.example"); XCTAssertEqual(target?.token,"synthetic")
+        let target = try await restored.snapshot().1; XCTAssertNil(target?.url(scheme:"ws")?.query); XCTAssertEqual(target?.host,"127.0.0.1"); XCTAssertEqual(target?.token,"synthetic")
         memory.failRemove = true
         do { try await config.disconnect(); XCTFail("expected removal failure") } catch {}
         let disabled = try await DaemonRelayConnection(storage:memory.storage).snapshot().1; XCTAssertNil(disabled)
