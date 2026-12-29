@@ -115,6 +115,8 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ### ESP32
 
+- Ulanzi TC001 sends USB status reports in smaller blocks so the computer can read
+  them without missing fields or receiving display logs mid-report. Thanks to @puritysb (PR #967).
 - Boards show the status of personal agents linked on your computer. Sessions and waiting
   approvals keep priority on small screens. Thanks to @puritysb (PR #956).
 - A USB-connected IPS10 can request the Dot panel when the Mac user enables the shortcut.

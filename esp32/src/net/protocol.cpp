@@ -9,6 +9,9 @@
 #include "ws_client.h"
 #include "serial_client.h"
 #include "uart_json_line.h"
+#if defined(BOARD_LED8X32)
+#include "tc001_uart.h"
+#endif
 #include "ota_reply.h"
 #include "../state/agent_state.h"
 #include "../util/ota_capability.h"
@@ -1456,6 +1459,8 @@ static void sendDeviceInfoFrame(JsonDocument& doc, char* buf, size_t cap,
     if (toSerial) {
 #if ARDUINO_USB_CDC_ON_BOOT
         Net::serialWriteJsonLine(buf, Net::SerialLine::DeviceInfo);
+#elif defined(BOARD_LED8X32)
+        Net::Tc001Uart::sendDeviceInfo(buf);
 #else
         Net::writeUartJsonLine(Serial, buf);
 #endif
