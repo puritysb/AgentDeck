@@ -19,16 +19,16 @@
       "id": "changed",
       "name": "Changed-area check",
       "command": "pnpm verify:changed",
-      "when": "While iterating, and before pushing a focused fix",
+      "when": "While iterating, and before pushing a focused change that goes through a pull request",
       "budget": "Seconds to a few minutes, depending on what changed",
-      "selects": "Only the steps whose paths match a file changed since the merge base with origin/master (committed, staged, unstaged or untracked). Vitest runs the tests that import a changed file, plus tests that name a changed non-code file; a change to package.json, the lockfile, a tsconfig or vitest.config.ts runs the whole suite.",
-      "does_not_replace": "The quick check. An import graph cannot see every test that depends on a change, and an unaffected step is not run at all."
+      "selects": "Only the steps whose paths match a file changed since the merge base with origin/master (committed, staged, unstaged or untracked). Vitest runs the tests that import a changed file, plus tests that name one. A change to a shared source, package.json, the lockfile, a tsconfig or vitest.config.ts runs the whole suite. Optimized Apple variants run here only when build settings or the Dot boundary change; otherwise the pull request's CI builds them and the summary lists them.",
+      "does_not_replace": "The pull request's CI. An import graph cannot see every test that depends on a change, and an unaffected step is not run at all."
     },
     {
       "id": "quick",
       "name": "Quick check",
       "command": "pnpm verify:quick",
-      "when": "Before a code change is committed or pushed for review",
+      "when": "Before pushing code that crosses packages, a shared contract or build configuration",
       "budget": "About 2–3 minutes; no native toolchain needed",
       "selects": "Every fast gate the ubuntu jobs of ci.yml and design-system.yml run: version sync, build, type check, the ESLint and design-lint ratchets, the whole Vitest suite, the daemon E2E, protocol and mirror drift, docs and Pages parity.",
       "does_not_replace": "Path-scoped CI for Android, Apple and ESP32, the Windows and macOS runtime jobs, or the pre-release check."
@@ -112,7 +112,8 @@
       "gate": "vitest",
       "tiers": ["quick"],
       "run": "npx vitest run",
-      "report_suite": "vitest"
+      "report_suite": "vitest",
+      "heavy": true
     },
     {
       "id": "vitest-coverage",
@@ -120,7 +121,8 @@
       "gate": "vitest",
       "tiers": ["full"],
       "run": "npx vitest run --coverage",
-      "report_suite": "vitest"
+      "report_suite": "vitest",
+      "heavy": true
     },
     {
       "id": "e2e",
@@ -217,7 +219,8 @@
       "requires": { "jdk": 17 },
       "paths": [
         "android/**", "shared/credit-balance-vectors.json", "shared/floor-spacing-vectors.json", "shared/resident-label-vectors.json"
-      ]
+      ],
+      "heavy": true
     },
     {
       "id": "apple-macos",
@@ -227,7 +230,10 @@
       "run": "bash apple/scripts/verify-build.sh macOS Debug",
       "report_suite": "apple",
       "requires": { "platform": "darwin", "commands": ["xcodebuild", "xcodegen", "python3", "cargo"] },
-      "paths": ["apple/**", "generated/protocol/**", "shared/**", "bridge/assets/fonts/**", "bridge/src/glance-frame.ts", "scripts/generate-glance-policy.mjs"]
+      "paths": ["apple/**", "generated/protocol/**", "shared/**", "bridge/assets/fonts/**", "bridge/src/glance-frame.ts", "scripts/generate-glance-policy.mjs",
+        "bridge/src/__tests__/fixtures/hermes-live-ci.json", "bridge/src/__tests__/fixtures/hermes-live-child.json", "bridge/src/__tests__/fixtures/hermes-live-lifecycle.json"],
+      "heavy": true,
+      "changed": { "except": ["apple/*.md", "apple/appstore-screenshots/**", "apple/appstore-submission/**", "apple/DeviceAcceptance/**", "shared/src/**"], "soak_unless": ["apple/project.yml", "apple/scripts/verify-build.sh", "apple/AgentDeck/**/BridgeConnection*.swift", "apple/AgentDeck/**/WebSocketServer*.swift", "apple/AgentDeckTests/BridgeConnectionLifetimeTests.swift"] }
     },
     {
       "id": "apple-macos-release",
@@ -236,7 +242,9 @@
       "tiers": ["changed", "full"],
       "run": "bash apple/scripts/verify-build.sh macOS Release",
       "requires": { "platform": "darwin", "commands": ["xcodebuild", "xcodegen", "python3", "cargo"] },
-      "paths": ["apple/**", "generated/protocol/**", "shared/glance-raster/**", "shared/glance-frame-policy.json", "bridge/assets/fonts/**"]
+      "paths": ["apple/**", "generated/protocol/**", "shared/glance-raster/**", "shared/glance-frame-policy.json", "bridge/assets/fonts/**"],
+      "heavy": true,
+      "changed": { "except": ["apple/*.md", "apple/appstore-screenshots/**", "apple/appstore-submission/**", "apple/DeviceAcceptance/**", "apple/AgentDeckTests/**"], "hosted_unless": ["apple/project.yml", "apple/AgentDeck.xcodeproj/**", "apple/scripts/verify-build.sh", "**/*.entitlements", "**/*.plist", "apple/**/Dot*.swift", "apple/AgentDeck/Resources/dot-mcp-contract.json", "apple/scripts/verify-dot-build.py", "shared/glance-raster/**"] }
     },
     {
       "id": "apple-ios",
@@ -245,7 +253,9 @@
       "tiers": ["changed", "full"],
       "run": "bash apple/scripts/verify-build.sh iOS Release",
       "requires": { "platform": "darwin", "commands": ["xcodebuild", "xcodegen", "python3"] },
-      "paths": ["apple/**", "generated/protocol/**", "shared/glance-raster/**", "shared/glance-frame-policy.json", "bridge/assets/fonts/**"]
+      "paths": ["apple/**", "generated/protocol/**", "shared/glance-raster/**", "shared/glance-frame-policy.json", "bridge/assets/fonts/**"],
+      "heavy": true,
+      "changed": { "except": ["apple/*.md", "apple/appstore-screenshots/**", "apple/appstore-submission/**", "apple/DeviceAcceptance/**", "apple/AgentDeckTests/**", "apple/AgentDeckWatch/**", "apple/AgentDeckWatchWidgets/**"], "except_mac_only": true }
     },
     {
       "id": "apple-dot-macos",
@@ -254,7 +264,9 @@
       "tiers": ["changed", "full"],
       "run": "bash apple/scripts/verify-build.sh macOS DotPreviewRelease",
       "requires": { "platform": "darwin", "commands": ["xcodebuild", "xcodegen", "python3", "cargo"] },
-      "paths": ["apple/**", "generated/protocol/**", "shared/glance-raster/**", "shared/glance-frame-policy.json", "bridge/assets/fonts/**"]
+      "paths": ["apple/**", "generated/protocol/**", "shared/glance-raster/**", "shared/glance-frame-policy.json", "bridge/assets/fonts/**"],
+      "heavy": true,
+      "changed": { "except": ["apple/*.md", "apple/appstore-screenshots/**", "apple/appstore-submission/**", "apple/DeviceAcceptance/**"], "hosted_unless": ["apple/project.yml", "apple/AgentDeck.xcodeproj/**", "apple/scripts/verify-build.sh", "**/*.entitlements", "**/*.plist", "apple/**/Dot*.swift", "apple/AgentDeck/Resources/dot-mcp-contract.json", "apple/scripts/verify-dot-build.py"] }
     },
     {
       "id": "apple-dot-ios",
@@ -263,7 +275,9 @@
       "tiers": ["changed", "full"],
       "run": "bash apple/scripts/verify-build.sh iOS DotPreviewRelease",
       "requires": { "platform": "darwin", "commands": ["xcodebuild", "xcodegen", "python3"] },
-      "paths": ["apple/**", "generated/protocol/**", "shared/glance-raster/**", "shared/glance-frame-policy.json", "bridge/assets/fonts/**"]
+      "paths": ["apple/**", "generated/protocol/**", "shared/glance-raster/**", "shared/glance-frame-policy.json", "bridge/assets/fonts/**"],
+      "heavy": true,
+      "changed": { "except": ["apple/*.md", "apple/appstore-screenshots/**", "apple/appstore-submission/**", "apple/DeviceAcceptance/**", "apple/AgentDeckTests/**"], "hosted_unless": ["apple/project.yml", "apple/AgentDeck.xcodeproj/**", "apple/scripts/verify-build.sh", "**/*.entitlements", "**/*.plist", "apple/**/Dot*.swift", "apple/AgentDeck/Resources/dot-mcp-contract.json", "apple/scripts/verify-dot-build.py"] }
     },
     {
       "id": "apple-cloudkit-macos",
@@ -291,7 +305,8 @@
         "apple/AgentDeck/App/AgentDeckApp.swift",
         "apple/project.yml",
         "apple/scripts/verify-build.sh"
-      ]
+      ],
+      "heavy": true
     },
     {
       "id": "apple-cloudkit-ios",
@@ -319,7 +334,8 @@
         "apple/AgentDeck/App/AgentDeckApp.swift",
         "apple/project.yml",
         "apple/scripts/verify-build.sh"
-      ]
+      ],
+      "heavy": true
     },
     {
       "id": "apple-watch",
@@ -348,7 +364,8 @@
         "apple/AgentDeckTests/WatchGlanceTests.swift",
         "apple/project.yml",
         "apple/scripts/verify-build.sh"
-      ]
+      ],
+      "heavy": true
     },
     {
       "id": "apple-submission",
@@ -366,7 +383,8 @@
       "tiers": ["changed", "full"],
       "run": "bash esp32/sim/run-tests.sh",
       "requires": { "commands": ["c++"] },
-      "paths": ["esp32/**"]
+      "paths": ["esp32/**"],
+      "changed": { "except": ["esp32/**/*.md", "esp32/robot/**"] }
     },
     {
       "id": "esp32-sim",
@@ -375,7 +393,9 @@
       "tiers": ["changed", "full"],
       "run": "cd esp32/sim && pio run && bash check-surfaces.sh",
       "requires": { "commands": ["pio"] },
-      "paths": ["esp32/**"]
+      "paths": ["esp32/**"],
+      "heavy": true,
+      "changed": { "except": ["esp32/**/*.md", "esp32/robot/**"] }
     },
     {
       "id": "esp32-ttgo",
@@ -383,7 +403,8 @@
       "gate": "esp32-ttgo",
       "tiers": ["full"],
       "run": "cd esp32 && pio run -e ttgo",
-      "requires": { "commands": ["pio"] }
+      "requires": { "commands": ["pio"] },
+      "heavy": true
     },
     {
       "id": "npm-packaged",
@@ -392,7 +413,8 @@
       "tiers": ["full"],
       "run": "pnpm test:packaged --soak-seconds 60 --keep-artifacts",
       "needs": ["build"],
-      "requires": { "platform": "posix" }
+      "requires": { "platform": "posix" },
+      "heavy": true
     },
     {
       "id": "windows-runtime",

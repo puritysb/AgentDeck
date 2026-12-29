@@ -42,8 +42,8 @@ Three local tiers run the same steps at three depths. The steps, their tiers, th
 
 | Tier | Command | When | What it runs |
 |---|---|---|---|
-| Changed-area | `pnpm verify:changed` | While iterating and for documentation-only commits | Steps whose `paths` match a file changed since the merge base with `origin/master` (committed, staged, unstaged, untracked). Vitest runs `vitest related` on changed sources plus tests that name a changed non-code file. A change to a `package.json`, the lockfile, a tsconfig or a Vitest config runs the whole suite. Android, Apple and ESP32 suites run when their trees change and the toolchain is present. |
-| Quick | `pnpm verify:quick` | Before committing or pushing code, about 2–3 minutes | The ubuntu PR gates: version sync, build, type check, ESLint and design-lint ratchets, the whole Vitest suite, daemon E2E, protocol and preview-mirror drift, tokens, docs, catalog, devlog and Pages parity. |
+| Changed-area | `pnpm verify:changed` | While iterating, for documentation-only commits, and for a focused change that goes through a pull request | Steps whose `paths` match a file changed since the merge base with `origin/master` (committed, staged, unstaged, untracked). Vitest runs `vitest related` on changed sources plus tests that name a changed file. A change to a `shared/` source, a `package.json`, the lockfile, a tsconfig or a Vitest config runs the whole suite. Android, Apple and ESP32 suites run when their trees change and the toolchain is present. |
+| Quick | `pnpm verify:quick` | Before pushing code that crosses packages, a shared contract or build configuration, about 2–3 minutes | The ubuntu PR gates: version sync, build, type check, ESLint and design-lint ratchets, the whole Vitest suite, daemon E2E, protocol and preview-mirror drift, tokens, docs, catalog, devlog and Pages parity. |
 | Pre-release | `pnpm verify:full` | Before any release tag | Quick plus the coverage floor, every native suite this host can run (Android, macOS XCTest, iOS build, App Store bundle, ESP32 host tests, simulator and TTGO builds), the clean npm package acceptance, and the lab gates (ESP32 Robot, device deploy, Swift Codex live acceptance), which a person attests. |
 
 Use the [verification scope](../AGENTS.md#verification-scope) for the minimum checks by change type.
@@ -51,7 +51,8 @@ Use the [verification scope](../AGENTS.md#verification-scope) for the minimum ch
 | Stage | What to run |
 |---|---|
 | Before committing or pushing documentation only | `pnpm verify:changed` and validate changed skills. Executable templates and schemas count as code. |
-| Before committing or pushing code | `pnpm verify:quick` and the affected native suites from `pnpm verify:changed`. |
+| Before pushing a focused change (one package or one native app) through a pull request | `pnpm verify:changed`. |
+| Before pushing other code, or without a pull request | `pnpm verify:changed`, then `pnpm verify:quick`. |
 | Hosted PR checks | CI selects native consumers from the same catalog as local checks. Branch protection and release workflows still apply. |
 | Release or deployment | `pnpm verify:full --record` plus the target workflow and its device checks. |
 
@@ -59,12 +60,20 @@ Every run prints a summary. A run with results for every planned step writes `co
 
 Receipts include the catalog SHA-256, planned and selected step IDs, and reasons for any missing results. A failed check takes precedence. A filtered or interrupted run is partial. A complete selection with skipped or pending checks is incomplete. The process still exits successfully when the selected checks have no failures. Build Health labels old records with no selection evidence as scope unverified.
 
+### Keeping local runs short
+
+- **Heavy steps take turns.** Xcode, Gradle, PlatformIO simulator builds and the whole Vitest suite use every core. A step marked `heavy` in the catalog waits while another worktree of this repository runs one. The lock is `agentdeck-verify.lock` in the common git directory, held through `lockf` or `flock`, so it disappears with the process. The wait ends after an hour, or `AGENTDECK_VERIFY_SLOT_WAIT` seconds (`0` turns it off), and the step then runs anyway. Direct `xcodebuild`, `gradlew` or `vitest run` calls do not wait.
+- **One Apple configuration for a small edit.** The changed tier runs macOS Debug with XCTest, plus the iOS build unless every changed Swift file is inside a single `#if os(macOS)` block. macOS Release and the optimized DotPreview builds run locally only when build settings, entitlements or Dot files change. Otherwise the summary lists them as left to pull request CI, where [`apple-test.yml`](../.github/workflows/apple-test.yml) builds them. The 125-second connection lifetime test runs locally only when `BridgeConnection` or `WebSocketServer` changes. `--with-hosted` runs all of this here. Hosted selection still uses `paths` alone.
+- **A pass is not repeated on the same content.** The changed and quick tiers remember passes in `coverage/verify/passes.json`. Quick reuses one only when the whole tree, installed lockfile, Node version and step definition are the same. Changed also reuses one when only files outside the step's `paths` differ. Reused steps show when they passed. `--fresh` runs everything. The pre-release tier and `build` never reuse a pass, and edits made during a run prevent it from being remembered.
+
 Useful flags
 
 ```bash
 node scripts/verify.mjs --list                      # every tier and step
 pnpm verify:changed -- --dry-run                    # what would run for this diff
 pnpm verify:changed -- --base origin/release-x      # compare against another ref
+pnpm verify:changed -- --with-hosted                # also build the variants left to CI
+pnpm verify:quick -- --fresh                        # ignore earlier passes on this content
 pnpm verify:quick -- --only vitest,e2e --allow-keychain   # run the macOS-opt-in E2E too
 pnpm verify:full -- --attest esp32-robot=pass:"box_86, ips_35" --record
 ```
@@ -485,8 +494,9 @@ When adding tests, prioritize by impact:
 ## Apple Dot build isolation
 
 The same Apple targets have Store (`Debug`/`Release`) and explicit DotPreview
-configurations. `pnpm verify:changed` checks macOS XCTest in both variants, optimized
-Store builds on macOS/iOS, and an optimized preview on both platforms. The native runner is
+configurations. When a Dot file or build setting changes, `pnpm verify:changed` checks macOS
+XCTest in both variants, optimized Store builds on macOS/iOS, and an optimized preview on both
+platforms. For other Apple edits, pull request CI checks the optimized macOS builds and previews. The native runner is
 `apple/scripts/verify-build.sh`; its default derived data is checkout-local.
 `AGENTDECK_APPLE_DERIVED_DATA` can select another isolated build cache.
 

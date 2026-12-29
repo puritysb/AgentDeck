@@ -126,10 +126,11 @@ This repo is built by switching between Claude Code, Codex, OpenCode, and Antigr
 | Change | Required local checks before a commit |
 |---|---|
 | Markdown, instructions, or memory only; no executable/template/schema changes | `pnpm verify:changed` (docs, catalog and devlog gates for the touched files); validate any changed skills |
-| Code, build configuration, executable templates, or schemas | `pnpm verify:quick`, plus `pnpm verify:changed` for the native suites (Android, Apple, ESP32) your diff touches |
+| Focused code change: one package or one native app, going through a pull request | `pnpm verify:changed`. The pull request's CI runs the whole quick set and the remaining native build variants |
+| Code that crosses packages, `shared/`, a wire contract, build configuration, executable templates or schemas, or any push without a pull request | `pnpm verify:changed`, then `pnpm verify:quick` |
 | Release or deployment | `pnpm verify:full --record` and the applicable release/deploy workflow and domain gates, including the Release archive check for App Store submission |
 
-The three tiers and their steps are defined in `scripts/verification-catalog.json` ([docs/testing.md § Verification tiers](docs/testing.md#verification-tiers)). Run the checks for every applicable row. A docs-only local exception does not waive CI or release gates. For code fixes, add regression coverage when it exercises meaningful changed behavior; do not add tests that only restate low-impact edits. If a required check fails, identify whether it is caused by the change or the base and report it explicitly.
+The three tiers and their steps are defined in `scripts/verification-catalog.json` ([docs/testing.md § Verification tiers](docs/testing.md#verification-tiers)). Run the checks for every applicable row. Use these commands instead of calling Xcode, Gradle, PlatformIO or the whole Vitest suite directly: they make heavy steps in different worktrees take turns and do not repeat a check that already passed on the same content. While iterating, run the one test file you need. A docs-only local exception does not waive CI or release gates. For code fixes, add regression coverage when it exercises meaningful changed behavior; do not add tests that only restate low-impact edits. If a required check fails, identify whether it is caused by the change or the base and report it explicitly.
 
 ### Test Infrastructure
 

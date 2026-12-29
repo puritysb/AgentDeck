@@ -12,6 +12,11 @@
  * tiers"). A step whose toolchain or platform is missing is SKIPPED with the
  * reason and never counted as passing; a lab step is MANUAL until --attest.
  *
+ * Three rules keep a small edit cheap (docs/testing.md § Keeping local runs short):
+ * the changed tier leaves optimized native variants to the pull request's CI, a
+ * `heavy` step waits for its turn across worktrees, and a step that already
+ * passed on the same content is not run again before a release.
+ *
  * Receipts live in coverage/verify/. A selection with omitted checks uses
  * <tier>-partial.json and preserves <tier>.json. `--record` (pre-release
  * tier, clean tree) also writes verification/receipts/<date>-<sha>.json, the file
@@ -19,8 +24,8 @@
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { arch, platform } from 'node:os';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { arch, platform, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -41,6 +46,8 @@ const USAGE = `Usage: node scripts/verify.mjs --tier changed|quick|full [options
   --skip <ids>        leave these step ids out
   --list              print the tiers and their steps, run nothing
   --dry-run           print what this tier would run here, run nothing
+  --with-hosted       changed tier: also run the native variants normally left to pull request CI
+  --fresh             ignore earlier passes on the same content (the full tier always does)
   --fail-fast         stop at the first failing step
   --allow-keychain    run steps that are opt-in on macOS (the daemon E2E reads the login Keychain)
   --attest <id>=<pass|fail|skip>[:note]   record a lab step's outcome (repeatable)
@@ -65,7 +72,7 @@ function parseArgs(argv) {
       const m = /^([\w-]+)=(pass|fail|skip)(?::(.*))?$/.exec(take(i++));
       if (!m) die('--attest expects <step>=<pass|fail|skip>[:note]');
       opts.attest.set(m[1], { status: m[2], note: m[3] ?? '' });
-    } else if (['--list', '--dry-run', '--fail-fast', '--allow-keychain', '--report', '--record', '--allow-dirty'].includes(a)) {
+    } else if (['--list', '--dry-run', '--fail-fast', '--allow-keychain', '--report', '--record', '--allow-dirty', '--with-hosted', '--fresh'].includes(a)) {
       opts[a.slice(2).replace(/-(\w)/g, (_, c) => c.toUpperCase())] = true;
     } else if (a === '--help' || a === '-h') {
       console.log(USAGE);
@@ -88,7 +95,7 @@ const MARK = { pass: paint('32', '✓ pass  '), fail: paint('31', '✗ fail  '),
 
 function git(args, fallback = '') {
   try {
-    return execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 }).trim();
   } catch {
     return fallback;
   }
@@ -168,6 +175,53 @@ export function stepTouched(step, files) {
   return files.some((f) => res.some((re) => re.test(f)));
 }
 
+/** True when every line of a Swift file sits inside one `#if os(macOS)` block, so no other platform compiles any of it. */
+export function macOnlySwift(source) {
+  let depth = 0;
+  let closed = false;
+  let comment = false;
+  for (const raw of source.split('\n')) {
+    const line = raw.trim();
+    if (comment) { comment = !line.includes('*/'); continue; }
+    if (!line || line.startsWith('//')) continue;
+    if (line.startsWith('/*')) { comment = !line.includes('*/'); continue; }
+    if (closed) return false;
+    if (depth === 0) {
+      if (line !== '#if os(macOS)') return false;
+      depth = 1;
+    } else if (/^#if\b/.test(line)) depth += 1;
+    else if (/^#else/.test(line) && depth === 1) return false;
+    else if (/^#endif\b/.test(line)) { depth -= 1; closed = depth === 0; }
+  }
+  return closed;
+}
+
+/**
+ * How the changed tier treats a step, given the changed files:
+ *   null      no changed file reaches it
+ *   'run'     run it here
+ *   'hosted'  a file reaches it, but only as one more build variant of code
+ *             another step already checks; the pull request's CI builds it
+ * `paths` stays the CI contract (scripts/product-ci-scope.py). `changed` only
+ * narrows the local run and never affects the hosted jobs.
+ */
+export function changedAction(step, files, isMacOnly = () => false) {
+  const rule = step.changed ?? {};
+  const except = (rule.except ?? []).map(globToRegExp);
+  const reach = files.filter((f) => stepTouched(step, [f]) && !except.some((re) => re.test(f))
+    && !(rule.except_mac_only && f.endsWith('.swift') && isMacOnly(f)));
+  if (step.paths && !reach.length) return null;
+  if (!rule.hosted_unless) return 'run';
+  const local = rule.hosted_unless.map(globToRegExp);
+  return reach.some((f) => local.some((re) => re.test(f))) ? 'run' : 'hosted';
+}
+
+/** A step's long real-time test runs locally only when the diff reaches the code it guards. */
+export function skipsSoak(step, files) {
+  const local = step.changed?.soak_unless?.map(globToRegExp);
+  return Boolean(local) && !files.some((f) => local.some((re) => re.test(f)));
+}
+
 /** Requirement check → null when runnable, else the reason it is skipped. */
 function unmet(step, opts) {
   const req = step.requires ?? {};
@@ -204,11 +258,16 @@ export function vitestRelatedPlan(files, readTest = (f) => readFileSync(join(ROO
   if (files.some((f) => ESCALATE_TO_WHOLE_SUITE.test(f))) {
     return { args: ['vitest', 'run'], why: 'a package, lockfile, tsconfig or Vitest config changed: whole suite' };
   }
+  // Other packages import @agentdeck/shared from its built dist, so Vitest's
+  // import graph stops at the package boundary (protocol.ts found 3 files).
+  if (files.some((f) => /^shared\/src\/(?!__tests__\/).*\.ts$/.test(f))) {
+    return { args: ['vitest', 'run'], why: 'a shared source changed and every package uses it: whole suite' };
+  }
   const present = files.filter((f) => existsSync(join(ROOT, f)));
   const code = present.filter((f) => CODE.test(f) && !f.startsWith('android/') && !f.startsWith('apple/') && !f.startsWith('esp32/'));
-  // A test that reads a changed vector, fixture, doc or generated mirror at
-  // runtime is invisible to the import graph; find it by the file's name.
-  const data = present.filter((f) => !CODE.test(f)).map((f) => basename(f)).filter((b) => b.length >= 6 && !GENERIC.has(b));
+  // A test that reads a changed vector, fixture, doc, generated mirror or
+  // source file at runtime is invisible to the import graph; find it by name.
+  const data = present.map((f) => basename(f)).filter((b) => b.length >= 6 && !GENERIC.has(b));
   // The Node wrapper runs unittest discovery by directory. Neither its
   // import graph nor a basename search can identify the Python suite.
   if (files.some((f) => /^hooks\/hermes-(?:tests|agentdeck)\//.test(f))) data.push('hermes-tests');
@@ -216,6 +275,91 @@ export function vitestRelatedPlan(files, readTest = (f) => readFileSync(join(ROO
   const targets = [...new Set([...code, ...readers])];
   if (!targets.length) return null;
   return { args: ['vitest', 'related', '--run', '--passWithNoTests', ...targets], why: `${code.length} changed source file(s), ${readers.length} test(s) that read a changed file` };
+}
+
+// ---------------------------------------------------------------- reuse
+
+/** `git ls-tree` rows of the checkout as it is now, untracked files included, or null when git cannot say. */
+function contentRows() {
+  const dir = mkdtempSync(join(tmpdir(), 'agentdeck-verify-'));
+  try {
+    const env = { ...process.env, GIT_INDEX_FILE: join(dir, 'index') };
+    const run = (...args) => execFileSync('git', args, { cwd: ROOT, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 });
+    // Starting from the real index only saves rehashing; a new repository has none.
+    const index = resolve(ROOT, git(['rev-parse', '--git-path', 'index']));
+    if (existsSync(index)) copyFileSync(index, env.GIT_INDEX_FILE);
+    run('add', '-A');
+    return run('ls-tree', '-r', '-z', run('write-tree').trim()).split('\0').filter(Boolean);
+  } catch {
+    return null;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * The two keys a pass is stored under. `tree` covers the whole checkout and is
+ * all the quick tier accepts. `area` covers the step's own paths: the changed
+ * tier would not select the step for any other file, so it may reuse on that.
+ */
+export function reuseKeys(step, rows, environment) {
+  const digest = (selected) => createHash('sha256').update(JSON.stringify([environment, step, selected])).digest('hex');
+  const res = step.paths?.map(globToRegExp);
+  return { tree: digest(rows), area: digest(res ? rows.filter((r) => res.some((re) => re.test(r.slice(r.indexOf('\t') + 1)))) : rows) };
+}
+
+function reuseEnvironment() {
+  const read = (p) => { try { return readFileSync(join(ROOT, p), 'utf8'); } catch { return ''; } };
+  return createHash('sha256').update([process.version, platform(), arch(), read('scripts/verify.mjs'),
+    read('node_modules/.pnpm/lock.yaml')].join('\0')).digest('hex');
+}
+
+const REUSE_FILE = join(RECEIPT_DIR, 'passes.json');
+function readPasses() {
+  try { return JSON.parse(readFileSync(REUSE_FILE, 'utf8')); } catch { return {}; }
+}
+
+// ---------------------------------------------------------------- taking turns
+
+/**
+ * Whole-machine steps (Xcode, Gradle, PlatformIO, the whole Vitest suite) each
+ * use every core. Two worktrees running them together take far longer than one
+ * after the other and fail on timeouts, so a heavy step takes a lock in the
+ * repository's common git directory. The kernel releases it if the holder dies.
+ * The wait is bounded: after it the step runs anyway and says so.
+ */
+export function slotCommand(lock, seconds, os = process.platform) {
+  if (os === 'darwin') return ['lockf', ['-k', '-s', '-t', String(seconds), lock]];
+  if (os === 'linux') return ['flock', ['-o', '-E', '75', '-w', String(seconds), lock]];
+  return null;
+}
+const SLOT_BUSY = 75;
+
+function runInSlot(cmd, args, env) {
+  const wait = Number(process.env.AGENTDECK_VERIFY_SLOT_WAIT ?? 3600);
+  const direct = (waited_ms = 0) => ({ r: spawnSync(cmd, args, { cwd: ROOT, stdio: 'inherit', env }), waited_ms });
+  const common = git(['rev-parse', '--git-common-dir']);
+  if (!common || !(wait > 0)) return direct();
+  const lock = join(resolve(ROOT, common), 'agentdeck-verify.lock');
+  const probe = slotCommand(lock, 0);
+  if (!probe || !hasCommand(probe[0])) return direct();
+  const free = spawnSync(probe[0], [...probe[1], 'true'], { stdio: 'ignore' }).status;
+  if (free !== 0 && free !== SLOT_BUSY) return direct(); // cannot lock here (read-only .git): do not block the check
+  if (free === SLOT_BUSY) console.log(paint('33', `  Another worktree is running a heavy step. Waiting up to ${duration(wait * 1000)} for it to finish.`));
+  const dir = mkdtempSync(join(tmpdir(), 'agentdeck-verify-'));
+  const mark = join(dir, 'started');
+  try {
+    const t0 = Date.now();
+    const [locker, lockArgs] = slotCommand(lock, wait);
+    // The mark tells "never got the lock" apart from a command that exits 75.
+    const r = spawnSync(locker, [...lockArgs, 'sh', '-c', ': > "$0" && exec "$@"', mark, cmd, ...args], { cwd: ROOT, stdio: 'inherit', env });
+    if (existsSync(mark)) return { r, waited_ms: Math.max(0, Math.round(statSync(mark).mtimeMs - t0)) };
+    if (r.signal) return { r, waited_ms: Date.now() - t0 };
+    console.log(paint('33', '  The other heavy step is still running. Continuing without waiting; timings may suffer.'));
+    return direct(Date.now() - t0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 function hashFiles(paths) {
@@ -234,9 +378,9 @@ function protocolArtifacts() {
 
 // ---------------------------------------------------------------- running
 
-function shell(command, env) {
+function shell(command, env, heavy = false) {
   const [cmd, args] = process.platform === 'win32' ? ['cmd', ['/d', '/s', '/c', command]] : ['sh', ['-c', command]];
-  return spawnSync(cmd, args, { cwd: ROOT, stdio: 'inherit', env });
+  return heavy ? runInSlot(cmd, args, env) : { r: spawnSync(cmd, args, { cwd: ROOT, stdio: 'inherit', env }), waited_ms: 0 };
 }
 
 function withReporter(command, suite) {
@@ -248,6 +392,7 @@ function withReporter(command, suite) {
 function runStep(step, ctx) {
   const env = { ...process.env, FORCE_COLOR: process.env.FORCE_COLOR ?? (color ? '1' : '0') };
   if (ctx.opts.tier === 'full') env.AGENTDECK_REQUIRE_NATIVE_TLS = '1';
+  if (ctx.skipSoak) env.AGENTDECK_SKIP_SOAK = '1';
   if (step.requires?.jdk) env.JAVA_HOME = findJdk(step.requires.jdk);
   if (step.opt_in && ctx.opts.allowKeychain) env[step.opt_in.env] = '1';
 
@@ -257,16 +402,21 @@ function runStep(step, ctx) {
     console.log(paint('2', `  ${plan.why}`));
     // Paths come from the change set. Pass them as literal argv entries,
     // including names with quotes, spaces and shell metacharacters.
-    const r = spawnSync(process.execPath, [
+    const whole = plan.args[1] === 'run';
+    const args = [
       join(ROOT, 'node_modules/vitest/vitest.mjs'), ...plan.args.slice(1),
       '--reporter=default', '--reporter=json', '--outputFile=coverage/test-report/vitest.json',
-    ], { cwd: ROOT, stdio: 'inherit', env });
-    return r.status === 0 ? { status: 'pass', note: plan.why } : { status: 'fail', reason: `exit ${r.status ?? r.signal}`, note: plan.why };
+      // A related run does not take a turn, so it leaves cores for whoever has it.
+      ...(whole ? [] : ['--maxWorkers=50%']),
+    ];
+    const { r, waited_ms } = whole ? runInSlot(process.execPath, args, env)
+      : { r: spawnSync(process.execPath, args, { cwd: ROOT, stdio: 'inherit', env }), waited_ms: 0 };
+    return r.status === 0 ? { status: 'pass', note: plan.why, waited_ms, whole } : { status: 'fail', reason: `exit ${r.status ?? r.signal}`, note: plan.why, waited_ms };
   }
 
   if (step.builtin === 'protocol-drift') {
     const before = hashFiles(protocolArtifacts());
-    const r = shell('pnpm -s generate-protocol', env);
+    const { r } = shell('pnpm -s generate-protocol', env);
     if (r.status !== 0) return { status: 'fail', reason: `generate-protocol exited ${r.status ?? r.signal}` };
     const after = hashFiles(protocolArtifacts());
     const drift = [...new Set([...before.keys(), ...after.keys()])].filter((p) => before.get(p) !== after.get(p));
@@ -275,9 +425,9 @@ function runStep(step, ctx) {
     return { status: 'fail', reason: `${drift.length} generated file(s) were out of date` };
   }
 
-  const r = shell(withReporter(step.run, step.report_suite), env);
-  if (r.signal === 'SIGINT') return { status: 'fail', reason: 'interrupted', interrupted: true };
-  return r.status === 0 ? { status: 'pass' } : { status: 'fail', reason: `exit ${r.status ?? r.signal}` };
+  const { r, waited_ms } = shell(withReporter(step.run, step.report_suite), env, step.heavy);
+  if (r.signal === 'SIGINT') return { status: 'fail', reason: 'interrupted', interrupted: true, waited_ms };
+  return r.status === 0 ? { status: 'pass', waited_ms } : { status: 'fail', reason: `exit ${r.status ?? r.signal}`, waited_ms };
 }
 
 // ---------------------------------------------------------------- report
@@ -359,13 +509,30 @@ function main() {
   let base = null;
   let files = [];
   const notAffected = [];
+  const hosted = [];
   if (tier.id === 'changed') {
     base = resolveBase(opts.base);
     files = changedFiles(base.sha);
-    const touched = new Set(steps.filter((s) => stepTouched(s, files)).map((s) => s.id));
+    // Both sides of the diff count: wrapping a shared type in #if removes it elsewhere.
+    const macOnly = new Map();
+    const isMacOnly = (f) => {
+      if (!macOnly.has(f)) {
+        const before = git(['show', `${base.sha}:${f}`], null);
+        const now = existsSync(join(ROOT, f)) ? readFileSync(join(ROOT, f), 'utf8') : null;
+        const sides = [before, now].filter((x) => x !== null);
+        macOnly.set(f, sides.length > 0 && sides.every(macOnlySwift));
+      }
+      return macOnly.get(f);
+    };
+    const touched = new Set();
+    for (const s of steps) {
+      const action = changedAction(s, files, isMacOnly);
+      if (action === 'run' || (action && opts.withHosted)) touched.add(s.id);
+      else if (action === 'hosted') hosted.push(s.id);
+    }
     // Include a selected step's prerequisites.
     for (const s of steps) if (touched.has(s.id)) for (const n of s.needs ?? []) touched.add(n);
-    for (const s of steps) if (!touched.has(s.id)) notAffected.push(s.id);
+    for (const s of steps) if (!touched.has(s.id) && !hosted.includes(s.id)) notAffected.push(s.id);
     steps = steps.filter((s) => touched.has(s.id));
   }
   const planned = steps.map((s) => s.id);
@@ -383,6 +550,7 @@ function main() {
       const why = s.manual ? 'manual (lab)' : unmet(s, opts);
       console.log(`  ${why ? MARK[s.manual ? 'manual' : 'skip'] : '· run    '} ${s.id.padEnd(17)} ${why ?? s.run ?? s.builtin}`);
     }
+    if (hosted.length) console.log(paint('33', `  Left to pull request CI: ${hosted.join(', ')}`));
     if (notAffected.length) console.log(paint('2', `  Not affected: ${notAffected.join(', ')}`));
     return 0;
   }
@@ -390,6 +558,16 @@ function main() {
   if (opts.report) for (const f of ['vitest.json', 'e2e.json']) rmSync(join(REPORT_DIR, f), { force: true });
   const started = Date.now();
   const results = [];
+  // Release evidence is always a fresh run, and so is a report built from this run's artifacts.
+  const rows = tier.id === 'full' ? null : contentRows();
+  const environment = rows && reuseEnvironment();
+  // Which tests are related depends on what the change is compared against.
+  const keysFor = (step) => rows && reuseKeys(step, rows, step.builtin === 'vitest-related' ? `${environment} ${base.sha}`
+    : withoutSoak(step) ? `${environment} no soak` : environment);
+  const passes = rows && !opts.fresh && !opts.report ? readPasses() : {};
+  const fresh = new Map();
+  const withoutSoak = (step) => tier.id === 'changed' && !opts.withHosted && skipsSoak(step, files);
+  const accepted = tier.id === 'changed' ? ['tree', 'area'] : ['tree'];
   for (const step of steps) {
     const row = { id: step.id, gate: step.gate, name: step.name, report_suite: step.report_suite };
     if (step.manual) {
@@ -404,12 +582,33 @@ function main() {
       results.push({ ...row, status: 'skip', reason });
       continue;
     }
+    const keys = keysFor(step);
+    // `build` writes dist, which the content key cannot see.
+    const earlier = step.id !== 'build' && keys && accepted.some((k) => passes[step.id]?.[k] === keys[k]) ? passes[step.id] : null;
+    if (earlier) {
+      console.log(`\n${MARK.pass} ${paint('1', step.name)} ${paint('2', `(${step.id}): already passed on this content at ${earlier.at}`)}`);
+      results.push({ ...row, status: 'pass', reused_from: earlier.at, note: `already passed on this content at ${earlier.at}` });
+      continue;
+    }
     console.log(`\n${paint('1', `▶ ${step.name}`)} ${paint('2', `(${step.id})`)}`);
     const t0 = Date.now();
-    const out = runStep(step, { opts, files });
-    results.push({ ...row, ...out, interrupted: undefined, duration_ms: Date.now() - t0 });
+    const { whole, waited_ms, ...out } = runStep(step, { opts, files, skipSoak: withoutSoak(step) });
+    if (withoutSoak(step)) out.note = 'long connection test left to pull request CI';
+    results.push({ ...row, ...out, interrupted: undefined, duration_ms: Date.now() - t0 - (waited_ms ?? 0), ...(waited_ms > 1000 ? { waited_ms } : {}) });
+    if (out.status === 'pass' && keys) fresh.set(step.id, step);
+    // A changed run that escalated to the whole suite is the quick tier's vitest step.
+    if (whole && out.status === 'pass' && keys) fresh.set('vitest', CATALOG.steps.find((s) => s.id === 'vitest'));
     if (out.interrupted) break;
     if (out.status === 'fail' && opts.failFast) break;
+  }
+
+  // A pass is only about this content if nobody edited the checkout meanwhile.
+  if (fresh.size && JSON.stringify(contentRows()) === JSON.stringify(rows)) {
+    const at = new Date().toISOString();
+    const saved = readPasses();
+    for (const [id, step] of fresh) if (step) saved[id] = { ...keysFor(step), at };
+    mkdirSync(RECEIPT_DIR, { recursive: true });
+    writeFileSync(REUSE_FILE, `${JSON.stringify(saved, null, 2)}\n`);
   }
 
   const failed = results.filter((r) => r.status === 'fail');
@@ -428,7 +627,7 @@ function main() {
     commit,
     branch: git(['rev-parse', '--abbrev-ref', 'HEAD']),
     dirty,
-    ...(base ? { base: base.sha, changed_files: files.length, not_affected: notAffected } : {}),
+    ...(base ? { base: base.sha, changed_files: files.length, not_affected: notAffected, left_to_ci: hosted } : {}),
     host: { platform: platform(), arch: arch(), node: process.version },
     result,
     steps: results.map(({ report_suite, ...r }) => r),
@@ -439,8 +638,9 @@ function main() {
 
   console.log(`\n${paint('1', `${tier.name}: ${result.toUpperCase()}`)} in ${duration(receipt.duration_ms)}`);
   for (const r of results) {
-    console.log(`  ${MARK[r.status]} ${r.id.padEnd(17)} ${r.duration_ms !== undefined ? duration(r.duration_ms).padStart(9) : ''.padStart(9)}  ${paint('2', r.reason ?? r.note ?? '')}`);
+    console.log(`  ${MARK[r.status]} ${r.id.padEnd(17)} ${r.duration_ms !== undefined ? duration(r.duration_ms).padStart(9) : ''.padStart(9)}  ${paint('2', [r.reason ?? r.note, r.waited_ms && `after waiting ${duration(r.waited_ms)} for its turn`].filter(Boolean).join('; '))}`);
   }
+  if (hosted.length) console.log(paint('33', `  Not run here, left to pull request CI: ${hosted.join(', ')} (--with-hosted runs them)`));
   if (notAffected.length) console.log(paint('2', `  Not affected by this change: ${notAffected.join(', ')}`));
   for (const { id, reason } of scope.omitted) console.log(paint('2', `  Omitted: ${id} (${reason})`));
   if (manual.length) console.log(paint('36', `  Lab gates not attested: ${manual.map((r) => r.id).join(', ')}. See pnpm verify:full --list.`));

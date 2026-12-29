@@ -429,7 +429,7 @@ describe('report Korean locale', () => {
       'Pass · 5 tests · commit abc1234 · generated 2026-10-08 UTC',
       'LAN security & pairing',
       'Pass',
-      'While iterating, and before pushing a focused fix · Seconds to a few minutes, depending on what changed',
+      'While iterating, and before pushing a focused change that goes through a pull request · Seconds to a few minutes, depending on what changed',
       'Before cutting any release tag · 20–40 minutes on a Mac with every toolchain, plus lab time',
       'Decision first', 'Manual QA still needed', 'Partial verification',
       'Partial verification · 19 tests · commit abc1234 · generated 2026-10-08 UTC',
@@ -508,7 +508,7 @@ describe('report Korean locale', () => {
     expect(f.nodes[4].nodeValue).toContain('테스트 5개 · 커밋 abc1234');
     expect(f.nodes[5].nodeValue).toBe('LAN 보안과 페어링');
     expect(f.nodes[6].nodeValue).toBe('Pass');
-    expect(f.nodes[7].nodeValue).toBe('수정 중 및 범위가 작은 수정의 푸시 전 · 변경 범위에 따라 수 초에서 수 분');
+    expect(f.nodes[7].nodeValue).toBe('수정 중 및 PR로 올리는 작은 범위의 변경을 푸시하기 전 · 변경 범위에 따라 수 초에서 수 분');
     expect(f.nodes[8].nodeValue).toBe('모든 릴리스 태그 생성 전 · 모든 도구를 갖춘 Mac에서 20~40분 + 실험실 검증 시간');
     expect(f.attributes.get('aria-label')).toBe('언어');
     expect(f.nodes[9].nodeValue).toBe('검증 결론부터');
