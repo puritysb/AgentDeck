@@ -8,6 +8,7 @@
 #include "wifi_cred_id.generated.h"
 #include "ws_client.h"
 #include "serial_client.h"
+#include "uart_json_line.h"
 #include "../state/agent_state.h"
 #include "../util/ota_capability.h"
 #include "../util/reset_reason.h"
@@ -1453,7 +1454,13 @@ static void sendDeviceInfoFrame(JsonDocument& doc, char* buf, size_t cap,
         }
     }
     serializeJson(doc, buf, cap);
-    if (toSerial) Net::serialWriteJsonLine(buf, Net::SerialLine::DeviceInfo);
+    if (toSerial) {
+#if ARDUINO_USB_CDC_ON_BOOT
+        Net::serialWriteJsonLine(buf, Net::SerialLine::DeviceInfo);
+#else
+        Net::writeUartJsonLine(Serial, buf);
+#endif
+    }
     if (toWs) Net::wsSend(buf);
 }
 
