@@ -1457,7 +1457,7 @@ static void sendDeviceInfoFrame(JsonDocument& doc, char* buf, size_t cap,
     if (toWs) Net::wsSend(buf);
 }
 
-static void sendDeviceInfo() {
+static void sendDeviceInfo(bool includeWs) {
     JsonDocument resp;
     resp["type"] = "device_info";
 
@@ -1717,7 +1717,7 @@ static void sendDeviceInfo() {
         if (Audio::micReady()) caps.add("audio");
     }
     sendDeviceInfoFrame(resp, buf, sizeof(buf), true, false);
-    if (Net::wsConnected()) {
+    if (includeWs && Net::wsConnected()) {
         resp.remove("wifiCredId");  // serial only, as below
         JsonArray caps = resp["capabilities"].as<JsonArray>();
         if (Audio::speakerAudible()) caps.add("audio_out");
@@ -1730,7 +1730,7 @@ static void sendDeviceInfo() {
     // pairing token in plaintext, and the two together are an offline test for
     // WiFi password guesses. Only the serial copy decides provisioning.
     sendDeviceInfoFrame(resp, buf, sizeof(buf), true, false);
-    if (Net::wsConnected()) {
+    if (includeWs && Net::wsConnected()) {
         resp.remove("wifiCredId");
         sendDeviceInfoFrame(resp, buf, sizeof(buf), false, true);
     }
@@ -1742,7 +1742,8 @@ static_assert(SESSION_OPTIONS_CAP <= DeviceController::maxOptions, "controller o
 
 namespace Protocol {
 
-void announceDeviceInfo() { sendDeviceInfo(); }
+void announceDeviceInfo() { sendDeviceInfo(true); }
+void announceSerialDeviceInfo() { sendDeviceInfo(false); }
 
 void parseMessage(const char* json, size_t length, bool allowOta) {
     // Reject oversized frames before feeding the elastic JsonDocument — an
@@ -1834,7 +1835,7 @@ void parseMessage(const char* json, size_t length, bool allowOta) {
     } else if (strcmp(type, "auth_provision") == 0) {
         handleAuthProvision(obj);
     } else if (strcmp(type, "device_info_request") == 0) {
-        sendDeviceInfo();
+        announceDeviceInfo();
 #if defined(BOARD_IPS10)
     } else if (strcmp(type, "workspace_diag") == 0) {
         // Read-only, fixed UI-core snapshot. Never inspect LVGL from netTask.

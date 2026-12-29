@@ -5,11 +5,11 @@
  * verification-catalog.test.ts.
  */
 import { describe, expect, it } from 'vitest';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { executionScope, globToRegExp, stepTouched, vitestRelatedPlan } from '../verify.mjs';
+import { changedAction, executionScope, globToRegExp, macOnlySwift, reuseKeys, skipsSoak, stepTouched, vitestRelatedPlan } from '../verify.mjs';
 
 describe('catalog path globs', () => {
   it('keeps * inside one segment and lets ** cross directories', () => {
@@ -37,8 +37,19 @@ describe('changed-area Vitest selection', () => {
   });
 
   it('passes changed TypeScript to vitest related and leaves native sources to their own steps', () => {
-    const plan = vitestRelatedPlan(['shared/src/task-title.ts', 'android/app/build.gradle.kts', 'apple/AgentDeck/App.swift'], noTests);
-    expect(plan?.args).toEqual(['vitest', 'related', '--run', '--passWithNoTests', 'shared/src/task-title.ts']);
+    const plan = vitestRelatedPlan(['bridge/src/calendar.ts', 'android/app/build.gradle.kts', 'apple/AgentDeck/App.swift'], noTests);
+    expect(plan?.args).toEqual(['vitest', 'related', '--run', '--passWithNoTests', 'bridge/src/calendar.ts']);
+  });
+
+  it('runs the whole suite for a shared source, which other packages import from dist', () => {
+    expect(vitestRelatedPlan(['shared/src/protocol.ts'], noTests)?.args).toEqual(['vitest', 'run']);
+    expect(vitestRelatedPlan(['shared/src/__tests__/task-title.test.ts'], noTests)?.args).toContain('related');
+  });
+
+  it('adds a test that reads a changed source file as text', () => {
+    const plan = vitestRelatedPlan(['bridge/src/calendar.ts'], (test) =>
+      test === 'scripts/__tests__/verify-tiers.test.ts' ? "readFileSync('bridge/src/calendar.ts')" : '');
+    expect(plan?.args).toContain('scripts/__tests__/verify-tiers.test.ts');
   });
 
   it('adds a test that reads a changed non-code file by name, which no import graph shows', () => {
@@ -109,6 +120,169 @@ describe('changed paths across local and hosted gates', () => {
       ['runtime=true', 'vobot=true', 'apple=false', 'android=false'],
       ['runtime=true', 'vobot=false', 'apple=false', 'android=false'], all, all]);
   });
+});
+
+describe('what a small native edit runs locally', () => {
+  type Step = { id: string; gate: string; tiers: string[]; paths?: string[]; changed?: { hosted_unless?: string[]; except?: string[]; soak_unless?: string[] } };
+  const steps = catalog.steps as Step[];
+  const actions = (path: string, macOnly = false) => Object.fromEntries(steps.filter((s) => s.tiers.includes('changed') && s.paths)
+    .map((s) => [s.id, changedAction(s, [path], () => macOnly)]).filter(([, action]) => action));
+
+  it('tests one macOS configuration for daemon code and leaves the optimized variants to CI', () => {
+    const got = actions('apple/AgentDeck/Daemon/Server/DaemonServer.swift', true);
+    expect(got).toMatchObject({ 'apple-macos': 'run', 'apple-macos-release': 'hosted', 'apple-dot-macos': 'hosted', 'apple-dot-ios': 'hosted' });
+    expect(got).not.toHaveProperty('apple-ios');
+    expect(actions('apple/AgentDeck/UI/Monitor/MonitorView.swift')).toMatchObject({ 'apple-macos': 'run', 'apple-ios': 'run' });
+  });
+
+  it('runs every variant when the build settings or the Dot boundary change', () => {
+    for (const path of ['apple/project.yml', 'apple/AgentDeck/Resources/AgentDeck.entitlements', 'apple/AgentDeck/Daemon/Dot/DotHost.swift']) {
+      expect(actions(path), path).toMatchObject({ 'apple-macos': 'run', 'apple-macos-release': 'run', 'apple-dot-macos': 'run', 'apple-dot-ios': 'run' });
+    }
+  });
+
+  it('holds a socket open for two minutes only when the connection code changed', () => {
+    const macos = steps.find((s) => s.id === 'apple-macos')!;
+    expect(skipsSoak(macos, ['apple/AgentDeck/UI/Monitor/MonitorView.swift'])).toBe(true);
+    const guarded = execFileSync('git', ['grep', '-lE', '(class|actor) (BridgeConnection|WebSocketServer)( |:|$)', '--', 'apple/AgentDeck'], { encoding: 'utf8' }).trim().split('\n');
+    expect(guarded).toHaveLength(2);
+    for (const file of guarded) expect(skipsSoak(macos, ['README.md', file]), file).toBe(false);
+    expect(skipsSoak(steps.find((s) => s.id === 'android')!, [])).toBe(false);
+    // The hosted run never sets the flag, so CI always holds the socket.
+    expect(readFileSync('.github/workflows/apple-test.yml', 'utf8')).not.toContain('AGENTDECK_SKIP_SOAK');
+  });
+
+  it('builds nothing native for a document', () => {
+    for (const path of ['esp32/AGENTS.md', 'esp32/sim/README.md', 'apple/APP_REVIEW_NOTES.md', 'apple/appstore-submission/README.md']) {
+      const native = Object.keys(actions(path)).filter((id) => /^(?:apple-(?!submission)|esp32-|android)/.test(id));
+      expect(native, path).toEqual([]);
+    }
+    expect(actions('esp32/src/main.cpp')).toMatchObject({ 'esp32-host': 'run', 'esp32-sim': 'run' });
+  });
+
+  it('leaves a step to CI only where the pull request job is selected by the same files and builds that variant', () => {
+    const ci = steps.find((s) => s.id === 'apple-macos')!.paths!;
+    const workflow = readFileSync('.github/workflows/apple-test.yml', 'utf8');
+    const deferred = (catalog.steps as Array<Step & { run: string }>).filter((s) => s.changed?.hosted_unless);
+    expect(deferred.map((s) => s.id)).toEqual(['apple-macos-release', 'apple-dot-macos', 'apple-dot-ios']);
+    for (const step of deferred) {
+      const prefix = (glob: string) => glob.replace(/\*\*$/, '');
+      expect(step.paths!.filter((p) => !ci.some((c) => c === p || (c.endsWith('/**') && prefix(p).startsWith(prefix(c))))), step.id).toEqual([]);
+      const [, platform, configuration] = /verify-build\.sh (\w+) (\w+)$/.exec(step.run)!;
+      expect(workflow).toContain(platform === 'macOS' ? `verify_configuration ${configuration} ` : `-configuration ${configuration} `);
+    }
+  });
+
+  it('has no narrowing pattern that matches no tracked file', () => {
+    const tracked = execFileSync('git', ['ls-files'], { encoding: 'utf8' }).split('\n');
+    const dead = steps.flatMap((s) => [...(s.changed?.except ?? []), ...(s.changed?.hosted_unless ?? []), ...(s.changed?.soak_unless ?? [])]
+      .filter((glob) => !tracked.some((f) => globToRegExp(glob).test(f))).map((glob) => `${s.id}: ${glob}`));
+    expect(dead).toEqual([]);
+  });
+
+  it('calls a Swift file macOS-only just when nothing sits outside its guard', () => {
+    expect(macOnlySwift('// note\n#if os(macOS)\nimport AppKit\n#if DEBUG\nlet a = 1\n#else\nlet a = 2\n#endif\n#endif\n')).toBe(true);
+    expect(macOnlySwift('import Foundation\n#if os(macOS)\n#endif\n')).toBe(false);
+    expect(macOnlySwift('#if os(macOS)\n#endif\nlet shared = 1\n')).toBe(false);
+    expect(macOnlySwift('#if os(macOS)\nlet a = 1\n#else\nlet a = 2\n#endif\n')).toBe(false);
+    expect(macOnlySwift('#if os(macOS) || os(iOS)\n#endif\n')).toBe(false);
+    expect(macOnlySwift('')).toBe(false);
+  });
+});
+
+describe('repeating and sharing work', () => {
+  it('keys a pass on the whole tree for quick and on the step area for changed', () => {
+    const step = { id: 'x', run: 'true', paths: ['bridge/**'] };
+    const row = (path: string, oid: string) => `100644 blob ${oid}\t${path}`;
+    const rows = [row('bridge/a.ts', '1'), row('docs/a.md', '1')];
+    const first = reuseKeys(step, rows, 'env');
+    const doc = reuseKeys(step, [rows[0]!, row('docs/a.md', '2')], 'env');
+    expect(doc.area).toBe(first.area);
+    expect(doc.tree).not.toBe(first.tree);
+    expect(reuseKeys(step, [row('bridge/a.ts', '2'), rows[1]!], 'env').area).not.toBe(first.area);
+    expect(reuseKeys({ ...step, run: 'false' }, rows, 'env').area).not.toBe(first.area);
+    expect(reuseKeys(step, rows, 'other').area).not.toBe(first.area);
+  });
+
+  /** A repository whose two steps append to a log, so a test can count real runs. */
+  function fixture(command = 'echo ran >> "$LOG"') {
+    const dir = mkdtempSync(join(tmpdir(), 'verify-reuse-'));
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' });
+    git('init', '-q');
+    mkdirSync(join(dir, 'scripts'));
+    copyFileSync('scripts/verify.mjs', join(dir, 'scripts/verify.mjs'));
+    writeFileSync(join(dir, '.gitignore'), 'coverage\nlog\n');
+    writeFileSync(join(dir, 'source.txt'), 'one');
+    writeFileSync(join(dir, 'scripts/verification-catalog.json'), JSON.stringify({
+      tiers: ['quick', 'full'].map((id) => ({ id, name: id })),
+      steps: [{ id: 'a', name: 'a', tiers: ['quick', 'full'], run: command, heavy: true }],
+    }));
+    const env = { ...process.env, LOG: join(dir, 'log') };
+    const args = (tier: string, ...more: string[]) => ['scripts/verify.mjs', '--tier', tier, ...more];
+    return {
+      dir, env, args,
+      run: (tier: string, ...more: string[]) => spawnSync(process.execPath, args(tier, ...more), { cwd: dir, env, encoding: 'utf8' }),
+      count: () => (existsSync(env.LOG) ? readFileSync(env.LOG, 'utf8').split('\n').filter(Boolean).length : 0),
+      receipt: () => JSON.parse(readFileSync(join(dir, 'coverage/verify/quick.json'), 'utf8')),
+    };
+  }
+
+  it('skips a repeat on the same content, reruns after an edit, and never reuses for a release', () => {
+    const f = fixture();
+    try {
+      f.run('quick');
+      f.run('quick');
+      expect(f.count()).toBe(1);
+      expect(f.receipt().steps[0]).toMatchObject({ status: 'pass', reused_from: expect.any(String) });
+      f.run('quick', '--fresh');
+      expect(f.count()).toBe(2);
+      writeFileSync(join(f.dir, 'source.txt'), 'two');
+      f.run('quick');
+      expect(f.count()).toBe(3);
+      f.run('full');
+      expect(f.count()).toBe(4);
+    } finally {
+      rmSync(f.dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('does not remember a failure, or a pass on content edited during the run', () => {
+    const failing = fixture('echo ran >> "$LOG"; exit 75');
+    const edited = fixture('echo ran >> "$LOG"; date >> source.txt; echo "$$" >> source.txt');
+    try {
+      // 75 is also the status the lock command uses for "busy".
+      expect(failing.run('quick').status).toBe(1);
+      failing.run('quick');
+      expect(failing.count()).toBe(2);
+      edited.run('quick');
+      edited.run('quick');
+      expect(edited.count()).toBe(2);
+    } finally {
+      for (const f of [failing, edited]) rmSync(f.dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  const locker = { darwin: 'lockf', linux: 'flock' }[process.platform as string];
+  it.runIf(locker && spawnSync('sh', ['-c', `command -v ${locker}`]).status === 0)('runs heavy steps one at a time, and stops waiting at the limit', async () => {
+    const f = fixture('echo start >> "$LOG"; sleep 1; echo end >> "$LOG"');
+    try {
+      const go = (env = {}) => new Promise<void>((done) => {
+        spawn(process.execPath, f.args('quick', '--fresh'), { cwd: f.dir, env: { ...f.env, ...env }, stdio: 'ignore' }).on('close', () => done());
+      });
+      await Promise.all([go(), go(), go()]);
+      const order = () => readFileSync(f.env.LOG, 'utf8').trim().split('\n');
+      expect(order()).toEqual(['start', 'end', 'start', 'end', 'start', 'end']);
+      // A holder that outlasts the limit does not block the check for good.
+      const lock = join(f.dir, '.git/agentdeck-verify.lock');
+      const holder = spawn(locker!, process.platform === 'darwin' ? ['-k', lock, 'sleep', '20'] : ['-o', lock, 'sleep', '20'], { stdio: 'ignore' });
+      await new Promise((done) => setTimeout(done, 300));
+      await go({ AGENTDECK_VERIFY_SLOT_WAIT: '1' });
+      expect(order()).toHaveLength(8);
+      holder.kill('SIGTERM');
+    } finally {
+      rmSync(f.dir, { recursive: true, force: true });
+    }
+  }, 40_000);
 });
 
 describe('verification scope', () => {

@@ -699,16 +699,16 @@ extension ADAgentCapabilities {
 }
 
 enum ADAgentType: String, Codable {
-    case antigravity = "antigravity"
     case claudeCode = "claude-code"
-    case codexApp = "codex-app"
-    case codexCli = "codex-cli"
+    case openclaw = "openclaw"
     case hermes = "hermes"
+    case codexCli = "codex-cli"
+    case codexApp = "codex-app"
+    case opencode = "opencode"
+    case antigravity = "antigravity"
     case kiroCli = "kiro-cli"
     case kiroIde = "kiro-ide"
     case monitor = "monitor"
-    case openclaw = "openclaw"
-    case opencode = "opencode"
 }
 
 /// Local Antigravity IDE quota summary, when available
@@ -770,7 +770,7 @@ extension ADAntigravityStatusInfo {
 
 // MARK: - ADDeckAssistant
 struct ADDeckAssistant: Codable {
-    var id: ADID
+    var id: ADId
     var phase: ADAssistantPhase
     /// 16 × 16 straight RGBA pixels. No URLs, executable content or file names.
     var portrait: String?
@@ -807,7 +807,7 @@ extension ADDeckAssistant {
     }
 
     func with(
-        id: ADID? = nil,
+        id: ADId? = nil,
         phase: ADAssistantPhase? = nil,
         portrait: String?? = nil,
         portrait2X: String?? = nil,
@@ -831,24 +831,24 @@ extension ADDeckAssistant {
     }
 }
 
-enum ADID: String, Codable {
+enum ADId: String, Codable {
     case muse = "muse"
     case pickle = "pickle"
 }
 
 enum ADAssistantPhase: String, Codable {
+    case ready = "ready"
+    case opening = "opening"
+    case waiting = "waiting"
     case answered = "answered"
     case blocked = "blocked"
-    case error = "error"
-    case opening = "opening"
-    case ready = "ready"
     case unknown = "unknown"
-    case waiting = "waiting"
+    case error = "error"
 }
 
 enum ADBillingType: String, Codable {
-    case api = "api"
     case subscription = "subscription"
+    case api = "api"
     case unknown = "unknown"
 }
 
@@ -1291,11 +1291,11 @@ extension ADCodexRateLimitWindow {
 
 enum ADVoiceDeliveryStatus: String, Codable {
     case delivered = "delivered"
-    case denied = "denied"
-    case dropped = "dropped"
-    case expired = "expired"
     case held = "held"
     case refused = "refused"
+    case denied = "denied"
+    case expired = "expired"
+    case dropped = "dropped"
     case submitted = "submitted"
     case unavailable = "unavailable"
 }
@@ -1381,8 +1381,8 @@ extension ADDisplayDimInstruction {
 /// firmware accepts 5-100, and there is no screen-off command — 'off' means pushing black
 /// pixels, not the lowest brightness.
 enum ADMode: String, Codable {
-    case min = "min"
     case off = "off"
+    case min = "min"
 }
 
 /// Separate integration presence; never a coding session or authority to execute.
@@ -1691,18 +1691,18 @@ extension ADEncoderSlotState {
 }
 
 enum ADEncoderType: String, Codable {
+    case utility = "utility"
     case action = "action"
     case usage = "usage"
-    case utility = "utility"
     case voice = "voice"
 }
 
 enum ADVoiceState: String, Codable {
-    case error = "error"
     case idle = "idle"
     case recording = "recording"
-    case review = "review"
     case transcribing = "transcribing"
+    case error = "error"
+    case review = "review"
 }
 
 // MARK: - ADTimelineEntry
@@ -1889,10 +1889,10 @@ extension ADTimelineEntry {
 /// showing a question nobody could read). The reason itself rides `raw` ("Not approved · run
 /// cancelled"); this field is what a renderer branches on.
 enum ADEntryStatus: String, Codable {
-    case abandoned = "abandoned"
+    case pending = "pending"
     case approved = "approved"
     case denied = "denied"
-    case pending = "pending"
+    case abandoned = "abandoned"
 }
 
 /// How the row's `raw` summary was produced. Lets clients decide whether the detail pane is
@@ -1903,8 +1903,8 @@ enum ADEntryStatus: String, Codable {
 /// (literal "Completed", bare tool name, etc.)   - `'progress'`: non-terminal assistant
 /// status update (work still running)
 enum ADSummaryKind: String, Codable {
-    case heuristic = "heuristic"
     case llm = "llm"
+    case heuristic = "heuristic"
     case none = "none"
     case progress = "progress"
 }
@@ -1912,22 +1912,22 @@ enum ADSummaryKind: String, Codable {
 /// Shared timeline types and log parser for OpenClaw mode. Used by both bridge
 /// (BridgeLogStream) and plugin (LogStream).
 enum ADTimelineEntryType: String, Codable {
-    case chatEnd = "chat_end"
-    case chatResponse = "chat_response"
-    case chatStart = "chat_start"
-    case error = "error"
-    case evalResult = "eval_result"
-    case memoryRecall = "memory_recall"
-    case modelCall = "model_call"
-    case modelResponse = "model_response"
-    case scheduled = "scheduled"
-    case taskEnd = "task_end"
-    case taskMilestone = "task_milestone"
-    case taskStart = "task_start"
-    case toolExec = "tool_exec"
     case toolRequest = "tool_request"
     case toolResolved = "tool_resolved"
+    case chatStart = "chat_start"
+    case chatEnd = "chat_end"
+    case chatResponse = "chat_response"
+    case error = "error"
+    case scheduled = "scheduled"
     case userAction = "user_action"
+    case modelCall = "model_call"
+    case modelResponse = "model_response"
+    case memoryRecall = "memory_recall"
+    case toolExec = "tool_exec"
+    case evalResult = "eval_result"
+    case taskStart = "task_start"
+    case taskEnd = "task_end"
+    case taskMilestone = "task_milestone"
 }
 
 // MARK: - ADExternalTaskSnapshot
@@ -2048,38 +2048,38 @@ extension ADExternalTask {
 }
 
 enum ADItemProvider: String, Codable {
+    case gemini = "gemini"
     case claudeDuet = "claude-duet"
     case copilotCli = "copilot-cli"
-    case gemini = "gemini"
 }
 
 enum ADItemState: String, Codable {
-    case ended = "ended"
-    case failed = "failed"
-    case inputRequested = "input_requested"
-    case unknown = "unknown"
     case watching = "watching"
     case working = "working"
+    case inputRequested = "input_requested"
+    case ended = "ended"
+    case failed = "failed"
+    case unknown = "unknown"
 }
 
 /// OpenClaw Gateway auth/pairing state
 enum ADGatewayAuthStatus: String, Codable {
-    case approvalPending = "approval_pending"
-    case authFailed = "auth_failed"
-    case connected = "connected"
-    case deviceAuthInvalid = "device_auth_invalid"
     case gatewayNotFound = "gateway_not_found"
     case gatewayReachable = "gateway_reachable"
     case gatewayTokenMissing = "gateway_token_missing"
     case pairingRequired = "pairing_required"
+    case approvalPending = "approval_pending"
+    case connected = "connected"
+    case authFailed = "auth_failed"
     case tokenMismatch = "token_mismatch"
+    case deviceAuthInvalid = "device_auth_invalid"
     case unsupportedProtocol = "unsupported_protocol"
 }
 
 enum ADLayout: String, Codable {
     case auto = "auto"
-    case landscape = "landscape"
     case portrait = "portrait"
+    case landscape = "landscape"
 }
 
 /// A completed residency observation. Unknown is explicit; [] with known=true means none.
@@ -2369,26 +2369,26 @@ enum ADOptionKind: String, Codable {
 }
 
 enum ADPermissionMode: String, Codable {
-    case acceptEdits = "acceptEdits"
-    case bypassPermissions = "bypassPermissions"
-    case dontAsk = "dontAsk"
     case permissionModeDefault = "default"
     case plan = "plan"
+    case acceptEdits = "acceptEdits"
+    case dontAsk = "dontAsk"
+    case bypassPermissions = "bypassPermissions"
 }
 
 enum ADPromptType: String, Codable {
-    case diffReview = "diff_review"
-    case multiSelect = "multi_select"
     case yesNo = "yes_no"
     case yesNoAlways = "yes_no_always"
+    case multiSelect = "multi_select"
+    case diffReview = "diff_review"
 }
 
 /// Last review verdict (with reviewFindings) — devices render "risk: low · 2" on the REVIEW
 /// tile.
 enum ADRisk: String, Codable {
-    case high = "high"
     case low = "low"
     case medium = "medium"
+    case high = "high"
 }
 
 /// A run that has finished evaluation.
@@ -2568,21 +2568,21 @@ extension ADApmeEvalRow {
 enum ADLayer: String, Codable {
     case deterministic = "deterministic"
     case llmJudge = "llm_judge"
-    case manualReview = "manual_review"
+    case vibe = "vibe"
+    case turnJudge = "turn_judge"
     case taskJudge = "task_judge"
     case trajectory = "trajectory"
-    case turnJudge = "turn_judge"
-    case vibe = "vibe"
+    case manualReview = "manual_review"
 }
 
 enum ADOutcome: String, Codable {
-    case abLoser = "ab_loser"
-    case abWinner = "ab_winner"
-    case abandoned = "abandoned"
     case committed = "committed"
-    case exploratory = "exploratory"
-    case interrupted = "interrupted"
+    case abandoned = "abandoned"
     case iterated = "iterated"
+    case abWinner = "ab_winner"
+    case abLoser = "ab_loser"
+    case interrupted = "interrupted"
+    case exploratory = "exploratory"
     case pending = "pending"
 }
 
@@ -3188,9 +3188,9 @@ extension ADCoordinationSummary {
 
 /// On-demand review lifecycle for the REVIEW badge tile ('running' while the judge works).
 enum ADReviewStatus: String, Codable {
+    case running = "running"
     case done = "done"
     case error = "error"
-    case running = "running"
 }
 
 /// Live child-agent census — see SubagentSummary.
@@ -3428,8 +3428,8 @@ extension ADChecks {
 }
 
 enum ADCiWaitStatusEvidence: String, Codable {
-    case github = "github"
     case toolInput = "tool_input"
+    case github = "github"
 }
 
 enum ADCiWaitStatusKind: String, Codable {
@@ -3437,11 +3437,11 @@ enum ADCiWaitStatusKind: String, Codable {
 }
 
 enum ADCiWaitStatusPhase: String, Codable {
-    case failed = "failed"
-    case passed = "passed"
+    case unknown = "unknown"
     case queued = "queued"
     case running = "running"
-    case unknown = "unknown"
+    case passed = "passed"
+    case failed = "failed"
 }
 
 enum ADCiWaitStatusProvider: String, Codable {
@@ -3515,8 +3515,8 @@ extension ADSessionSetting {
 }
 
 enum ADKey: String, Codable {
-    case effort = "effort"
     case model = "model"
+    case effort = "effort"
 }
 
 /// One value an agent offers for a session setting, in the agent's own words.
@@ -3572,31 +3572,31 @@ extension ADSessionSettingOption {
 
 /// Voice assistant pipeline state (wake word → STT → LLM → TTS)
 enum ADBridgeEventState: String, Codable {
-    case awaitingDiff = "awaiting_diff"
-    case awaitingOption = "awaiting_option"
-    case awaitingPermission = "awaiting_permission"
-    case disabled = "disabled"
     case disconnected = "disconnected"
-    case error = "error"
     case idle = "idle"
-    case listening = "listening"
     case processing = "processing"
+    case awaitingPermission = "awaiting_permission"
+    case awaitingOption = "awaiting_option"
+    case awaitingDiff = "awaiting_diff"
     case recording = "recording"
-    case speaking = "speaking"
     case transcribing = "transcribing"
+    case error = "error"
+    case listening = "listening"
+    case speaking = "speaking"
+    case disabled = "disabled"
 }
 
 /// Recorded locally or submitted for asynchronous delivery. Neither confirms agent success.
 enum ADBridgeEventStatus: String, Codable {
     case connected = "connected"
-    case disconnected = "disconnected"
-    case error = "error"
-    case expired = "expired"
     case reconnecting = "reconnecting"
-    case recorded = "recorded"
-    case rejected = "rejected"
+    case disconnected = "disconnected"
     case running = "running"
+    case error = "error"
+    case recorded = "recorded"
     case submitted = "submitted"
+    case expired = "expired"
+    case rejected = "rejected"
 }
 
 // MARK: - ADSubscriptionInfo
@@ -3648,50 +3648,50 @@ extension ADSubscriptionInfo {
 }
 
 enum ADTokenStatus: String, Codable {
+    case valid = "valid"
     case expired = "expired"
     case missing = "missing"
     case unknown = "unknown"
-    case valid = "valid"
 }
 
 enum ADType: String, Codable {
-    case apmeEval = "apme_eval"
-    case apmeRecommendation = "apme_recommendation"
-    case apmeScorecard = "apme_scorecard"
-    case buttonState = "button_state"
+    case stateUpdate = "state_update"
+    case promptOptions = "prompt_options"
+    case usageUpdate = "usage_update"
     case connection = "connection"
-    case deckSlotMap = "deck_slot_map"
+    case userPrompt = "user_prompt"
+    case voiceState = "voice_state"
+    case voiceAssistantState = "voice_assistant_state"
+    case wakeWordDetected = "wake_word_detected"
     case displayState = "display_state"
+    case sessionsList = "sessions_list"
     case encoderState = "encoder_state"
-    case esp32OtaAbort = "esp32_ota_abort"
+    case deckSlotMap = "deck_slot_map"
+    case buttonState = "button_state"
+    case timelineEvent = "timeline_event"
+    case timelineHistory = "timeline_history"
+    case apmeEval = "apme_eval"
+    case apmeScorecard = "apme_scorecard"
+    case apmeRecommendation = "apme_recommendation"
+    case reviewStatus = "review_status"
+    case reviewResult = "review_result"
+    case promptDecisionResult = "prompt_decision_result"
+    case sessionSettings = "session_settings"
+    case surfaceWelcome = "surface_welcome"
     case esp32OtaBegin = "esp32_ota_begin"
     case esp32OtaChunk = "esp32_ota_chunk"
     case esp32OtaEnd = "esp32_ota_end"
-    case promptDecisionResult = "prompt_decision_result"
-    case promptOptions = "prompt_options"
-    case reviewResult = "review_result"
-    case reviewStatus = "review_status"
-    case sessionSettings = "session_settings"
-    case sessionsList = "sessions_list"
+    case esp32OtaAbort = "esp32_ota_abort"
     case setOrientation = "set_orientation"
-    case stateUpdate = "state_update"
-    case surfaceWelcome = "surface_welcome"
-    case timelineEvent = "timeline_event"
-    case timelineHistory = "timeline_history"
-    case usageUpdate = "usage_update"
-    case userPrompt = "user_prompt"
-    case voiceAssistantState = "voice_assistant_state"
-    case voiceState = "voice_state"
-    case wakeWordDetected = "wake_word_detected"
 }
 
 /// Voice assistant pipeline state (wake word → STT → LLM → TTS)
 enum ADVoiceAssistantState: String, Codable {
-    case disabled = "disabled"
     case idle = "idle"
     case listening = "listening"
     case processing = "processing"
     case speaking = "speaking"
+    case disabled = "disabled"
 }
 
 /// Z.ai (GLM Coding Plan) usage limits, fetched directly from the provider's monitor
@@ -3849,8 +3849,8 @@ extension ADZaiWindow {
 }
 
 enum ADQuantity: String, Codable {
-    case mcp = "mcp"
     case tokens = "tokens"
+    case mcp = "mcp"
 }
 
 // MARK: - Helper functions for creating encoders and decoders
@@ -3879,9 +3879,8 @@ class JSONNull: Codable, Hashable {
         return true
     }
 
-
     public func hash(into hasher: inout Hasher) {
-        // No-op
+        hasher.combine(0)
     }
 
     public init() {}

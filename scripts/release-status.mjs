@@ -9,7 +9,7 @@ const root = join(import.meta.dirname, '..');
 const boundary = '<!-- release tracking boundary -->';
 const baseline = '9bc86267270440d3e55c755acf65807731b2b8b8'; // #917
 const labels = new Map(releaseTargets.map(id => [parseTag(id + '-v0.0.0').label, id]));
-const prs = body => [...body.matchAll(/\bPR #([1-9]\d*)\b/g)].map(m => m[1]);
+export const prs = body => [...new Set(Array.from(body.matchAll(/\bPR #([1-9]\d*)\b/g), m => m[1]))];
 
 export function reviewQueue(subjects, recorded) {
   // Traverse nested merges too. Never print untrusted commit subjects into Actions.

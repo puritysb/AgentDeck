@@ -7,7 +7,7 @@ import { findEntry, parseTag } from '../release-notes.mjs';
 // @ts-expect-error — plain ESM script, no type declarations
 import { readTargetVersion, releaseTargets } from '../release-version.mjs';
 
-import { checkSources, inventory, reviewQueue } from '../release-status.mjs';
+import { checkSources, inventory, prs, reviewQueue } from '../release-status.mjs';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const CHANGELOG = readFileSync(resolve(ROOT, 'CHANGELOG.md'), 'utf8');
@@ -104,6 +104,11 @@ describe('release tracking', () => {
     expect(() => inventory(notes.replace('npm 2.4.10', 'npm 2.4.10 · Apple 2.4.1'))).toThrow();
     expect(() => checkSources(notes, { npm: '2.4.1' })).toThrow(/Latest/);
     expect(() => checkSources(notes.replace('2.4.10', '2.4.0'), { npm: '2.4.0' })).toThrow(/exceed/);
+  });
+
+  it('lists each PR once per channel in first appearance order', () => {
+    expect(prs('- A (PR #956).\n- B (#939, PR #950).\n- C (PR #956).')).toEqual(['956', '950']);
+    expect(prs('- D (PR #956).')).toEqual(['956']);
   });
 
   it('retains nested and squash PRs while ignoring issue mentions and reviewed PRs', () => {

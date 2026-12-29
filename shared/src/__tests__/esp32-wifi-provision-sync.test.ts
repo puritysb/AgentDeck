@@ -42,11 +42,10 @@ describe('generated ESP32 WiFi provision mirrors in sync', () => {
     expect(swiftTest).toContain('ESP32WifiProvisionRules.ackAnswered(');
   });
 
-  it('both firmware device_info builders report the stored id', () => {
+  it('the shared firmware device_info builder reports the stored id', () => {
     // An absent key reads as "firmware predates the field" and sends the
     // daemon to its legacy rule, so new firmware must never omit it.
-    for (const rel of ['esp32/src/net/protocol.cpp', 'esp32/src/net/serial_client.cpp']) {
-      expect(readFileSync(`${repoRoot}${rel}`, 'utf8').includes('resp["wifiCredId"]'), rel).toBe(true);
-    }
+    const builder = readFileSync(`${repoRoot}esp32/src/net/protocol.cpp`, 'utf8');
+    expect(builder).toContain('resp["wifiCredId"] = credId');
   });
 });

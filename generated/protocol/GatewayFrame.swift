@@ -145,39 +145,39 @@ extension ADGatewayError {
 }
 
 enum ADGatewayEventName: String, Codable {
-    case chat = "chat"
     case connectChallenge = "connect.challenge"
-    case execApprovalRequested = "exec.approval.requested"
-    case execApprovalResolved = "exec.approval.resolved"
+    case chat = "chat"
     case health = "health"
-    case pluginApprovalRemoved = "plugin.approval.removed"
-    case pluginApprovalRequested = "plugin.approval.requested"
-    case pluginApprovalResolved = "plugin.approval.resolved"
-    case presence = "presence"
     case sessionMessage = "session.message"
     case sessionTool = "session.tool"
     case sessionsChanged = "sessions.changed"
-    case shutdown = "shutdown"
+    case execApprovalRequested = "exec.approval.requested"
+    case execApprovalResolved = "exec.approval.resolved"
+    case pluginApprovalRequested = "plugin.approval.requested"
+    case pluginApprovalResolved = "plugin.approval.resolved"
+    case pluginApprovalRemoved = "plugin.approval.removed"
+    case presence = "presence"
     case systemPresence = "system-presence"
     case tick = "tick"
+    case shutdown = "shutdown"
 }
 
 enum ADGatewayMethodName: String, Codable {
-    case chatAbort = "chat.abort"
-    case chatSend = "chat.send"
     case connect = "connect"
-    case execApprovalList = "exec.approval.list"
-    case execApprovalResolve = "exec.approval.resolve"
     case health = "health"
-    case logsTail = "logs.tail"
     case modelsList = "models.list"
-    case pluginApprovalList = "plugin.approval.list"
+    case logsTail = "logs.tail"
+    case chatSend = "chat.send"
+    case chatAbort = "chat.abort"
+    case execApprovalResolve = "exec.approval.resolve"
+    case execApprovalList = "exec.approval.list"
     case pluginApprovalResolve = "plugin.approval.resolve"
+    case pluginApprovalList = "plugin.approval.list"
     case sessionsList = "sessions.list"
-    case sessionsMessagesSubscribe = "sessions.messages.subscribe"
-    case sessionsMessagesUnsubscribe = "sessions.messages.unsubscribe"
     case sessionsPatch = "sessions.patch"
     case sessionsSubscribe = "sessions.subscribe"
+    case sessionsMessagesSubscribe = "sessions.messages.subscribe"
+    case sessionsMessagesUnsubscribe = "sessions.messages.unsubscribe"
     case systemPresence = "system-presence"
 }
 
@@ -479,8 +479,8 @@ enum ADMode: String, Codable {
 /// — re-typed under this module's own name so callers that only touch plugin approvals do
 /// not have to import the exec module for a type alias.
 enum ADExecApprovalDecision: String, Codable {
-    case allowAlways = "allow-always"
     case allowOnce = "allow-once"
+    case allowAlways = "allow-always"
     case deny = "deny"
 }
 
@@ -574,8 +574,6 @@ enum ADGateway: Codable {
     }
 }
 
-/// Same element shape as the requested event, minus the envelope.
-///
 /// `exec.approval.requested` payload. The nested `request` is the real shape; the flat
 /// fields are tolerated so a future/legacy Gateway that inlines them still parses instead of
 /// silently producing an empty prompt.
@@ -1179,9 +1177,9 @@ extension ADPluginApprovalScopeLike {
 /// fallback (`request.request.severity ?? "warning"`) — NOT `"info"`, which would understate
 /// a request the Gateway itself treats as needing the 🛡️ icon.
 enum ADPluginApprovalSeverity: String, Codable {
-    case critical = "critical"
     case info = "info"
     case warning = "warning"
+    case critical = "critical"
 }
 
 /// The Gateway answers `{ ok: true }`; `resolved` is kept for older builds.
@@ -1218,8 +1216,6 @@ enum ADPluginApprovalSeverity: String, Codable {
 /// event): the tool facts live under `data`, not at the top level. A flat `{name, tool,
 /// input, output, status}` was assumed here previously and matches no frame the Gateway
 /// sends.
-///
-/// Same element shape as the requested event, minus the envelope.
 ///
 /// `exec.approval.requested` payload. The nested `request` is the real shape; the flat
 /// fields are tolerated so a future/legacy Gateway that inlines them still parses instead of
@@ -2558,10 +2554,10 @@ extension ADSessionThinkingLevel {
 }
 
 enum ADState: String, Codable {
-    case aborted = "aborted"
     case delta = "delta"
-    case error = "error"
     case stateFinal = "final"
+    case aborted = "aborted"
+    case error = "error"
 }
 
 // MARK: - ADChatToolInvocation
@@ -2621,9 +2617,9 @@ extension ADChatToolInvocation {
 }
 
 enum ADStatus: String, Codable {
-    case error = "error"
     case pending = "pending"
     case success = "success"
+    case error = "error"
 }
 
 enum ADConnectResultType: String, Codable {
@@ -2631,9 +2627,9 @@ enum ADConnectResultType: String, Codable {
 }
 
 enum ADGatewayFrameType: String, Codable {
-    case event = "event"
     case req = "req"
     case res = "res"
+    case event = "event"
 }
 
 // MARK: - Helper functions for creating encoders and decoders
@@ -2662,9 +2658,8 @@ class JSONNull: Codable, Hashable {
         return true
     }
 
-
     public func hash(into hasher: inout Hasher) {
-        // No-op
+        hasher.combine(0)
     }
 
     public init() {}

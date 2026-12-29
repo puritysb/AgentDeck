@@ -15,42 +15,42 @@ private fun <T> Klaxon.convert(k: kotlin.reflect.KClass<*>, fromJson: (JsonValue
     })
 
 private val klaxon = Klaxon()
-    .convert(AgentType::class,                  { AgentType.fromValue(it.string!!) },                  { "\"${it.value}\"" })
-    .convert(ID::class,                         { ID.fromValue(it.string!!) },                         { "\"${it.value}\"" })
-    .convert(AssistantPhase::class,             { AssistantPhase.fromValue(it.string!!) },             { "\"${it.value}\"" })
-    .convert(BillingType::class,                { BillingType.fromValue(it.string!!) },                { "\"${it.value}\"" })
-    .convert(VoiceDeliveryStatus::class,        { VoiceDeliveryStatus.fromValue(it.string!!) },        { "\"${it.value}\"" })
-    .convert(Mode::class,                       { Mode.fromValue(it.string!!) },                       { "\"${it.value}\"" })
-    .convert(DotSurfaceRelationEvidence::class, { DotSurfaceRelationEvidence.fromValue(it.string!!) }, { "\"${it.value}\"" })
-    .convert(EncoderType::class,                { EncoderType.fromValue(it.string!!) },                { "\"${it.value}\"" })
-    .convert(VoiceState::class,                 { VoiceState.fromValue(it.string!!) },                 { "\"${it.value}\"" })
-    .convert(EntryStatus::class,                { EntryStatus.fromValue(it.string!!) },                { "\"${it.value}\"" })
-    .convert(SummaryKind::class,                { SummaryKind.fromValue(it.string!!) },                { "\"${it.value}\"" })
-    .convert(TimelineEntryType::class,          { TimelineEntryType.fromValue(it.string!!) },          { "\"${it.value}\"" })
-    .convert(ItemProvider::class,               { ItemProvider.fromValue(it.string!!) },               { "\"${it.value}\"" })
-    .convert(ItemState::class,                  { ItemState.fromValue(it.string!!) },                  { "\"${it.value}\"" })
-    .convert(GatewayAuthStatus::class,          { GatewayAuthStatus.fromValue(it.string!!) },          { "\"${it.value}\"" })
-    .convert(Layout::class,                     { Layout.fromValue(it.string!!) },                     { "\"${it.value}\"" })
-    .convert(OptionKind::class,                 { OptionKind.fromValue(it.string!!) },                 { "\"${it.value}\"" })
-    .convert(PermissionMode::class,             { PermissionMode.fromValue(it.string!!) },             { "\"${it.value}\"" })
-    .convert(PromptType::class,                 { PromptType.fromValue(it.string!!) },                 { "\"${it.value}\"" })
-    .convert(Risk::class,                       { Risk.fromValue(it.string!!) },                       { "\"${it.value}\"" })
-    .convert(Layer::class,                      { Layer.fromValue(it.string!!) },                      { "\"${it.value}\"" })
-    .convert(Outcome::class,                    { Outcome.fromValue(it.string!!) },                    { "\"${it.value}\"" })
-    .convert(ControlMode::class,                { ControlMode.fromValue(it.string!!) },                { "\"${it.value}\"" })
-    .convert(ReviewStatus::class,               { ReviewStatus.fromValue(it.string!!) },               { "\"${it.value}\"" })
-    .convert(VoiceInputRoute::class,            { VoiceInputRoute.fromValue(it.string!!) },            { "\"${it.value}\"" })
-    .convert(CiWaitStatusEvidence::class,       { CiWaitStatusEvidence.fromValue(it.string!!) },       { "\"${it.value}\"" })
-    .convert(CiWaitStatusKind::class,           { CiWaitStatusKind.fromValue(it.string!!) },           { "\"${it.value}\"" })
-    .convert(CiWaitStatusPhase::class,          { CiWaitStatusPhase.fromValue(it.string!!) },          { "\"${it.value}\"" })
-    .convert(CiWaitStatusProvider::class,       { CiWaitStatusProvider.fromValue(it.string!!) },       { "\"${it.value}\"" })
-    .convert(Key::class,                        { Key.fromValue(it.string!!) },                        { "\"${it.value}\"" })
-    .convert(BridgeEventState::class,           { BridgeEventState.fromValue(it.string!!) },           { "\"${it.value}\"" })
-    .convert(BridgeEventStatus::class,          { BridgeEventStatus.fromValue(it.string!!) },          { "\"${it.value}\"" })
-    .convert(TokenStatus::class,                { TokenStatus.fromValue(it.string!!) },                { "\"${it.value}\"" })
-    .convert(Type::class,                       { Type.fromValue(it.string!!) },                       { "\"${it.value}\"" })
-    .convert(VoiceAssistantState::class,        { VoiceAssistantState.fromValue(it.string!!) },        { "\"${it.value}\"" })
-    .convert(Quantity::class,                   { Quantity.fromValue(it.string!!) },                   { "\"${it.value}\"" })
+    .convert(AgentType::class,                  { AgentType.fromValue(it.string!!) },                  { Klaxon().toJsonString(it.value) })
+    .convert(ID::class,                         { ID.fromValue(it.string!!) },                         { Klaxon().toJsonString(it.value) })
+    .convert(AssistantPhase::class,             { AssistantPhase.fromValue(it.string!!) },             { Klaxon().toJsonString(it.value) })
+    .convert(BillingType::class,                { BillingType.fromValue(it.string!!) },                { Klaxon().toJsonString(it.value) })
+    .convert(VoiceDeliveryStatus::class,        { VoiceDeliveryStatus.fromValue(it.string!!) },        { Klaxon().toJsonString(it.value) })
+    .convert(Mode::class,                       { Mode.fromValue(it.string!!) },                       { Klaxon().toJsonString(it.value) })
+    .convert(DotSurfaceRelationEvidence::class, { DotSurfaceRelationEvidence.fromValue(it.string!!) }, { Klaxon().toJsonString(it.value) })
+    .convert(EncoderType::class,                { EncoderType.fromValue(it.string!!) },                { Klaxon().toJsonString(it.value) })
+    .convert(VoiceState::class,                 { VoiceState.fromValue(it.string!!) },                 { Klaxon().toJsonString(it.value) })
+    .convert(EntryStatus::class,                { EntryStatus.fromValue(it.string!!) },                { Klaxon().toJsonString(it.value) })
+    .convert(SummaryKind::class,                { SummaryKind.fromValue(it.string!!) },                { Klaxon().toJsonString(it.value) })
+    .convert(TimelineEntryType::class,          { TimelineEntryType.fromValue(it.string!!) },          { Klaxon().toJsonString(it.value) })
+    .convert(ItemProvider::class,               { ItemProvider.fromValue(it.string!!) },               { Klaxon().toJsonString(it.value) })
+    .convert(ItemState::class,                  { ItemState.fromValue(it.string!!) },                  { Klaxon().toJsonString(it.value) })
+    .convert(GatewayAuthStatus::class,          { GatewayAuthStatus.fromValue(it.string!!) },          { Klaxon().toJsonString(it.value) })
+    .convert(Layout::class,                     { Layout.fromValue(it.string!!) },                     { Klaxon().toJsonString(it.value) })
+    .convert(OptionKind::class,                 { OptionKind.fromValue(it.string!!) },                 { Klaxon().toJsonString(it.value) })
+    .convert(PermissionMode::class,             { PermissionMode.fromValue(it.string!!) },             { Klaxon().toJsonString(it.value) })
+    .convert(PromptType::class,                 { PromptType.fromValue(it.string!!) },                 { Klaxon().toJsonString(it.value) })
+    .convert(Risk::class,                       { Risk.fromValue(it.string!!) },                       { Klaxon().toJsonString(it.value) })
+    .convert(Layer::class,                      { Layer.fromValue(it.string!!) },                      { Klaxon().toJsonString(it.value) })
+    .convert(Outcome::class,                    { Outcome.fromValue(it.string!!) },                    { Klaxon().toJsonString(it.value) })
+    .convert(ControlMode::class,                { ControlMode.fromValue(it.string!!) },                { Klaxon().toJsonString(it.value) })
+    .convert(ReviewStatus::class,               { ReviewStatus.fromValue(it.string!!) },               { Klaxon().toJsonString(it.value) })
+    .convert(VoiceInputRoute::class,            { VoiceInputRoute.fromValue(it.string!!) },            { Klaxon().toJsonString(it.value) })
+    .convert(CiWaitStatusEvidence::class,       { CiWaitStatusEvidence.fromValue(it.string!!) },       { Klaxon().toJsonString(it.value) })
+    .convert(CiWaitStatusKind::class,           { CiWaitStatusKind.fromValue(it.string!!) },           { Klaxon().toJsonString(it.value) })
+    .convert(CiWaitStatusPhase::class,          { CiWaitStatusPhase.fromValue(it.string!!) },          { Klaxon().toJsonString(it.value) })
+    .convert(CiWaitStatusProvider::class,       { CiWaitStatusProvider.fromValue(it.string!!) },       { Klaxon().toJsonString(it.value) })
+    .convert(Key::class,                        { Key.fromValue(it.string!!) },                        { Klaxon().toJsonString(it.value) })
+    .convert(BridgeEventState::class,           { BridgeEventState.fromValue(it.string!!) },           { Klaxon().toJsonString(it.value) })
+    .convert(BridgeEventStatus::class,          { BridgeEventStatus.fromValue(it.string!!) },          { Klaxon().toJsonString(it.value) })
+    .convert(TokenStatus::class,                { TokenStatus.fromValue(it.string!!) },                { Klaxon().toJsonString(it.value) })
+    .convert(Type::class,                       { Type.fromValue(it.string!!) },                       { Klaxon().toJsonString(it.value) })
+    .convert(VoiceAssistantState::class,        { VoiceAssistantState.fromValue(it.string!!) },        { Klaxon().toJsonString(it.value) })
+    .convert(Quantity::class,                   { Quantity.fromValue(it.string!!) },                   { Klaxon().toJsonString(it.value) })
 
 /**
  * Bridge → clients — fires when a run completes evaluation (layer 1 or 2).
@@ -452,29 +452,29 @@ data class AgentCapabilities (
 )
 
 enum class AgentType(val value: String) {
-    Antigravity("antigravity"),
     ClaudeCode("claude-code"),
-    CodexApp("codex-app"),
-    CodexCLI("codex-cli"),
+    Openclaw("openclaw"),
     Hermes("hermes"),
+    CodexCLI("codex-cli"),
+    CodexApp("codex-app"),
+    Opencode("opencode"),
+    Antigravity("antigravity"),
     KiroCLI("kiro-cli"),
     KiroIDE("kiro-ide"),
-    Monitor("monitor"),
-    Openclaw("openclaw"),
-    Opencode("opencode");
+    Monitor("monitor");
 
     companion object {
         public fun fromValue(value: String): AgentType = when (value) {
-            "antigravity" -> Antigravity
             "claude-code" -> ClaudeCode
-            "codex-app"   -> CodexApp
-            "codex-cli"   -> CodexCLI
+            "openclaw"    -> Openclaw
             "hermes"      -> Hermes
+            "codex-cli"   -> CodexCLI
+            "codex-app"   -> CodexApp
+            "opencode"    -> Opencode
+            "antigravity" -> Antigravity
             "kiro-cli"    -> KiroCLI
             "kiro-ide"    -> KiroIDE
             "monitor"     -> Monitor
-            "openclaw"    -> Openclaw
-            "opencode"    -> Opencode
             else          -> throw IllegalArgumentException()
         }
     }
@@ -525,37 +525,37 @@ enum class ID(val value: String) {
 }
 
 enum class AssistantPhase(val value: String) {
+    Ready("ready"),
+    Opening("opening"),
+    Waiting("waiting"),
     Answered("answered"),
     Blocked("blocked"),
-    Error("error"),
-    Opening("opening"),
-    Ready("ready"),
     Unknown("unknown"),
-    Waiting("waiting");
+    Error("error");
 
     companion object {
         public fun fromValue(value: String): AssistantPhase = when (value) {
+            "ready"    -> Ready
+            "opening"  -> Opening
+            "waiting"  -> Waiting
             "answered" -> Answered
             "blocked"  -> Blocked
-            "error"    -> Error
-            "opening"  -> Opening
-            "ready"    -> Ready
             "unknown"  -> Unknown
-            "waiting"  -> Waiting
+            "error"    -> Error
             else       -> throw IllegalArgumentException()
         }
     }
 }
 
 enum class BillingType(val value: String) {
-    API("api"),
     Subscription("subscription"),
+    API("api"),
     Unknown("unknown");
 
     companion object {
         public fun fromValue(value: String): BillingType = when (value) {
-            "api"          -> API
             "subscription" -> Subscription
+            "api"          -> API
             "unknown"      -> Unknown
             else           -> throw IllegalArgumentException()
         }
@@ -730,22 +730,22 @@ data class CodexRateLimitWindow (
 
 enum class VoiceDeliveryStatus(val value: String) {
     Delivered("delivered"),
-    Denied("denied"),
-    Dropped("dropped"),
-    Expired("expired"),
     Held("held"),
     Refused("refused"),
+    Denied("denied"),
+    Expired("expired"),
+    Dropped("dropped"),
     Submitted("submitted"),
     Unavailable("unavailable");
 
     companion object {
         public fun fromValue(value: String): VoiceDeliveryStatus = when (value) {
             "delivered"   -> Delivered
-            "denied"      -> Denied
-            "dropped"     -> Dropped
-            "expired"     -> Expired
             "held"        -> Held
             "refused"     -> Refused
+            "denied"      -> Denied
+            "expired"     -> Expired
+            "dropped"     -> Dropped
             "submitted"   -> Submitted
             "unavailable" -> Unavailable
             else          -> throw IllegalArgumentException()
@@ -800,13 +800,13 @@ data class DisplayDimInstruction (
  * pixels, not the lowest brightness.
  */
 enum class Mode(val value: String) {
-    Min("min"),
-    Off("off");
+    Off("off"),
+    Min("min");
 
     companion object {
         public fun fromValue(value: String): Mode = when (value) {
-            "min" -> Min
             "off" -> Off
+            "min" -> Min
             else  -> throw IllegalArgumentException()
         }
     }
@@ -893,16 +893,16 @@ data class EncoderSlotState (
 )
 
 enum class EncoderType(val value: String) {
+    Utility("utility"),
     Action("action"),
     Usage("usage"),
-    Utility("utility"),
     Voice("voice");
 
     companion object {
         public fun fromValue(value: String): EncoderType = when (value) {
+            "utility" -> Utility
             "action"  -> Action
             "usage"   -> Usage
-            "utility" -> Utility
             "voice"   -> Voice
             else      -> throw IllegalArgumentException()
         }
@@ -910,19 +910,19 @@ enum class EncoderType(val value: String) {
 }
 
 enum class VoiceState(val value: String) {
-    Error("error"),
     Idle("idle"),
     Recording("recording"),
-    Review("review"),
-    Transcribing("transcribing");
+    Transcribing("transcribing"),
+    Error("error"),
+    Review("review");
 
     companion object {
         public fun fromValue(value: String): VoiceState = when (value) {
-            "error"        -> Error
             "idle"         -> Idle
             "recording"    -> Recording
-            "review"       -> Review
             "transcribing" -> Transcribing
+            "error"        -> Error
+            "review"       -> Review
             else           -> throw IllegalArgumentException()
         }
     }
@@ -1045,17 +1045,17 @@ data class TimelineEntry (
  * cancelled"); this field is what a renderer branches on.
  */
 enum class EntryStatus(val value: String) {
-    Abandoned("abandoned"),
+    Pending("pending"),
     Approved("approved"),
     Denied("denied"),
-    Pending("pending");
+    Abandoned("abandoned");
 
     companion object {
         public fun fromValue(value: String): EntryStatus = when (value) {
-            "abandoned" -> Abandoned
+            "pending"   -> Pending
             "approved"  -> Approved
             "denied"    -> Denied
-            "pending"   -> Pending
+            "abandoned" -> Abandoned
             else        -> throw IllegalArgumentException()
         }
     }
@@ -1071,15 +1071,15 @@ enum class EntryStatus(val value: String) {
  * status update (work still running)
  */
 enum class SummaryKind(val value: String) {
-    Heuristic("heuristic"),
     Llm("llm"),
+    Heuristic("heuristic"),
     None("none"),
     Progress("progress");
 
     companion object {
         public fun fromValue(value: String): SummaryKind = when (value) {
-            "heuristic" -> Heuristic
             "llm"       -> Llm
+            "heuristic" -> Heuristic
             "none"      -> None
             "progress"  -> Progress
             else        -> throw IllegalArgumentException()
@@ -1092,41 +1092,41 @@ enum class SummaryKind(val value: String) {
  * (BridgeLogStream) and plugin (LogStream).
  */
 enum class TimelineEntryType(val value: String) {
-    ChatEnd("chat_end"),
-    ChatResponse("chat_response"),
-    ChatStart("chat_start"),
-    Error("error"),
-    EvalResult("eval_result"),
-    MemoryRecall("memory_recall"),
-    ModelCall("model_call"),
-    ModelResponse("model_response"),
-    Scheduled("scheduled"),
-    TaskEnd("task_end"),
-    TaskMilestone("task_milestone"),
-    TaskStart("task_start"),
-    ToolExec("tool_exec"),
     ToolRequest("tool_request"),
     ToolResolved("tool_resolved"),
-    UserAction("user_action");
+    ChatStart("chat_start"),
+    ChatEnd("chat_end"),
+    ChatResponse("chat_response"),
+    Error("error"),
+    Scheduled("scheduled"),
+    UserAction("user_action"),
+    ModelCall("model_call"),
+    ModelResponse("model_response"),
+    MemoryRecall("memory_recall"),
+    ToolExec("tool_exec"),
+    EvalResult("eval_result"),
+    TaskStart("task_start"),
+    TaskEnd("task_end"),
+    TaskMilestone("task_milestone");
 
     companion object {
         public fun fromValue(value: String): TimelineEntryType = when (value) {
-            "chat_end"       -> ChatEnd
-            "chat_response"  -> ChatResponse
-            "chat_start"     -> ChatStart
-            "error"          -> Error
-            "eval_result"    -> EvalResult
-            "memory_recall"  -> MemoryRecall
-            "model_call"     -> ModelCall
-            "model_response" -> ModelResponse
-            "scheduled"      -> Scheduled
-            "task_end"       -> TaskEnd
-            "task_milestone" -> TaskMilestone
-            "task_start"     -> TaskStart
-            "tool_exec"      -> ToolExec
             "tool_request"   -> ToolRequest
             "tool_resolved"  -> ToolResolved
+            "chat_start"     -> ChatStart
+            "chat_end"       -> ChatEnd
+            "chat_response"  -> ChatResponse
+            "error"          -> Error
+            "scheduled"      -> Scheduled
             "user_action"    -> UserAction
+            "model_call"     -> ModelCall
+            "model_response" -> ModelResponse
+            "memory_recall"  -> MemoryRecall
+            "tool_exec"      -> ToolExec
+            "eval_result"    -> EvalResult
+            "task_start"     -> TaskStart
+            "task_end"       -> TaskEnd
+            "task_milestone" -> TaskMilestone
             else             -> throw IllegalArgumentException()
         }
     }
@@ -1161,36 +1161,36 @@ data class ExternalTask (
 )
 
 enum class ItemProvider(val value: String) {
+    Gemini("gemini"),
     ClaudeDuet("claude-duet"),
-    CopilotCLI("copilot-cli"),
-    Gemini("gemini");
+    CopilotCLI("copilot-cli");
 
     companion object {
         public fun fromValue(value: String): ItemProvider = when (value) {
+            "gemini"      -> Gemini
             "claude-duet" -> ClaudeDuet
             "copilot-cli" -> CopilotCLI
-            "gemini"      -> Gemini
             else          -> throw IllegalArgumentException()
         }
     }
 }
 
 enum class ItemState(val value: String) {
+    Watching("watching"),
+    Working("working"),
+    InputRequested("input_requested"),
     Ended("ended"),
     Failed("failed"),
-    InputRequested("input_requested"),
-    Unknown("unknown"),
-    Watching("watching"),
-    Working("working");
+    Unknown("unknown");
 
     companion object {
         public fun fromValue(value: String): ItemState = when (value) {
-            "ended"           -> Ended
-            "failed"          -> Failed
-            "input_requested" -> InputRequested
-            "unknown"         -> Unknown
             "watching"        -> Watching
             "working"         -> Working
+            "input_requested" -> InputRequested
+            "ended"           -> Ended
+            "failed"          -> Failed
+            "unknown"         -> Unknown
             else              -> throw IllegalArgumentException()
         }
     }
@@ -1200,28 +1200,28 @@ enum class ItemState(val value: String) {
  * OpenClaw Gateway auth/pairing state
  */
 enum class GatewayAuthStatus(val value: String) {
-    ApprovalPending("approval_pending"),
-    AuthFailed("auth_failed"),
-    Connected("connected"),
-    DeviceAuthInvalid("device_auth_invalid"),
     GatewayNotFound("gateway_not_found"),
     GatewayReachable("gateway_reachable"),
     GatewayTokenMissing("gateway_token_missing"),
     PairingRequired("pairing_required"),
+    ApprovalPending("approval_pending"),
+    Connected("connected"),
+    AuthFailed("auth_failed"),
     TokenMismatch("token_mismatch"),
+    DeviceAuthInvalid("device_auth_invalid"),
     UnsupportedProtocol("unsupported_protocol");
 
     companion object {
         public fun fromValue(value: String): GatewayAuthStatus = when (value) {
-            "approval_pending"      -> ApprovalPending
-            "auth_failed"           -> AuthFailed
-            "connected"             -> Connected
-            "device_auth_invalid"   -> DeviceAuthInvalid
             "gateway_not_found"     -> GatewayNotFound
             "gateway_reachable"     -> GatewayReachable
             "gateway_token_missing" -> GatewayTokenMissing
             "pairing_required"      -> PairingRequired
+            "approval_pending"      -> ApprovalPending
+            "connected"             -> Connected
+            "auth_failed"           -> AuthFailed
             "token_mismatch"        -> TokenMismatch
+            "device_auth_invalid"   -> DeviceAuthInvalid
             "unsupported_protocol"  -> UnsupportedProtocol
             else                    -> throw IllegalArgumentException()
         }
@@ -1230,14 +1230,14 @@ enum class GatewayAuthStatus(val value: String) {
 
 enum class Layout(val value: String) {
     Auto("auto"),
-    Landscape("landscape"),
-    Portrait("portrait");
+    Portrait("portrait"),
+    Landscape("landscape");
 
     companion object {
         public fun fromValue(value: String): Layout = when (value) {
             "auto"      -> Auto
-            "landscape" -> Landscape
             "portrait"  -> Portrait
+            "landscape" -> Landscape
             else        -> throw IllegalArgumentException()
         }
     }
@@ -1305,36 +1305,36 @@ enum class OptionKind(val value: String) {
 }
 
 enum class PermissionMode(val value: String) {
-    AcceptEdits("acceptEdits"),
-    BypassPermissions("bypassPermissions"),
     Default("default"),
+    Plan("plan"),
+    AcceptEdits("acceptEdits"),
     DontAsk("dontAsk"),
-    Plan("plan");
+    BypassPermissions("bypassPermissions");
 
     companion object {
         public fun fromValue(value: String): PermissionMode = when (value) {
-            "acceptEdits"       -> AcceptEdits
-            "bypassPermissions" -> BypassPermissions
             "default"           -> Default
-            "dontAsk"           -> DontAsk
             "plan"              -> Plan
+            "acceptEdits"       -> AcceptEdits
+            "dontAsk"           -> DontAsk
+            "bypassPermissions" -> BypassPermissions
             else                -> throw IllegalArgumentException()
         }
     }
 }
 
 enum class PromptType(val value: String) {
-    DiffReview("diff_review"),
-    MultiSelect("multi_select"),
     YesNo("yes_no"),
-    YesNoAlways("yes_no_always");
+    YesNoAlways("yes_no_always"),
+    MultiSelect("multi_select"),
+    DiffReview("diff_review");
 
     companion object {
         public fun fromValue(value: String): PromptType = when (value) {
-            "diff_review"   -> DiffReview
-            "multi_select"  -> MultiSelect
             "yes_no"        -> YesNo
             "yes_no_always" -> YesNoAlways
+            "multi_select"  -> MultiSelect
+            "diff_review"   -> DiffReview
             else            -> throw IllegalArgumentException()
         }
     }
@@ -1345,15 +1345,15 @@ enum class PromptType(val value: String) {
  * tile.
  */
 enum class Risk(val value: String) {
-    High("high"),
     Low("low"),
-    Medium("medium");
+    Medium("medium"),
+    High("high");
 
     companion object {
         public fun fromValue(value: String): Risk = when (value) {
-            "high"   -> High
             "low"    -> Low
             "medium" -> Medium
+            "high"   -> High
             else     -> throw IllegalArgumentException()
         }
     }
@@ -1405,45 +1405,45 @@ data class ApmeEvalRow (
 enum class Layer(val value: String) {
     Deterministic("deterministic"),
     LlmJudge("llm_judge"),
-    ManualReview("manual_review"),
+    Vibe("vibe"),
+    TurnJudge("turn_judge"),
     TaskJudge("task_judge"),
     Trajectory("trajectory"),
-    TurnJudge("turn_judge"),
-    Vibe("vibe");
+    ManualReview("manual_review");
 
     companion object {
         public fun fromValue(value: String): Layer = when (value) {
             "deterministic" -> Deterministic
             "llm_judge"     -> LlmJudge
-            "manual_review" -> ManualReview
+            "vibe"          -> Vibe
+            "turn_judge"    -> TurnJudge
             "task_judge"    -> TaskJudge
             "trajectory"    -> Trajectory
-            "turn_judge"    -> TurnJudge
-            "vibe"          -> Vibe
+            "manual_review" -> ManualReview
             else            -> throw IllegalArgumentException()
         }
     }
 }
 
 enum class Outcome(val value: String) {
-    AbLoser("ab_loser"),
-    AbWinner("ab_winner"),
-    Abandoned("abandoned"),
     Committed("committed"),
-    Exploratory("exploratory"),
-    Interrupted("interrupted"),
+    Abandoned("abandoned"),
     Iterated("iterated"),
+    AbWinner("ab_winner"),
+    AbLoser("ab_loser"),
+    Interrupted("interrupted"),
+    Exploratory("exploratory"),
     Pending("pending");
 
     companion object {
         public fun fromValue(value: String): Outcome = when (value) {
-            "ab_loser"    -> AbLoser
-            "ab_winner"   -> AbWinner
-            "abandoned"   -> Abandoned
             "committed"   -> Committed
-            "exploratory" -> Exploratory
-            "interrupted" -> Interrupted
+            "abandoned"   -> Abandoned
             "iterated"    -> Iterated
+            "ab_winner"   -> AbWinner
+            "ab_loser"    -> AbLoser
+            "interrupted" -> Interrupted
+            "exploratory" -> Exploratory
             "pending"     -> Pending
             else          -> throw IllegalArgumentException()
         }
@@ -1784,15 +1784,15 @@ data class CoordinationSummary (
  * On-demand review lifecycle for the REVIEW badge tile ('running' while the judge works).
  */
 enum class ReviewStatus(val value: String) {
+    Running("running"),
     Done("done"),
-    Error("error"),
-    Running("running");
+    Error("error");
 
     companion object {
         public fun fromValue(value: String): ReviewStatus = when (value) {
+            "running" -> Running
             "done"    -> Done
             "error"   -> Error
-            "running" -> Running
             else      -> throw IllegalArgumentException()
         }
     }
@@ -1890,13 +1890,13 @@ data class Checks (
 )
 
 enum class CiWaitStatusEvidence(val value: String) {
-    Github("github"),
-    ToolInput("tool_input");
+    ToolInput("tool_input"),
+    Github("github");
 
     companion object {
         public fun fromValue(value: String): CiWaitStatusEvidence = when (value) {
-            "github"     -> Github
             "tool_input" -> ToolInput
+            "github"     -> Github
             else         -> throw IllegalArgumentException()
         }
     }
@@ -1914,19 +1914,19 @@ enum class CiWaitStatusKind(val value: String) {
 }
 
 enum class CiWaitStatusPhase(val value: String) {
-    Failed("failed"),
-    Passed("passed"),
+    Unknown("unknown"),
     Queued("queued"),
     Running("running"),
-    Unknown("unknown");
+    Passed("passed"),
+    Failed("failed");
 
     companion object {
         public fun fromValue(value: String): CiWaitStatusPhase = when (value) {
-            "failed"  -> Failed
-            "passed"  -> Passed
+            "unknown" -> Unknown
             "queued"  -> Queued
             "running" -> Running
-            "unknown" -> Unknown
+            "passed"  -> Passed
+            "failed"  -> Failed
             else      -> throw IllegalArgumentException()
         }
     }
@@ -1969,13 +1969,13 @@ data class SessionSetting (
 )
 
 enum class Key(val value: String) {
-    Effort("effort"),
-    Model("model");
+    Model("model"),
+    Effort("effort");
 
     companion object {
         public fun fromValue(value: String): Key = when (value) {
-            "effort" -> Effort
             "model"  -> Model
+            "effort" -> Effort
             else     -> throw IllegalArgumentException()
         }
     }
@@ -2000,33 +2000,33 @@ data class SessionSettingOption (
  * Voice assistant pipeline state (wake word → STT → LLM → TTS)
  */
 enum class BridgeEventState(val value: String) {
-    AwaitingDiff("awaiting_diff"),
-    AwaitingOption("awaiting_option"),
-    AwaitingPermission("awaiting_permission"),
-    Disabled("disabled"),
     Disconnected("disconnected"),
-    Error("error"),
     Idle("idle"),
-    Listening("listening"),
     Processing("processing"),
+    AwaitingPermission("awaiting_permission"),
+    AwaitingOption("awaiting_option"),
+    AwaitingDiff("awaiting_diff"),
     Recording("recording"),
+    Transcribing("transcribing"),
+    Error("error"),
+    Listening("listening"),
     Speaking("speaking"),
-    Transcribing("transcribing");
+    Disabled("disabled");
 
     companion object {
         public fun fromValue(value: String): BridgeEventState = when (value) {
-            "awaiting_diff"       -> AwaitingDiff
-            "awaiting_option"     -> AwaitingOption
-            "awaiting_permission" -> AwaitingPermission
-            "disabled"            -> Disabled
             "disconnected"        -> Disconnected
-            "error"               -> Error
             "idle"                -> Idle
-            "listening"           -> Listening
             "processing"          -> Processing
+            "awaiting_permission" -> AwaitingPermission
+            "awaiting_option"     -> AwaitingOption
+            "awaiting_diff"       -> AwaitingDiff
             "recording"           -> Recording
-            "speaking"            -> Speaking
             "transcribing"        -> Transcribing
+            "error"               -> Error
+            "listening"           -> Listening
+            "speaking"            -> Speaking
+            "disabled"            -> Disabled
             else                  -> throw IllegalArgumentException()
         }
     }
@@ -2037,26 +2037,26 @@ enum class BridgeEventState(val value: String) {
  */
 enum class BridgeEventStatus(val value: String) {
     Connected("connected"),
-    Disconnected("disconnected"),
-    Error("error"),
-    Expired("expired"),
     Reconnecting("reconnecting"),
-    Recorded("recorded"),
-    Rejected("rejected"),
+    Disconnected("disconnected"),
     Running("running"),
-    Submitted("submitted");
+    Error("error"),
+    Recorded("recorded"),
+    Submitted("submitted"),
+    Expired("expired"),
+    Rejected("rejected");
 
     companion object {
         public fun fromValue(value: String): BridgeEventStatus = when (value) {
             "connected"    -> Connected
-            "disconnected" -> Disconnected
-            "error"        -> Error
-            "expired"      -> Expired
             "reconnecting" -> Reconnecting
-            "recorded"     -> Recorded
-            "rejected"     -> Rejected
+            "disconnected" -> Disconnected
             "running"      -> Running
+            "error"        -> Error
+            "recorded"     -> Recorded
             "submitted"    -> Submitted
+            "expired"      -> Expired
+            "rejected"     -> Rejected
             else           -> throw IllegalArgumentException()
         }
     }
@@ -2068,82 +2068,82 @@ data class SubscriptionInfo (
 )
 
 enum class TokenStatus(val value: String) {
+    Valid("valid"),
     Expired("expired"),
     Missing("missing"),
-    Unknown("unknown"),
-    Valid("valid");
+    Unknown("unknown");
 
     companion object {
         public fun fromValue(value: String): TokenStatus = when (value) {
+            "valid"   -> Valid
             "expired" -> Expired
             "missing" -> Missing
             "unknown" -> Unknown
-            "valid"   -> Valid
             else      -> throw IllegalArgumentException()
         }
     }
 }
 
 enum class Type(val value: String) {
-    ApmeEval("apme_eval"),
-    ApmeRecommendation("apme_recommendation"),
-    ApmeScorecard("apme_scorecard"),
-    ButtonState("button_state"),
+    StateUpdate("state_update"),
+    PromptOptions("prompt_options"),
+    UsageUpdate("usage_update"),
     Connection("connection"),
-    DeckSlotMap("deck_slot_map"),
+    UserPrompt("user_prompt"),
+    VoiceState("voice_state"),
+    VoiceAssistantState("voice_assistant_state"),
+    WakeWordDetected("wake_word_detected"),
     DisplayState("display_state"),
+    SessionsList("sessions_list"),
     EncoderState("encoder_state"),
-    Esp32OtaAbort("esp32_ota_abort"),
+    DeckSlotMap("deck_slot_map"),
+    ButtonState("button_state"),
+    TimelineEvent("timeline_event"),
+    TimelineHistory("timeline_history"),
+    ApmeEval("apme_eval"),
+    ApmeScorecard("apme_scorecard"),
+    ApmeRecommendation("apme_recommendation"),
+    ReviewStatus("review_status"),
+    ReviewResult("review_result"),
+    PromptDecisionResult("prompt_decision_result"),
+    SessionSettings("session_settings"),
+    SurfaceWelcome("surface_welcome"),
     Esp32OtaBegin("esp32_ota_begin"),
     Esp32OtaChunk("esp32_ota_chunk"),
     Esp32OtaEnd("esp32_ota_end"),
-    PromptDecisionResult("prompt_decision_result"),
-    PromptOptions("prompt_options"),
-    ReviewResult("review_result"),
-    ReviewStatus("review_status"),
-    SessionSettings("session_settings"),
-    SessionsList("sessions_list"),
-    SetOrientation("set_orientation"),
-    StateUpdate("state_update"),
-    SurfaceWelcome("surface_welcome"),
-    TimelineEvent("timeline_event"),
-    TimelineHistory("timeline_history"),
-    UsageUpdate("usage_update"),
-    UserPrompt("user_prompt"),
-    VoiceAssistantState("voice_assistant_state"),
-    VoiceState("voice_state"),
-    WakeWordDetected("wake_word_detected");
+    Esp32OtaAbort("esp32_ota_abort"),
+    SetOrientation("set_orientation");
 
     companion object {
         public fun fromValue(value: String): Type = when (value) {
-            "apme_eval"              -> ApmeEval
-            "apme_recommendation"    -> ApmeRecommendation
-            "apme_scorecard"         -> ApmeScorecard
-            "button_state"           -> ButtonState
+            "state_update"           -> StateUpdate
+            "prompt_options"         -> PromptOptions
+            "usage_update"           -> UsageUpdate
             "connection"             -> Connection
-            "deck_slot_map"          -> DeckSlotMap
+            "user_prompt"            -> UserPrompt
+            "voice_state"            -> VoiceState
+            "voice_assistant_state"  -> VoiceAssistantState
+            "wake_word_detected"     -> WakeWordDetected
             "display_state"          -> DisplayState
+            "sessions_list"          -> SessionsList
             "encoder_state"          -> EncoderState
-            "esp32_ota_abort"        -> Esp32OtaAbort
+            "deck_slot_map"          -> DeckSlotMap
+            "button_state"           -> ButtonState
+            "timeline_event"         -> TimelineEvent
+            "timeline_history"       -> TimelineHistory
+            "apme_eval"              -> ApmeEval
+            "apme_scorecard"         -> ApmeScorecard
+            "apme_recommendation"    -> ApmeRecommendation
+            "review_status"          -> ReviewStatus
+            "review_result"          -> ReviewResult
+            "prompt_decision_result" -> PromptDecisionResult
+            "session_settings"       -> SessionSettings
+            "surface_welcome"        -> SurfaceWelcome
             "esp32_ota_begin"        -> Esp32OtaBegin
             "esp32_ota_chunk"        -> Esp32OtaChunk
             "esp32_ota_end"          -> Esp32OtaEnd
-            "prompt_decision_result" -> PromptDecisionResult
-            "prompt_options"         -> PromptOptions
-            "review_result"          -> ReviewResult
-            "review_status"          -> ReviewStatus
-            "session_settings"       -> SessionSettings
-            "sessions_list"          -> SessionsList
+            "esp32_ota_abort"        -> Esp32OtaAbort
             "set_orientation"        -> SetOrientation
-            "state_update"           -> StateUpdate
-            "surface_welcome"        -> SurfaceWelcome
-            "timeline_event"         -> TimelineEvent
-            "timeline_history"       -> TimelineHistory
-            "usage_update"           -> UsageUpdate
-            "user_prompt"            -> UserPrompt
-            "voice_assistant_state"  -> VoiceAssistantState
-            "voice_state"            -> VoiceState
-            "wake_word_detected"     -> WakeWordDetected
             else                     -> throw IllegalArgumentException()
         }
     }
@@ -2153,19 +2153,19 @@ enum class Type(val value: String) {
  * Voice assistant pipeline state (wake word → STT → LLM → TTS)
  */
 enum class VoiceAssistantState(val value: String) {
-    Disabled("disabled"),
     Idle("idle"),
     Listening("listening"),
     Processing("processing"),
-    Speaking("speaking");
+    Speaking("speaking"),
+    Disabled("disabled");
 
     companion object {
         public fun fromValue(value: String): VoiceAssistantState = when (value) {
-            "disabled"   -> Disabled
             "idle"       -> Idle
             "listening"  -> Listening
             "processing" -> Processing
             "speaking"   -> Speaking
+            "disabled"   -> Disabled
             else         -> throw IllegalArgumentException()
         }
     }
@@ -2246,13 +2246,13 @@ data class ZaiWindow (
 )
 
 enum class Quantity(val value: String) {
-    MCP("mcp"),
-    Tokens("tokens");
+    Tokens("tokens"),
+    MCP("mcp");
 
     companion object {
         public fun fromValue(value: String): Quantity = when (value) {
-            "mcp"    -> MCP
             "tokens" -> Tokens
+            "mcp"    -> MCP
             else     -> throw IllegalArgumentException()
         }
     }

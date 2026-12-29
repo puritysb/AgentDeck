@@ -1186,7 +1186,7 @@ def _render_tiers(catalog, recorded, this_run):
     return f'''<div class="grid tiers">{cards}</div>
       <h3 class="sub-head">Which step runs in which tier</h3>
       {matrix}
-      <p class="fine matrix-note">A changed-area step runs when a file matching one of its paths (hover a cell for all of them) changed since the merge base. Each selected step runs, is skipped with its reason (missing toolchain, other platform), or, for a lab gate, waits for a person to attest it. Nothing counts as passing without running.</p>
+      <p class="fine matrix-note">A changed-area step runs when a file matching one of its paths (hover a cell for all of them) changed since the merge base. Optimized Apple variants may be left to the pull request's CI, and the receipt lists them. Each selected step runs, is skipped with its reason (missing toolchain, other platform), or, for a lab gate, waits for a person to attest it. The changed-area and quick checks may reuse a pass on the same content; a pre-release check always runs again.</p>
       <h3 class="sub-head">Receipts</h3>
       <div class="grid receipts">{receipts}</div>'''
 
