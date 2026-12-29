@@ -140,7 +140,7 @@ enum ProcessEnumerator {
                             parentPID: info.kp_eproc.e_ppid, command: command)
     }
 
-    static func processArguments(pid: pid_t) -> [String] {
+    private static func processArgumentBytes(pid: pid_t) -> [UInt8] {
         var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
         var size = 0
         guard sysctl(&mib, u_int(mib.count), nil, &size, nil, 0) == 0, size > 0 else {
@@ -153,6 +153,47 @@ enum ProcessEnumerator {
         }
         guard ok == 0, size >= MemoryLayout<Int32>.size else { return [] }
 
+        buffer.removeSubrange(size...)
+        return buffer
+    }
+
+    /// Only used after identifying iTerm as the host. A daemon started after
+    /// the terminal may have the process but no hook for this session yet.
+    static func iTermSessionID(for identity: LocalProcessIdentity) -> String? {
+        let bytes = processArgumentBytes(pid: identity.pid)
+        guard localProcess(pid: Int(identity.pid))?.identity == identity else { return nil }
+        return iTermSessionID(in: bytes)
+    }
+
+    static func iTermSessionID(in bytes: [UInt8]) -> String? {
+        let header = MemoryLayout<Int32>.size
+        guard bytes.count > header else { return nil }
+        let argc = bytes.withUnsafeBytes { $0.loadUnaligned(as: Int32.self) }
+        guard argc > 0, let end = bytes[header...].firstIndex(of: 0) else { return nil }
+        // KERN_PROCARGS2 contains the padded executable path, argc strings,
+        // then the environment. Never interpret a command argument as a pane.
+        var rest = bytes[end...].drop(while: { $0 == 0 })
+        for _ in 0..<argc {
+            guard let nul = rest.firstIndex(of: 0) else { return nil }
+            rest = rest[(nul + 1)...]
+        }
+        let key = "ITERM_SESSION_ID=".utf8
+        while let nul = rest.firstIndex(of: 0), nul != rest.startIndex {
+            let field = rest[..<nul]
+            if field.starts(with: key) {
+                let value = field.dropFirst(key.count)
+                guard value.count <= 128 else { return nil }
+                return String(bytes: value, encoding: .utf8)
+            }
+            rest = rest[(nul + 1)...]
+        }
+        return nil
+    }
+
+    static func processArguments(pid: pid_t) -> [String] {
+        let buffer = processArgumentBytes(pid: pid)
+        let size = buffer.count
+        guard size >= MemoryLayout<Int32>.size else { return [] }
         let argc = buffer.withUnsafeBytes { raw -> Int in
             Int(raw.load(as: Int32.self))
         }

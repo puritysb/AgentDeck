@@ -1467,7 +1467,9 @@ private struct NotchSessionRow: View {
         let failed = roster.isFailed(session)
         let chip = failed ? DesignTokens.UI.error : finished ? IslandStyle.replied : IslandStyle.color(state)
         let linked = destinationTitle.flatMap { $0 } != nil
-        Button(action: { if linked { open() } }) {
+        // A click can beat the label lookup. Navigation verifies the live
+        // destination itself. A resolved row with no destination stays inert.
+        Button(action: { if linked || destinationTitle == nil { open() } }) {
             HStack(spacing: 10) {
                 NotchAgentBadge(agentType: session.agentType, state: state, size: 26, reduceMotion: reduceMotion)
                 VStack(alignment: .leading, spacing: 2) {
