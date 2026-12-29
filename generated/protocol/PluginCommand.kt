@@ -15,16 +15,16 @@ private fun <T> Klaxon.convert(k: kotlin.reflect.KClass<*>, fromJson: (JsonValue
     })
 
 private val klaxon = Klaxon()
-    .convert(Action::class,    { Action.fromValue(it.string!!) },    { "\"${it.value}\"" })
-    .convert(Agent::class,     { Agent.fromValue(it.string!!) },     { "\"${it.value}\"" })
-    .convert(ID::class,        { ID.fromValue(it.string!!) },        { "\"${it.value}\"" })
-    .convert(Phase::class,     { Phase.fromValue(it.string!!) },     { "\"${it.value}\"" })
-    .convert(Decision::class,  { Decision.fromValue(it.string!!) },  { "\"${it.value}\"" })
-    .convert(Direction::class, { Direction.fromValue(it.string!!) }, { "\"${it.value}\"" })
-    .convert(Key::class,       { Key.fromValue(it.string!!) },       { "\"${it.value}\"" })
-    .convert(Mode::class,      { Mode.fromValue(it.string!!) },      { "\"${it.value}\"" })
-    .convert(Type::class,      { Type.fromValue(it.string!!) },      { "\"${it.value}\"" })
-    .convert(Verdict::class,   { Verdict.fromValue(it.string!!) },   { "\"${it.value}\"" })
+    .convert(Action::class,    { Action.fromValue(it.string!!) },    { Klaxon().toJsonString(it.value) })
+    .convert(Agent::class,     { Agent.fromValue(it.string!!) },     { Klaxon().toJsonString(it.value) })
+    .convert(ID::class,        { ID.fromValue(it.string!!) },        { Klaxon().toJsonString(it.value) })
+    .convert(Phase::class,     { Phase.fromValue(it.string!!) },     { Klaxon().toJsonString(it.value) })
+    .convert(Decision::class,  { Decision.fromValue(it.string!!) },  { Klaxon().toJsonString(it.value) })
+    .convert(Direction::class, { Direction.fromValue(it.string!!) }, { Klaxon().toJsonString(it.value) })
+    .convert(Key::class,       { Key.fromValue(it.string!!) },       { Klaxon().toJsonString(it.value) })
+    .convert(Mode::class,      { Mode.fromValue(it.string!!) },      { Klaxon().toJsonString(it.value) })
+    .convert(Type::class,      { Type.fromValue(it.string!!) },      { Klaxon().toJsonString(it.value) })
+    .convert(Verdict::class,   { Verdict.fromValue(it.string!!) },   { Klaxon().toJsonString(it.value) })
     .convert(Value::class,     { Value.fromJson(it) },               { it.toJson() }, true)
 
 /**
@@ -184,44 +184,44 @@ data class PluginCommand (
 }
 
 enum class Action(val value: String) {
-    AdjustBrightness("adjust_brightness"),
-    AdjustVolume("adjust_volume"),
-    Analyze("analyze"),
-    Cancel("cancel"),
-    Dump("dump"),
-    MediaNext("media_next"),
-    MediaPlayPause("media_play_pause"),
-    MediaPrev("media_prev"),
     Start("start"),
     Stop("stop"),
-    ToggleMute("toggle_mute");
+    Cancel("cancel"),
+    Dump("dump"),
+    Analyze("analyze"),
+    AdjustVolume("adjust_volume"),
+    ToggleMute("toggle_mute"),
+    AdjustBrightness("adjust_brightness"),
+    MediaPlayPause("media_play_pause"),
+    MediaNext("media_next"),
+    MediaPrev("media_prev");
 
     companion object {
         public fun fromValue(value: String): Action = when (value) {
-            "adjust_brightness" -> AdjustBrightness
-            "adjust_volume"     -> AdjustVolume
-            "analyze"           -> Analyze
-            "cancel"            -> Cancel
-            "dump"              -> Dump
-            "media_next"        -> MediaNext
-            "media_play_pause"  -> MediaPlayPause
-            "media_prev"        -> MediaPrev
             "start"             -> Start
             "stop"              -> Stop
+            "cancel"            -> Cancel
+            "dump"              -> Dump
+            "analyze"           -> Analyze
+            "adjust_volume"     -> AdjustVolume
             "toggle_mute"       -> ToggleMute
+            "adjust_brightness" -> AdjustBrightness
+            "media_play_pause"  -> MediaPlayPause
+            "media_next"        -> MediaNext
+            "media_prev"        -> MediaPrev
             else                -> throw IllegalArgumentException()
         }
     }
 }
 
 enum class Agent(val value: String) {
-    ClaudeCode("claude-code"),
-    Openclaw("openclaw");
+    Openclaw("openclaw"),
+    ClaudeCode("claude-code");
 
     companion object {
         public fun fromValue(value: String): Agent = when (value) {
-            "claude-code" -> ClaudeCode
             "openclaw"    -> Openclaw
+            "claude-code" -> ClaudeCode
             else          -> throw IllegalArgumentException()
         }
     }
@@ -262,23 +262,23 @@ enum class ID(val value: String) {
 }
 
 enum class Phase(val value: String) {
+    Ready("ready"),
+    Opening("opening"),
+    Waiting("waiting"),
     Answered("answered"),
     Blocked("blocked"),
-    Error("error"),
-    Opening("opening"),
-    Ready("ready"),
     Unknown("unknown"),
-    Waiting("waiting");
+    Error("error");
 
     companion object {
         public fun fromValue(value: String): Phase = when (value) {
+            "ready"    -> Ready
+            "opening"  -> Opening
+            "waiting"  -> Waiting
             "answered" -> Answered
             "blocked"  -> Blocked
-            "error"    -> Error
-            "opening"  -> Opening
-            "ready"    -> Ready
             "unknown"  -> Unknown
-            "waiting"  -> Waiting
+            "error"    -> Error
             else       -> throw IllegalArgumentException()
         }
     }
@@ -315,41 +315,41 @@ data class Device (
 )
 
 enum class Direction(val value: String) {
-    Down("down"),
-    Up("up");
+    Up("up"),
+    Down("down");
 
     companion object {
         public fun fromValue(value: String): Direction = when (value) {
-            "down" -> Down
             "up"   -> Up
+            "down" -> Down
             else   -> throw IllegalArgumentException()
         }
     }
 }
 
 enum class Key(val value: String) {
-    Effort("effort"),
-    Model("model");
+    Model("model"),
+    Effort("effort");
 
     companion object {
         public fun fromValue(value: String): Key = when (value) {
-            "effort" -> Effort
             "model"  -> Model
+            "effort" -> Effort
             else     -> throw IllegalArgumentException()
         }
     }
 }
 
 enum class Mode(val value: String) {
+    Plan("plan"),
     AcceptEdits("acceptEdits"),
-    Default("default"),
-    Plan("plan");
+    Default("default");
 
     companion object {
         public fun fromValue(value: String): Mode = when (value) {
+            "plan"        -> Plan
             "acceptEdits" -> AcceptEdits
             "default"     -> Default
-            "plan"        -> Plan
             else          -> throw IllegalArgumentException()
         }
     }
@@ -378,67 +378,67 @@ data class Profile (
 )
 
 enum class Type(val value: String) {
-    ApmeRecommend("apme_recommend"),
-    ApmeVibe("apme_vibe"),
-    ClearSessionFocus("clear_session_focus"),
-    ClientRegister("client_register"),
+    Respond("respond"),
+    SelectOption("select_option"),
+    NavigateOption("navigate_option"),
+    SendPrompt("send_prompt"),
+    SwitchMode("switch_mode"),
+    Interrupt("interrupt"),
+    Escape("escape"),
+    Voice("voice"),
+    QueryUsage("query_usage"),
     DaemonCheckpointACK("daemon_checkpoint_ack"),
     DeviceSecurityACK("device_security_ack"),
     DeviceSecurityRestore("device_security_restore"),
+    QuerySessionTimeline("query_session_timeline"),
     Diag("diag"),
-    Escape("escape"),
-    Esp32OtaACK("esp32_ota_ack"),
-    Esp32OtaError("esp32_ota_error"),
+    Utility("utility"),
+    SwitchAgent("switch_agent"),
     FocusSession("focus_session"),
-    Interrupt("interrupt"),
-    NavigateOption("navigate_option"),
+    ClearSessionFocus("clear_session_focus"),
+    SessionCommand("session_command"),
+    ClientRegister("client_register"),
+    ApmeVibe("apme_vibe"),
+    ApmeRecommend("apme_recommend"),
     PermissionDecision("permission_decision"),
+    ReviewRun("review_run"),
     PromptDecision("prompt_decision"),
     QuerySessionSettings("query_session_settings"),
-    QuerySessionTimeline("query_session_timeline"),
-    QueryUsage("query_usage"),
-    Respond("respond"),
-    ReviewRun("review_run"),
-    SelectOption("select_option"),
-    SendPrompt("send_prompt"),
-    SessionCommand("session_command"),
     SetSessionSetting("set_session_setting"),
-    SwitchAgent("switch_agent"),
-    SwitchMode("switch_mode"),
-    Utility("utility"),
-    Voice("voice");
+    Esp32OtaACK("esp32_ota_ack"),
+    Esp32OtaError("esp32_ota_error");
 
     companion object {
         public fun fromValue(value: String): Type = when (value) {
-            "apme_recommend"          -> ApmeRecommend
-            "apme_vibe"               -> ApmeVibe
-            "clear_session_focus"     -> ClearSessionFocus
-            "client_register"         -> ClientRegister
+            "respond"                 -> Respond
+            "select_option"           -> SelectOption
+            "navigate_option"         -> NavigateOption
+            "send_prompt"             -> SendPrompt
+            "switch_mode"             -> SwitchMode
+            "interrupt"               -> Interrupt
+            "escape"                  -> Escape
+            "voice"                   -> Voice
+            "query_usage"             -> QueryUsage
             "daemon_checkpoint_ack"   -> DaemonCheckpointACK
             "device_security_ack"     -> DeviceSecurityACK
             "device_security_restore" -> DeviceSecurityRestore
+            "query_session_timeline"  -> QuerySessionTimeline
             "diag"                    -> Diag
-            "escape"                  -> Escape
-            "esp32_ota_ack"           -> Esp32OtaACK
-            "esp32_ota_error"         -> Esp32OtaError
+            "utility"                 -> Utility
+            "switch_agent"            -> SwitchAgent
             "focus_session"           -> FocusSession
-            "interrupt"               -> Interrupt
-            "navigate_option"         -> NavigateOption
+            "clear_session_focus"     -> ClearSessionFocus
+            "session_command"         -> SessionCommand
+            "client_register"         -> ClientRegister
+            "apme_vibe"               -> ApmeVibe
+            "apme_recommend"          -> ApmeRecommend
             "permission_decision"     -> PermissionDecision
+            "review_run"              -> ReviewRun
             "prompt_decision"         -> PromptDecision
             "query_session_settings"  -> QuerySessionSettings
-            "query_session_timeline"  -> QuerySessionTimeline
-            "query_usage"             -> QueryUsage
-            "respond"                 -> Respond
-            "review_run"              -> ReviewRun
-            "select_option"           -> SelectOption
-            "send_prompt"             -> SendPrompt
-            "session_command"         -> SessionCommand
             "set_session_setting"     -> SetSessionSetting
-            "switch_agent"            -> SwitchAgent
-            "switch_mode"             -> SwitchMode
-            "utility"                 -> Utility
-            "voice"                   -> Voice
+            "esp32_ota_ack"           -> Esp32OtaACK
+            "esp32_ota_error"         -> Esp32OtaError
             else                      -> throw IllegalArgumentException()
         }
     }
@@ -457,24 +457,24 @@ sealed class Value {
 
     companion object {
         public fun fromJson(jv: JsonValue): Value = when (jv.inside) {
-            is Double -> DoubleValue(jv.double!!)
-            is String -> StringValue(jv.string!!)
-            null      -> NullValue()
-            else      -> throw IllegalArgumentException()
+            is Double, is Int, is Long -> DoubleValue(jv.double ?: jv.int?.toDouble() ?: jv.longValue?.toDouble()!!)
+            is String                  -> StringValue(jv.string!!)
+            null                       -> NullValue()
+            else                       -> throw IllegalArgumentException()
         }
     }
 }
 
 enum class Verdict(val value: String) {
     Approve("approve"),
-    Neutral("neutral"),
-    Reject("reject");
+    Reject("reject"),
+    Neutral("neutral");
 
     companion object {
         public fun fromValue(value: String): Verdict = when (value) {
             "approve" -> Approve
-            "neutral" -> Neutral
             "reject"  -> Reject
+            "neutral" -> Neutral
             else      -> throw IllegalArgumentException()
         }
     }

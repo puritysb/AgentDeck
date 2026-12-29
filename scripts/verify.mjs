@@ -404,7 +404,8 @@ function runStep(step, ctx) {
     // including names with quotes, spaces and shell metacharacters.
     const whole = plan.args[1] === 'run';
     const args = [
-      join(ROOT, 'node_modules/vitest/vitest.mjs'), ...plan.args.slice(1),
+      // Locked and direct runs both set cwd to ROOT. Keep the checkout path out of argv.
+      'node_modules/vitest/vitest.mjs', ...plan.args.slice(1),
       '--reporter=default', '--reporter=json', '--outputFile=coverage/test-report/vitest.json',
       // A related run does not take a turn, so it leaves cores for whoever has it.
       ...(whole ? [] : ['--maxWorkers=50%']),

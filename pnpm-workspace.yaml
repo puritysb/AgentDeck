@@ -60,7 +60,7 @@ overrides:
   'filelist>minimatch': 11.0.10
   # The resolver patch uses Node's structuredClone for its static DEFAULTS copy.
   # Remove only this reviewed consumer's now-unused dependency.
-  '@rollup/plugin-node-resolve@16.0.3>deepmerge': '-'
+  '@rollup/plugin-node-resolve@16.1.0>deepmerge': '-'
 
 patchedDependencies:
-  '@rollup/plugin-node-resolve@16.0.3': patches/@rollup__plugin-node-resolve@16.0.3.patch
+  '@rollup/plugin-node-resolve@16.1.0': patches/@rollup__plugin-node-resolve@16.1.0.patch
