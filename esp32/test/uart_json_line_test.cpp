@@ -21,7 +21,7 @@ struct BufferedUart {
         output.append(reinterpret_cast<const char*>(bytes), length);
     }
     void drain(uint32_t ms) {
-        assert(ms >= 5 && pending == 32);
+        assert(ms >= 5 && pending == (drains ? 32 : 1));
         pending = 0;
         ++drains;
     }
@@ -40,12 +40,14 @@ int main() {
     // followed by another drain. Include grown device_info frames too.
     for (size_t n : {0, 1, 30, 31, 32, 33, 63, 64, 831, 832, 896, 1100}) {
         BufferedUart port;
+        const std::string stale(32, '!');
+        port.output = stale;
         std::string text(n, 'x');
         text.append("\0!", 2);
         const std::string original = text;
         Net::writeTc001JsonLine(port, text.data(), [&](uint32_t ms) { port.drain(ms); });
-        assert(port.output == std::string(n, 'x') + "\n");
-        assert(port.drains == n / 32 && port.pending != 0);
+        assert(port.output == stale + "\n" + std::string(n, 'x') + "\n");
+        assert(port.drains == 1 + n / 32 && port.pending != 0);
         assert(text == original);
     }
 }

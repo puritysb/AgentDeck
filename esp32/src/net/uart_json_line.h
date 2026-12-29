@@ -21,6 +21,10 @@ void writeUartJsonLine(Uart& uart, char* text) {
 // while yielding to FreeRTOS. Caller holds the line lock across all writes.
 template <typename Uart, typename Pause>
 void writeTc001JsonLine(Uart& uart, char* text, Pause pause) {
+    // On reopen the adapter can deliver an unterminated 32-byte fragment
+    // before the first request. End it before sending the new JSON object.
+    uart.write(reinterpret_cast<const uint8_t*>("\n"), 1);
+    pause(5);
     constexpr size_t chunk = 32;
     const size_t len = strlen(text);
     text[len] = '\n';
