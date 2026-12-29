@@ -9,6 +9,7 @@
 #include "ws_client.h"
 #include "serial_client.h"
 #include "uart_json_line.h"
+#include "ota_reply.h"
 #include "../state/agent_state.h"
 #include "../util/ota_capability.h"
 #include "../util/reset_reason.h"
@@ -1270,8 +1271,7 @@ static void sendOtaAck(const char* otaId, const char* stage, uint32_t seq, uint3
 
     char buf[192];
     serializeJson(resp, buf, sizeof(buf));
-    Net::serialWriteJsonLine(buf);
-    if (Net::wsConnected()) Net::wsSend(buf);
+    Net::sendOtaReply(buf);
 }
 
 static void sendOtaError(const char* otaId, const char* stage, const char* error) {
@@ -1283,8 +1283,7 @@ static void sendOtaError(const char* otaId, const char* stage, const char* error
 
     char buf[192];
     serializeJson(resp, buf, sizeof(buf));
-    Net::serialWriteJsonLine(buf);
-    if (Net::wsConnected()) Net::wsSend(buf);
+    Net::sendOtaReply(buf);
 }
 
 static void resetOtaRx() {

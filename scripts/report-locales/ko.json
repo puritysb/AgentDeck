@@ -422,7 +422,7 @@
   "PRs and pushes affecting Android or its shared test vectors": "Android 또는 공용 테스트 데이터를 변경하는 PR과 푸시",
   "PRs and pushes touching apple/**, shared/** or generated/protocol/**": "apple/**·shared/**·generated/protocol/** 변경 PR과 푸시",
   "PRs and master pushes touching esp32/**, shared/ci-wait-projection-vectors.json or the ESP32 compile/release workflows": "esp32/**, shared/ci-wait-projection-vectors.json 또는 ESP32 빌드·릴리스 워크플로를 변경한 PR과 master 푸시",
-  "Robot keyword resolution, mocked serial measurements, UART JSON framing, collaboration geometry, voice endpoint, PCM writes and SDIO staging": "Robot 키워드 연결, 모의 시리얼 측정, UART에서 JSON과 줄바꿈을 한 번에 쓰는지 여부, 협업 화면 배치, 발화 종료 판정, PCM 쓰기와 SDIO 전송 준비를 확인합니다.",
+  "Robot keyword resolution, mocked serial measurements, UART JSON framing, OTA reply routing, collaboration geometry, voice endpoint, PCM writes and SDIO staging": "Robot 키워드 연결, 모의 시리얼 측정, UART에서 JSON과 줄바꿈을 한 번에 쓰는지 여부, OTA 응답 경로, 협업 화면 배치, 발화 종료 판정, PCM 쓰기와 SDIO 전송 준비를 확인합니다.",
   "firmware JSON projection matches the shared CI wait vectors": "펌웨어의 JSON 변환 결과가 공통 CI 대기 테스트의 기댓값과 일치합니다.",
   "Before npm candidate delivery, after pnpm build": "npm 후보 전달 전·pnpm build 후",
   "Local POSIX host with Node 22, 24 or 26": "Node 22·24·26을 사용하는 로컬 POSIX 호스트",
