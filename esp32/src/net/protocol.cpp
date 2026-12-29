@@ -1453,7 +1453,7 @@ static void sendDeviceInfoFrame(JsonDocument& doc, char* buf, size_t cap,
         }
     }
     serializeJson(doc, buf, cap);
-    if (toSerial) Net::serialWriteJsonLine(buf);
+    if (toSerial) Net::serialWriteJsonLine(buf, Net::SerialLine::DeviceInfo);
     if (toWs) Net::wsSend(buf);
 }
 

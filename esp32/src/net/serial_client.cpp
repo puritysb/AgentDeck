@@ -30,7 +30,7 @@ namespace Net {
 // Forward declaration
 static void sendHeartbeatAck();
 
-void serialWriteJsonLine(const char* buf) {
+void serialWriteJsonLine(const char* buf, SerialLine kind) {
 #if defined(BOARD_EINK_SURFACE) || defined(BOARD_T_DISPLAY_PRO)
     // HWCDC (USB-Serial/JTAG) on this core loses entire 64-byte FIFO blocks
     // when a write spans multiple blocks (measured: deterministic 64-byte
@@ -48,15 +48,28 @@ void serialWriteJsonLine(const char* buf) {
     constexpr size_t CHUNK = 60;
     constexpr uint32_t SETTLE_US = 300;
 #endif
+    // In repeated 1.1 KB device_info replies on these two HWCDC boards,
+    // flush() between chunks dropped single bytes, even with a 2 ms wait.
+    // Let the driver drain on its own. Keep the photo and ack paths unchanged.
+#if defined(BOARD_T_DISPLAY_PRO) || defined(BOARD_LILYGO_EPD47)
+    const bool timedDrain = kind == SerialLine::DeviceInfo;
+#else
+    constexpr bool timedDrain = false;
+#endif
     size_t len = strlen(buf);
     for (size_t off = 0; off < len; off += CHUNK) {
         size_t n = (len - off) < CHUNK ? (len - off) : CHUNK;
         Serial.write((const uint8_t*)buf + off, n);
-        Serial.flush();
-        delayMicroseconds(SETTLE_US);
+        if (timedDrain) {
+            delay(2);
+        } else {
+            Serial.flush();
+            delayMicroseconds(SETTLE_US);
+        }
     }
     Serial.write((const uint8_t*)"\n", 1);
-    Serial.flush();
+    if (timedDrain) delay(2);
+    else Serial.flush();
 #else
     Serial.println(buf);
 #endif
