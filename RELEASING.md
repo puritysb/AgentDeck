@@ -4383,7 +4383,8 @@ bash apple/scripts/verify-build.sh iOS Release
 bash apple/scripts/verify-build.sh iOS DotPreviewRelease
 ```
 
-`pnpm verify:changed` selects these native checks for Apple changes. Apple CI tests
+`pnpm verify:changed` runs all of these when build settings or Dot files change, and macOS Debug
+(plus iOS where reached) for other Apple edits. `--with-hosted` runs every variant. Apple CI tests
 Store and preview macOS builds, builds macOS Release, and builds both optimized iOS variants. Each app is
 checked by `apple/scripts/verify-dot-build.py`: build identity, compiled Dot markers
 (including Xcode's Debug dylib), and the MCP resource must match the selected variant.
