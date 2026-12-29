@@ -21,6 +21,14 @@ Four more causes, measured on an M-series Mac with ten cores:
   XcodeGen's `--project-root` did not matter; entering the linked directory did not help.
 - Running `verify:changed` and then `verify:quick` repeated every shared step.
 
+With the change, a one-line edit in `DaemonServer.swift` verifies in 3 min 28 s
+(3 min 8 s of it XCTest) on a warm cache. The five builds above were cold, so the
+ratio is not like for like. The first XCTest run failed
+`testAWebPageOnThisMachineIsRefusedAtTheHandshake` with a 401 while other work ran,
+and passed on the next run with the same code. The likely cause is the
+local account check timing out under load, which #948 made rarer. We did not trace
+this occurrence.
+
 One gap went the other way. `vitest related shared/src/protocol.ts` found three
 test files, because the other packages import `@agentdeck/shared` from `dist`.
 A shared source now runs the whole suite in the changed tier.
