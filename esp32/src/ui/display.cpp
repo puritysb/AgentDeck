@@ -1697,17 +1697,27 @@ void displayInit() {
     // P4 86 uses two device-lifetime 720 × 16 × 2 byte LVGL buffers.
     bufCaps |= MALLOC_CAP_INTERNAL;
 #endif
+#if defined(BOARD_IPS35) || defined(BOARD_T_EMBED)
+    // Both flush paths consume px_map before lv_display_flush_ready(): IPS35
+    // copies to Arduino_Canvas and T-Embed uses blocking pushImage. A second
+    // 40-line strip cannot overlap either transfer. Keep that internal DMA
+    // memory available to WiFi on reconnect (38,400 B landscape / 25,600 B).
+    static constexpr bool doubleBuffered = false;
+#else
+    static constexpr bool doubleBuffered = true;
+#endif
     uint16_t* buf1 = (uint16_t*)heap_caps_aligned_alloc(16, bufSize, bufCaps);
-    uint16_t* buf2 = (uint16_t*)heap_caps_aligned_alloc(16, bufSize, bufCaps);
-    if (!buf1 || !buf2) {
-        // Fallback to PSRAM
+    uint16_t* buf2 = doubleBuffered ? (uint16_t*)heap_caps_aligned_alloc(16, bufSize, bufCaps) : nullptr;
+    if (!buf1 || (doubleBuffered && !buf2)) {
         if (buf1) free(buf1);
         if (buf2) free(buf2);
         buf1 = (uint16_t*)ps_malloc(bufSize);
-        buf2 = (uint16_t*)ps_malloc(bufSize);
+        buf2 = doubleBuffered ? (uint16_t*)ps_malloc(bufSize) : nullptr;
         Serial.println("[Display] DMA alloc failed, using PSRAM");
     }
-    if (!buf1 || !buf2) {
+    if (!buf1 || (doubleBuffered && !buf2)) {
+        if (buf1) free(buf1);
+        if (buf2) free(buf2);
         Serial.println("[Display] Buffer alloc failed!");
         return;
     }

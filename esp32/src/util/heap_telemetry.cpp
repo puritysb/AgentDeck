@@ -74,13 +74,17 @@ namespace {
 
 // One "[TaskStack]" line per task: the least stack it has ever had left, which
 // is what sizes a stack (xTaskCreate allocates every stack here from internal
-// RAM). The status array is borrowed from PSRAM for the call.
+// RAM). The status array is borrowed from PSRAM for the call, or from internal
+// RAM on a board without any.
 void logTaskStacks(const char* tag) {
+#if configUSE_TRACE_FACILITY
     const UBaseType_t cap = uxTaskGetNumberOfTasks() + 4;
     TaskStatus_t* status = static_cast<TaskStatus_t*>(
-        heap_caps_malloc(cap * sizeof(TaskStatus_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+        heap_caps_malloc(cap * sizeof(TaskStatus_t),
+                         (heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0 ? MALLOC_CAP_SPIRAM : MALLOC_CAP_INTERNAL) |
+                             MALLOC_CAP_8BIT));
     if (!status) {
-        Serial.println("[TaskStack] no PSRAM for the task table");
+        Serial.println("[TaskStack] no memory for the task table");
         return;
     }
     // A task can exit during serial output. Only use values copied into the
@@ -94,6 +98,10 @@ void logTaskStacks(const char* tag) {
         Serial.println(line);
     }
     heap_caps_free(status);
+#else
+    // The prebuilt FreeRTOS of led8x32 (Arduino 2.x) has no task table.
+    (void)tag;
+#endif
 }
 
 }  // namespace

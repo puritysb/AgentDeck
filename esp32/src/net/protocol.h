@@ -18,4 +18,8 @@ void parseMessage(const char* json, size_t length, bool allowOta);
  */
 void announceDeviceInfo();
 
+// The first USB line may be a keepalive. Report the same telemetry without
+// sending a second announcement to a WiFi peer.
+void announceSerialDeviceInfo();
+
 }  // namespace Protocol
