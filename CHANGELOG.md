@@ -40,6 +40,10 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ### Apple
 
+- On Mac, clicking a Claude Code session in the Session Island now brings its
+  iTerm2 tab or pane to the front even after iTerm2 restarts, provided the
+  session is still running and AgentDeck can identify the pane.
+  Thanks to @puritysb (PR #964).
 - The aquarium shows linked personal agents as animated 3D characters: Gemini, Claude Duet,
   Muse and Pickle. A separate row lists what each one is doing. They stay out of session counts
   and cannot approve anything. Each appears only after you connect its source.
