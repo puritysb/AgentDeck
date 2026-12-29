@@ -33,6 +33,9 @@ water = mat('deep water', (.008, .035, .043))
 sand = mat('warm sand', (.19, .17, .105))
 stone = mat('slate', (.045, .082, .075))
 wood = mat('weathered wood', (.10, .055, .027))
+coral_reef = mat('muted coral', (.26, .105, .072), roughness=0.72)
+coral_tip = mat('warm tide coral', (.34, .21, .14), roughness=0.66)
+sun_pebble = mat('pale tide stone', (.28, .25, .19), roughness=0.78)
 leaves = [mat('leaf '+str(i), c) for i,c in enumerate([(.025,.16,.095),(.05,.24,.13),(.09,.29,.16),(.017,.095,.073)])]
 
 def mesh(name, verts, faces, material):
@@ -63,8 +66,15 @@ for j in range(40):
     for i in range(8):
         a=j*9+i;faces.append((a,a+1,a+10,a+9))
 mesh('Garden winding sand',verts,faces,sand)
-# Unequal stone groups create a foreground anchor and quieter distant edge.
-for idx,(x,y,z,scale) in enumerate([(-3.1,.4,.35,(1.5,.8,.65)),(-4.2,1.5,.4,(.9,.8,.9)),(-2.3,1.1,.2,(.65,.5,.45)),(3.3,2.5,.2,(.95,.65,.5)),(4.2,3,.3,(.6,.5,.7))]):
+# Unequal stone groups create a foreground anchor, right coral cove, and quieter distant edge.
+for idx,(x,y,z,scale) in enumerate([
+    (-3.1,.4,.35,(1.5,.8,.65)),(-4.2,1.5,.4,(.9,.8,.9)),(-2.3,1.1,.2,(.65,.5,.45)),
+    (3.3,2.5,.2,(.95,.65,.5)),(4.2,3,.3,(.6,.5,.7)),
+    # Right reef alcove anchor (Claude Duet home at native x=3.25, z=-0.95)
+    (3.35,1.15,.26,(1.05,.72,.52)),(2.65,1.35,.16,(.52,.42,.32)),
+    # Lower-left foreground hollow rim (Pickle kelp home at native x=-2.55, z=1.15)
+    (-2.95,-1.05,.12,(.48,.36,.24)),(-2.10,-1.28,.09,(.38,.30,.18)),
+]):
     bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=3,radius=1,location=(x,y,z))
     o=bpy.context.object;o.name='Garden stone '+str(idx);o.scale=scale
     for v in o.data.vertices: v.co *= 1+rng.uniform(-.09,.09)
@@ -72,7 +82,12 @@ for idx,(x,y,z,scale) in enumerate([(-3.1,.4,.35,(1.5,.8,.65)),(-4.2,1.5,.4,(.9,
     for p in o.data.polygons:p.use_smooth=True
 # Broad, curved leaves with raised central veins. Each is its own animated mesh;
 # transforms survive USDZ and GLB, unlike the study's Apple-stripped shape keys.
-for cluster,(cx,cy,count,height) in enumerate([(-3.5,1.7,19,2.4),(-4.5,2.7,13,2.9),(-2.2,2.5,10,1.35),(3.8,3.1,14,1.7),(4.8,3.8,9,2.2),(-3.5,-.5,10,.65),(3.7,.5,7,.6)]):
+for cluster,(cx,cy,count,height) in enumerate([
+    (-3.5,1.7,19,2.4),(-4.5,2.7,13,2.9),(-2.2,2.5,10,1.35),
+    (3.8,3.1,14,1.7),(4.8,3.8,9,2.2),(-3.5,-.5,10,.65),(3.7,.5,7,.6),
+    # Foreground kelp hollow (Pickle sanctuary at native x=-2.55, z=1.15)
+    (-2.55,-1.15,9,.82),
+]):
     for n in range(count):
         length=height*rng.uniform(.6,1.1); width=length*rng.uniform(.12,.21)
         angle=rng.uniform(-math.pi,math.pi); lean=rng.uniform(.35,.95)
@@ -93,8 +108,14 @@ for cluster,(cx,cy,count,height) in enumerate([(-3.5,1.7,19,2.4),(-4.5,2.7,13,2.
             o.rotation_euler[0]=.035*math.sin((frame-1)/720*math.tau*2+phase)
             o.rotation_euler[1]=.025*math.sin((frame-1)/720*math.tau*2+phase+.7)
             o.keyframe_insert(data_path='rotation_euler',frame=frame)
-# Branching wood on the left, kept clear of the central session stage.
-for n,points in enumerate([[(-3.6,1,.3),(-2.8,1.1,.8),(-2.1,1.2,1.45),(-1.8,1.4,2.2)],[(-2.8,1.1,.8),(-3,1.4,1.5),(-3.5,1.6,2.2)],[(-2.1,1.2,1.45),(-1.4,1.7,1.7),(-.9,1.9,1.85)]]):
+# Branching wood on the left (including Muse's sheltered perch fork), kept clear of the central stage.
+for n,points in enumerate([
+    [(-3.6,1,.3),(-2.8,1.1,.8),(-2.1,1.2,1.45),(-1.8,1.4,2.2)],
+    [(-2.8,1.1,.8),(-3,1.4,1.5),(-3.5,1.6,2.2)],
+    [(-2.1,1.2,1.45),(-1.4,1.7,1.7),(-.9,1.9,1.85)],
+    # Sheltered outward perch fork framing Muse's driftwood sanctuary (native x=-3.15, y=1.45, z=-0.80)
+    [(-3.45,1.02,.52),(-3.22,.86,1.10),(-2.96,.74,1.38)],
+]):
     cu=bpy.data.curves.new('Garden branch','CURVE');cu.dimensions='3D';cu.bevel_depth=.09;cu.bevel_resolution=3
     sp=cu.splines.new('BEZIER');sp.bezier_points.add(len(points)-1)
     for i,(p,co) in enumerate(zip(sp.bezier_points,points)):
@@ -105,11 +126,32 @@ for n,points in enumerate([[(-3.6,1,.3),(-2.8,1.1,.8),(-2.1,1.2,1.45),(-1.8,1.4,
     for other in s.objects:
         if other!=o:other.select_set(False)
     bpy.ops.object.convert(target='MESH')
-# Sparse foreground pebbles, not a uniform grid.
+# Sculpted right reef coral fan (framing Claude Duet's alcove at native x=3.25, y=1.05, z=-0.95).
+for n,(material_choice,points) in enumerate([
+    (coral_reef,[(3.35,1.08,.48),(3.42,1.00,.92),(3.62,.92,1.42)]),
+    (coral_reef,[(3.32,1.06,.52),(3.05,.96,.96),(2.86,.88,1.34)]),
+    (coral_tip,[(3.42,1.00,.92),(3.22,.86,1.26),(3.16,.78,1.52)]),
+    (coral_tip,[(3.05,.96,.96),(2.78,.82,1.14),(2.66,.76,1.32)]),
+    (coral_reef,[(3.46,1.12,.50),(3.76,1.08,.84),(3.96,1.04,1.18)]),
+]):
+    cu=bpy.data.curves.new('Garden coral','CURVE');cu.dimensions='3D';cu.bevel_depth=.072;cu.bevel_resolution=3
+    sp=cu.splines.new('BEZIER');sp.bezier_points.add(len(points)-1)
+    for i,(p,co) in enumerate(zip(sp.bezier_points,points)):
+        p.co=co;p.handle_left_type='AUTO';p.handle_right_type='AUTO';p.radius=1-i/len(points)*.65
+    o=bpy.data.objects.new('Garden coral',cu);s.collection.objects.link(o);cu.materials.append(material_choice)
+    bpy.context.view_layer.objects.active=o;o.select_set(True)
+    for other in s.objects:
+        if other!=o:other.select_set(False)
+    bpy.ops.object.convert(target='MESH')
+# Sparse foreground pebbles, plus a quiet pale-sand clearing on the right beneath Gemini's sunlit lane.
 for n in range(48):
     x=rng.choice([-1,1])*rng.uniform(2.0,5.8); y=rng.uniform(-1.5,3.5)
     bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1,radius=rng.uniform(.035,.10),location=(x,y,.015))
     o=bpy.context.object;o.name='Garden pebble';o.scale.z=.45;o.data.materials.append(stone)
+for x,y,rad in [(2.25,-.15,.11),(2.52,-.32,.09),(2.42,.08,.08),(2.08,-.28,.075)]:
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2,radius=rad,location=(x,y,.02))
+    o=bpy.context.object;o.name='Garden tide pebble';o.scale=(1.15,.9,.42);o.data.materials.append(sun_pebble)
+    for p in o.data.polygons:p.use_smooth=True
 s.world.color=(.025,.025,.025)
 for o in s.objects:
     if o.type=='LIGHT':

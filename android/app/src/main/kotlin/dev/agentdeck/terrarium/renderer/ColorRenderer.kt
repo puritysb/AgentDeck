@@ -81,6 +81,7 @@ fun ColorTerrariumCanvas(
     val backgroundEffect = remember(context) { dev.agentdeck.terrarium.BackgroundWorkEffect(context) }
     val ciSprite = remember(context) { ciCompanionBitmap(context) }
     val ciMotions = remember { mutableMapOf<String,CiCompanionMotion>() }
+    val personalCreatures = remember { mutableMapOf<String, dev.agentdeck.terrarium.PersonalAgent2D>() }
     var lastCiFrame = remember { longArrayOf(0L) }
     val ciPaint = remember(context) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -198,6 +199,32 @@ fun ColorTerrariumCanvas(
 
         // Layer 9.4: Antigravity creatures (peak/arc logo)
         for ((i,ag) in antigravityCreatures.withIndex()) if (state.antigravityCreatures.getOrNull(i)?.sessionId in visibleIDs) ag.draw(this)
+
+        // Layer 9.42: Personal agent companions (Gemini, Claude Duet, Muse, Pickle)
+        val livePersonal = dev.agentdeck.terrarium.personalSwimmers(state.aquariumAssistants)
+        val personalByKind = livePersonal.groupBy { it.kind }
+        val activePersonalIDs = livePersonal.map { it.id }.toSet()
+        for (item in livePersonal) {
+            val peers = personalByKind[item.kind].orEmpty()
+            val idx = peers.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
+            val (bx, by) = dev.agentdeck.terrarium.personalCanvasBerth(item.kind, idx, peers.size)
+            val existing = personalCreatures[item.id]
+            if (existing != null) {
+                existing.title = item.title; existing.state = item.state; existing.failed = item.failed
+                existing.berthX = bx; existing.berthY = by; existing.active = true
+            } else {
+                personalCreatures[item.id] = dev.agentdeck.terrarium.PersonalAgent2D(
+                    item.id, item.kind, item.title, item.state, item.failed, bx, by)
+            }
+        }
+        val retiring = mutableListOf<String>()
+        for ((id, creature) in personalCreatures) {
+            if (id !in activePersonalIDs) creature.active = false
+            creature.update(dt, animate = true)
+            if (!creature.active && !creature.visible) retiring += id
+            else if (creature.visible) creature.draw(this)
+        }
+        for (id in retiring) personalCreatures.remove(id)
 
         drawBuddies(true)
 

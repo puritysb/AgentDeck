@@ -292,18 +292,21 @@ struct MonitorScreen: View {
     @ScaledMetric(relativeTo: .caption2) private var captionSpace: CGFloat = 34
 
 
+    /// Non-aquarium external tasks (such as Coding CLI hooks) still use the
+    /// HUD strip; personal agents live directly in the underwater habitat so
+    /// OpenClaw, Hermes, Dot and companion agents are never duplicated.
+    private var nonAquariumAssistants: [DeckAssistant] {
+        stateHolder.state.assistants.filter { !$0.personal }
+    }
+
     private var assistantHeight: CGFloat {
         guard dashboardIsVisible, stateHolder.state.bridgeConnected, !showsAttentionCard,
-              stateHolder.state.hasAgentSummary else { return 0 }
-        if hudHidden {
-            if preferences.effectiveDashboardType == .aquarium3D { return 0 }
-            return stateHolder.state.assistants.contains(where: \.personal) ? 84 : 0
-        }
+              !hudHidden, !nonAquariumAssistants.isEmpty else { return 0 }
         return 64 + captionSpace
     }
 
     private var showsSessionList: Bool {
-        preferences.showSessionList && stateHolder.state.shouldShowSessionList(besideAgents: assistantHeight > 0)
+        preferences.showSessionList && stateHolder.state.shouldShowSessionList(besideAgents: stateHolder.state.hasAgentSummary)
     }
 
     private func dashboardContent(
@@ -316,8 +319,9 @@ struct MonitorScreen: View {
                     size: geo.size, fold: fold, height: assistantHeight,
                     sessions: showsSessionList,
                     system: preferences.showTankStatus || preferences.showDeviceDiagnostic, hiddenHUD: hudHidden)
-                AssistantStrip(assistants: stateHolder.state.assistants, labelsVisible: !hudHidden,
+                AssistantStrip(assistants: nonAquariumAssistants, labelsVisible: !hudHidden,
                                availableWidth: frame.width, controls: stateHolder,
+                               includeAquariumResidents: false,
                                onInspect: { inspection.toggle($0, state: stateHolder.state) })
                     .position(x: frame.midX, y: frame.midY)
             }
@@ -484,7 +488,9 @@ struct MonitorScreen: View {
     private func livingAquariumScene() -> LivingAquariumScene {
         let assistants = stateHolder.state.bridgeConnected ? stateHolder.state.assistants : []
         var scene = LivingAquariumScene(assistants: assistants, viewingMode: hudHidden, terrariumState: terrariumState,
-                                        onCreatureTapped: handleCreatureTap, onBackgroundTapped: backgroundTapHandler)
+                                        onCreatureTapped: handleCreatureTap,
+                                        onPersonalAgentTapped: handlePersonalAgentTap,
+                                        onBackgroundTapped: backgroundTapHandler)
         #if os(macOS)
         scene.renderingEnabled = aquariumRenderingEnabled
         scene.showsResidentLabels = dashboardIsVisible
@@ -541,10 +547,13 @@ struct MonitorScreen: View {
             }
         } else {
             GeometryReader { _ in
+                let assistants = stateHolder.state.bridgeConnected ? stateHolder.state.assistants : []
                 TerrariumView(
                     terrariumState: terrariumState,
-                    showsResidentLabels: dashboardIsVisible,
+                    assistants: assistants,
+                    showsResidentLabels: dashboardIsVisible && !hudHidden,
                     onCreatureTapped: handleCreatureTap,
+                    onPersonalAgentTapped: handlePersonalAgentTap,
                     onBackgroundTapped: backgroundTapHandler
                 )
             }.ignoresSafeArea()
@@ -1026,6 +1035,12 @@ struct MonitorScreen: View {
         inspection.toggle(focusSessionId, state: stateHolder.state)
     }
 
+    private func handlePersonalAgentTap(_ assistantId: String) {
+        guard let app = stateHolder.state.assistants.first(where: { $0.id == assistantId }),
+              let task = app.task, stateHolder.canFocusTask(task) else { return }
+        stateHolder.focusTask(task)
+    }
+
     private func focusSessionId(forCreatureHit sessionId: String) -> String? {
         if sessionId == "crayfish" {
             return openClawGatewaySessionId
@@ -1337,6 +1352,10 @@ struct AssistantStrip: View {
     let availableWidth: CGFloat
     // Previews reuse the live presentation without gaining access to commands.
     var controls: AgentStateHolder? = nil
+    /// Menubar popups show all personal agents; the aquarium Dashboard hides
+    /// residents that already inhabit the water to avoid duplicating OpenClaw,
+    /// Hermes, Dot and companion creatures.
+    var includeAquariumResidents: Bool = true
 
     var onInspect: ((String) -> Void)? = nil
     var previewState: DashboardState? = nil
@@ -1415,11 +1434,12 @@ struct AssistantStrip: View {
     }
 
     private var bubbles: some View {
-        let residents = PersonalAgentSummary.make(state?.siblingSessions ?? [])
-        let personal = DeckAssistant.stableTabPositions(assistants.filter(\.personal))
+        let residents = includeAquariumResidents ? PersonalAgentSummary.make(state?.siblingSessions ?? []) : []
+        let personal = includeAquariumResidents ? DeckAssistant.stableTabPositions(assistants.filter(\.personal)) : []
+        let showDot = includeAquariumResidents && hasReport
         let cli = assistants.filter { !$0.personal }
         return HStack(spacing: 12) {
-            if !residents.isEmpty || !personal.isEmpty || hasReport { heading("Personal\nagents") }
+            if !residents.isEmpty || !personal.isEmpty || showDot { heading("Personal\nagents") }
             ForEach(personal.filter { $0.task != nil }) { linked($0) }
             ForEach(residents) { row in
                 let badge = AgentBubble(name: row.name, phase: row.phase, label: row.label,
@@ -1436,7 +1456,7 @@ struct AssistantStrip: View {
                 }
             }
             #if AGENTDECK_DOT_PREVIEW
-            if let dot {
+            if includeAquariumResidents, let dot {
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
                     let code = dot.effectiveCode
                     let phase = switch code {

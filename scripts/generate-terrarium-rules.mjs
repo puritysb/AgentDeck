@@ -78,6 +78,7 @@ ${atmosphere(rules, true)}
     static let nativeResidentLimit: Int = ${rules.nativeResidentLimit}
 ${Object.entries(rules.ciCompanion).map(([key, value]) => `    static let ciCompanion${key[0].toUpperCase() + key.slice(1)}: ${key.startsWith('seed') ? 'UInt32' : 'Float'} = ${key.startsWith('seed') ? value : f(value)}`).join('\n')}
 ${Object.entries(rules.hermesHome).map(([key, value]) => `    static let hermesHome${key[0].toUpperCase() + key.slice(1)}: Float = ${f(value)}`).join('\n')}
+${Object.entries(rules.personalHabitat).map(([key, value]) => `    static let personalHabitat${key[0].toUpperCase() + key.slice(1)}: Float = ${f(value)}`).join('\n')}
 ${Object.entries(rules.nativeActivity).map(([key, value]) => `    static let nativeActivity${key[0].toUpperCase() + key.slice(1)}: Float = ${f(value)}`).join('\n')}
     static let nativeLabelDenseResidentCount: Int = ${rules.nativeLabel.denseResidentCount}
 ${Object.entries(rules.nativeLabel).filter(([key]) => key !== 'denseResidentCount').map(([key, value]) => `    static let nativeLabel${key[0].toUpperCase() + key.slice(1)}: Float = ${f(value)}`).join('\n')}
@@ -135,6 +136,7 @@ ${atmosphere(rules, false)}
     const val NATIVE_RESIDENT_LIMIT = ${rules.nativeResidentLimit}
 ${Object.entries(rules.ciCompanion).map(([key, value]) => `    const val CI_COMPANION_${key.replace(/[A-Z]/g, m => '_' + m).toUpperCase()} = ${key.startsWith('seed') ? value + 'L' : f(value) + 'f'}`).join('\n')}
 ${Object.entries(rules.hermesHome).map(([key, value]) => `    const val HERMES_HOME_${key.replace(/[A-Z]/g, c => '_' + c).toUpperCase()} = ${f(value)}f`).join('\n')}
+${Object.entries(rules.personalHabitat).map(([key, value]) => `    const val PERSONAL_HABITAT_${key.replace(/[A-Z]/g, c => '_' + c).toUpperCase()} = ${f(value)}f`).join('\n')}
 ${Object.entries(rules.nativeActivity).map(([key, value]) => `    const val NATIVE_ACTIVITY_${key.replace(/[A-Z]/g, c => '_' + c).toUpperCase()} = ${f(value)}f`).join('\n')}
     const val NATIVE_LABEL_DENSE_RESIDENT_COUNT = ${rules.nativeLabel.denseResidentCount}
 ${Object.entries(rules.nativeLabel).filter(([key]) => key !== 'denseResidentCount').map(([key, value]) => `    const val NATIVE_LABEL_${key.replace(/[A-Z]/g, c => '_' + c).toUpperCase()} = ${f(value)}f`).join('\n')}

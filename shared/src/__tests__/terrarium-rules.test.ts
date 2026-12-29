@@ -123,6 +123,31 @@ describe('terrarium rules invariants', () => {
     expect(floorRestStrip.yMin).toBeLessThan(floorRestStrip.yMax);
     expect(antigravityHoverStrip.yMax).toBeLessThan(floorRestStrip.yMin);
   });
+
+  it('personal agent habitats stay distinct, below coding scale, and clear of the scallop doorway', () => {
+    const h = TERRARIUM_RULES.personalHabitat;
+    // Companion scale stays smaller than standard coding water residents (0.85) and OpenClaw (0.95).
+    for (const scale of [h.geminiScale, h.duetScale, h.museScale, h.pickleScale]) {
+      expect(scale).toBeGreaterThan(0.45);
+      expect(scale).toBeLessThan(0.75);
+    }
+    // Left flank (Muse above Pickle) and right flank (Gemini above Claude Duet) never overlap.
+    expect(h.museBerthX).toBeLessThan(-1.5);
+    expect(h.pickleBerthX).toBeLessThan(-1.5);
+    expect(h.museBerthY - h.pickleBerthY).toBeGreaterThan(1.0);
+    expect(h.geminiBerthX).toBeGreaterThan(1.5);
+    expect(h.duetBerthX).toBeGreaterThan(1.5);
+    expect(h.geminiBerthY - h.duetBerthY).toBeGreaterThan(1.0);
+    // Narrative homes differ meaningfully from berths so every agent visibly emerges.
+    expect(h.geminiHomeY).toBeGreaterThan(h.geminiBerthY + 1.0);
+    expect(h.duetHomeX).toBeGreaterThan(h.duetBerthX + 0.4);
+    expect(h.museHomeX).toBeLessThan(h.museBerthX - 0.4);
+    expect(h.pickleHomeY).toBeLessThan(h.pickleBerthY - 0.7);
+    // 2D canvas berths stay clear of the crayfish floor and separate vertically per flank.
+    expect(h.geminiCanvasBerthY).toBeLessThan(h.duetCanvasBerthY - 0.12);
+    expect(h.museCanvasBerthY).toBeLessThan(h.pickleCanvasBerthY - 0.12);
+    expect(h.duetCanvasBerthY).toBeLessThan(TERRARIUM_RULES.crayfish.sittingY - 0.15);
+  });
 });
 
 describe('generated mirrors in sync', () => {

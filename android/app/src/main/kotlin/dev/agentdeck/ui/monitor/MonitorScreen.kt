@@ -262,16 +262,17 @@ fun MonitorScreen(
     ) {
         // Layer 1: Terrarium background (always renders)
         val skyEnabled = !showDisconnected && connectionStatus == ConnectionStatus.CONNECTED
+        val aquariumState = terrariumState.copy(aquariumAssistants = if (skyEnabled) dashState.assistants else emptyList())
         dev.agentdeck.terrarium.AquariumSkyLayer(currentUrl.takeIf { skyEnabled }, !nativeAquarium, skyEnabled) {
             if (nativeAquarium) {
                 dev.agentdeck.AquariumBackground(
                     Modifier.fillMaxSize(),
-                    terrariumState.copy(aquariumAssistants = if (skyEnabled) dashState.assistants else emptyList()),
+                    aquariumState,
                     inspection?.sessionId, viewingMode = hudHidden, onUnavailable = { aquariumUnavailable = true },
                     onHitTestReady = { creatureHitTest = it })
 
             } else ColorTerrariumBackground(
-                state = terrariumState,
+                state = aquariumState,
                 mainCrayfish = mainCrayfish,
                 mainCrayfishCenterXFraction = crayfishCenterX,
                 mainCrayfishCenterYFraction = crayfishCenterY,
@@ -359,6 +360,7 @@ fun MonitorScreen(
                     inspectedSessionId = inspection?.sessionId,
                     hudHidden = hudHidden,
                     nativeAquarium = nativeAquarium,
+                    includeAquariumResidents = false,
                     showSessionList = showSessionList,
                     showTopologyRail = showTankStatus || showDeviceDiagnostic,
                 )
@@ -987,6 +989,7 @@ internal fun MonitorHUD(
     inspectedSessionId: String?,
     hudHidden: Boolean = false,
     nativeAquarium: Boolean = false,
+    includeAquariumResidents: Boolean = true,
     showSessionList: Boolean = true,
     showTopologyRail: Boolean = true,
 ) {
@@ -1014,11 +1017,17 @@ internal fun MonitorHUD(
         val density = LocalDensity.current
         // Never draw through the roster or topology. Reserve a short line above
         // the rails when the open water cannot hold both names at the user's text size.
-        val assistants = if (showAgents) dashState.assistants else emptyList()
-        val residents = if (showAgents) PersonalAgentSummary.make(dashState.siblingSessions) else emptyList()
-        val dot = dashState.dot?.takeIf { showAgents && it.configured }
+        // On the live aquarium dashboard, personal agents live directly in the water
+        // (3D and 2D), so only non-aquarium Coding CLI hooks stay in the HUD strip.
+        val allAssistants = if (showAgents) dashState.assistants else emptyList()
+        val allResidents = if (showAgents) PersonalAgentSummary.make(dashState.siblingSessions) else emptyList()
+        val allDot = dashState.dot?.takeIf { showAgents && it.configured }
+        val hasAnyAgent = allAssistants.isNotEmpty() || allResidents.isNotEmpty() || allDot != null
+        val assistants = if (includeAquariumResidents) allAssistants else allAssistants.filter { !it.personal }
+        val residents = if (includeAquariumResidents) allResidents else emptyList()
+        val dot = if (includeAquariumResidents) allDot else null
         val count = assistants.size + residents.size + if (dot != null) 1 else 0
-        val needsPanel = dashState.shouldShowSessionList(besideAgents = count > 0)
+        val needsPanel = dashState.shouldShowSessionList(besideAgents = hasAnyAgent)
         val sessionsVisible = showSessionList && needsPanel
         val left = if (sessionsVisible && !hudHidden) sessionPanelWidth + scale.panelEdgeInset else 0.dp
         val groups = (if (assistants.any { !it.personal }) 1 else 0) +
@@ -1030,7 +1039,7 @@ internal fun MonitorHUD(
             with(density) {
                 maxOf(48.dp, scale.fontBody.toDp() * 2.4f + 12.dp, scale.fontSub.toDp() * 1.1f + 36.dp)
             } else 0.dp
-        if (!nativeAquarium && hudHidden && assistants.isNotEmpty()) {
+        if (includeAquariumResidents && !nativeAquarium && hudHidden && assistants.isNotEmpty()) {
             SwimmingAgents(assistants, scale, Modifier.fillMaxWidth().padding(top = 12.dp).height(76.dp))
         } else if (!hudHidden && count > 0) {
             val area = when {
