@@ -924,6 +924,34 @@ final class NotchSessionTests: XCTestCase {
     }
 
     @MainActor
+    func testPersistentITermServerRequiresVersionedExecutableInCurrentHome() {
+        let home = "/Users/example"
+        let server = home + "/Library/Application Support/iTerm2/iTermServer-"
+        XCTAssertTrue(NotchSessionDestination.isITermServer(path: server + "3.7.10", home: home))
+        XCTAssertFalse(NotchSessionDestination.isITermServer(path: server + "3.7.10", home: "/Users/other"))
+        for path in ["/tmp/iTermServer-3.7.10", server + "3.7.", server + "3.7.10/other", server + "3.7.10x"] {
+            XCTAssertFalse(NotchSessionDestination.isITermServer(path: path, home: home))
+        }
+    }
+
+    @MainActor
+    func testITermPaneFromEnvironmentSkipsArgumentsAndRequiresCompleteField() {
+        let id = "w0t1p0:" + UUID().uuidString
+        let key = "ITERM_SESSION_ID="
+        let argv = "/bin/claude\0\0claude\0" + key + "w0t0p0:" + UUID().uuidString + "\0"
+        let header = withUnsafeBytes(of: Int32(2)) { Array($0) }
+        func pane(_ env: String) -> String? {
+            ProcessEnumerator.iTermSessionID(in: header + (argv + env).utf8)
+        }
+        XCTAssertEqual(pane("TERM=xterm\0" + key + id + "\0OTHER=1\0"), id)
+        XCTAssertNil(pane("OTHER=" + key + id + "\0"))
+        XCTAssertNil(pane(key + id))
+        XCTAssertNil(pane(key + String(repeating: "a", count: 129) + "\0"))
+        XCTAssertNil(ProcessEnumerator.iTermSessionID(in: []))
+        XCTAssertNil(ProcessEnumerator.iTermSessionID(in: header + [0]))
+    }
+
+    @MainActor
     func testITermRouteOnlyRevealsAnExistingSessionID() {
         let id = "w2t1p0:4873DA91-3037-486A-965E-08060CD270CE"
         XCTAssertEqual(NotchSessionDestination.iTermRevealURL(sessionID: id)?.absoluteString,
