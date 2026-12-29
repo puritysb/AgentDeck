@@ -52,13 +52,28 @@ describe('ESP32 firmware credential id', () => {
     }
   });
 
-  it('is built into no frame but the two device_info producers', () => {
+  it('is confined to the shared device_info producer', () => {
     const carriers = sources(firmware)
       .filter((file) => code(file).includes('"wifiCredId"'))
       .map((file) => relative(root, file))
       .sort();
-    expect(carriers).toEqual([relative(root, protocol), relative(root, serialClient)].sort());
-    // The serial-only producer has no WebSocket path at all.
+    expect(carriers).toEqual([relative(root, protocol)]);
+    // Unsolicited USB discovery must not send the frame to a WiFi peer.
     expect(code(serialClient)).not.toMatch(/\bwsSend\(|sendDeviceInfoFrame\(/);
+  });
+
+  it('uses the census builder for first USB contact without duplicating a requested reply', () => {
+    const serial = code(serialClient);
+    expect(serial).toContain('if (!requestedDeviceInfo) Protocol::announceSerialDeviceInfo();');
+    expect(serial).not.toContain('resp["type"] = "device_info"');
+    const source = code(protocol);
+    expect(source).toContain('void announceSerialDeviceInfo() { sendDeviceInfo(false); }');
+    const builder = source.slice(source.indexOf('static void sendDeviceInfo('), source.indexOf('void announceDeviceInfo()'));
+    expect(builder).toContain('resp["heapIntTotalKb"]');
+    const branches = builder.split('sendDeviceInfoFrame(resp, buf, sizeof(buf), true, false);').slice(1);
+    expect(branches).toHaveLength(2);
+    for (const branch of branches) {
+      expect(branch.trimStart()).toMatch(/^if \(includeWs && Net::wsConnected\(\)\)/);
+    }
   });
 });

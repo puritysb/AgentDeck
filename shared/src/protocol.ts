@@ -981,8 +981,8 @@ export interface DeviceInfoMessage {
    * SPIRAM. The internal figures leave the internal reserve pool out, like
    * freeHeapKb. Total is the size the heap manages (what static data left);
    * Min is the low-water mark since boot; Largest is the largest contiguous
-   * free block. Sent by the ips10 and Waveshare P4 86 today; absent on other
-   * boards and older firmware. The heapPsram fields are absent without PSRAM.
+   * free block. Absent on older firmware, and in a frame that a board without
+   * enough heap had to shorten. The heapPsram fields are absent without PSRAM.
    */
   heapIntTotalKb?: number;
   heapIntFreeKb?: number;

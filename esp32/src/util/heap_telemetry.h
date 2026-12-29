@@ -3,11 +3,11 @@
 #include <Arduino.h>
 
 // The heap census (device_info's heap*Kb and allocFail{Internal,Dma,Psram,Plain}
-// fields, the "[HeapMap]" and "[TaskStack]" lines). Built for the P4 boards
-// only; the other boards are unchanged by it until their RAM cost is measured.
-#if defined(BOARD_IPS10) || defined(BOARD_WAVESHARE_P4_86)
+// fields, the "[HeapMap]" and "[TaskStack]" lines) runs on every board. Its
+// static cost is four counters and one flag. A device_info frame that outgrows
+// a tight heap drops these fields rather than the board's identity
+// (protocol.cpp, sendDeviceInfoFrame).
 #define AGENTDECK_HEAP_CENSUS 1
-#endif
 
 // Allocations that came back NULL, counted from setup() on.
 //

@@ -20,12 +20,14 @@ void serialLoop();
  */
 bool serialConnected();
 
+enum class SerialLine { Normal, DeviceInfo };
+
 /**
  * Write one newline-terminated protocol JSON line to Serial, intact.
  * On native-USB (HWCDC) boards the driver can drop a whole 64-byte hardware
  * FIFO block mid-write, splicing the line — this paces the write one FIFO
  * block at a time with a drain in between. UART boards get a plain println.
  */
-void serialWriteJsonLine(const char* buf);
+void serialWriteJsonLine(const char* buf, SerialLine kind = SerialLine::Normal);
 
 }  // namespace Net

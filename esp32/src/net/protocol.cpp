@@ -8,6 +8,8 @@
 #include "wifi_cred_id.generated.h"
 #include "ws_client.h"
 #include "serial_client.h"
+#include "uart_json_line.h"
+#include "ota_reply.h"
 #include "../state/agent_state.h"
 #include "../util/ota_capability.h"
 #include "../util/reset_reason.h"
@@ -1269,8 +1271,7 @@ static void sendOtaAck(const char* otaId, const char* stage, uint32_t seq, uint3
 
     char buf[192];
     serializeJson(resp, buf, sizeof(buf));
-    Net::serialWriteJsonLine(buf);
-    if (Net::wsConnected()) Net::wsSend(buf);
+    Net::sendOtaReply(buf);
 }
 
 static void sendOtaError(const char* otaId, const char* stage, const char* error) {
@@ -1282,8 +1283,7 @@ static void sendOtaError(const char* otaId, const char* stage, const char* error
 
     char buf[192];
     serializeJson(resp, buf, sizeof(buf));
-    Net::serialWriteJsonLine(buf);
-    if (Net::wsConnected()) Net::wsSend(buf);
+    Net::sendOtaReply(buf);
 }
 
 static void resetOtaRx() {
@@ -1421,31 +1421,49 @@ static void handleOtaAbort(JsonObject& obj) {
     sendOtaAck(otaId, "abort", UINT32_MAX, 0, 0);
 }
 
+static constexpr const char* kHeapCensusKeys[] = {
+    "heapIntTotalKb", "heapIntFreeKb", "heapIntMinKb", "heapDmaFreeKb", "heapDmaMinKb",
+    "heapDmaLargestKb", "heapPsramTotalKb", "heapPsramFreeKb",
+    "allocFailInternal", "allocFailDma", "allocFailPsram", "allocFailPlain"};
+
 // serializeJson() truncates silently, and a truncated device_info is not JSON
 // at all: the daemon drops the line and the board stays unidentified. The
 // T-Display-S3-Pro's frame already came to 832-878 of the 896 bytes below
 // (rebuilt from its live field values, 2026-10-18), so a frame that outgrows
 // the caller's buffer is serialized into a heap buffer of its measured size.
-static void sendDeviceInfoFrame(const JsonDocument& doc, char* buf, size_t cap,
+static void sendDeviceInfoFrame(JsonDocument& doc, char* buf, size_t cap,
                                 bool toSerial, bool toWs) {
-    const size_t need = measureJson(doc) + 1;
+    size_t need = measureJson(doc) + 1;
     std::unique_ptr<char[]> grown;
     if (need > cap) {
         // Held for this one send; on the PSRAM boards malloc retries in PSRAM.
         grown = makeUniqueNoThrow<char[]>(need);
-        if (!grown) {
-            Serial.printf("[Protocol] device_info needs %u bytes: not sent\n", (unsigned)need);
-            return;
+        if (grown) {
+            buf = grown.get();
+            cap = need;
+        } else {
+            // The heap census is what pushes a board without PSRAM past the
+            // caller's buffer. Identity matters more than diagnostics.
+            for (const char* key : kHeapCensusKeys) doc.remove(key);
+            need = measureJson(doc) + 1;
+            if (need > cap) {
+                Serial.printf("[Protocol] device_info needs %u bytes: not sent\n", (unsigned)need);
+                return;
+            }
         }
-        buf = grown.get();
-        cap = need;
     }
     serializeJson(doc, buf, cap);
-    if (toSerial) Net::serialWriteJsonLine(buf);
+    if (toSerial) {
+#if ARDUINO_USB_CDC_ON_BOOT
+        Net::serialWriteJsonLine(buf, Net::SerialLine::DeviceInfo);
+#else
+        Net::writeUartJsonLine(Serial, buf);
+#endif
+    }
     if (toWs) Net::wsSend(buf);
 }
 
-static void sendDeviceInfo() {
+static void sendDeviceInfo(bool includeWs) {
     JsonDocument resp;
     resp["type"] = "device_info";
 
@@ -1705,7 +1723,7 @@ static void sendDeviceInfo() {
         if (Audio::micReady()) caps.add("audio");
     }
     sendDeviceInfoFrame(resp, buf, sizeof(buf), true, false);
-    if (Net::wsConnected()) {
+    if (includeWs && Net::wsConnected()) {
         resp.remove("wifiCredId");  // serial only, as below
         JsonArray caps = resp["capabilities"].as<JsonArray>();
         if (Audio::speakerAudible()) caps.add("audio_out");
@@ -1718,7 +1736,7 @@ static void sendDeviceInfo() {
     // pairing token in plaintext, and the two together are an offline test for
     // WiFi password guesses. Only the serial copy decides provisioning.
     sendDeviceInfoFrame(resp, buf, sizeof(buf), true, false);
-    if (Net::wsConnected()) {
+    if (includeWs && Net::wsConnected()) {
         resp.remove("wifiCredId");
         sendDeviceInfoFrame(resp, buf, sizeof(buf), false, true);
     }
@@ -1730,7 +1748,8 @@ static_assert(SESSION_OPTIONS_CAP <= DeviceController::maxOptions, "controller o
 
 namespace Protocol {
 
-void announceDeviceInfo() { sendDeviceInfo(); }
+void announceDeviceInfo() { sendDeviceInfo(true); }
+void announceSerialDeviceInfo() { sendDeviceInfo(false); }
 
 void parseMessage(const char* json, size_t length, bool allowOta) {
     // Reject oversized frames before feeding the elastic JsonDocument — an
@@ -1822,7 +1841,7 @@ void parseMessage(const char* json, size_t length, bool allowOta) {
     } else if (strcmp(type, "auth_provision") == 0) {
         handleAuthProvision(obj);
     } else if (strcmp(type, "device_info_request") == 0) {
-        sendDeviceInfo();
+        announceDeviceInfo();
 #if defined(BOARD_IPS10)
     } else if (strcmp(type, "workspace_diag") == 0) {
         // Read-only, fixed UI-core snapshot. Never inspect LVGL from netTask.
