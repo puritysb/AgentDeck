@@ -4,7 +4,7 @@ import { realpathSync, readFileSync, renameSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { beforeSwap, detachedEnv, hasAppStoreReceipt, installMacApp, isDeploymentBackup, isRunnerTestHost, launchInstalledApp, pruneAppBackups, validateCheckout, waitForDaemonHealth } from '../deploy-local-main.mjs';
+import { beforeSwap, detachedEnv, hasAppStoreReceipt, installMacApp, isDeploymentBackup, isRunnerTestHost, launchInstalledApp, pruneAppBackups, validateCheckout, waitForDaemonHealth, waitForTestHosts } from '../deploy-local-main.mjs';
 
 const roots: string[] = [];
 function fixture() {
@@ -106,6 +106,39 @@ describe('local deployment runtime handover', () => {
     expect(isRunnerTestHost(debug.replace('Debug', 'Release'), temp)).toBe(false);
     expect(isRunnerTestHost('/Applications/AgentDeck.app', temp)).toBe(false);
   });
+  it('waits through successive XCTest hosts and returns the current installed and external copies', async () => {
+    const temp = '/runner/_work/_temp';
+    const debug = { pid: 12, path: join(temp, 'AgentDeckDerivedData/Build/Products/Debug/AgentDeck.app') };
+    const installed = { pid: 42, path: '/Applications/AgentDeck.app' };
+    const other = { pid: 34, path: '/other/AgentDeck.app' };
+    const copies = vi.fn().mockReturnValueOnce([installed, debug])
+      .mockReturnValueOnce([{ ...debug, pid: 13, path: debug.path.replace('Debug', 'DotPreviewRelease') }])
+      .mockReturnValue([installed, other]);
+    const sleep = vi.fn(async () => {});
+    expect(await waitForTestHosts(copies, temp, { sleep })).toEqual([installed, other]);
+    expect(sleep).toHaveBeenCalledTimes(2);
+  });
+
+  it('fails closed if XCTest never finishes or the process list becomes unreadable', async () => {
+    let time = 0;
+    const host = { pid: 7, path: '/runner/AgentDeckDerivedData/Build/Products/Debug/AgentDeck.app' };
+    const options = { now: () => time, timeoutMs: 15, intervalMs: 10, sleep: async (ms: number) => { time += ms; } };
+    await expect(waitForTestHosts(() => [host], '/runner', options)).rejects.toThrow('PID 7');
+    expect(time).toBe(15);
+    const denied = vi.fn().mockReturnValueOnce([host]).mockImplementation(() => { throw Error('denied'); });
+    await expect(waitForTestHosts(denied, '/runner', options)).rejects.toThrow('denied');
+  });
+
+  it('keeps a surviving installed app during recovery even if a new test is running', async () => {
+    const target = '/Applications/AgentDeck.app';
+    const copies = [{ pid: 7, path: '/runner/AgentDeckDerivedData/Build/Products/Debug/AgentDeck.app' },
+      { pid: 8, path: target }];
+    const ready = await waitForTestHosts(() => copies, '/runner', { alreadyRunning: target, timeoutMs: 0 });
+    const run = vi.fn();
+    launchInstalledApp(target, run, {}, () => ready);
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it('hands over only the runner’s archived copies', () => {
     const { root } = fixture();
     for (const [path, expected] of [
