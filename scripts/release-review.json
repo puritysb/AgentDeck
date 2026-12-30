@@ -16,5 +16,7 @@
   "954": "Development tools, Rollup resolver patch, generated protocol types and verification scripts",
   "955": "Bridge dependency update to strip-ansi 8 for supported Node versions",
   "961": "Local verification speed, worktree-independent Xcode project generation and CI fixture selection",
-  "968": "Restore the existing Arduino GFX version and verify ESP32 dependency resolution on pull requests"
+  "968": "Restore the existing Arduino GFX version and verify ESP32 dependency resolution on pull requests",
+  "969": "CI job selection, owner Mac testing and submission checks",
+  "970": "Separate local deployment and test runners and restore Pages reports after partial CI reruns"
 }

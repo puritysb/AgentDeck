@@ -60,7 +60,7 @@ jobs:
       ${{ github.repository == 'puritysb/AgentDeck' && github.event_name == 'push' &&
           github.ref == 'refs/heads/master' && github.ref_protected &&
           github.run_attempt == 1 && vars.AGENTDECK_LOCAL_MACOS_TESTS == 'true' &&
-          'agentdeck-local-deploy' || 'xcode-27' }}
+          'agentdeck-local-macos-tests' || 'xcode-27' }}
     # Keep all three configurations on one runner, including after a failure.
     # A matrix makes each configuration acquire another Xcode 27 runner.
     timeout-minutes: 90
@@ -77,7 +77,9 @@ jobs:
           test "$GITHUB_REF" = refs/heads/master
           test "$GITHUB_REF_PROTECTED" = true
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$GITHUB_WORKSPACE" != "$AGENTDECK_MAIN_CHECKOUT"
+          test "$AGENTDECK_RUNNER_ROLE" = macos-tests
+          main_checkout=$(cd "${AGENTDECK_MAIN_CHECKOUT:?}" && pwd -P)
+          test "$(pwd -P)" != "$main_checkout"
           xcodegen --version
           xcbeautify --version
           rustup target list --toolchain 1.90.0 --installed | grep -Fx x86_64-apple-darwin
