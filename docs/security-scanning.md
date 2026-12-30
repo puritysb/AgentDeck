@@ -30,7 +30,9 @@ See the [Snyk trial](#snyk-trial-2026-11-08) for the measured coverage and basel
 
 ## Swift PR scope
 
-The two required Swift jobs record a scope decision on Linux for PRs limited to ordinary prose files on the [allowlist](../scripts/codeql-swift-scope.py). Both jobs run their full Mac builds for every other PR, including mixed changes, executable or symlink entries, unknown diffs and changes to the classifier itself. Master pushes, weekly scans and manual runs always analyze both targets. A prose-only summary records an omission. It supplies no Swift scan result. The other CodeQL languages keep their usual schedule.
+For PRs, GitHub runs the [base revision’s classifier](../scripts/codeql-swift-scope.py) on the diff between the base and the proposed merge tree. Both required job names record an omission on Linux only when **every** change is an ordinary file known to be outside both Swift builds. Examples include Android sources, ESP32 firmware and Node package updates. An omission supplies no new Swift scan result.
+
+Apple sources, shared inputs, generated models, fonts, build settings, the classifier itself, executable files, symlinks and unknown or empty diffs keep both full Swift analyses. Master pushes, weekly scans and manual runs always analyze both targets. All other languages retain their existing checks.
 
 On November 20 two PR runs took [26 minutes](https://github.com/puritysb/AgentDeck/actions/runs/44721796980) and [85 minutes](https://github.com/puritysb/AgentDeck/actions/runs/44709534566). In the longer run iOS waited 58m 36s before the job began and then ran for 26m 20s. Compare queue time and job duration separately when assessing the effect of this change.
 

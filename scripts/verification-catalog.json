@@ -233,7 +233,7 @@
       "paths": ["apple/**", "generated/protocol/**", "shared/**", "bridge/assets/fonts/**", "bridge/src/glance-frame.ts", "scripts/generate-glance-policy.mjs",
         "bridge/src/__tests__/fixtures/hermes-live-ci.json", "bridge/src/__tests__/fixtures/hermes-live-child.json", "bridge/src/__tests__/fixtures/hermes-live-lifecycle.json"],
       "heavy": true,
-      "changed": { "except": ["apple/*.md", "apple/appstore-screenshots/**", "apple/appstore-submission/**", "apple/DeviceAcceptance/**", "shared/src/**"], "soak_unless": ["apple/project.yml", "apple/scripts/verify-build.sh", "apple/AgentDeck/**/BridgeConnection*.swift", "apple/AgentDeck/**/WebSocketServer*.swift", "apple/AgentDeckTests/BridgeConnectionLifetimeTests.swift"] }
+      "changed": { "except": ["apple/*.md", "apple/appstore-screenshots/**", "apple/appstore-submission/**", "apple/scripts/validate-appstore-submission.sh", "apple/DeviceAcceptance/**", "shared/src/**"], "soak_unless": ["apple/project.yml", "apple/scripts/verify-build.sh", "apple/AgentDeck/**/BridgeConnection*.swift", "apple/AgentDeck/**/WebSocketServer*.swift", "apple/AgentDeckTests/BridgeConnectionLifetimeTests.swift"] }
     },
     {
       "id": "apple-macos-release",
@@ -244,7 +244,7 @@
       "requires": { "platform": "darwin", "commands": ["xcodebuild", "xcodegen", "python3", "cargo"] },
       "paths": ["apple/**", "generated/protocol/**", "shared/glance-raster/**", "shared/glance-frame-policy.json", "bridge/assets/fonts/**"],
       "heavy": true,
-      "changed": { "except": ["apple/*.md", "apple/appstore-screenshots/**", "apple/appstore-submission/**", "apple/DeviceAcceptance/**", "apple/AgentDeckTests/**"], "hosted_unless": ["apple/project.yml", "apple/AgentDeck.xcodeproj/**", "apple/scripts/verify-build.sh", "**/*.entitlements", "**/*.plist", "apple/**/Dot*.swift", "apple/AgentDeck/Resources/dot-mcp-contract.json", "apple/scripts/verify-dot-build.py", "shared/glance-raster/**"] }
+      "changed": { "except": ["apple/*.md", "apple/appstore-screenshots/**", "apple/appstore-submission/**", "apple/scripts/validate-appstore-submission.sh", "apple/DeviceAcceptance/**", "apple/AgentDeckTests/**"], "hosted_unless": ["apple/project.yml", "apple/AgentDeck.xcodeproj/**", "apple/scripts/verify-build.sh", "**/*.entitlements", "**/*.plist", "apple/**/Dot*.swift", "apple/AgentDeck/Resources/dot-mcp-contract.json", "apple/scripts/verify-dot-build.py", "shared/glance-raster/**"] }
     },
     {
       "id": "apple-ios",
@@ -255,7 +255,7 @@
       "requires": { "platform": "darwin", "commands": ["xcodebuild", "xcodegen", "python3"] },
       "paths": ["apple/**", "generated/protocol/**", "shared/glance-raster/**", "shared/glance-frame-policy.json", "bridge/assets/fonts/**"],
       "heavy": true,
-      "changed": { "except": ["apple/*.md", "apple/appstore-screenshots/**", "apple/appstore-submission/**", "apple/DeviceAcceptance/**", "apple/AgentDeckTests/**", "apple/AgentDeckWatch/**", "apple/AgentDeckWatchWidgets/**"], "except_mac_only": true }
+      "changed": { "except": ["apple/*.md", "apple/appstore-screenshots/**", "apple/appstore-submission/**", "apple/scripts/validate-appstore-submission.sh", "apple/DeviceAcceptance/**", "apple/AgentDeckTests/**", "apple/AgentDeckWatch/**", "apple/AgentDeckWatchWidgets/**"], "except_mac_only": true }
     },
     {
       "id": "apple-dot-macos",
@@ -266,7 +266,7 @@
       "requires": { "platform": "darwin", "commands": ["xcodebuild", "xcodegen", "python3", "cargo"] },
       "paths": ["apple/**", "generated/protocol/**", "shared/glance-raster/**", "shared/glance-frame-policy.json", "bridge/assets/fonts/**"],
       "heavy": true,
-      "changed": { "except": ["apple/*.md", "apple/appstore-screenshots/**", "apple/appstore-submission/**", "apple/DeviceAcceptance/**"], "hosted_unless": ["apple/project.yml", "apple/AgentDeck.xcodeproj/**", "apple/scripts/verify-build.sh", "**/*.entitlements", "**/*.plist", "apple/**/Dot*.swift", "apple/AgentDeck/Resources/dot-mcp-contract.json", "apple/scripts/verify-dot-build.py"] }
+      "changed": { "except": ["apple/*.md", "apple/appstore-screenshots/**", "apple/appstore-submission/**", "apple/scripts/validate-appstore-submission.sh", "apple/DeviceAcceptance/**"], "hosted_unless": ["apple/project.yml", "apple/AgentDeck.xcodeproj/**", "apple/scripts/verify-build.sh", "**/*.entitlements", "**/*.plist", "apple/**/Dot*.swift", "apple/AgentDeck/Resources/dot-mcp-contract.json", "apple/scripts/verify-dot-build.py"] }
     },
     {
       "id": "apple-dot-ios",
@@ -277,7 +277,7 @@
       "requires": { "platform": "darwin", "commands": ["xcodebuild", "xcodegen", "python3"] },
       "paths": ["apple/**", "generated/protocol/**", "shared/glance-raster/**", "shared/glance-frame-policy.json", "bridge/assets/fonts/**"],
       "heavy": true,
-      "changed": { "except": ["apple/*.md", "apple/appstore-screenshots/**", "apple/appstore-submission/**", "apple/DeviceAcceptance/**", "apple/AgentDeckTests/**"], "hosted_unless": ["apple/project.yml", "apple/AgentDeck.xcodeproj/**", "apple/scripts/verify-build.sh", "**/*.entitlements", "**/*.plist", "apple/**/Dot*.swift", "apple/AgentDeck/Resources/dot-mcp-contract.json", "apple/scripts/verify-dot-build.py"] }
+      "changed": { "except": ["apple/*.md", "apple/appstore-screenshots/**", "apple/appstore-submission/**", "apple/scripts/validate-appstore-submission.sh", "apple/DeviceAcceptance/**", "apple/AgentDeckTests/**"], "hosted_unless": ["apple/project.yml", "apple/AgentDeck.xcodeproj/**", "apple/scripts/verify-build.sh", "**/*.entitlements", "**/*.plist", "apple/**/Dot*.swift", "apple/AgentDeck/Resources/dot-mcp-contract.json", "apple/scripts/verify-dot-build.py"] }
     },
     {
       "id": "apple-cloudkit-macos",
@@ -374,7 +374,7 @@
       "tiers": ["changed", "full"],
       "run": "bash apple/scripts/validate-appstore-submission.sh",
       "requires": { "commands": ["ffprobe", "python3"] },
-      "paths": ["apple/appstore-submission/**", "apple/AgentDeck/Resources/**", "docs/appstore-metadata-draft.md", "apple/scripts/validate-appstore-submission.sh"]
+      "paths": ["apple/appstore-submission/**", "apple/AgentDeck/Resources/**", "docs/appstore-metadata-draft.md", "scripts/asc-release-media.mjs", "apple/scripts/validate-appstore-submission.sh"]
     },
     {
       "id": "esp32-host",
@@ -711,7 +711,7 @@
       "where": "windows-latest",
       "workflow": ".github/workflows/ci.yml",
       "job": "windows-native-runtime",
-      "trigger": "PRs and master pushes except known editorial-only changes",
+      "trigger": "Runtime inputs on PRs and master. Identical merges reuse proven PR runtime jobs.",
       "blocking": true,
       "command": "node bridge/dist/cli.js diag native --json && vitest run <the files below> && the daemon relay unit + two-daemon e2e",
       "files": [
@@ -753,7 +753,7 @@
       "where": "macos-26-intel",
       "workflow": ".github/workflows/ci.yml",
       "job": "macos-native-parity",
-      "trigger": "PRs and master pushes except known editorial-only changes",
+      "trigger": "Runtime inputs on PRs and master. Identical merges reuse proven PR runtime jobs.",
       "blocking": true,
       "command": "vitest run <the files below> --maxWorkers=1",
       "files": [
@@ -863,7 +863,7 @@
         "integration",
         "compile"
       ],
-      "where": "macos-26",
+      "where": "Xcode 27 (hosted PRs, optional owner Mac for master macOS tests), Ubuntu for submission validation",
       "workflow": ".github/workflows/apple-test.yml",
       "job": "test-macos, build-ios, validate-submission",
       "trigger": "PRs and pushes touching apple/**, shared/** or generated/protocol/**",
@@ -1371,7 +1371,7 @@
         "static",
         "compile"
       ],
-      "where": "macos-26-intel (Ubuntu for prose-only PR decisions)",
+      "where": "macos-26-intel (Ubuntu for PRs with unchanged Swift inputs)",
       "workflow": ".github/workflows/codeql.yml",
       "job": "swift",
       "trigger": "PRs check scope first. Master pushes, weekly and manual runs always analyze both Swift targets.",
@@ -1379,7 +1379,7 @@
       "required": true,
       "command": "xcodebuild build -scheme AgentDeck_macOS CODE_SIGNING_ALLOWED=NO",
       "proves": [
-        "An allowlisted prose-only PR records the omission under both required job names. Unknown scope runs both builds.",
+        "When every changed file is known to be outside both Swift builds, the PR records the omission under both required job names. Unknown scope runs both builds.",
         "Clean manual macOS and iOS Simulator builds supply Swift sources to security-extended queries; build, extraction or analysis failure fails the job."
       ],
       "does_not_prove": [
@@ -1763,6 +1763,7 @@
         "scripts/__tests__/app-icons.test.ts",
         "scripts/__tests__/verification-catalog.test.ts",
         "scripts/__tests__/codeql-swift-scope.test.ts",
+        "scripts/__tests__/native-ci.test.ts",
         "scripts/__tests__/apple-dot-build.test.ts",
         "scripts/__tests__/local-main-deploy.test.ts",
         "scripts/__tests__/android-install.test.ts",

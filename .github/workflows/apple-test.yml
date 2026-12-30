@@ -8,12 +8,18 @@ on:
       - '.github/workflows/apple-release.yml'
       - 'shared/**'
       - 'bridge/assets/fonts/**'
+      - 'design/brand/antigravity-color.png'
+      - 'scripts/asc-release-media.mjs'
       - 'bridge/src/glance-frame.ts'
       - 'scripts/generate-glance-policy.mjs'
       - 'generated/protocol/**'
       - 'docs/appstore-metadata-draft.md'
       - '.github/workflows/apple-test.yml'
   workflow_call:
+    inputs:
+      submission_only:
+        type: boolean
+        default: false
 
 # Explicit bash enables -o pipefail; xcbeautify must not hide xcodebuild failures.
 defaults:
@@ -29,30 +35,59 @@ jobs:
   # Without this the metadata draft can drift out of ASC's limits — or out of
   # the shape the validator parses — and only fail at submission time.
   validate-submission:
-    runs-on: macos-15
+    runs-on: ubuntu-latest
     timeout-minutes: 20
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install ffmpeg (App Preview probing)
-        run: brew install ffmpeg
+      - name: Install media probes
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg python3-pil libdigest-sha-perl
+          /usr/bin/python3 -c "import PIL"
 
       - name: Validate App Store submission bundle
-        run: bash apple/scripts/validate-appstore-submission.sh
+        run: PATH="/usr/bin:$PATH" bash apple/scripts/validate-appstore-submission.sh
 
   test-macos:
+    if: github.event_name != 'pull_request' || !inputs.submission_only
     # The app and test host require macOS 26; an older SDK host can build
     # the target but cannot execute its tests.
-    runs-on: xcode-27
+    # Only a protected master push can use the owner's Mac. A retry always
+    # uses a hosted machine, even when the local switch is still enabled.
+    runs-on: >-
+      ${{ github.repository == 'puritysb/AgentDeck' && github.event_name == 'push' &&
+          github.ref == 'refs/heads/master' && github.ref_protected &&
+          github.run_attempt == 1 && vars.AGENTDECK_LOCAL_MACOS_TESTS == 'true' &&
+          'agentdeck-local-deploy' || 'xcode-27' }}
     # Keep all three configurations on one runner, including after a failure.
     # A matrix makes each configuration acquire another Xcode 27 runner.
     timeout-minutes: 90
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select preinstalled tools on the owner Mac
+        if: runner.environment == 'self-hosted'
+        run: |
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_REF" = refs/heads/master
+          test "$GITHUB_REF_PROTECTED" = true
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_WORKSPACE" != "$AGENTDECK_MAIN_CHECKOUT"
+          xcodegen --version
+          xcbeautify --version
+          rustup target list --toolchain 1.90.0 --installed | grep -Fx x86_64-apple-darwin
+          rustup target list --toolchain 1.90.0 --installed | grep -Fx aarch64-apple-darwin
+          cargo_bin=$(rustup which --toolchain 1.90.0 cargo)
+          dirname "$cargo_bin" >> "$GITHUB_PATH"
+          echo "CARGO_BUILD_JOBS=4" >> "$GITHUB_ENV"
 
       - uses: dtolnay/rust-toolchain@7dcc700092a1a8b9c17ba0e140b4e34e93000946 # 1.90.0
+        if: runner.environment == 'github-hosted'
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
 
@@ -66,7 +101,7 @@ jobs:
           done
 
       - name: Install XcodeGen
-        run: brew install xcodegen
+        run: command -v xcodegen || brew install xcodegen
 
       - name: Regenerate Xcode project
         working-directory: apple
@@ -86,6 +121,7 @@ jobs:
               -derivedDataPath "$RUNNER_TEMP/AgentDeckDerivedData"
               CODE_SIGNING_ALLOWED=NO
             )
+            if [[ "$RUNNER_ENVIRONMENT" == self-hosted ]]; then args+=(-jobs 4); fi
             if [[ "$action" == test ]]; then
               args+=(-resultBundlePath "$RUNNER_TEMP/AgentDeckTests-$configuration.xcresult")
             fi
@@ -114,6 +150,7 @@ jobs:
           path: ${{ runner.temp }}/AgentDeckTests-*.xcresult
 
   build-ios:
+    if: github.event_name != 'pull_request' || !inputs.submission_only
     runs-on: xcode-27
     timeout-minutes: 60
 
@@ -124,7 +161,7 @@ jobs:
         run: bash apple/scripts/verify-xcode27.sh iphonesimulator watchsimulator
 
       - name: Install XcodeGen
-        run: brew install xcodegen
+        run: command -v xcodegen || brew install xcodegen
 
       - name: Regenerate Xcode project
         id: ios-project

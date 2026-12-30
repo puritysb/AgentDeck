@@ -36,11 +36,15 @@ jobs:
           python3 integrations/vobot/test_tls_transport.py
 
   scope:
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     outputs:
-      runtime: ${{ steps.paths.outputs.runtime }}
+      runtime: ${{ steps.reuse.outputs.reuse == 'true' && 'false' || steps.paths.outputs.runtime }}
       vobot: ${{ steps.paths.outputs.vobot }}
       apple: ${{ steps.paths.outputs.apple }}
+      submission_only: ${{ steps.paths.outputs.submission_only }}
       android: ${{ steps.paths.outputs.android }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -58,14 +62,23 @@ jobs:
             /android/app/build.gradle.kts
             /esp32/src/config.h
             /scripts/product-ci-scope.py
+            /scripts/verified-pr-runtime.py
             /scripts/verification-catalog.json
           sparse-checkout-cone-mode: false
       - id: paths
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          HEAD: ${{ github.sha }}
         run: |
           python3 scripts/product-ci-scope.py "$BASE" "$HEAD" >> "$GITHUB_OUTPUT"
+
+      - name: Check for identical PR runtime coverage
+        id: reuse
+        if: github.event_name == 'push' && steps.paths.outputs.runtime == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: python3 scripts/verified-pr-runtime.py "$BEFORE" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
 
       - name: Review release queue
         if: github.event_name == 'push'
@@ -75,6 +88,8 @@ jobs:
     needs: scope
     if: github.event_name == 'pull_request' && needs.scope.outputs.apple == 'true'
     uses: ./.github/workflows/apple-test.yml
+    with:
+      submission_only: ${{ needs.scope.outputs.submission_only == 'true' }}
 
   android:
     needs: scope
@@ -87,7 +102,8 @@ jobs:
     if: always() && github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - env:
+      - name: Verified against ${{ github.event.pull_request.base.sha }}
+        env:
           RESULTS: ${{ toJSON(needs) }}
         run: |
           python3 - <<'PYTHON'
