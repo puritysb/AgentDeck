@@ -1,8 +1,7 @@
 name: Security pipeline health
 
 on:
-  pull_request:
-    branches: [master]
+  # Pull requests run the same check in security-scan.yml after the inventory.
   push:
     branches: [master]
   schedule:
