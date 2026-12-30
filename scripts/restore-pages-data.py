@@ -3,6 +3,8 @@
 import hashlib
 import json
 import os
+from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 import re
 import stat
@@ -66,6 +68,41 @@ def select_artifact(artifacts, name, repository_id, run_id, revision, *, require
     return artifact
 
 
+PRODUCERS = {
+    "report-outcomes": "report-outcomes",
+    "pages-report-data": "test",
+    "pages-android-results": "android / Compile + JUnit",
+}
+
+
+def timestamp(value):
+    return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
+
+
+def inherited_attempt(prefix, run, artifacts, get_job):
+    """A partial rerun copies successful jobs with new IDs but their original execution times."""
+    attempt = run["run_attempt"]
+    producer = PRODUCERS[prefix]
+    job = get_job(attempt, producer)
+    if job["conclusion"] != "success":
+        return attempt
+    start, end = timestamp(job["started_at"]), timestamp(job["completed_at"])
+    if end >= timestamp(run["run_started_at"]):
+        return attempt  # A fresh execution must supply its own results.
+    candidates = []
+    for artifact in artifacts:
+        match = re.fullmatch(rf"{prefix}-([1-9][0-9]*)", artifact["name"])
+        if match and int(match[1]) < attempt and start <= timestamp(artifact["created_at"]) <= end:
+            candidates.append(int(match[1]))
+    if len(candidates) != 1:
+        raise ValueError(f"cannot identify inherited {prefix} data")
+    source = candidates[0]
+    prior = get_job(source, producer)
+    if any(prior[key] != job[key] for key in ("started_at", "completed_at", "conclusion", "steps")):
+        raise ValueError(f"producer job changed for {prefix}")
+    return source
+
+
 def validate_archive(path, artifact, allowed_name):
     digest = hashlib.sha256()
     with path.open("rb") as stream:
@@ -106,7 +143,31 @@ def require_json_object(data):
 def restore(destination, repository, repository_id, run_id, attempt, revision, output):
     repo = f"repos/{repository}"
     run_endpoint = f"{repo}/actions/runs/{run_id}"
-    verify_run(api(f"{run_endpoint}/attempts/{attempt}"), repository_id, run_id, attempt, revision)
+    @lru_cache(maxsize=None)
+    def verified_attempt(number):
+        run = api(f"{run_endpoint}/attempts/{number}")
+        verify_run(run, repository_id, run_id, number, revision)
+        return run
+
+    @lru_cache(maxsize=None)
+    def jobs(number):
+        verified_attempt(number)
+        result = api(f"{run_endpoint}/attempts/{number}/jobs?per_page=100")
+        if len(result["jobs"]) != result["total_count"]:
+            raise ValueError("incomplete CI job inventory")
+        return result["jobs"]
+
+    def get_job(number, name):
+        matches = [job for job in jobs(number) if job["name"] == name]
+        if len(matches) != 1:
+            raise ValueError(f"expected exactly one {name} job")
+        job = matches[0]
+        if (job["run_id"] != run_id or job["run_attempt"] != number
+                or job["head_sha"] != revision or job["status"] != "completed"):
+            raise ValueError(f"unexpected producer job for {name}")
+        return job
+
+    run = verified_attempt(attempt)
     artifacts = [
         artifact
         for page in api(f"{run_endpoint}/artifacts?per_page=100", "--paginate", "--slurp")
@@ -116,7 +177,10 @@ def restore(destination, repository, repository_id, run_id, attempt, revision, o
 
     with TemporaryDirectory(prefix="agentdeck-pages-", dir=destination.parent) as scratch:
         def read(prefix, allowed_name, *, required):
-            name = f"{prefix}-{attempt}"
+            source = attempt
+            if required and attempt > 1 and not any(a["name"] == f"{prefix}-{attempt}" for a in artifacts):
+                source = inherited_attempt(prefix, run, artifacts, get_job)
+            name = f"{prefix}-{source}"
             artifact = select_artifact(artifacts, name, repository_id, run_id, revision, required=required)
             if artifact is None:
                 return {}
@@ -127,7 +191,7 @@ def restore(destination, repository, repository_id, run_id, attempt, revision, o
                     stdout=stream, check=True, timeout=120,
                 )
             result = validate_archive(archive, artifact, allowed_name)
-            print(f"Verified {name} from CI run {run_id}, attempt {attempt}")
+            print(f"Verified {name} from CI run {run_id}, attempt {source} (requested {attempt})")
             return result
 
         manifest = read("report-outcomes", lambda name: name == "suites.json", required=True)

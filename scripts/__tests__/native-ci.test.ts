@@ -3,8 +3,10 @@ import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 
 it('limits the owner runner to protected master deployment and macOS tests', () => {
-  const approved = (workflow: string, event: string, job: string, ref = 'refs/heads/master', protectedRef = 'true') =>
+  const approved = (workflow: string, event: string, job: string, ref = 'refs/heads/master', protectedRef = 'true',
+    role = job === 'test-macos' ? 'macos-tests' : 'deploy', attempt = '1') =>
     spawnSync('bash', ['scripts/owner-runner-start.sh'], { env: {
+      AGENTDECK_RUNNER_ROLE: role, GITHUB_RUN_ATTEMPT: attempt,
       PATH: process.env.PATH, GITHUB_REPOSITORY: 'puritysb/AgentDeck', GITHUB_REF: ref,
       GITHUB_REF_PROTECTED: protectedRef, GITHUB_JOB: job, GITHUB_EVENT_NAME: event,
       GITHUB_WORKFLOW_REF: `puritysb/AgentDeck/.github/workflows/${workflow}.yml@${ref}`,
@@ -12,6 +14,10 @@ it('limits the owner runner to protected master deployment and macOS tests', () 
   expect(approved('local-deploy', 'push', 'deploy')).toBe(true);
   expect(approved('local-deploy', 'workflow_dispatch', 'deploy')).toBe(true);
   expect(approved('apple-test', 'push', 'test-macos')).toBe(true);
+  expect(approved('apple-test', 'push', 'test-macos', undefined, 'true', 'deploy')).toBe(false);
+  expect(approved('apple-test', 'push', 'test-macos', undefined, 'true', 'macos-tests', '2')).toBe(false);
+  expect(approved('local-deploy', 'push', 'deploy', undefined, 'true', 'macos-tests')).toBe(false);
+  expect(approved('local-deploy', 'push', 'deploy', undefined, 'true', '')).toBe(false);
   expect(approved('apple-test', 'pull_request', 'test-macos')).toBe(false);
   expect(approved('apple-test', 'push', 'test-macos', 'refs/heads/topic')).toBe(false);
   expect(approved('apple-test', 'push', 'test-macos', undefined, 'false')).toBe(false);
@@ -19,7 +25,7 @@ it('limits the owner runner to protected master deployment and macOS tests', () 
   expect(approved('unknown', 'push', 'deploy')).toBe(false);
   const workflow = readFileSync('.github/workflows/apple-test.yml', 'utf8');
   expect(workflow).toMatch(/validate-submission:\s+runs-on: ubuntu-latest/);
-  expect(workflow).toMatch(/github.event_name == 'push'[\s\S]*github.ref_protected[\s\S]*github.run_attempt == 1[\s\S]*'agentdeck-local-deploy' \|\| 'xcode-27'/);
+  expect(workflow).toMatch(/github.event_name == 'push'[\s\S]*github.ref_protected[\s\S]*github.run_attempt == 1[\s\S]*'agentdeck-local-macos-tests' \|\| 'xcode-27'/);
 });
 
 it('compares catalog definitions and keeps mixed native inputs in scope', () => {

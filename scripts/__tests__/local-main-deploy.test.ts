@@ -4,7 +4,7 @@ import { realpathSync, readFileSync, renameSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { beforeSwap, detachedEnv, hasAppStoreReceipt, installMacApp, isDeploymentBackup, launchInstalledApp, pruneAppBackups, validateCheckout, waitForDaemonHealth } from '../deploy-local-main.mjs';
+import { beforeSwap, detachedEnv, hasAppStoreReceipt, installMacApp, isDeploymentBackup, isRunnerTestHost, launchInstalledApp, pruneAppBackups, validateCheckout, waitForDaemonHealth } from '../deploy-local-main.mjs';
 
 const roots: string[] = [];
 function fixture() {
@@ -95,6 +95,17 @@ describe('local deployment checkout ownership', () => {
 });
 
 describe('local deployment runtime handover', () => {
+  it('leaves only the dedicated runner’s exact XCTest hosts out of handover', () => {
+    const temp = '/runner/_work/_temp';
+    const debug = join(temp, 'AgentDeckDerivedData/Build/Products/Debug/AgentDeck.app');
+    expect(isRunnerTestHost(debug, temp)).toBe(true);
+    expect(isRunnerTestHost(debug.replace('Debug', 'DotPreviewRelease'), temp)).toBe(true);
+    expect(isRunnerTestHost(debug.replace('DerivedData', 'CloudKitDerivedData').replace('Debug', 'CloudKitPoCDebug'), temp)).toBe(true);
+    expect(isRunnerTestHost(debug, undefined)).toBe(false);
+    expect(isRunnerTestHost(debug, '/other/_work/_temp')).toBe(false);
+    expect(isRunnerTestHost(debug.replace('Debug', 'Release'), temp)).toBe(false);
+    expect(isRunnerTestHost('/Applications/AgentDeck.app', temp)).toBe(false);
+  });
   it('hands over only the runner’s archived copies', () => {
     const { root } = fixture();
     for (const [path, expected] of [

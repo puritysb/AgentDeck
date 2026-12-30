@@ -27,7 +27,7 @@ class PagesArtifactChecks(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.run = {
-            "id": RUN_ID, "run_attempt": ATTEMPT, "event": "push",
+            "id": RUN_ID, "run_attempt": ATTEMPT, "event": "push", "run_started_at": "2026-12-30T08:07:19Z",
             "path": ".github/workflows/ci.yml", "status": "completed",
             "head_branch": "master", "head_sha": SHA, "conclusion": "success",
             "repository": {"id": REPOSITORY_ID}, "head_repository": {"id": REPOSITORY_ID},
@@ -36,8 +36,18 @@ class PagesArtifactChecks(unittest.TestCase):
             "id": RUN_ID, "head_branch": "master", "head_sha": SHA,
             "repository_id": REPOSITORY_ID, "head_repository_id": REPOSITORY_ID,
         }
+        self.jobs = {1: [], 2: []}
+        self.job("test", carried=False)
         self.artifacts = []
         self.archives = {}
+
+    def job(self, name, *, carried=True):
+        job = dict(name=name, run_id=RUN_ID, head_sha=SHA, status="completed", conclusion="success",
+                   started_at="2026-12-30T07:54:41Z", completed_at="2026-12-30T07:58:29Z", steps=[{"name": "upload"}])
+        self.jobs[1].append(dict(job, run_attempt=1))
+        if not carried:
+            job.update(started_at="2026-12-30T08:07:27Z", completed_at="2026-12-30T08:12:50Z")
+        self.jobs[2].append(dict(job, run_attempt=2))
 
     def artifact(self, name, files):
         artifact_id = len(self.artifacts) + 1
@@ -46,7 +56,7 @@ class PagesArtifactChecks(unittest.TestCase):
             for key, data in files.items():
                 archive.writestr(key, data)
         artifact = {
-            "name": name, "id": artifact_id, "workflow_run": self.source.copy(), "expired": False,
+            "name": name, "id": artifact_id, "created_at": "2026-12-30T07:58:20Z", "workflow_run": self.source.copy(), "expired": False,
             "size_in_bytes": path.stat().st_size,
             "digest": f"sha256:{hashlib.sha256(path.read_bytes()).hexdigest()}",
         }
@@ -61,6 +71,11 @@ class PagesArtifactChecks(unittest.TestCase):
 
     def restore(self):
         def api(endpoint, *_flags):
+            if "/jobs?" in endpoint:
+                jobs = self.jobs[int(endpoint.split("/")[-2])]
+                return {"jobs": jobs, "total_count": len(jobs)}
+            if endpoint.endswith("/attempts/1"):
+                return dict(self.run, run_attempt=1, run_started_at="2026-12-30T07:53:20Z")
             if endpoint.endswith("/attempts/2"):
                 return self.run
             return [{"artifacts": self.artifacts}]
@@ -82,6 +97,42 @@ class PagesArtifactChecks(unittest.TestCase):
         self.assertTrue((self.root / "data" / "test-report" / "vitest.json").is_file())
         self.assertTrue((self.root / "data" / "android" / "TEST-dev.agentdeck.Sample.xml").is_file())
         self.assertIn("android=success", (self.root / "outputs").read_text())
+
+    def partial_rerun(self):
+        self.job("android / Compile + JUnit")
+        self.outcomes(android="success")
+        self.artifact("pages-report-data-2", {name: "{}" for name in pages.REPORT_FILES})
+        return self.artifact("pages-android-results-1", {"TEST-Sample.xml": "<testsuite />"})[0]
+
+    def test_unchanged_android_job_keeps_its_original_results(self):
+        self.partial_rerun()
+        self.restore()
+        self.assertTrue((self.root / "data" / "android" / "TEST-Sample.xml").is_file())
+
+    def test_unchanged_manifest_and_linux_job_survive_an_unrelated_retry(self):
+        self.job("report-outcomes")
+        self.jobs[2][0].update(self.jobs[1][0], run_attempt=2)
+        self.outcomes()
+        self.artifacts[0]["name"] = "report-outcomes-1"
+        self.artifact("pages-report-data-1", {name: "{}" for name in pages.REPORT_FILES})
+        self.restore()
+        self.assertIn("vitest=success", (self.root / "outputs").read_text())
+
+    def test_earlier_success_cannot_cover_changed_job_or_unknown_origin(self):
+        self.partial_rerun()
+        self.jobs[1][-1]["steps"] = []
+        with self.assertRaisesRegex(ValueError, "job changed"):
+            self.restore()
+
+    def test_inherited_data_must_still_match_digest(self):
+        self.partial_rerun()["digest"] = "sha256:" + "0" * 64
+        with self.assertRaisesRegex(ValueError, "digest mismatch"):
+            self.restore()
+
+    def test_wrong_upload_time_is_rejected(self):
+        self.partial_rerun()["created_at"] = "2026-12-30T07:51:00Z"
+        with self.assertRaisesRegex(ValueError, "cannot identify"):
+            self.restore()
 
     def test_foreign_or_pull_request_run_fails_before_downloading(self):
         for field, value in (

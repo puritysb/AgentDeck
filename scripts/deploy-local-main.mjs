@@ -49,6 +49,17 @@ export function detachedEnv(env = process.env) {
   return { ...env, RUNNER_TRACKING_ID: '' };
 }
 
+// XCTest launches the app under its normal bundle ID. Exclude only the
+// dedicated runner's exact test products from the deployment handover.
+export function isRunnerTestHost(path, temp) {
+  if (!temp?.startsWith('/')) return false;
+  return [
+    'AgentDeckDerivedData/Build/Products/Debug',
+    'AgentDeckDerivedData/Build/Products/DotPreviewRelease',
+    'AgentDeckCloudKitDerivedData/Build/Products/CloudKitPoCDebug',
+  ].some(product => path === join(temp, product, 'AgentDeck.app'));
+}
+
 /** Start this installed copy even when another checkout's app has the same ID. */
 export function launchInstalledApp(target, run, env, runningCopies) {
   if (runningCopies().some(app => app.path === target)) return;
@@ -228,7 +239,8 @@ async function deploy() {
         run('app-signature', 'codesign', ['--verify', '--deep', '--strict', staged]);
       },
       quit: async () => {
-        const current = runningCopies();
+        const current = runningCopies().filter(app =>
+          !isRunnerTestHost(app.path, process.env.AGENTDECK_MACOS_TEST_TEMP));
         const external = current.find(app => app.path !== target && !isDeploymentBackup(root, app.path));
         if (external) throw new Error(`Close the other AgentDeck copy before deployment: ${external.path} (PID ${external.pid})`);
         const pids = [];
