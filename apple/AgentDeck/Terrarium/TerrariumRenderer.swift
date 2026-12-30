@@ -13,6 +13,7 @@ final class TerrariumRenderer {
     private var antigravityCreatures: [String: AntigravityCreature] = [:]
     private var kiroCreatures: [String: KiroCreature] = [:]
     private var hermesCreatures: [String: HermesCreature] = [:]
+    private var personalCreatures: [String: PersonalAgentCreature] = [:]
     var animateHermes = true
     var animateCompanions = true
     private var ciMotions: [String: CiCompanionMotion] = [:]
@@ -82,7 +83,7 @@ final class TerrariumRenderer {
 
     // MARK: - Update
 
-    func update(dt: Float, state sourceState: TerrariumState) {
+    func update(dt: Float, state sourceState: TerrariumState, assistants: [DeckAssistant] = []) {
         if animateCompanions {
             backgroundOrbitPhase += min(max(dt, 0), 0.05) * BackgroundWorkPresentation.radiansPerSecond
         }
@@ -121,6 +122,7 @@ final class TerrariumRenderer {
             hermesCreatures[item.id]?.scale = min(1, 3 / Float(max(1, hermesIDs.count)))
             hermesCreatures[item.id]?.update(dt: animateHermes ? dt : 0, state: state)
         }
+        syncPersonalAgents(dt: dt, assistants: assistants)
 
         // Focus halo state
         focusedSessionId = state.focusedSessionId
@@ -428,6 +430,7 @@ final class TerrariumRenderer {
         if crayfish.visible { drawOrder.append((crayfish.currentPosition().y, crayfish)) }
         for resident in placedResidents { drawOrder.append((resident.currentY, resident)) }
         for hermes in hermesCreatures.values { drawOrder.append((hermes.currentY, hermes)) }
+        for companion in personalCreatures.values where companion.visible { drawOrder.append((companion.currentY, companion)) }
         drawOrder.sort { $0.depth < $1.depth }
         drawContactShadows(context: &context, size: size)
         for entry in drawOrder {
@@ -1245,6 +1248,46 @@ final class TerrariumRenderer {
         for (id,point) in ciPoints {
             let distance=hypot(point.x-nx,point.y-ny)
             if distance<bestDist { bestId=id;bestDist=distance }
+        }
+        return bestId
+    }
+
+    private func syncPersonalAgents(dt: Float, assistants: [DeckAssistant]) {
+        let live = AquariumResident.swimmers(assistants)
+        let byKind = Dictionary(grouping: live, by: \.kind)
+        let activeIDs = Set(live.map(\.id))
+        for item in live {
+            let peers = byKind[item.kind] ?? [item]
+            let idx = peers.firstIndex(where: { $0.id == item.id }) ?? 0
+            let berth = PersonalHabitat.canvasBerth(kind: item.kind, siblingIndex: idx, siblingCount: peers.count)
+            let rawID = String(item.id.dropFirst("assistant|".count))
+            if let existing = personalCreatures[item.id] {
+                existing.title = item.title
+                existing.activity = item.activity
+                existing.berth = berth
+                existing.active = true
+            } else {
+                personalCreatures[item.id] = PersonalAgentCreature(
+                    assistantId: rawID, kind: item.kind, title: item.title, activity: item.activity, berth: berth)
+            }
+        }
+        for (id, companion) in personalCreatures {
+            if !activeIDs.contains(id) { companion.active = false }
+            companion.updateMotion(dt: animateHermes ? dt : 0, animate: animateHermes)
+        }
+        personalCreatures = personalCreatures.filter { $0.value.active || $0.value.visible }
+    }
+
+    /// Separate hit-test for personal agent creatures so they never enter session inspection.
+    func personalAgentAtPoint(nx: Float, ny: Float, hitRadius: Float = 0.065) -> String? {
+        var bestId: String?
+        var bestDist = hitRadius
+        for companion in personalCreatures.values where companion.visible && companion.active {
+            let d = hypot(companion.currentX - nx, companion.currentY - ny)
+            if d < bestDist {
+                bestDist = d
+                bestId = companion.assistantId
+            }
         }
         return bestId
     }

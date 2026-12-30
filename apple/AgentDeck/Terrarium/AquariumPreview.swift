@@ -36,6 +36,7 @@ struct LivingAquariumScene: View {
     var dotSnapshot: DotSurfaceSnapshot?
     #endif
     var onCreatureTapped: ((String) -> Void)?
+    var onPersonalAgentTapped: ((String) -> Void)?
     var onBackgroundTapped: (() -> Void)?
     @State private var scene = AquariumSceneState()
     #if AGENTDECK_DOT_PREVIEW
@@ -60,8 +61,12 @@ struct LivingAquariumScene: View {
                             #if AGENTDECK_DOT_PREVIEW
                             if DotAquariumResident.contains(value.entity) { showDot = true; return }
                             #endif
-                            if value.entity.name.hasPrefix("assistant|") {
-                                if viewingMode { onBackgroundTapped?() }
+                            if let assistantID = AquariumResidents.assistantID(for: value.entity) {
+                                if let onPersonalAgentTapped, !viewingMode {
+                                    onPersonalAgentTapped(assistantID)
+                                } else if viewingMode {
+                                    onBackgroundTapped?()
+                                }
                                 return
                             }
                             if let id = AquariumResidents.sessionID(for: value.entity) { onCreatureTapped?(id) }
@@ -73,9 +78,12 @@ struct LivingAquariumScene: View {
                 // Keep the renderer mounted behind the fallback while it starts.
                 // Asset import and mounting can succeed without RealityKit delivering a frame.
                 if !renderingEnabled || !rendererLifetime.hasFirstFrame || assets.failure != nil {
-                    TerrariumView(terrariumState: terrariumState, animationPaused: !renderingEnabled || !visible,
+                    TerrariumView(terrariumState: terrariumState, assistants: assistants,
+                                  animationPaused: !renderingEnabled || !visible,
                                   showsResidentLabels: showsResidentLabels,
-                                  onCreatureTapped: onCreatureTapped, onBackgroundTapped: onBackgroundTapped)
+                                  onCreatureTapped: onCreatureTapped,
+                                  onPersonalAgentTapped: onPersonalAgentTapped,
+                                  onBackgroundTapped: onBackgroundTapped)
                 }
                 if let failure = assets.failure {
                     Text(failure).padding().background(.regularMaterial)

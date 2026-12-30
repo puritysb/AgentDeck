@@ -507,6 +507,9 @@ final class AquariumResidents {
     var assistants: [DeckAssistant] = []
     private var swimmerTemplates: [String: Entity] = [:]
     private var swimmers: [String: PersonalSwimmer.Rig] = [:]
+    private var swimmerHabitats: [String: PersonalHabitat] = [:]
+    private var swimmerMotions: [String: PersonalHabitatMotion] = [:]
+    private var retiringSwimmerIDs = Set<String>()
 
     private func model(for item: AquariumResident) -> Entity? {
         guard item.observation != nil else { return templates[item.kind] }
@@ -640,8 +643,9 @@ final class AquariumResidents {
         #endif
         let incomingIDs=Set(all.map(\.id))
         retiringShellIDs = animate ? Set(descriptors.filter { Self.hasShell($0.kind) && !incomingIDs.contains($0.id) && (hermesSwims[$0.id]?.shellOpen ?? 0)>0 }.map(\.id)) : []
-        all += descriptors.filter { retiringShellIDs.contains($0.id) }.map { item in
-            AquariumResident(id:item.id,kind:item.kind,title:item.title,activity:.idle)
+        retiringSwimmerIDs = animate ? Set(descriptors.filter { $0.observation != nil && !incomingIDs.contains($0.id) && (swimmerMotions[$0.id]?.emergence ?? 0) > 0 }.map(\.id)) : []
+        all += descriptors.filter { retiringShellIDs.contains($0.id) || retiringSwimmerIDs.contains($0.id) }.map { item in
+            AquariumResident(id:item.id,kind:item.kind,title:item.title,activity:.idle,observation:item.observation)
         }
         presentedCount = all.count
         var next = AquariumResident.foreground(all, focusedID: state.focusedSessionId)
@@ -668,6 +672,8 @@ final class AquariumResidents {
             hermesSwims.removeValue(forKey: id)
             hermesRigs.removeValue(forKey: id)
             swimmers.removeValue(forKey: id)
+            swimmerHabitats.removeValue(forKey: id)
+            swimmerMotions.removeValue(forKey: id)
             joints.removeValue(forKey: id)
             supports.removeValue(forKey: id)?.removeFromParent()
             broods.removeValue(forKey: id)
@@ -679,7 +685,8 @@ final class AquariumResidents {
         let existing = slotOrder.filter(ids.contains)
         slotOrder = existing + next.map(\.id).filter { !existing.contains($0) }
         let bottomIDs = slotOrder.filter { id in next.contains { $0.id == id && (Self.isGrounded($0.kind) || Self.hasShell($0.kind)) } }
-        let waterIDs = slotOrder.filter { !bottomIDs.contains($0) }
+        let personalIDs = slotOrder.filter { id in next.contains { $0.id == id && $0.observation != nil } }
+        let waterIDs = slotOrder.filter { !bottomIDs.contains($0) && !personalIDs.contains($0) }
         let waterLayout = Self.layout(count: waterIDs.count, aspect: aspect)
         let bottomLayout = Self.bottomLayout(count: bottomIDs.count, aspect: aspect)
         let shellIDs = bottomIDs.filter { id in next.contains { $0.id == id && Self.hasShell($0.kind) && $0.kind != "openclaw" } }
@@ -688,7 +695,14 @@ final class AquariumResidents {
         for item in next {
             let onShell = Self.hasShell(item.kind) && item.kind != "openclaw"
             let grounded = Self.isGrounded(item.kind) || onShell
-            if grounded {
+            if item.observation != nil {
+                let peers = personalIDs.filter { pid in next.contains { $0.id == pid && $0.kind == item.kind } }
+                let siblingIndex = peers.firstIndex(of: item.id) ?? 0
+                let habitat = PersonalHabitat.slot(kind: item.kind, siblingIndex: siblingIndex, siblingCount: peers.count, aspect: aspect)
+                swimmerHabitats[item.id] = habitat
+                size = habitat.scale
+                targets[item.id] = habitat.berth
+            } else if grounded {
                 let index = bottomIDs.firstIndex(of: item.id) ?? 0
                 var surface = bottomLayout.positions[index]
                 size = bottomLayout.size
@@ -732,10 +746,8 @@ final class AquariumResidents {
                 resident.addChild(body)
                 if item.observation != nil, let skin = body.children.first {
                     swimmers[item.id] = PersonalSwimmer.Rig(item.kind, body: skin)
-                    if animate {
-                        skin.position = [0, -0.28, -0.34]
-                        skin.scale = .init(repeating: 0.47)
-                    }
+                    let home = swimmerHabitats[item.id]?.home ?? targets[item.id]!
+                    swimmerMotions[item.id] = PersonalHabitatMotion(id: item.id, kind: item.kind, home: home)
                     resident.components.set(CollisionComponent(shapes: [.generateSphere(radius: 0.49)]))
                 } else {
                     body.generateCollisionShapes(recursive: true)
@@ -757,7 +769,13 @@ final class AquariumResidents {
                 resident.addChild(brood)
                 broodRigs[item.id] = rig
                 bodyReach[item.id] = templateHalfWidths[item.kind] ?? Self.defaultBodyReach
-                resident.position = Self.hasShell(item.kind) ? shellHome(item,size:size * (item.kind == "hermes" ? Self.hermesScale : 1)) : targets[item.id]!
+                if Self.hasShell(item.kind) {
+                    resident.position = shellHome(item,size:size * (item.kind == "hermes" ? Self.hermesScale : 1))
+                } else if let habitat = swimmerHabitats[item.id] {
+                    resident.position = animate ? habitat.home : habitat.berth
+                } else {
+                    resident.position = targets[item.id]!
+                }
                 root.addChild(resident)
                 residents[item.id] = resident
                 motions[item.id] = Motion(phase: Self.seed(item.id) * 6.28)
@@ -788,9 +806,16 @@ final class AquariumResidents {
             if !animate {
                 resident.position = targets[item.id]!
                 if swimmers[item.id] != nil {
+                    if let habitat = swimmerHabitats[item.id], var habitatMotion = swimmerMotions[item.id] {
+                        habitatMotion.step(dt: 0, habitat: habitat, active: !retiringSwimmerIDs.contains(item.id), effort: 0,
+                            attention: item.activity == .waiting ? 1 : 0, animate: false)
+                        swimmerMotions[item.id] = habitatMotion
+                        resident.position = habitatMotion.position
+                        resident.findEntity(named: "body")?.isEnabled = habitatMotion.visible
+                    }
                     resident.findEntity(named: "body")?.transform = Transform()
                     swimmers[item.id]?.pose(dt: 0, phase: 0, effort: 0,
-                        attention: item.activity == .waiting ? 1 : 0, fatigue: item.activity == .error ? 1 : 0)
+                        attention: item.activity == .waiting ? 1 : 0, fatigue: item.activity == .error ? 1 : 0, dockScale: 1)
                 }
                 hermesSwims[item.id]?.relocate(resident.position)
                 if var swim = hermesSwims[item.id] {
@@ -949,7 +974,7 @@ final class AquariumResidents {
     }
 
     func step(_ delta: Double) {
-        if !retiringShellIDs.isEmpty,let lastState { sync(lastState,aspect:aspect) }
+        if (!retiringShellIDs.isEmpty || !retiringSwimmerIDs.isEmpty), let lastState { sync(lastState, aspect: aspect) }
         #if AGENTDECK_DOT_PREVIEW
         let phase = dotSnapshot?.phase(at: dotNow()) ?? 1
         let hasReturningPearl = dotSnapshot?.configured != true && residents["habitat:dot"] != nil
@@ -1050,6 +1075,24 @@ final class AquariumResidents {
                 if swim.effort > 0.01 {
                     wakes.append(.init(position: swim.position, strength: swim.effort * abs(swim.tail), radius: residentSize * 2))
                 }
+            } else if var habitatMotion = swimmerMotions[item.id], let habitat = swimmerHabitats[item.id] {
+                let active = !retiringSwimmerIDs.contains(item.id)
+                habitatMotion.step(dt: Float(dt), habitat: habitat, active: active,
+                                   effort: motion.effort, attention: motion.attention, animate: animate)
+                swimmerMotions[item.id] = habitatMotion
+                entity.position = habitatMotion.position
+                if let body = entity.findEntity(named: "body") {
+                    body.isEnabled = habitatMotion.visible
+                    let orientation = simd_quatf(angle: habitatMotion.yaw + socialTurn, axis: [0,1,0])
+                    body.orientation = simd_slerp(body.orientation, orientation, blend)
+                    body.scale = [1, 1, 1]
+                }
+                swimmers[item.id]?.pose(dt: Float(dt), phase: phase, effort: motion.effort,
+                                        attention: motion.attention, fatigue: motion.fatigue,
+                                        dockScale: habitatMotion.dockScale)
+                if motion.effort > 0.15 && habitatMotion.visible {
+                    wakes.append(.init(position: habitatMotion.position, strength: stroke * 0.65, radius: max(1.0, residentSize * 2.2)))
+                }
             } else {
                 entity.position += (target - entity.position) * blend
                 if grounded { entity.position.y = target.y }
@@ -1063,8 +1106,6 @@ final class AquariumResidents {
                     body.scale = [1 + breath, 1 - breath * 0.6, 1 + breath]
                 }
             }
-            swimmers[item.id]?.pose(dt: Float(dt), phase: phase, effort: motion.effort,
-                                    attention: motion.attention, fatigue: motion.fatigue)
             let limbEffort = item.kind == "openclaw" ? max(motion.effort, min(1, simd_length(hermesSwims[item.id]?.velocity ?? .zero) * 2)) : motion.effort
             for (index, pose) in (joints[item.id] ?? []).enumerated() {
                 let joint = pose.entity
@@ -1228,6 +1269,17 @@ final class AquariumResidents {
         while let node = current {
             if node.name.hasPrefix("session|") { return String(node.name.dropFirst(8)) }
             if node.name.hasPrefix("substrate|") { return String(node.name.dropFirst(10)) }
+            current = node.parent
+        }
+        return nil
+    }
+
+    /// Separate lookup for personal agent creatures so tapping a linked browser
+    /// tab focuses it without ever treating the observation as a session target.
+    static func assistantID(for entity: Entity) -> String? {
+        var current: Entity? = entity
+        while let node = current {
+            if node.name.hasPrefix("assistant|") { return String(node.name.dropFirst(10)) }
             current = node.parent
         }
         return nil

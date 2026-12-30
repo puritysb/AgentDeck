@@ -40,13 +40,18 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ### Apple
 
+- Gemini, Claude Duet, Muse and Pickle now swim near the edges of both the 3D
+  and pixel aquariums. The Dashboard no longer shows duplicate badges for
+  aquarium residents. On Mac, click a resident with a linked conversation to
+  bring its browser tab to the front.
+  Thanks to @puritysb (PR #965).
 - On Mac, clicking a Claude Code session in the Session Island now brings its
   iTerm2 tab or pane to the front even after iTerm2 restarts, provided the
   session is still running and AgentDeck can identify the pane.
   Thanks to @puritysb (PR #964).
 - The aquarium shows linked personal agents as animated 3D characters: Gemini, Claude Duet,
-  Muse and Pickle. A separate row lists what each one is doing. They stay out of session counts
-  and cannot approve anything. Each appears only after you connect its source.
+  Muse and Pickle. They stay out of session counts and cannot approve anything.
+  Each appears only after you connect its source.
   Thanks to @puritysb (PR #956).
 - On Mac, a linked Gemini or Claude Duet conversation can be reopened from the Dashboard.
   The pencil opens a message editor in Chrome, where you confirm before sending (PR #956).
@@ -62,6 +67,10 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ### Android
 
+- Gemini, Claude Duet, Muse and Pickle now swim near the edges of both the 3D
+  and pixel aquariums. The Dashboard no longer shows duplicate badges for
+  aquarium residents.
+  Thanks to @puritysb (PR #965).
 - The aquarium shows personal agents linked on your computer as animated 3D characters.
   E-paper displays list their status. Both are read-only. Thanks to @puritysb (PR #956).
 - Pairing and dashboard connections refuse redirects to another address, and logs no longer

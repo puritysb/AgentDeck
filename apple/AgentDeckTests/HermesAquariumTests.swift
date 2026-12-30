@@ -54,6 +54,59 @@ final class HermesAquariumTests: XCTestCase {
         XCTAssertNil(original.parent)
     }
 
+    @MainActor
+    func testPersonalAgentsUseDistinctUnderwaterHomesRetireSmoothlyAndWorkIn2D() throws {
+        func tab(_ id: String, _ provider: String, _ state: String) throws -> DeckAssistant {
+            try XCTUnwrap(ExternalTaskObservation(id: id, provider: provider, revision: 1,
+                state: state, canFocus: true).display)
+        }
+        let g = try tab("000000000000a40a", "gemini", "working")
+        let d = try tab("000000000000c9ca", "claude-duet", "watching")
+        let m = DeckAssistant(id: "muse", phase: "waiting")
+        let p = DeckAssistant(id: "pickle", phase: "ready")
+        let all = [g, d, m, p]
+
+        // 3D: each personal agent starts at its underwater home, emerges smoothly to its
+        // perimeter sanctuary at companion scale, exposes assistantID (never sessionID),
+        // and glides back home before despawning on removal.
+        let scene = AquariumResidents()
+        scene.assistants = all
+        scene.sync(TerrariumState(), aspect: 1.6)
+        let gemEntity = try XCTUnwrap(scene.residents["assistant|" + g.id])
+        let duetEntity = try XCTUnwrap(scene.residents["assistant|" + d.id])
+        let museEntity = try XCTUnwrap(scene.residents["assistant|" + m.id])
+        let pickleEntity = try XCTUnwrap(scene.residents["assistant|" + p.id])
+        XCTAssertEqual(AquariumResidents.assistantID(for: gemEntity), g.id)
+        XCTAssertNil(AquariumResidents.sessionID(for: gemEntity))
+        XCTAssertGreaterThan(gemEntity.position.y, 4.5, "Gemini descends from upper sunlit water")
+        XCTAssertLessThan(pickleEntity.position.y, 0.5, "Pickle emerges from lower-left kelp hollow")
+        XCTAssertGreaterThan(duetEntity.position.x, 2.5, "Claude Duet emerges from right coral alcove")
+        XCTAssertLessThan(museEntity.position.x, -2.5, "Muse emerges from left driftwood perch")
+        for entity in [gemEntity, duetEntity, museEntity, pickleEntity] {
+            XCTAssertLessThan(entity.scale.x, 0.70, "Personal companions stay below coding resident scale")
+        }
+        for _ in 0..<80 { scene.step(1.0 / 30) }
+        XCTAssertLessThan(gemEntity.position.y, 4.0, "Gemini settles into sunlit upper-right berth")
+        XCTAssertGreaterThan(pickleEntity.position.y, 0.9, "Pickle rises into lower-left kelp cove")
+        XCTAssertGreaterThan(gemEntity.position.y - duetEntity.position.y, 0.8)
+        XCTAssertGreaterThan(museEntity.position.y - pickleEntity.position.y, 0.8)
+
+        // Removing a personal agent while animating glides it home before removal.
+        scene.assistants = [d, m, p]
+        scene.sync(TerrariumState(), aspect: 1.6)
+        XCTAssertNotNil(scene.residents["assistant|" + g.id], "Retiring personal agent glides home before despawn")
+        for _ in 0..<90 { scene.step(1.0 / 30) }
+        XCTAssertNil(scene.residents["assistant|" + g.id], "Retired personal agent is removed after reaching home")
+
+        // 2D Pixel Aquarium: renders personal agents at SSOT canvas berths with separate hit-testing.
+        let renderer = TerrariumRenderer()
+        renderer.animateHermes = false
+        renderer.update(dt: 0, state: TerrariumState(), assistants: all)
+        let gBerth = PersonalHabitat.canvasBerth(kind: "gemini", siblingIndex: 0, siblingCount: 1)
+        XCTAssertEqual(renderer.personalAgentAtPoint(nx: gBerth.x, ny: gBerth.y), g.id)
+        XCTAssertNil(renderer.creatureAtPoint(nx: gBerth.x, ny: gBerth.y))
+    }
+
 
     func testAquariumFallbackPersistsUntilTheCurrentRendererDeliversItsFirstFrame() {
         var lifetime = AquariumRendererLifetime()

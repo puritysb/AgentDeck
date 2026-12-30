@@ -4,6 +4,7 @@ import SwiftUI
 
 struct TerrariumView: View {
     let terrariumState: TerrariumState
+    var assistants: [DeckAssistant] = []
     var animationPaused = false
     var includeHabitat: Bool = true
     var showsResidentLabels = true
@@ -13,6 +14,10 @@ struct TerrariumView: View {
     /// overlay + hit-test math because SwiftUI normalizes `onTapGesture` to
     /// the gesture recognizer that matches the platform.
     var onCreatureTapped: ((String) -> Void)?
+
+    /// Optional tap handler for personal agent creatures (Gemini / Claude Duet),
+    /// kept separate from session inspection and command routing.
+    var onPersonalAgentTapped: ((String) -> Void)?
 
     /// Optional tap handler invoked when a tap lands on empty water — i.e.
     /// `creatureAtPoint` returned nil. Mirrors the ESP32 firmware's
@@ -32,7 +37,7 @@ struct TerrariumView: View {
 
                 renderer.animateHermes = !reduceMotion && !animationPaused
                 renderer.animateCompanions = !reduceMotion && !animationPaused
-                renderer.update(dt: dt, state: terrariumState)
+                renderer.update(dt: dt, state: terrariumState, assistants: assistants)
                 renderer.draw(context: &context, size: size, includeHabitat: includeHabitat,
                               residentLabels: showsResidentLabels, sky: pixelSky,
                               skyTick: reduceMotion ? 0 : Int(timeline.date.timeIntervalSinceReferenceDate * Double(TerrariumRules.skyPixelHz)) % TerrariumRules.skyCycle)
@@ -40,14 +45,16 @@ struct TerrariumView: View {
             }
         }
         .overlay {
-            if onCreatureTapped != nil || onBackgroundTapped != nil {
+            if onCreatureTapped != nil || onPersonalAgentTapped != nil || onBackgroundTapped != nil {
                 GeometryReader { geo in
                     Color.clear
                         .contentShape(Rectangle())
                         .onTapGesture { location in
                             let nx = Float(location.x / geo.size.width)
                             let ny = Float(location.y / geo.size.height)
-                            if let sessionId = renderer.creatureAtPoint(nx: nx, ny: ny) {
+                            if let assistantId = renderer.personalAgentAtPoint(nx: nx, ny: ny) {
+                                onPersonalAgentTapped?(assistantId)
+                            } else if let sessionId = renderer.creatureAtPoint(nx: nx, ny: ny) {
                                 onCreatureTapped?(sessionId)
                             } else {
                                 onBackgroundTapped?()

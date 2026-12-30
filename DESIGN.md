@@ -667,12 +667,19 @@ Calculate that badge before clipping or paging and remove it when the second
 conversation leaves. A tab changing from working to ended keeps its place.
 Small panels group by service and show the highest-priority observation.
 
-In the Dashboard, names and controls stay still while working marks move.
-Use the shared `AGENT_MOTION` cadence. A change in reported state produces
-one ripple. A quiet or ended turn has no breathing loop. In viewing mode,
-keep the personal marks whose providers have no body in the habitat. Give
-each its own space. Reduce Motion and static paper preserve the status
-through the mark and text without relying on movement.
+In the Dashboard, every personal agent (OpenClaw, Hermes, Dot, Gemini, Claude
+Duet, Muse and Pickle) inhabits the underwater aquarium directly — in both the
+3D Living Aquarium and the 2D Pixel Aquarium across Apple and Android — rather
+than duplicating OpenClaw or other residents in a floating badge strip over the
+water. Only non-aquarium external tasks (such as Coding CLI hooks) remain in
+the Dashboard HUD strip, while the Menu Bar popup keeps the full status strip.
+OpenClaw, Hermes and Dot share the central scallop shell; Gemini descends from
+the upper-right sunlit surface, Claude Duet glides from the right coral reef
+alcove, Muse launches from the left driftwood perch, and Pickle emerges from
+the lower-left kelp hollow at companion scale (`0.58`–`0.64`) with Aquarium-Tide
+token colours. Each returns gracefully to its underwater home when retiring.
+Reduce Motion and static paper preserve status through the mark and text
+without relying on movement.
 
 Hermes's aquarium resident is the user-directed exception: an AgentDeck-original
 Nous girl mermaid adaptation, preserving the portrait's black bob, bangs and

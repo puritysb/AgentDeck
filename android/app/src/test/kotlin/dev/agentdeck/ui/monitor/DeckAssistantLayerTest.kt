@@ -367,4 +367,43 @@ class DeckAssistantLayerTest {
         compose.onNodeWithText("Tab linked · 0003").assertIsNotDisplayed()
         compose.onNodeWithText("Tab linked · 0008").performScrollTo().assertHasNoClickAction().assertIsDisplayed()
     }
+
+    @Test fun `live aquarium dashboard hides duplicate OpenClaw and personal badges while keeping coding CLI`() {
+        val connected = DashboardState(
+            agentType = "daemon",
+            agentState = AgentState.IDLE,
+            siblingSessions = listOf(
+                SessionInfo("oc", 1, agentType = "openclaw", state = "idle"),
+                SessionInfo("h", 2, agentType = "hermes", state = "processing"),
+            ),
+            dot = DotSurfaceSnapshot(configured = true, hosting = true),
+            assistants = listOf(
+                DeckAssistant("000000000000e166", "working", taskProvider = "gemini"),
+                DeckAssistant("muse", "ready"),
+                DeckAssistant("000000000000cafe", "input_requested", taskProvider = "copilot-cli"),
+            ),
+        )
+        compose.setContent {
+            MaterialTheme {
+                Box(Modifier.requiredSize(900.dp, 560.dp)) {
+                    MonitorHUD(
+                        connected,
+                        showAgents = true,
+                        onInspectSession = {},
+                        inspectedSessionId = null,
+                        includeAquariumResidents = false,
+                        showSessionList = false,
+                        showTopologyRail = false,
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Copilot CLI").assertIsDisplayed()
+        compose.onNodeWithText("Personal\nagents").assertDoesNotExist()
+        compose.onNodeWithText("OpenClaw").assertDoesNotExist()
+        compose.onNodeWithText("Hermes").assertDoesNotExist()
+        compose.onNodeWithText("Dot").assertDoesNotExist()
+        compose.onNodeWithText("Gemini").assertDoesNotExist()
+        compose.onNodeWithText("Muse").assertDoesNotExist()
+    }
 }

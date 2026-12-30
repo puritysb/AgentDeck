@@ -104,7 +104,8 @@ internal class AquariumResidents(private val context: Context, private val viewe
     private data class Joint(val entity: Int, val name: String, val rest: FloatArray)
     private data class Body(val asset: FilamentAsset, val support: FilamentAsset?, val joints: List<Joint>, val shellLid: Joint?, val pedestal: FilamentAsset?, val lids: IntArray, val alwaysHidden: IntArray,
         var item: AquariumResident, var phase: Float,
-        val swimmer: SwimmerPose? = if (item.observation == null) null else SwimmerPose(),
+        val swimmer: SwimmerPose? = if (item.observation == null) null else SwimmerPose(phase),
+        var swimmerVisible: Boolean = true, var swimmerRetiring: Boolean = false,
         var appearance: DotAppearance? = null, var portrait: Bitmap? = null,
         val hermes: HermesHomeMotion = HermesHomeMotion(phase), var hermesVisible: Boolean = true, var homeX: Float = 0f, var shellY: Float = 0f, var homeZ: Float = 0f, var effort: Float = 0f,
         var attention: Float = 0f, var initialized: Boolean = false, var companion: FilamentAsset? = null, var ciMotion: CiCompanionMotion = CiCompanionMotion(item.id), var size: Float = .78f, val footHeight: Float = 0f, var x: Float = 0f, var y: Float = 0f, var z: Float = 0f,
@@ -180,7 +181,10 @@ internal class AquariumResidents(private val context: Context, private val viewe
         val projectedIDs=projected.map { it.id }.toSet()
         val returning=bodies.values.filter { hasShell(it.item.kind) && it.item.id !in projectedIDs && (it.hermes.shellOpen>0f || it.hermes.emergence>0f) }
             .map { it.item.copy(dot=null,habitatActive=false,state=OctopusVisualState.SLEEPING) }
-        val next=projected+returning
+        val retiringSwimmers=bodies.values.filter { it.swimmer != null && it.item.id !in projectedIDs && it.swimmer.arrival > 0f }
+            .map { it.item.copy(state=OctopusVisualState.FLOATING,failed=false) }
+        val retiringSwimmerIDs = retiringSwimmers.map { it.id }.toSet()
+        val next=projected+returning+retiringSwimmers
         if(all==next && focusedId==focus)return
         all = next
         focusedId = focus
@@ -198,6 +202,7 @@ internal class AquariumResidents(private val context: Context, private val viewe
             val existing = bodies[item.id]
             if (existing != null) {
                 existing.item = item
+                existing.swimmerRetiring = item.id in retiringSwimmerIDs
                 existing.support?.let { viewer.scene.addEntities(it.entities) }
                 if(item.ciWait==null) {
                     existing.companion?.let { viewer.scene.removeEntities(it.entities);loader.destroyAsset(it) }
@@ -250,6 +255,8 @@ internal class AquariumResidents(private val context: Context, private val viewe
         val width = min(6f, max(2f, aspect * 4f))
         val baseScale = if (aspect < 1f) .60f else .78f
         val groundedCount = bodies.values.count { it.item.kind in setOf("claudecode", "openclaw", "hermes", "dot") }
+        val personalByKind = bodies.values.filter { it.swimmer != null }.groupBy { it.item.kind }
+        val codingWaterCount = bodies.size - groundedCount - bodies.values.count { it.swimmer != null }
         val clawScale = openClawScale(groundedCount, aspect)
         val hasSharedHome=bodies.values.any { hasShell(it.item.kind) }
         val neighbourCount=bodies.values.count { it.item.kind=="claudecode" || it.item.kind=="openclaw" }
@@ -281,54 +288,75 @@ internal class AquariumResidents(private val context: Context, private val viewe
             var scale = if (grounded) min(baseScale, 1.8f / sqrt(groundedCount.toFloat())) else baseScale
             val isHermes = body.item.kind == "hermes"
             val swimmer = body.swimmer
-            swimmer?.update(body.item, dt, body.phase, body.effort, body.attention, animate)
-            if (!grounded) scale = min(scale, width / columns * .44f)
+            val habitatSlot = swimmer?.let {
+                val peers = personalByKind[body.item.kind].orEmpty()
+                personalHabitatSlot(body.item.kind, peers.indexOf(body).coerceAtLeast(0), peers.size, aspect)
+            }
+            if (swimmer != null && habitatSlot != null) {
+                swimmer.stepHabitat(body.item.kind, dt, habitatSlot, !body.swimmerRetiring, body.effort, body.attention, animate)
+                swimmer.update(body.item, dt, body.phase, body.effort, body.attention, animate)
+                scale = habitatSlot.scale
+            } else if (!grounded) {
+                scale = min(scale, width / columns * .44f)
+            }
             val hasShell = hasShell(body.item.kind)
             val floatingBerth=hasShell && body.item.kind!="openclaw"
             if (isHermes) scale *= 1.35f
             if (body.item.kind == "openclaw") scale = clawScale
             else if (grounded && !floatingBerth && hasSharedHome) scale = min(scale, TerrariumRules.HERMES_HOME_NEIGHBOUR_SIZE)
             body.size = scale
-            val index = if (grounded) groundIndex++ else waterIndex++
-            val row = index / columns
-            val count = min(columns, (if (grounded) groundedCount else bodies.size - groundedCount) - row * columns)
-            val spacing = width / (if (grounded) min(columns, groundedCount) else columns).coerceAtLeast(1)
-            // A lone clam gets a side home when mid-water residents occupy the centre.
-            var homeX = (index % columns - (count - 1) / 2f) * spacing -
-                if (hasShell && groundedCount == 1 && bodies.size > groundedCount) width * .25f else 0f
-            val neighbour=if(grounded && !floatingBerth && hasSharedHome) shellNeighbour(neighbourIndex++,neighbourCount,aspect) else null
-            val berth=if(floatingBerth) shellBerth(shellIndex++,shellCount,aspect) else null
-            if(neighbour!=null) homeX=neighbour.x
-            if(berth!=null) homeX=berth.x
-            val surfaceY=berth?.y ?: neighbour?.y ?: (.95f + row * .48f)
             val swing = sin(body.phase) * body.effort
-            body.x = homeX + scale * if (grounded) sin(body.phase * .5f) * body.effort * TerrariumRules.NATIVE_ACTIVITY_GROUND_TRAVEL
-                else sin(body.phase * .5f) * .18f + swing * TerrariumRules.NATIVE_ACTIVITY_WATER_TRAVEL
-            val waterRows = (bodies.size - groundedCount + columns - 1) / columns
-            body.y = if (grounded) body.footHeight * scale + surfaceY
-                else swimmingHeight(row, waterRows) + sin(body.phase * .7f) * .06f
-            body.z = if (grounded) berth?.let { it.z+scale*.35f } ?: neighbour?.z ?: (1.8f - row * 1.1f) else .9f - row * .65f
-            val homeY = body.footHeight * scale + surfaceY + if (floatingBerth) .12f else 0f
-            val homeZ = body.z
-            body.homeX=homeX; body.shellY=surfaceY; body.homeZ=homeZ-scale*.35f
-            if (hasShell) {
-                body.hermes.step(dt,shellTraffic.active(body.item.id,wantsOutside(body),body.hermes.emergence),
-                    body.item.state==OctopusVisualState.ASKING,TerrariumRules.HERMES_HOME_SHARED_X,entranceY(body),
-                    TerrariumRules.HERMES_HOME_SHARED_Z+scale*.35f,scale,aspect,animate,
-                    berthX=homeX,berthY=homeY,berthZ=homeZ+(if(floatingBerth) TerrariumRules.HERMES_HOME_BERTH_FRONT else 0f),grounded=body.item.kind=="openclaw",aperture=sharedOpening,effort=body.effort)
-                body.homeX=TerrariumRules.HERMES_HOME_SHARED_X;body.shellY=TerrariumRules.HERMES_HOME_SHARED_FLOOR;body.homeZ=TerrariumRules.HERMES_HOME_SHARED_Z
-                body.x = body.hermes.x; body.y = body.hermes.y; body.z = body.hermes.z
-                // Hide the stock mesh when a profile supplies its own silhouette and eyes.
-                val showMesh = body.hermes.visible && body.portrait == null
-                if (body.hermesVisible != showMesh) {
-                    body.hermesVisible = showMesh
-                    if (body.hermesVisible) viewer.scene.addEntities(body.asset.entities) else viewer.scene.removeEntities(body.asset.entities)
+            var homeX = 0f
+            var surfaceY = .95f
+            var neighbour: ShellNeighbourSlot? = null
+            if (swimmer != null) {
+                body.x = swimmer.x; body.y = swimmer.y; body.z = swimmer.z
+                val showMesh = swimmer.visible
+                if (body.swimmerVisible != showMesh) {
+                    body.swimmerVisible = showMesh
+                    if (showMesh) viewer.scene.addEntities(body.asset.entities) else viewer.scene.removeEntities(body.asset.entities)
+                }
+            } else {
+                val index = if (grounded) groundIndex++ else waterIndex++
+                val row = index / columns
+                val count = min(columns, (if (grounded) groundedCount else codingWaterCount) - row * columns)
+                val spacing = width / (if (grounded) min(columns, groundedCount) else columns).coerceAtLeast(1)
+                // A lone clam gets a side home when mid-water residents occupy the centre.
+                homeX = (index % columns - (count - 1) / 2f) * spacing -
+                    if (hasShell && groundedCount == 1 && bodies.size > groundedCount) width * .25f else 0f
+                neighbour = if(grounded && !floatingBerth && hasSharedHome) shellNeighbour(neighbourIndex++,neighbourCount,aspect) else null
+                val berth = if(floatingBerth) shellBerth(shellIndex++,shellCount,aspect) else null
+                if(neighbour!=null) homeX=neighbour.x
+                if(berth!=null) homeX=berth.x
+                surfaceY = berth?.y ?: neighbour?.y ?: (.95f + row * .48f)
+                body.x = homeX + scale * if (grounded) sin(body.phase * .5f) * body.effort * TerrariumRules.NATIVE_ACTIVITY_GROUND_TRAVEL
+                    else sin(body.phase * .5f) * .18f + swing * TerrariumRules.NATIVE_ACTIVITY_WATER_TRAVEL
+                val waterRows = (codingWaterCount + columns - 1) / columns
+                body.y = if (grounded) body.footHeight * scale + surfaceY
+                    else swimmingHeight(row, waterRows) + sin(body.phase * .7f) * .06f
+                body.z = if (grounded) berth?.let { it.z+scale*.35f } ?: neighbour?.z ?: (1.8f - row * 1.1f) else .9f - row * .65f
+                val homeY = body.footHeight * scale + surfaceY + if (floatingBerth) .12f else 0f
+                val homeZ = body.z
+                body.homeX=homeX; body.shellY=surfaceY; body.homeZ=homeZ-scale*.35f
+                if (hasShell) {
+                    body.hermes.step(dt,shellTraffic.active(body.item.id,wantsOutside(body),body.hermes.emergence),
+                        body.item.state==OctopusVisualState.ASKING,TerrariumRules.HERMES_HOME_SHARED_X,entranceY(body),
+                        TerrariumRules.HERMES_HOME_SHARED_Z+scale*.35f,scale,aspect,animate,
+                        berthX=homeX,berthY=homeY,berthZ=homeZ+(if(floatingBerth) TerrariumRules.HERMES_HOME_BERTH_FRONT else 0f),grounded=body.item.kind=="openclaw",aperture=sharedOpening,effort=body.effort)
+                    body.homeX=TerrariumRules.HERMES_HOME_SHARED_X;body.shellY=TerrariumRules.HERMES_HOME_SHARED_FLOOR;body.homeZ=TerrariumRules.HERMES_HOME_SHARED_Z
+                    body.x = body.hermes.x; body.y = body.hermes.y; body.z = body.hermes.z
+                    // Hide the stock mesh when a profile supplies its own silhouette and eyes.
+                    val showMesh = body.hermes.visible && body.portrait == null
+                    if (body.hermesVisible != showMesh) {
+                        body.hermesVisible = showMesh
+                        if (body.hermesVisible) viewer.scene.addEntities(body.asset.entities) else viewer.scene.removeEntities(body.asset.entities)
+                    }
                 }
             }
             body.support?.let { shelf ->
                 Matrix.setIdentityM(matrix, 0)
                 if (floatingBerth) {
-                    Matrix.translateM(matrix, 0, homeX, .95f + row * .48f, homeZ - scale * .35f)
+                    Matrix.translateM(matrix, 0, homeX, surfaceY, body.homeZ)
                     Matrix.scaleM(matrix, 0, scale * (if(isHermes) .8f else .65f), scale * .8f, scale * (if(isHermes) .8f else .9f))
                 } else {
                     Matrix.translateM(matrix, 0, homeX, 0f, body.z)
@@ -339,7 +367,7 @@ internal class AquariumResidents(private val context: Context, private val viewe
             }
             body.pedestal?.let { shelf ->
                 Matrix.setIdentityM(matrix,0)
-                Matrix.translateM(matrix,0,homeX,0f,homeZ-scale*.35f)
+                Matrix.translateM(matrix,0,homeX,0f,body.homeZ)
                 Matrix.scaleM(matrix,0,max(.65f,scale*1.35f),body.shellY,max(.55f,scale))
                 transforms.setTransform(transforms.getInstance(shelf.root),matrix)
             }
@@ -348,23 +376,23 @@ internal class AquariumResidents(private val context: Context, private val viewe
                 Matrix.rotateM(pose, 0, Math.toDegrees((-TerrariumRules.HERMES_HOME_LID_ANGLE * body.hermes.shellOpen).toDouble()).toFloat(), 1f, 0f, 0f)
                 transforms.setTransform(transforms.getInstance(lid.entity), pose)
             }
-            if (body.initialized && !hasShell) {
+            if (body.initialized && !hasShell && swimmer == null) {
                 body.x = oldX+(body.x-oldX)*blend; body.y = oldY+(body.y-oldY)*blend; body.z = oldZ+(body.z-oldZ)*blend
             }
             body.initialized = true
             Matrix.setIdentityM(matrix, 0)
             Matrix.translateM(matrix, 0, body.x, body.y - if (hasShell) (1f-body.hermes.dockScale)*body.footHeight*scale else 0f, body.z)
-            val yaw = if (hasShell) body.hermes.yaw else sin(body.phase * .5f) * if (grounded) body.effort * TerrariumRules.NATIVE_ACTIVITY_GROUND_YAW
+            val yaw = if (hasShell) body.hermes.yaw else if (swimmer != null) swimmer.yaw else sin(body.phase * .5f) * if (grounded) body.effort * TerrariumRules.NATIVE_ACTIVITY_GROUND_YAW
                 else .20f + body.effort * TerrariumRules.NATIVE_ACTIVITY_WORK_YAW
             Matrix.rotateM(matrix, 0, Math.toDegrees(yaw.toDouble()).toFloat(), 0f, 1f, 0f)
             if (hasShell && body.hermes.emergence==1f && body.item.kind!="openclaw") {
                 Matrix.rotateM(matrix, 0, Math.toDegrees(body.hermes.pitch.toDouble()).toFloat(), 1f, 0f, 0f)
                 Matrix.rotateM(matrix, 0, Math.toDegrees(body.hermes.roll.toDouble()).toFloat(), 0f, 0f, 1f)
-            } else if (!grounded) {
+            } else if (!grounded && swimmer == null) {
                 Matrix.rotateM(matrix, 0, Math.toDegrees((swing * TerrariumRules.NATIVE_ACTIVITY_WORK_YAW).toDouble()).toFloat(), 1f, 0f, 0f)
                 Matrix.rotateM(matrix, 0, Math.toDegrees((-swing * TerrariumRules.NATIVE_ACTIVITY_WORK_ROLL).toDouble()).toFloat(), 0f, 0f, 1f)
             }
-            val breath = if (grounded) 0f else sin(body.phase * 1.3f) * .009f + swing * TerrariumRules.NATIVE_ACTIVITY_WORK_BREATH
+            val breath = if (grounded || swimmer != null) 0f else sin(body.phase * 1.3f) * .009f + swing * TerrariumRules.NATIVE_ACTIVITY_WORK_BREATH
             val visibleScale=scale*(if(hasShell) body.hermes.dockScale else 1f)
             Matrix.scaleM(matrix, 0, visibleScale * (1f + breath), visibleScale * (1f - breath * .6f), visibleScale * (1f + breath))
             if (swimmer != null) {
@@ -445,7 +473,12 @@ internal class AquariumResidents(private val context: Context, private val viewe
                 transforms.setTransform(transforms.getInstance(lid.entity),pose)
             }
         }
-        for (id in bodies.keys.filter { bodies[it]?.let { b -> hasShell(b.item.kind) && b.item.habitatActive==false && b.item.dot==null && b.hermes.shellOpen==0f }==true }) {
+        for (id in bodies.keys.filter {
+            bodies[it]?.let { b ->
+                (hasShell(b.item.kind) && b.item.habitatActive==false && b.item.dot==null && b.hermes.shellOpen==0f) ||
+                (b.swimmer != null && b.swimmerRetiring && b.swimmer.arrival == 0f)
+            } == true
+        }) {
             bodies.remove(id)?.let { body ->
                 for(asset in listOfNotNull(body.asset,body.support,body.pedestal,body.companion)) { viewer.scene.removeEntities(asset.entities);loader.destroyAsset(asset) }
             }
@@ -485,6 +518,7 @@ internal class AquariumResidents(private val context: Context, private val viewe
         Matrix.multiplyMM(viewProjection, 0, floatProjection, 0, floatView, 0)
         val onScreen = bodies.values.mapNotNull { body ->
             if (hasShell(body.item.kind) && !body.hermes.visible) return@mapNotNull null
+            if (body.swimmer != null && !body.swimmer.visible) return@mapNotNull null
             if (!project(canvas, body.x, body.y, body.z)) return@mapNotNull null
             val bodyX = screenX; val bodyY = screenY
             if (!project(canvas, body.x + body.size, body.y, body.z)) return@mapNotNull null

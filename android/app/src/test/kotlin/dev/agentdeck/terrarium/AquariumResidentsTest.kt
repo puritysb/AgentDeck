@@ -48,6 +48,41 @@ class AquariumResidentsTest {
         }
     }
 
+    @Test fun `personal agents emerge from distinct underwater homes into perimeter sanctuaries`() {
+        val aspect = 1.6f
+        val gem = personalHabitatSlot("gemini", 0, 1, aspect)
+        val duet = personalHabitatSlot("claude-duet", 0, 1, aspect)
+        val muse = personalHabitatSlot("muse", 0, 1, aspect)
+        val pickle = personalHabitatSlot("pickle", 0, 1, aspect)
+        for (slot in listOf(gem, duet, muse, pickle)) {
+            assertTrue("Companion scale stays below coding resident scale", slot.scale in .5f..0.7f)
+        }
+        assertTrue("Gemini descends from sunlit surface", gem.homeY > gem.berthY + 1f)
+        assertTrue("Claude Duet emerges from right coral alcove", duet.homeX > duet.berthX + .4f)
+        assertTrue("Muse emerges from left driftwood perch", muse.homeX < muse.berthX - .4f)
+        assertTrue("Pickle rises from lower-left kelp hollow", pickle.homeY < pickle.berthY - .7f)
+        assertTrue("Right flank vertical separation", gem.berthY - duet.berthY > 1f)
+        assertTrue("Left flank vertical separation", muse.berthY - pickle.berthY > 1f)
+
+        val pose = SwimmerPose()
+        pose.stepHabitat("gemini", .03f, gem, active = true, effort = 1f, attention = 0f, animate = true)
+        assertTrue(pose.y > gem.berthY)
+        repeat(90) { pose.stepHabitat("gemini", .03f, gem, active = true, effort = 1f, attention = 0f, animate = true) }
+        assertEquals(1f, pose.arrival, .001f)
+        assertTrue(pose.visible)
+        repeat(90) { pose.stepHabitat("gemini", .03f, gem, active = false, effort = 0f, attention = 0f, animate = true) }
+        assertEquals(0f, pose.arrival, .001f)
+        assertFalse(pose.visible)
+
+        // 2D Pixel Aquarium personal creature mirrors SSOT canvas homes and berths.
+        val (bx, by) = personalCanvasBerth("pickle", 0, 1)
+        val sprite = PersonalAgent2D("assistant|pickle", "pickle", "Pickle", OctopusVisualState.WORKING, false, bx, by)
+        sprite.update(0f, animate = false)
+        assertEquals(bx, sprite.x, .0001f)
+        assertEquals(by, sprite.y, .0001f)
+        assertTrue(sprite.visible)
+    }
+
     @Test fun `swimmer models contain volume and named articulation nodes`() {
         val expected = mapOf("gemini" to "joint_prism", "claude-duet" to "joint_ribbon",
             "muse" to "joint_wingL", "pickle" to "joint_eyeR")
