@@ -1244,6 +1244,11 @@ void setup() {
     Serial.setTxBufferSize(4096);
     Serial.setTxTimeoutMs(300);
 #endif
+#elif defined(BOARD_IPS35)
+    // HWCDC queues incoming bytes before the network task can drain them.
+    // 50 state lines (2250 bytes) plus device_info_request overrun 2 KiB.
+    // Give the driver 2 KiB more at startup, keeping the smaller boards unchanged.
+    Serial.setRxBufferSize(4096);
 #else
     Serial.setRxBufferSize(2048);  // Default 256 too small for large JSON messages
 #endif

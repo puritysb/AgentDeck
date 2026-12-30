@@ -124,6 +124,8 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ### ESP32
 
+- IPS 3.5 can receive a burst of 50 USB state updates and still answer the
+  next device information request. Thanks to @puritysb (PR #973).
 - Ulanzi TC001 sends USB status reports in smaller blocks so the computer can read
   them without missing fields or receiving display logs mid-report. Thanks to @puritysb (PR #967).
 - Boards show the status of personal agents linked on your computer. Sessions and waiting
