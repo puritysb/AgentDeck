@@ -36,6 +36,7 @@
 
 #ifdef BOARD_LED8X32
 #include "ui/matrix/matrix_display.h"
+#include "net/tc001_uart.h"
 #elif defined(BOARD_EINK_SURFACE)
 #include "ui/eink/eink_display.h"
 #if defined(BOARD_HAS_SPEAKER)
@@ -1128,7 +1129,7 @@ static void uiTask(void* param) {
 #elif defined(BOARD_LED8X32)
 // ===== UI task — LED matrix (Core 1) =====
 static void uiTask(void* param) {
-    Serial.println("[UI] Matrix task started on core 1");
+    Net::Tc001Uart::log("[UI] Matrix task started on core 1\n");
     Matrix::init();
 
     uint32_t lastFrameMs = millis();

@@ -136,6 +136,14 @@ void serialLoop() {
                     if (strstr(serialBuf, "\"keepalive\"") != nullptr) {
                         sendHeartbeatAck();
                     }
+#if defined(BOARD_LED8X32)
+                    // A paced report takes ~135 ms. A queue of requests must
+                    // leave the network task a turn to join and pump Wi-Fi.
+                    if (requestedDeviceInfo) {
+                        serialBufPos = 0;
+                        return;
+                    }
+#endif
                 }
 
                 serialBufPos = 0;

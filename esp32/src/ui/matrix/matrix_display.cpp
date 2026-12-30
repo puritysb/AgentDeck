@@ -9,6 +9,7 @@
 #include <Arduino.h>
 #include <FastLED.h>
 #include "net/serial_client.h"
+#include "net/tc001_uart.h"
 
 extern DashboardState g_state;
 
@@ -90,7 +91,7 @@ void init() {
     FastLED.show();
     MatrixButtons::init();
     pinMode(BOARD_PIN_LIGHT_SENSOR, INPUT);
-    Serial.println("[Matrix] LED matrix initialized (32x8, 256 LEDs)");
+    Net::Tc001Uart::log("[Matrix] LED matrix initialized (32x8, 256 LEDs)\n");
 }
 
 void nextPage() {
@@ -138,7 +139,7 @@ static void updateBrightness() {
     uint32_t now = millis();
     if (now - lastDebugMs >= 5000) {
         lastDebugMs = now;
-        Serial.printf("[Matrix] LDR raw=%d brightness=%.0f\n", raw, smoothBrightness);
+        Net::Tc001Uart::log("[Matrix] LDR raw=%d brightness=%.0f\n", raw, smoothBrightness);
     }
     float target = (float)map(constrain(raw, 300, 2800), 300, 2800,
                               MATRIX_BRIGHTNESS_MIN, MATRIX_BRIGHTNESS_MAX);
@@ -223,7 +224,7 @@ void render() {
         for (const CRGB& pixel : leds) {
             if (pixel.r || pixel.g || pixel.b) ++lit;
         }
-        Serial.printf("[Matrix] frame page=%u lit=%u/%u driver=FastLED-%u brightness=%u reading=%.1f hold=%u\n",
+        Net::Tc001Uart::log("[Matrix] frame page=%u lit=%u/%u driver=FastLED-%u brightness=%u reading=%.1f hold=%u\n",
                       static_cast<unsigned>(currentPage), lit, unsigned(MATRIX_LEDS),
                       unsigned(FASTLED_VERSION), unsigned(FastLED.getBrightness()),
                       readingTime, unsigned(!autoCycle));
