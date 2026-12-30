@@ -15,5 +15,6 @@
   "953": "Vobot Mini Dock full-color Antigravity tile and USB recovery guide. The standalone Vobot package ships outside the six tracked release channels.",
   "954": "Development tools, Rollup resolver patch, generated protocol types and verification scripts",
   "955": "Bridge dependency update to strip-ansi 8 for supported Node versions",
-  "961": "Local verification speed, worktree-independent Xcode project generation and CI fixture selection"
+  "961": "Local verification speed, worktree-independent Xcode project generation and CI fixture selection",
+  "968": "Restore the existing Arduino GFX version and verify ESP32 dependency resolution on pull requests"
 }

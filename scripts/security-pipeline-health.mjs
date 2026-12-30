@@ -17,8 +17,16 @@ export const REQUIRED_PR_AUDITS = ['Dependency audit', 'Python dependency audit'
  * the scheduled scan cannot pass until the fix is on master.
  * `jobs` is attached for pull requests only, so everywhere else this is false.
  */
-function auditFindingOnly(run) {
-  const unsuccessful = (run.jobs ?? []).filter(job => job.conclusion !== 'success');
+function auditFindingOnly(run, inventoryPassed) {
+  // The PR-only freshness job is skipped on default-branch scans.
+  const jobs = (run.jobs ?? []).filter(job =>
+    !(job.name === 'Security pipeline freshness' && job.conclusion === 'skipped'));
+  const unsuccessful = jobs.filter(job => job.conclusion !== 'success');
+  if (inventoryPassed && run.conclusion === 'failure' && unsuccessful.length === 1
+      && unsuccessful[0].name === 'ESP32 dependency inventory' && unsuccessful[0].conclusion === 'failure') {
+    return [...REQUIRED_PR_AUDITS, 'AgentDeck token detection', 'Android runtime dependency audit']
+      .every(name => jobs.some(job => job.name === name && job.conclusion === 'success'));
+  }
   return run.conclusion === 'failure' && unsuccessful.length > 0
     && unsuccessful.every(job => job.conclusion === 'failure' && REQUIRED_PR_AUDITS.includes(job.name));
 }
@@ -28,7 +36,7 @@ function latestCompleted(runs, currentRunId) {
 }
 
 /** A manual/push success never supplies evidence that cron itself ran. */
-export function workflowHealth(workflow, runs, scheduled, now = Date.now(), currentRunId = 0) {
+export function workflowHealth(workflow, runs, scheduled, now = Date.now(), currentRunId = 0, prInventory) {
   const age = (value) => {
     const timestamp = Date.parse(value);
     if (!Number.isFinite(timestamp) || timestamp > now) throw new Error('Invalid workflow timestamp');
@@ -44,7 +52,12 @@ export function workflowHealth(workflow, runs, scheduled, now = Date.now(), curr
   const latest = prior[0];
   const completed = latestCompleted(prior, currentRunId);
   const limit = policy.hours * 3_600_000;
-  const ranProperly = run => run.conclusion === 'success' || auditFindingOnly(run);
+  const lastScheduled = latestCompleted(scheduled, currentRunId);
+  const dependencyScan = workflow.path.endsWith('/security-scan.yml');
+  const inventoryPassed = dependencyScan && prInventory === 'success';
+  if (dependencyScan && prInventory !== undefined && !inventoryPassed) fail('Pull request ESP32 inventory did not succeed');
+  const finding = run => auditFindingOnly(run, inventoryPassed && !!lastScheduled);
+  const ranProperly = run => run.conclusion === 'success' || finding(run);
   if (!completed || !ranProperly(completed)) fail('No successful latest completed scan');
   else if (age(completed.updated_at) > limit) fail('Latest scan is overdue');
   if (latest && latest.status !== 'completed') {
@@ -52,7 +65,6 @@ export function workflowHealth(workflow, runs, scheduled, now = Date.now(), curr
     const pendingSince = latest.run_attempt > 1 ? latest.run_started_at ?? latest.created_at : latest.created_at;
     if (age(pendingSince) > 90 * 60_000) fail('Scan has been pending for over 90 minutes');
   }
-  const lastScheduled = latestCompleted(scheduled, currentRunId);
   if (!lastScheduled) {
     if (age(workflow.created_at) > limit) fail('No scheduled execution within the startup deadline');
     else {
@@ -62,9 +74,9 @@ export function workflowHealth(workflow, runs, scheduled, now = Date.now(), curr
   } else if (!ranProperly(lastScheduled) || age(lastScheduled.updated_at) > limit) {
     fail('Scheduled execution failed or is overdue');
   }
-  if (status !== 'failed' && [completed, lastScheduled].some(run => run && auditFindingOnly(run))) {
+  if (status !== 'failed' && [completed, lastScheduled].some(run => run && finding(run))) {
     status = 'finding';
-    messages.push('The scan on the default branch reports a dependency finding. The same audit on this pull request decides');
+    messages.push('The scan on the default branch reports a dependency finding. The corresponding pull request check must pass');
   }
   return { name: policy.name, status, messages, latest: completed?.html_url ?? null,
     lastScheduled: lastScheduled?.html_url ?? null, maximumAgeHours: policy.hours };
@@ -93,7 +105,8 @@ export async function main() {
     ]);
     if (!Array.isArray(runs.workflow_runs) || !Array.isArray(scheduled.workflow_runs)) throw new Error('Incomplete run inventory');
     const runId = Number(process.env.GITHUB_RUN_ID ?? 0);
-    if (process.env.GITHUB_EVENT_NAME === 'pull_request') {
+    const isPR = process.env.GITHUB_EVENT_NAME === 'pull_request';
+    if (isPR) {
       const failed = [runs, scheduled].map(list => latestCompleted(list.workflow_runs, runId)).filter(run => run?.conclusion === 'failure');
       await Promise.all(failed.map(async (run) => {
         const { jobs, total_count: total } = await get(`actions/runs/${run.id}/jobs?filter=latest&per_page=100`);
@@ -101,7 +114,8 @@ export async function main() {
         run.jobs = jobs;
       }));
     }
-    return workflowHealth(workflow, runs.workflow_runs, scheduled.workflow_runs, Date.now(), runId);
+    return workflowHealth(workflow, runs.workflow_runs, scheduled.workflow_runs, Date.now(), runId,
+      isPR ? process.env.PR_INVENTORY_RESULT ?? 'missing' : undefined);
   }));
   const directory = resolve(process.argv[2] ?? 'diagnostics/security-health');
   mkdirSync(directory, { recursive: true });

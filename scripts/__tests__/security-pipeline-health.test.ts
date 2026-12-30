@@ -48,6 +48,41 @@ describe('security pipeline freshness', () => {
     const python = { name: 'Python dependency audit', conclusion: 'failure' };
     const health = (run: ReturnType<typeof scan>) => workflowHealth(workflow, [run], [run], now).status;
 
+    const firmware = { name: 'ESP32 dependency inventory', conclusion: 'failure' };
+    const others = [...passed, { name: python.name, conclusion: 'success' },
+      { name: 'Android runtime dependency audit', conclusion: 'success' }];
+    const inventory = scan(...others, firmware);
+
+    it('requires this PR to resolve every target before accepting an inventory-only failure', () => {
+      expect(health(inventory)).toBe('failed');
+      for (const result of ['failure', 'skipped', 'cancelled', 'missing']) {
+        expect(workflowHealth(workflow, [inventory], [inventory], now, 0, result).status).toBe('failed');
+        expect(workflowHealth(workflow, [success], [success], now, 0, result).status).toBe('failed');
+      }
+      expect(workflowHealth(workflow, [inventory], [inventory], now, 0, 'success').status).toBe('finding');
+      expect(workflowHealth(workflow, [success], [inventory], now, 0, 'success').status).toBe('finding');
+    });
+    it('rejects incomplete, mixed, stale and unrelated failures even with a successful PR inventory', () => {
+      for (const bad of [scan(firmware), scan(...others, firmware, python), scan(...others, { ...firmware, conclusion: 'skipped' }),
+        { ...inventory, updated_at: date(27) }, scan(...others, { ...firmware, conclusion: 'cancelled' })]) {
+        expect(workflowHealth(workflow, [success], [bad], now, 0, 'success').status).toBe('failed');
+      }
+      expect(workflowHealth(workflow, [inventory], [], now, 0, 'success').status).toBe('failed');
+      expect(workflowHealth({ ...workflow, path: '.github/workflows/codeql.yml' },
+        [inventory], [inventory], now, 0, 'success').status).toBe('failed');
+    });
+    it('runs the required PR check even when its inventory dependency fails', () => {
+      const source = readFileSync('.github/workflows/security-scan.yml', 'utf8').split('  freshness:')[1];
+      expect(source).toContain('name: Security pipeline freshness');
+      expect(source).toContain('needs: firmware');
+      expect(source).toContain("if: always() && github.event_name == 'pull_request'");
+      expect(source).toContain('PR_INVENTORY_RESULT: ${{ needs.firmware.result }}');
+      expect(readFileSync('.github/workflows/security-health.yml', 'utf8')).not.toMatch(/^  pull_request:/m);
+      const monitor = { name: 'Security pipeline freshness', conclusion: 'skipped' };
+      expect(health(scan(...passed, python, monitor))).toBe('finding');
+      expect(health(scan(...passed, python, { ...monitor, conclusion: 'failure' }))).toBe('failed');
+    });
+
     it('leaves the decision to the audit that runs on the pull request', () => {
       expect(health(scan(...passed, python))).toBe('finding');
       // The scheduled run still carries the finding after a later push scan passed.

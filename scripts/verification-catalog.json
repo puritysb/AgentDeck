@@ -486,7 +486,7 @@
       "required": true,
       "command": "node scripts/security-pipeline-health.mjs",
       "proves": [
-        "Both the latest completed scan and the scheduled scan must succeed within the freshness window. A push or manual scan cannot substitute for a failed schedule. On a pull request, a scan that ran in time and failed only in a dependency audit that is also required there is a warning."
+        "The latest and scheduled scans must both be recent. On PRs, security-scan.yml requires a successful ESP32 inventory. An earlier inventory failure can become a warning only if the other five scan jobs succeeded. Findings limited to the three required dependency audits remain subject to those PR checks."
       ],
       "does_not_prove": [
         "Future GitHub scheduler delivery; a first schedule within startup grace remains unverified, not healthy."

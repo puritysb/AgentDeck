@@ -575,8 +575,9 @@ caches so a cache hit cannot masquerade as source extraction.
 
 ## Scan freshness and scheduled execution
 
-`security-health.yml` checks the default branch on every PR/push, hourly and on
-manual dispatch. Dependency scans have a 26-hour deadline and CodeQL has an
+`security-health.yml` checks the default branch on every push to master, hourly
+and on manual dispatch. On pull requests, `security-scan.yml` runs the same
+required check after the ESP32 dependency inventory finishes. Dependency scans have a 26-hour deadline and CodeQL has an
 eight-day deadline. A recent push/manual success does not prove cron ran: the
 last scheduled execution is recorded separately. During the initial bounded
 startup window, missing schedule history is `unverified` with a warning. It
@@ -597,9 +598,15 @@ On a pull request, a scan that ran in time and failed only in `Dependency audit`
 warning rather than a failure. Those three audits are required checks on the pull
 request itself, so an unfixed finding still blocks the merge there. Without this,
 the fix could not merge either: the scheduled scan passes only once the fix is on
-master. Keep the three required. A failure in any other scan job, an unfinished
-audit, and a missing or overdue scan still fail on pull requests, and every
-finding still fails the push, hourly and manual runs.
+master. Keep the three required.
+
+A pull request must also pass its own ESP32 inventory. If only the inventory
+failed on the default branch, the required freshness check reports a finding
+once the PR resolves all targets. It verifies that the other five scan jobs
+succeeded. Missing, skipped or cancelled inventory results block the PR.
+A second failure alongside the inventory failure also blocks it. The same
+deadlines apply to both the latest and scheduled scans. Push, hourly and
+manual checks continue to fail until the default branch scans recover.
 
 Initial promotion: Kotlin CodeQL run 41628618438 and freshness run 41628618531 succeeded.
 Their exact check contexts were added to master protection with the existing
