@@ -72,6 +72,56 @@ Stream Deck 2.4.1 and Ulanzi 2.3.1. Do not publish those numbers.
 Manifests keep their current numbers until the store readbacks are recorded
 in each release ticket. Vobot Mini Dock follows its own package.
 
+### 2.5.0 integration and delivery plan (2026-12-31 KST)
+
+Start from `master` at `db2a8c957` plus the Android JSON dependency update
+(#962) and the pinned GitHub release action update (#963). The tickets below
+started from #956. Use the following scope when reconciling later changes
+with each ticket. No version or build number is reserved by this plan.
+
+On December 31 KST, npm served 2.4.1 for all four packages.
+[App Store Connect](https://github.com/puritysb/AgentDeck/actions/runs/52776247335)
+reported Mac 2.4.1 and iOS 2.4.0 as `READY_FOR_SALE`. The latest valid
+uploads were Mac 2.4.1 (14109) and iOS 2.4.1 (14105). Compare iPhone and
+iPad changes against 2.4.0, including any applicable changes from the shared
+2.4.1 tag. A valid upload alone does not establish which build is live.
+
+1. **Check availability and freeze the source.** Read public and reserved
+   versions at each destination. Record them in the corresponding ticket
+   before changing manifests. Confirm distribution rights for the four new
+   likenesses on each affected surface. Reconcile the Unreleased notes,
+   including the original PRs and contributors, against the last delivered
+   build for that route.
+2. **Verify the release commit.** Refresh tags and run
+   `pnpm release:status --strict`, `pnpm verify-version` and
+   `pnpm verify:full --record`. Preview each channel's release notes.
+   Attach the receipt and link separate CI, platform and hardware evidence
+   for skipped or manual checks. The earlier run on `d34a40e2f` was incomplete.
+3. **Deliver in stages after approval.** Start with the npm daemon so users
+   can connect the new sources. Prepare the apps and plugins in parallel.
+   Submit each independently when its checks pass. Hold the firmware and
+   OTA manifest together until the board checks pass. Keep the previous
+   compatible builds available if any route stalls.
+
+| Ticket | Scope and checks before delivery |
+| --- | --- |
+| [npm #944](https://github.com/puritysb/AgentDeck/issues/944) | Exercise the packed CLI on Node 22, 24 and 26, including live browser tabs, account checks and the three-mode daemon soak. Verify shared and hooks, then bridge, then setup on the registry. |
+| [Mac #945](https://github.com/puritysb/AgentDeck/issues/945) | Include iTerm2 navigation (#964) and the updated aquarium (#965). Check tab focus after restart, idle use on a notched Mac, port handover and the signed Release archive. |
+| [iPhone and iPad #958](https://github.com/puritysb/AgentDeck/issues/958) | Measure #965 on both devices. Verify the App Store archive and record the build separately from Mac. Decide Watch inclusion before submission. |
+| [Android #957](https://github.com/puritysb/AgentDeck/issues/957) | Retest decoding with #962 and rendering with #965 on a phone, tablet and e-paper reader. Check every Play track before choosing a version code. Verify APK and Play availability separately. |
+| [Stream Deck #946](https://github.com/puritysb/AgentDeck/issues/946) | Test agent keys, changing prompts, optional Dot controls and volume polling on supported hosts. Verify DRM-processed encoders and the four-part version in Maker Console. |
+| [Ulanzi #947](https://github.com/puritysb/AgentDeck/issues/947) | Reconcile Studio's last observed 2.1.1 with GitHub 2.3.0 and the 2.3.1 source. Check pending submissions, WASM, fonts and physical LCD keys. Exclude D200X encoders. |
+| [ESP32 #943](https://github.com/puritysb/AgentDeck/issues/943) | Propose #960 alongside #950 for #939 and include the TC001 serial fix (#967). Verify clean pinned builds after #968, all images and the OTA manifest. Repeat the multi-day IPS 3.5 and T-Embed memory tests, check TC001 LEDs and independent USB, and verify P4 startup, fallback and rotation on hardware. |
+
+Keep #939 open for the remaining board checks. The P4 fixes do not add
+ESP-Hosted 3.x support (#920). Verify publishing recovery on two Macs and a
+receiver separately (#862). Revisit coordinator reporting (#966) after
+2.5.0. Keep the incompatible pairing draft (#959) for the next major version.
+
+For each route, record the source SHA, tag, CI result, artifact, upload,
+submission and dated live version in its ticket. Mark inapplicable stages
+explicitly. Confirm that `master` contains the shipped fixes before closing.
+
 ### What each app can show on its own
 
 Gemini and Claude Duet need the npm CLI and the Chrome extension. Muse and
