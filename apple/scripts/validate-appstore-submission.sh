@@ -16,12 +16,23 @@ fail() {
   failures=$((failures + 1))
 }
 
-dimension() {
-  local file="$1"
-  local width height
-  width="$(sips -g pixelWidth "$file" 2>/dev/null | awk '/pixelWidth/{print $2}')"
-  height="$(sips -g pixelHeight "$file" 2>/dev/null | awk '/pixelHeight/{print $2}')"
-  echo "${width}x${height}"
+# Keep the native decoder for release preparation. Linux checks the same
+# files with Pillow, including palette transparency and opaque alpha channels.
+image_properties() {
+  if [[ "$OSTYPE" == darwin* && "${AGENTDECK_PORTABLE_MEDIA:-}" != 1 ]]; then
+    sips -g pixelWidth -g pixelHeight -g hasAlpha "$1" | awk '
+      /pixelWidth:/ {w=$2} /pixelHeight:/ {h=$2} /hasAlpha:/ {alpha=$2}
+      END {print w "x" h, alpha}'
+  else
+    python3 - "$1" <<'PY'
+from PIL import Image
+import sys
+with Image.open(sys.argv[1], formats=["PNG", "JPEG"]) as image:
+    image.load()
+    alpha = "A" in image.getbands() or "transparency" in image.info
+    print(f"{image.width}x{image.height}", "yes" if alpha else "no")
+PY
+  fi
 }
 
 validate_platform() {
@@ -40,14 +51,14 @@ validate_platform() {
 
   local seen_hashes=""
   for file in "${files[@]}"; do
-    local size hash
-    size="$(dimension "$file")"
+    local size hash alpha
+    read -r size alpha < <(image_properties "$file")
     if [[ " $accepted " != *" $size "* ]]; then
       fail "$label/$(basename "$file") has unsupported dimensions $size"
     else
       echo "OK: $label/$(basename "$file") ($size)"
     fi
-    if [[ "$(sips -g hasAlpha "$file" 2>/dev/null | awk '/hasAlpha/{print $2}')" != "no" ]]; then
+    if [[ "$alpha" != "no" ]]; then
       fail "$label/$(basename "$file") must be an opaque screenshot without alpha"
     fi
     hash="$(shasum -a 256 "$file" | awk '{print $1}')"
@@ -114,7 +125,7 @@ validate_previews() {
     field_order="$(probe_stream "$file" field_order)"
     duration="$(probe_format "$file" duration)"
     bitrate="$(probe_format "$file" bit_rate)"
-    bytes="$(stat -f %z "$file")"
+    bytes="$(wc -c < "$file")"
     pixels="${width}x${height}"
     audio_codec="$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of default=noprint_wrappers=1:nokey=1 "$file" | head -n 1)"
     audio_rate="$(ffprobe -v error -select_streams a:0 -show_entries stream=sample_rate -of default=noprint_wrappers=1:nokey=1 "$file" | head -n 1)"
@@ -198,13 +209,7 @@ if ! node --input-type=module -e '
   fail "The macOS 2.1.1 or 2.3.0 delivery selection does not match the repository"
 fi
 
-metadata_errors=0
-while IFS= read -r line; do
-  case "$line" in
-    ERROR:*) echo "$line" >&2; failures=$((failures + 1)); metadata_errors=$((metadata_errors + 1)) ;;
-    *) echo "$line" ;;
-  esac
-done < <(python3 - "$METADATA" <<'PY'
+metadata_report="$(python3 - "$METADATA" <<'PY'
 import re
 import sys
 from pathlib import Path
@@ -263,23 +268,44 @@ for language, start, end in (
     if "16-display" in field_values or "16개 디스플레이" in field_values:
         print(f"ERROR: {language}: stale 16-display preview count")
 PY
-)
+)"
+metadata_errors=0
+while IFS= read -r line; do
+  case "$line" in
+    ERROR:*) echo "$line" >&2; failures=$((failures + 1)); metadata_errors=$((metadata_errors + 1)) ;;
+    *) echo "$line" ;;
+  esac
+done <<< "$metadata_report"
 
-for plist in "$ROOT/apple/AgentDeck/Resources/Info.plist" "$ROOT/apple/AgentDeck/Resources/Info-macOS.plist"; do
-  value="$(/usr/libexec/PlistBuddy -c 'Print :ITSAppUsesNonExemptEncryption' "$plist" 2>/dev/null || true)"
-  [[ "$value" == "false" ]] || fail "$(basename "$plist") must set ITSAppUsesNonExemptEncryption=false"
-done
+python3 - "$ROOT/apple/AgentDeck/Resources" <<'PY'
+import plistlib
+import sys
+from pathlib import Path
 
+resources = Path(sys.argv[1])
+for name in ("Info.plist", "Info-macOS.plist"):
+    info = plistlib.loads((resources / name).read_bytes())
+    if info.get("ITSAppUsesNonExemptEncryption") is not False:
+        sys.exit(f"{name} must set ITSAppUsesNonExemptEncryption=false")
+privacy = plistlib.loads((resources / "PrivacyInfo.xcprivacy").read_bytes())
+if privacy.get("NSPrivacyTracking") is not False:
+    sys.exit("Privacy manifest must disable tracking")
+linked = []
+for item in privacy["NSPrivacyCollectedDataTypes"]:
+    if item.get("NSPrivacyCollectedDataTypeTracking") is not False:
+        sys.exit("Collected data must disable tracking")
+    if item["NSPrivacyCollectedDataTypeLinked"] is True:
+        linked.append(item["NSPrivacyCollectedDataType"])
+if sorted(linked) != ["NSPrivacyCollectedDataTypeOtherUserContent", "NSPrivacyCollectedDataTypeProductInteraction"]:
+    sys.exit("Only Other User Content and Product Interaction should be linked")
+PY
 privacy="$ROOT/apple/AgentDeck/Resources/PrivacyInfo.xcprivacy"
-[[ "$(/usr/libexec/PlistBuddy -c 'Print :NSPrivacyTracking' "$privacy")" == "false" ]] || fail "Privacy manifest must disable tracking"
-privacy_dump="$(/usr/libexec/PlistBuddy -c 'Print :NSPrivacyCollectedDataTypes' "$privacy")"
-[[ "$privacy_dump" == *"NSPrivacyCollectedDataTypeOtherUserContent"* ]] || fail "Privacy manifest must declare Other User Content"
-[[ "$privacy_dump" == *"NSPrivacyCollectedDataTypeProductInteraction"* ]] || fail "Privacy manifest must declare Product Interaction"
 [[ "$(grep -c '<true/>' "$privacy")" -eq 2 ]] || fail "Only the two collected data types should be linked"
 
 icon="$ROOT/apple/AgentDeck/Resources/Assets.xcassets/AppIcon.appiconset/icon_1024x1024.png"
-[[ "$(dimension "$icon")" == "1024x1024" ]] || fail "App Store icon must be 1024x1024"
-[[ "$(sips -g hasAlpha "$icon" 2>/dev/null | awk '/hasAlpha/{print $2}')" == "no" ]] || fail "App Store icon must not contain alpha"
+read -r icon_size icon_alpha < <(image_properties "$icon")
+[[ "$icon_size" == "1024x1024" ]] || fail "App Store icon must be 1024x1024"
+[[ "$icon_alpha" == "no" ]] || fail "App Store icon must not contain alpha"
 
 if [[ "${1:-}" == "--network" ]]; then
   for url in \

@@ -152,6 +152,13 @@ describe('what a small native edit runs locally', () => {
     expect(readFileSync('.github/workflows/apple-test.yml', 'utf8')).not.toContain('AGENTDECK_SKIP_SOAK');
   });
 
+  it('validates submission tooling separately from app compilation', () => {
+    const validator = 'apple/scripts/validate-appstore-submission.sh';
+    expect(Object.keys(actions(validator)).filter(id => id.startsWith('apple-'))).toEqual(['apple-submission']);
+    const mac = steps.find(s => s.id === 'apple-macos')!;
+    expect(changedAction(mac, [validator, 'apple/AgentDeck/App/App.swift'])).toBe('run');
+  });
+
   it('builds nothing native for a document', () => {
     for (const path of ['esp32/AGENTS.md', 'esp32/sim/README.md', 'apple/APP_REVIEW_NOTES.md', 'apple/appstore-submission/README.md']) {
       const native = Object.keys(actions(path)).filter((id) => /^(?:apple-(?!submission)|esp32-|android)/.test(id));
