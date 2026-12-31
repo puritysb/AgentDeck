@@ -1,3 +1,7 @@
+import { Panel } from './live/panel.js';
+import { Presence } from './live/presence.js';
+import { localReview } from './live/review.js';
+import { BoardDesk, boardMode } from './live/boards.js';
 import { TaskCiChecks } from './task-ci.js';
 import { ExternalTaskRegistry } from './external-task-registry.js';
 import { listenForTaskReports } from './external-task-socket.js';
@@ -1675,6 +1679,15 @@ export async function handleSessionSettingsSocketRequest(
 }
 
 export async function startDaemon(opts: DaemonOptions): Promise<void> {
+  const liveDesk = new BoardDesk(getDataDir());
+  // A fixed mode for this daemon lifetime. Changing the setting while an
+  // utterance is in flight must never switch from read-only to agent dispatch.
+  const liveVoice = loadDaemonSettings().voice as {
+    liveReviewUrl?: string; liveWake?: 'desk' | 'shadow'; liveWakeTranscription?: VoiceTranscriptionSettings;
+  } | undefined;
+  const livePresence = boardMode(liveVoice) === 'daily' ? new Presence(getDataDir()) : undefined;
+  const livePanel = livePresence && new Panel(getESP32DeviceInfo, sendSerialJson);
+  const observedBoards = () => [...getSerialReachableBoards(), ...listWifiEsp32Devices().filter(d => !d.stale)].map(d => d.board);
   let observation: Observation = {};
   let weatherKey = '';
   let nextWeather = 0;
@@ -2398,6 +2411,43 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     }
     const parsedUrl = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
     const pathname = parsedUrl.pathname;
+
+    if (req.method === 'POST' && pathname === '/local/live') {
+      if (!localOwner || !(ownerSocket || trustedOriginRequest(req))) {
+        res.writeHead(403); res.end(); return;
+      }
+      void (async () => {
+        const body = await readJsonBody(req, 1024);
+        if (body.action === 'wake' && livePanel && !ownerStopping &&
+            (body.enabled === undefined || typeof body.enabled === 'boolean')) {
+          const wake = await livePanel.configure(body.enabled);
+          res.writeHead(wake ? 200 : 503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+          res.end(JSON.stringify({ wake: wake ?? null }));
+          return;
+        }
+        const rows = await withinBudget(core.buildSessionsSnapshot(), 2000);
+        if (!rows || ownerStopping) { res.writeHead(503); res.end(); return; }
+        const roster = rows.filter(r => r.alive).map(({ id, agentType, state, requestId }) =>
+          ({ id, agentType, state, alive: true, ...(requestId ? { requestId: 'pending' } : {}) }));
+        const photo = liveDesk.pending();
+        let reply: unknown;
+        if (body.action === 'roster') {
+          reply = { roster, presence: livePresence?.status(observedBoards()),
+            wakePolicy: livePresence ? (liveVoice?.liveWake === 'desk' ? 'desk' : 'shadow') : undefined,
+            reviewConfigured: !!liveVoice?.liveReviewUrl, boards: boardMode(liveVoice) ?? 'off', hostPtt: boardMode(liveVoice, HOST_SPEAKER_KEY) ?? 'off' };
+        } else if (body.action === 'preview') {
+          reply = { photo: photo ?? null };
+        } else if (body.action === 'consume' && photo && body.id === photo.id &&
+            photo.target === body.target && roster.some(r => r.id === photo.target)) {
+          reply = { photo: liveDesk.consume(photo.id, photo.target) ?? null };
+        } else {
+          res.writeHead(409); res.end(); return;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify(reply));
+      })().catch(() => { if (!res.headersSent) res.writeHead(400); res.end(); });
+      return;
+    }
 
     if (req.method === 'GET' && pathname === '/local/session-origin') {
       if (!localOwner || !trustedOriginRequest(req)) {
@@ -5814,6 +5864,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     // asked. Poll slowly so /devices can show uptime/reset changes and distinguish
     // a real reboot from a display/WS redraw.
     const wifiDeviceInfoPoll = setInterval(() => {
+      livePresence?.sample(observedBoards());
       if (core.wsServer.getClientCount() > 0) {
         core.wsServer.broadcast({ type: 'device_info_request' } as unknown as BridgeEvent);
       }
@@ -5847,6 +5898,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
       legacyRearmTimers.delete(portPath);
     };
     onESP32Message((portPath, msg) => {
+      if (msg.type === 'device_info') {
+        livePresence?.info(msg);
+        livePanel?.info(portPath, msg);
+      }
       const wifiConfig = msg.type === 'device_info' ? loadWifiConfig() : null;
       // Keep every serial-attached board armed with the token this daemon is
       // actually serving. Deliberately not gated on auto-provision: a board
@@ -7019,6 +7074,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     // WiFi ESP32 boards announce device_info over WS on connect. Capture the
     // sender here so OTA can address the exact socket instead of broadcasting.
     if (msg.type === 'device_info') {
+      livePresence?.info(msg);
       const wasInteractive = taskClient(sender);
       core.wsServer.markEsp32Client(sender);
       removeIntegrations(sender);
@@ -8205,6 +8261,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
       sessionId: string;
       board: string;
       integrityError?: string;
+      manualRelease?: boolean;
       requestId?: number;
       cleanup: () => void;
     },
@@ -8214,7 +8271,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
         const generation = randomUUID();
         if (voiceDeliveryGenerations.size >= 256) voiceDeliveryGenerations.delete(voiceDeliveryGenerations.keys().next().value!);
         voiceDeliveryGenerations.set(device,generation);
+        // Only the helper can supply a host turn. A board name is peer input.
+        const host = sink === hostSpeakerSink;
+        const mode = !host && captured.board === HOST_SPEAKER_KEY ? undefined : boardMode(liveVoice, captured.board);
         const personal = captured.sessionId === 'openclaw-personal';
+        const source = host ? 'mac' : captured.board === 't_embed' ? 't_embed' : 'ips_10';
+        const policy = mode === 'daily'
+          ? personal ? (liveVoice?.liveWake === 'desk' ? 'desk' : 'shadow') : undefined
+          : mode;
+        const live = policy && liveDesk.begin(policy, source, personal, host ? captured.manualRelease === true : undefined);
         if (personal) personalVoiceActive.set(device, generation);
         const isCurrent = () => !personal || personalVoiceActive.get(device) === generation;
         try {
@@ -8222,9 +8287,32 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
             throw new Error(captured.integrityError);
           }
           const transcriptionStarted = performance.now();
-          const text = await transcribeDeviceAudio(captured.wavPath, loadDaemonSettings().voice as VoiceTranscriptionSettings | undefined);
+          const panelHit = mode === 'daily' && personal && source === 'ips_10'
+            ? await livePanel?.takeDetection() : false;
+          const settings = (live && personal && liveVoice?.liveWakeTranscription)
+            || loadDaemonSettings().voice as VoiceTranscriptionSettings | undefined;
+          const text = await transcribeDeviceAudio(captured.wavPath, settings);
+          if (mode === 'daily' && !personal) {
+            liveDesk.manual(source, captured.wavPath, host ? captured.manualRelease === true : source === 't_embed',
+              performance.now() - transcriptionStarted);
+          }
           log(`[agentdeck] voice latency: transcriptionMs=${Math.round(performance.now() - transcriptionStarted)}`
             + ` requestId=${captured.requestId ?? 'none'} board=${device}`);
+          if (live) {
+            const endpoint = liveVoice?.liveReviewUrl;
+            const answer = await live.answer(text, captured.wavPath, async () =>
+              (await withinBudget(core.buildSessionsSnapshot(), 2000)) ?? undefined,
+              personal && endpoint ? () => localReview(captured.wavPath, endpoint) : undefined, panelHit);
+            if (!live.current() || ownerStopping) return;
+            const voiceId = 'live:' + generation;
+            const arm = audioArmSinkFor(sink, captured.board);
+            if (answer && !voiceReply.arm(arm, voiceId)) throw new Error('reply_audio_unavailable');
+            sink.send(JSON.stringify({ type: 'voice_result', requestId: captured.requestId,
+              sessionId: captured.sessionId, text: answer ? text : '', delivered: !!answer,
+              via: 'live-local', ...(!answer ? { error: 'no_speech' } : {}) }));
+            if (answer) speakReplyTo(voiceId, answer, captured.requestId, live.current);
+            return;
+          }
           if (!isCurrent()) return;
           if (personal) {
             if (!gatewayAdapter?.isAlive()) throw new Error('openclaw_unavailable');
@@ -8358,6 +8446,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
             }));
           } catch { /* client disconnecting */ }
         } catch (err) {
+          live?.failed(/No speech detected|kAFAssistantErrorDomain Code=1110/.test(String(err)));
+          if (live && !live.current()) return;
           if (!isCurrent()) return;
           const reason = String(err).slice(0, 300);
           // Voice turns are rare and user-initiated. Keep failures at info
@@ -8470,6 +8560,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
           wavPath: rec.wav,
           sessionId,
           board: HOST_SPEAKER_KEY,
+          manualRelease: rec.stopReason === 'stopped',
           cleanup: () => { void rm(rec.wav, { force: true }).catch(() => {}); },
         }, hostSpeakerSink);
       } catch (err) {
@@ -8497,7 +8588,17 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     captured: { path: string; sessionId: string; board: string; bytes: number },
     sink: ReplySink,
   ): Promise<void> => {
+    const photoMode = captured.board === 't_display_pro' ? boardMode(liveVoice) : undefined;
+    const photoStart = performance.now();
     try {
+      if (photoMode && photoMode !== 'daily') {
+        // No terminal injection in Live mode, including if the target vanished.
+        const target = resolveDeviceSessionId(captured.sessionId);
+        liveDesk.stage(captured.path, target);
+        sink.send(JSON.stringify({ type: 'photo_result', delivered: false,
+          sessionId: target, bytes: captured.bytes, deliverReason: 'live_pending_review' }));
+        return;
+      }
       // The strip aims at its own focus pick; when it sends none, fall back to
       // the daemon's explicitly focused session rather than dropping the shot.
       let sessionId = resolveDeviceSessionId(captured.sessionId);
@@ -8534,6 +8635,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
       } else {
         deliverReason = 'no_target_session';
       }
+      if (photoMode === 'daily') liveDesk.photoOutcome(delivered, performance.now() - photoStart);
       // Info level, like voice: rare user-initiated events whose silence made
       // "the board said sent but nothing happened" undiagnosable.
       log(`[agentdeck] photo: ${captured.bytes}B -> ${sessionId.slice(0, 32) || '(no session)'}`
@@ -8548,6 +8650,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
       } catch { /* client disconnecting */ }
     } catch (err) {
       const reason = String(err).slice(0, 160);
+      if (photoMode === 'daily') liveDesk.photoOutcome(false, performance.now() - photoStart);
       debug('photo', `delivery failed: ${reason}`);
       try {
         sink.send(JSON.stringify({ type: 'photo_result', delivered: false, error: reason }));

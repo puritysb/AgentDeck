@@ -2,6 +2,7 @@
 import { fetchLocalOperator, publishNodeHealthSocket } from './local-peer.js';
 import { registerDeviceSecurityCommands } from './device-security-cli.js';
 import { registerTaskCommands } from './external-tasks-cli.js';
+import { registerLive } from './live/cli.js';
 import { registerDotCommands } from './dot-cli.js';
 import { APME_RETENTION } from './apme/retention-policy.generated.js';
 import { acceptsDaemonRuntime } from '@agentdeck/shared';
@@ -932,6 +933,7 @@ program
   .version(packageJson.version);
 
 registerDotCommands(program);
+registerLive(program);
 registerTaskCommands(program.command('tasks').description('Opt into external task observations'),
   join(dirname(fileURLToPath(import.meta.url)), 'agentdeck-tasks.mjs'));
 

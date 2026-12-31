@@ -8,6 +8,14 @@ node bridge/tools/evaluate-device-voice.mjs manifest.json variants.json report.j
 
 The optional final argument names the acceptance gate: exit status 2 means any false command acceptance, rejected positive case or operational error in that variant. Reports are written even on a failed gate. Character error rate is reported separately; passing the command-presence gate is **not** an accuracy claim. No case is dispatched to an agent.
 
+For [AgentDeck Live](../../docs/agentdeck-live.md), optionally label a case with
+`liveExpected`. This tests the automatic wake decision on the same transcription
+as the manual command check. For example, “status” has `commandExpected: true`
+and `liveExpected: false`. “OpenClaw, status” sets both to true. The report
+counts Live errors separately on labeled cases and either kind of mismatch
+fails the selected variant. These offline reports include transcripts. The
+runtime Live history stores only measurements.
+
 Manifest paths resolve relative to the manifest. Keep private recordings and reports in ignored `diagnostics/`, not in git. Include current-device human recordings before drawing conclusions about user accuracy. Label synthetic speech, acoustic speaker-to-device captures and human speech separately.
 
 ```json
