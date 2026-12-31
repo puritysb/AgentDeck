@@ -79,8 +79,11 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
   distinguishes low fog from clouds. This extends the aquariums introduced by
   @puritysb in PR #896 (update `d84ae0562`).
 
-### Stream Deck
+## 2026-12-31 — Stream Deck 2.5.0
 
+- Updated the WebSocket library to 8.23.4 to address two denial-of-service issues (PR #974)
+  ([GHSA-rx28-c24h-x234](https://github.com/advisories/GHSA-rx28-c24h-x234),
+  [GHSA-w7p6-25gg-jppr](https://github.com/advisories/GHSA-w7p6-25gg-jppr)).
 - Personal agents linked on your computer appear as keys marked **AGENT**. Press a Gemini or
   Claude Duet key to return to its tab, or hold it to write a message in Chrome.
   Thanks to @puritysb (PR #956).
@@ -92,8 +95,11 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 - Stream Deck reads the system volume only while a volume dial is visible.
   Profiles without one no longer run a volume check every two seconds (#926, PR #928).
 
-### npm
+## 2026-12-31 — npm 2.5.0
 
+- Updated the WebSocket library to 8.23.4 to address two denial-of-service issues (PR #974)
+  ([GHSA-rx28-c24h-x234](https://github.com/advisories/GHSA-rx28-c24h-x234),
+  [GHSA-w7p6-25gg-jppr](https://github.com/advisories/GHSA-w7p6-25gg-jppr)).
 - `agentdeck tasks` follows Copilot CLI through its hooks. On macOS and Linux it also links
   Gemini and Claude Duet tabs through a Chrome extension. Displays receive a status and an opaque ID, never the
   conversation or its address. Every source is off until you connect it.
@@ -122,7 +128,7 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
   message. On macOS, held and refused messages stayed at `receipt pending`. With
   recent Claude Code versions, received messages did too (#675, PR #936).
 
-### ESP32
+## 2026-12-31 — ESP32 2.5.0
 
 - IPS 3.5 can receive a burst of 50 USB state updates and still answer the
   next device information request. Thanks to @puritysb (PR #973).
@@ -154,8 +160,11 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
   would stop until a restart. The processor now turns those sizes, and any other
   that takes longer than a second (#920, PR #940).
 
-### Ulanzi
+## 2026-12-31 — Ulanzi 2.5.0
 
+- Updated the WebSocket library to 8.23.4 to address two denial-of-service issues (PR #974)
+  ([GHSA-rx28-c24h-x234](https://github.com/advisories/GHSA-rx28-c24h-x234),
+  [GHSA-w7p6-25gg-jppr](https://github.com/advisories/GHSA-w7p6-25gg-jppr)).
 - Personal agents linked on your computer appear on LCD keys. On Mac, optional Muse and
   Pickle keys open the app or run a task you saved. Thanks to @puritysb (PR #956).
 - A changing prompt can no longer redirect a key that you are already pressing (PR #956).

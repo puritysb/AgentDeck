@@ -1,6 +1,6 @@
 {
   "name": "@agentdeck/plugin",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -13,7 +13,7 @@
     "@agentdeck/shared": "workspace:*",
     "@elgato/streamdeck": "^3.0.6",
     "@elgato/utils": "^0.7.1",
-    "ws": "^8.23.0"
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@rollup/plugin-commonjs": "^29.1.2",
