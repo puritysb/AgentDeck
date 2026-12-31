@@ -81,6 +81,9 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## 2026-12-31 — Stream Deck 2.5.0
 
+- Updated the WebSocket library to 8.23.4 to address two denial-of-service issues (PR #974)
+  ([GHSA-rx28-c24h-x234](https://github.com/advisories/GHSA-rx28-c24h-x234),
+  [GHSA-w7p6-25gg-jppr](https://github.com/advisories/GHSA-w7p6-25gg-jppr)).
 - Personal agents linked on your computer appear as keys marked **AGENT**. Press a Gemini or
   Claude Duet key to return to its tab, or hold it to write a message in Chrome.
   Thanks to @puritysb (PR #956).
@@ -94,6 +97,9 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## 2026-12-31 — npm 2.5.0
 
+- Updated the WebSocket library to 8.23.4 to address two denial-of-service issues (PR #974)
+  ([GHSA-rx28-c24h-x234](https://github.com/advisories/GHSA-rx28-c24h-x234),
+  [GHSA-w7p6-25gg-jppr](https://github.com/advisories/GHSA-w7p6-25gg-jppr)).
 - `agentdeck tasks` follows Copilot CLI through its hooks. On macOS and Linux it also links
   Gemini and Claude Duet tabs through a Chrome extension. Displays receive a status and an opaque ID, never the
   conversation or its address. Every source is off until you connect it.
@@ -156,6 +162,9 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## 2026-12-31 — Ulanzi 2.5.0
 
+- Updated the WebSocket library to 8.23.4 to address two denial-of-service issues (PR #974)
+  ([GHSA-rx28-c24h-x234](https://github.com/advisories/GHSA-rx28-c24h-x234),
+  [GHSA-w7p6-25gg-jppr](https://github.com/advisories/GHSA-w7p6-25gg-jppr)).
 - Personal agents linked on your computer appear on LCD keys. On Mac, optional Muse and
   Pickle keys open the app or run a task you saved. Thanks to @puritysb (PR #956).
 - A changing prompt can no longer redirect a key that you are already pressing (PR #956).
