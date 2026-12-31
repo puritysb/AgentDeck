@@ -4,6 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
 import { transcribeDeviceAudio } from '../dist/device-transcription.js';
 import { stopFoundationModelsHelper } from '../dist/foundation-models-helper.js';
+import { directed } from '../dist/live/desk.js';
 import { personalVoiceCommand } from '../dist/personal-voice-turn.js';
 const [manifestPath, settingsPath, reportPath, gateVariant] = process.argv.slice(2);
 if (!manifestPath || !settingsPath || !reportPath) throw new Error('Expected manifest.json settings.json report.json');
@@ -21,6 +22,7 @@ const rows=[];
 try {
 for(const item of manifest.cases) {
   if(typeof item.id!=='string'||typeof item.audio!=='string'||typeof item.commandExpected!=='boolean')throw new Error('Invalid case');
+  if (item.liveExpected !== undefined && typeof item.liveExpected !== 'boolean') throw new Error('Invalid Live label');
   const file=resolve(dirname(manifestPath),item.audio);
   for(const [variant,settings] of Object.entries(config.variants)) {
     const start=performance.now();let text='',error;
@@ -28,6 +30,7 @@ for(const item of manifest.cases) {
     const command=personalVoiceCommand(text);
     const reference=typeof item.expectedText==='string'?normalize(personalVoiceCommand(item.expectedText)):null;
     rows.push({id:item.id,kind:item.kind,variant,expectedCommand:item.commandExpected,accepted:!!command,
+      ...(item.liveExpected !== undefined ? { liveExpected: item.liveExpected, liveAccepted: directed(text) } : {}),
       text,error,ms:Math.round(performance.now()-start),
       ...(reference?{characterEdits:edits([...reference],[...normalize(command)]),referenceCharacters:[...reference].length}:{})});
   }
@@ -36,7 +39,14 @@ for(const item of manifest.cases) {
 const summary=Object.keys(config.variants).map(variant=>{
   const r=rows.filter(x=>x.variant===variant), negatives=r.filter(x=>!x.expectedCommand), positives=r.filter(x=>x.expectedCommand);
   const ref=r.filter(x=>x.referenceCharacters);
-  return {variant,cases:r.length,negativeCases:negatives.length,falseAccepts:negatives.filter(x=>x.accepted).length,
+  const labeled = r.filter(x => x.liveExpected !== undefined);
+  const live = {
+    cases: labeled.length,
+    positives: labeled.filter(x => x.liveExpected).length,
+    falseAccepts: labeled.filter(x => !x.liveExpected && x.liveAccepted).length,
+    falseRejects: labeled.filter(x => x.liveExpected && !x.liveAccepted).length,
+  };
+  return {variant, ...(labeled.length ? { live } : {}), cases:r.length,negativeCases:negatives.length,falseAccepts:negatives.filter(x=>x.accepted).length,
     positiveCases:positives.length,falseRejects:positives.filter(x=>!x.accepted).length,
     errors:r.filter(x=>x.error && x.error!=='No speech detected').length,
     characterErrorRate:ref.length?ref.reduce((s,x)=>s+x.characterEdits,0)/ref.reduce((s,x)=>s+x.referenceCharacters,0):null,
@@ -48,5 +58,5 @@ console.log(JSON.stringify(summary,null,2));
 if (gateVariant) {
   const gate=summary.find(s=>s.variant===gateVariant);
   if(!gate)throw new Error(`Unknown gate variant: ${gateVariant}`);
-  if(gate.falseAccepts || gate.falseRejects || gate.errors)process.exitCode=2;
+  if(gate.falseAccepts || gate.falseRejects || gate.live?.falseAccepts || gate.live?.falseRejects || gate.errors)process.exitCode=2;
 }

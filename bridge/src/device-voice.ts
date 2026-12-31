@@ -36,7 +36,13 @@ export interface VoiceUtterance {
   truncated: boolean;
 }
 
+// Carry exactly the normalized bytes used for the first pass across the
+// capture spread without exposing them to JSON serialization or reopening
+// a file for the local second pass.
+export const reviewAudio = Symbol('reviewAudio');
+
 export interface VoiceCaptureResult {
+  [reviewAudio]?: Buffer;
   sessionId: string;
   board: string;
   wavPath: string;
@@ -198,7 +204,8 @@ export class DeviceVoiceCollector {
     const pcm = normalizePcm(dropSilentInterleave(Buffer.concat(u.chunks)));
     const dir = mkdtempSync(join(tmpdir(), 'agentdeck-voice-'));
     const wavPath = join(dir, 'utterance.wav');
-    writeFileSync(wavPath, buildWav(pcm, u.sampleRate));
+    const wav = buildWav(pcm, u.sampleRate);
+    writeFileSync(wavPath, wav);
     const durationMs = typeof msg.durationMs === 'number'
       ? msg.durationMs
       : Math.round((u.bytes / 2 / u.sampleRate) * 1000);
@@ -219,6 +226,7 @@ export class DeviceVoiceCollector {
     return {
       sessionId: u.sessionId,
       board: u.board,
+      ...(u.sessionId === 'openclaw-personal' ? { [reviewAudio]: wav } : {}),
       wavPath,
       durationMs,
       ...(integrityError ? { integrityError } : {}),
@@ -240,7 +248,8 @@ export class DeviceVoiceCollector {
     pcm = normalizePcm(dropSilentInterleave(pcm));
     const dir = mkdtempSync(join(tmpdir(), 'agentdeck-voice-'));
     const wavPath = join(dir, 'utterance.wav');
-    writeFileSync(wavPath, buildWav(pcm, sampleRate));
+    const wav = buildWav(pcm, sampleRate);
+    writeFileSync(wavPath, wav);
     const durationMs = typeof meta.durationMs === 'number' && meta.durationMs > 0
       ? meta.durationMs
       : Math.round((pcm.length / 2 / sampleRate) * 1000);
@@ -248,6 +257,7 @@ export class DeviceVoiceCollector {
     return {
       sessionId: typeof meta.sessionId === 'string' ? meta.sessionId : '',
       board: typeof meta.board === 'string' && meta.board ? meta.board : 'esp32',
+      ...(meta.sessionId === 'openclaw-personal' ? { [reviewAudio]: wav } : {}),
       wavPath,
       durationMs,
       cleanup: () => { try { rmSync(dir, { recursive: true, force: true }); } catch { /* best effort */ } },

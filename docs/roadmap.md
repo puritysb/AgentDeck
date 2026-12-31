@@ -93,6 +93,11 @@ Eval results broadcast to every device simultaneously (Stream Deck/Apple/Android
 
 ## Planned
 
+[AgentDeck Live](agentdeck-live.md) explores when to offer voice and camera
+assistance across a Mac and optional ESP32 devices. Follow the [research
+tracker](https://github.com/puritysb/AgentDeck/issues/977) for phase decisions
+and measurements. No release date is set.
+
 Further dashboard work is guided by device feedback and measured rendering
 performance. New display types should preserve existing preferences and keep
 status information readable before adding visual detail.
