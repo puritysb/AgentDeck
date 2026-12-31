@@ -2,7 +2,7 @@ import { readBoundedRegularFile } from '../private-files.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { Desk, directed, type Row } from './desk.js';
 import { Evidence, type Source } from './evidence.js';
-import { secondLook, type Review } from './review.js';
+import { REVIEW_LIMIT_MS, secondLook, type Review } from './review.js';
 import { measure } from './endpoint.js';
 import { readMono } from './audio.js';
 
@@ -62,19 +62,26 @@ export class BoardDesk {
     const start = performance.now();
     let finished = false;
     let review: Review | undefined;
+    let reviewMs: number | undefined;
+    let limitMs: number | undefined;
     const record = (outcome: Parameters<Evidence['record']>[0], gap?: number) => {
       if (finished) return;
       finished = true;
-      try { new Evidence(this.directory, source).record(outcome, performance.now() - start, gap, automatic, review); }
+      try { new Evidence(this.directory, source).record(outcome, performance.now() - start, gap, automatic, review, reviewMs, limitMs); }
       catch { /* Telemetry cannot alter a delivery decision. */ }
     };
     return {
       current,
       failed: (silence = false) => record(!current() ? 'superseded' : silence ? 'rejected' : 'failed'),
       answer: async (text: string, wav: string, snapshot: () => Promise<Row[] | undefined>,
-        recheck?: () => Promise<string>, panelHit = false) => {
+        recheck?: (limit: number) => Promise<string>, panelHit = false, deadline = () => REVIEW_LIMIT_MS) => {
         if (current() && automatic && recheck) {
-          const checked = await secondLook(text, recheck, panelHit);
+          const checked = await secondLook(text, async () => {
+            limitMs = deadline();
+            const started = performance.now();
+            try { return await recheck(limitMs); }
+            finally { reviewMs = Math.round(performance.now() - started); }
+          }, panelHit);
           text = checked.text;
           review = checked.review;
           if (current() && review === 'unavailable') { record('failed'); return; }

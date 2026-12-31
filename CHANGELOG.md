@@ -79,6 +79,13 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
   distinguishes low fog from clouds. This extends the aquariums introduced by
   @puritysb in PR #896 (update `d84ae0562`).
 
+### npm
+
+- The Node daemon can answer spoken session status questions with AgentDeck
+  Live. Daily mode preserves button and camera controls, rechecks ambiguous
+  IPS10 calls locally and adjusts timing after replaying recent measurements.
+  Thanks to @puritysb (#977, PR #985).
+
 ## 2026-12-31 — Stream Deck 2.5.0
 
 - Updated the WebSocket library to 8.23.4 to address two denial-of-service issues (PR #974)

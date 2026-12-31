@@ -1,5 +1,6 @@
 import { Panel } from './live/panel.js';
 import { Presence } from './live/presence.js';
+import { LiveLoop } from './live/loop.js';
 import { localReview } from './live/review.js';
 import { BoardDesk, boardMode } from './live/boards.js';
 import { TaskCiChecks } from './task-ci.js';
@@ -1679,6 +1680,7 @@ export async function handleSessionSettingsSocketRequest(
 }
 
 export async function startDaemon(opts: DaemonOptions): Promise<void> {
+  const HOST_SPEAKER_KEY = 'host-speaker';
   const liveDesk = new BoardDesk(getDataDir());
   // A fixed mode for this daemon lifetime. Changing the setting while an
   // utterance is in flight must never switch from read-only to agent dispatch.
@@ -1686,6 +1688,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     liveReviewUrl?: string; liveWake?: 'desk' | 'shadow'; liveWakeTranscription?: VoiceTranscriptionSettings;
   } | undefined;
   const livePresence = boardMode(liveVoice) === 'daily' ? new Presence(getDataDir()) : undefined;
+  const liveLoop = livePresence || boardMode(liveVoice, HOST_SPEAKER_KEY) === 'daily'
+    ? new LiveLoop(getDataDir()) : undefined;
   const livePanel = livePresence && new Panel(getESP32DeviceInfo, sendSerialJson);
   const observedBoards = () => [...getSerialReachableBoards(), ...listWifiEsp32Devices().filter(d => !d.stale)].map(d => d.board);
   let observation: Observation = {};
@@ -2432,7 +2436,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
         const photo = liveDesk.pending();
         let reply: unknown;
         if (body.action === 'roster') {
-          reply = { roster, presence: livePresence?.status(observedBoards()),
+          reply = { roster, adaptation: liveLoop?.status(), presence: livePresence?.status(observedBoards()),
             wakePolicy: livePresence ? (liveVoice?.liveWake === 'desk' ? 'desk' : 'shadow') : undefined,
             reviewConfigured: !!liveVoice?.liveReviewUrl, boards: boardMode(liveVoice) ?? 'off', hostPtt: boardMode(liveVoice, HOST_SPEAKER_KEY) ?? 'off' };
         } else if (body.action === 'preview') {
@@ -5863,7 +5867,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     // WiFi ESP32 diagnostics: boards only announce device_info on connect unless
     // asked. Poll slowly so /devices can show uptime/reset changes and distinguish
     // a real reboot from a display/WS redraw.
+    liveLoop?.tick();
     const wifiDeviceInfoPoll = setInterval(() => {
+      if (!ownerStopping) liveLoop?.tick();
       livePresence?.sample(observedBoards());
       if (core.wsServer.getClientCount() > 0) {
         core.wsServer.broadcast({ type: 'device_info_request' } as unknown as BridgeEvent);
@@ -8302,7 +8308,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
             const endpoint = liveVoice?.liveReviewUrl;
             const answer = await live.answer(text, captured.wavPath, async () =>
               (await withinBudget(core.buildSessionsSnapshot(), 2000)) ?? undefined,
-              personal && endpoint ? () => localReview(captured.wavPath, endpoint) : undefined, panelHit);
+              personal && endpoint ? limit => localReview(captured.wavPath, endpoint, limit) : undefined,
+              panelHit, liveLoop && (() => liveLoop.limit()));
             if (!live.current() || ownerStopping) return;
             const voiceId = 'live:' + generation;
             const arm = audioArmSinkFor(sink, captured.board);
@@ -8480,7 +8487,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
   // iTerm2's mic grant via AppleScript + Homebrew sox + a whisper model) on a
   // dependency-free stack: capture, STT and TTS all live in the bundled Swift
   // helper, and delivery/reply reuse the device-voice pipeline unchanged.
-  const HOST_SPEAKER_KEY = 'host-speaker';
 
   const broadcastVoiceState = (
     state: 'idle' | 'recording' | 'transcribing' | 'error',

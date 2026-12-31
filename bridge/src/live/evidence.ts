@@ -1,4 +1,4 @@
-import { reviews, type Review } from './review.js';
+import { REVIEW_LIMIT_MS, REVIEW_CANDIDATES, reviews, type Review } from './review.js';
 import { existsSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { atomicWritePrivateFile, readBoundedRegularFile } from '../private-files.js';
@@ -8,7 +8,8 @@ export const sources = ['mac', 't_embed', 'ips_10', 't_display_pro', 'openai', '
 export type Source = typeof sources[number];
 const outcomes = ['answered', 'rejected', 'shadow', 'superseded', 'failed', 'closed', 'interrupted', 'dictated', 'photoRouted', 'photoUnrouted'] as const;
 type Outcome = typeof outcomes[number];
-interface Sample { outcome: Outcome; elapsedMs: number; gapMs?: number; automatic?: true; review?: Review }
+interface Sample { outcome: Outcome; elapsedMs: number; gapMs?: number; automatic?: true; review?: Review; reviewMs?: number; limitMs?: number }
+export interface ReviewTiming { review: Review; reviewMs: number; limitMs: number }
 const limit = 128;
 
 // Project onto a closed schema on write AND read. No strings from device IDs,
@@ -26,6 +27,15 @@ function sample(value: Sample): Sample {
   if (value.review !== undefined) {
     if (!value.automatic || !reviews.includes(value.review)) throw new Error('Invalid Live review');
     result.review = value.review;
+  }
+  if (value.reviewMs !== undefined || value.limitMs !== undefined) {
+    if (!value.review || value.reviewMs === undefined || value.limitMs === undefined ||
+        !Number.isSafeInteger(value.reviewMs) || value.reviewMs < 0 || value.reviewMs > value.elapsedMs ||
+        ![...REVIEW_CANDIDATES, REVIEW_LIMIT_MS].includes(value.limitMs)) {
+      throw new Error('Invalid Live timing');
+    }
+    result.reviewMs = value.reviewMs;
+    result.limitMs = value.limitMs;
   }
   if (value.gapMs !== undefined) {
     if (!['answered', 'dictated'].includes(value.outcome) || !Number.isSafeInteger(value.gapMs) ||
@@ -52,9 +62,13 @@ export class Evidence {
     }
     return data.samples.map(sample);
   }
-  record(outcome: Outcome, elapsedMs: number, gapMs?: number, automatic = false, review?: Review) {
+  timings(): ReviewTiming[] {
+    return this.load().flatMap(s => s.review && s.reviewMs !== undefined && s.limitMs !== undefined
+      ? [{ review: s.review, reviewMs: s.reviewMs, limitMs: s.limitMs }] : []);
+  }
+  record(outcome: Outcome, elapsedMs: number, gapMs?: number, automatic = false, review?: Review, reviewMs?: number, limitMs?: number) {
     const samples = this.load().slice(1 - limit);
-    samples.push(sample({ outcome, elapsedMs: Math.round(elapsedMs), gapMs, review, automatic: automatic ? true : undefined }));
+    samples.push(sample({ outcome, elapsedMs: Math.round(elapsedMs), gapMs, review, reviewMs, limitMs, automatic: automatic ? true : undefined }));
     atomicWritePrivateFile(this.path, JSON.stringify({ version: 1, samples }));
   }
   reset() { if (existsSync(this.path)) unlinkSync(this.path); }

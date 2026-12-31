@@ -1,6 +1,8 @@
 import { readBoundedRegularFile } from '../private-files.js';
 import { directed, intentOf } from './desk.js';
 
+export const REVIEW_CANDIDATES = [3000, 4000];
+export const REVIEW_LIMIT_MS = 5000;
 export const reviews = ['confirmed', 'disagreed', 'unavailable'] as const;
 export type Review = typeof reviews[number];
 
@@ -37,7 +39,7 @@ export async function secondLook(text: string, transcribe: () => Promise<string>
 
 // Reuse the operator's warm whisper.cpp worker. Its slower CLI fallback is
 // unsuitable here: the panel has already been waiting for a first pass.
-export async function localReview(wav: string, endpoint: string) {
+export async function localReview(wav: string, endpoint: string, limitMs = REVIEW_LIMIT_MS) {
   const url = new URL(endpoint);
   if (url.origin !== 'http://127.0.0.1:' + url.port || !url.port ||
       url.username || url.password || url.pathname !== '/inference' || url.search || url.hash) {
@@ -49,7 +51,7 @@ export async function localReview(wav: string, endpoint: string) {
   form.set('file', new Blob([new Uint8Array(bytes)], { type: 'audio/wav' }), 'capture.wav');
   form.set('language', 'ko');
   form.set('response_format', 'json');
-  const response = await fetch(url, { method: 'POST', body: form, redirect: 'error', signal: AbortSignal.timeout(5000) });
+  const response = await fetch(url, { method: 'POST', body: form, redirect: 'error', signal: AbortSignal.timeout(limitMs) });
   if (!response.ok) throw new Error('Live review unavailable');
   const result = await response.json() as { text?: unknown };
   if (typeof result.text !== 'string' || result.text.length > 2000) throw new Error('Invalid Live review');

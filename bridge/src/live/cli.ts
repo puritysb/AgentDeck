@@ -22,7 +22,7 @@ async function owner(action: string, selection?: { id: string; target: string } 
     body: JSON.stringify({ action, ...selection }), signal: AbortSignal.timeout(10000), redirect: 'error',
   });
   if (!response.ok) throw new Error(`Local Live request failed (HTTP ${response.status}). Check the Node daemon build and target.`);
-  return await response.json() as { roster: Row[]; photo?: Photo | null; boards: string; hostPtt: string; presence?: unknown; wake?: unknown; wakePolicy?: string; reviewConfigured?: boolean };
+  return await response.json() as { roster: Row[]; photo?: Photo | null; boards: string; hostPtt: string; presence?: unknown; wake?: unknown; wakePolicy?: string; adaptation?: unknown; reviewConfigured?: boolean };
 }
 
 async function approvedPhoto(id: string, target: string) {
@@ -171,8 +171,8 @@ export function registerLive(program: Command) {
     .action(handled(ask));
   live.command('status').description('Check active Live modes and aggregate counts on the local Node daemon')
     .action(handled(async () => {
-      const { roster, boards, hostPtt, presence, wakePolicy, reviewConfigured } = await owner('roster');
-      console.log(JSON.stringify({ boards, hostPtt, presence, wakePolicy, reviewConfigured, ...summary(roster) }));
+      const { roster, boards, hostPtt, presence, adaptation, wakePolicy, reviewConfigured } = await owner('roster');
+      console.log(JSON.stringify({ boards, hostPtt, presence, adaptation, wakePolicy, reviewConfigured, ...summary(roster) }));
     }));
   live.command('wake <mode>').description('Read or explicitly change the USB IPS10 wake switch (status, on, off)')
     .action(handled(async (mode: string) => {

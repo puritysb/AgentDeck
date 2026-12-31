@@ -186,6 +186,35 @@ and host button releases can teach it. Automatically ended input cannot.
 T-Embed results are advisory until the firmware can consume them. No learning
 changes the wake model, provider choice, permissions or sharing settings.
 
+### Hourly checks in daily mode
+
+The Node daemon runs a [local replay](../bridge/src/live/loop.ts) on startup
+and every hour while either daily mode is active. After sleep it checks on
+the next device poll. No external scheduler or provider key is needed.
+Inspect `adaptation` in `agentdeck live status`. The last replay shows Mac
+and T-Embed pause estimates, camera routing counts, review outcomes and the
+reason for the IPS10 decision. `activeReviewMs` shows the current limit.
+An unavailable replay means the history could not be read safely.
+
+The IPS10 records the duration and deadline of each attempted local second
+pass. Older records without those fields cannot train the policy. The daemon
+sets aside the last four timed reviews and requires at least 12 earlier
+completed reviews. Both groups must include a confirmed request. A three-
+or four-second limit must leave at least 500 ms of headroom for every
+completed review, including disagreements. It must also have shortened a
+previous failed wait at the default five-second limit in the earlier group.
+Any failure in the last four vetoes the change. `replaySavedMs` estimates
+the total wait avoided on those historical failures. It cannot predict how
+often a future reply will arrive late.
+
+If a shorter wait fails, the next ambiguous call uses five seconds again.
+The daemon requires 16 more timed reviews before it can retry a shorter wait.
+`agentdeck live reset ips_10` removes the evidence and restores the default
+for the next call. The previous aggregate snapshot expires at the next check.
+Restarts recompute the decision from the same bounded history. Repeated
+checks add no samples. Neither the invocation rules nor the agreement
+requirement can change through replay.
+
 ### Explicit provider sessions
 
 `live connect openai` and `live connect gemini` use the host environment's
