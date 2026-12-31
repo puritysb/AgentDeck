@@ -72,6 +72,17 @@ Stream Deck 2.4.1 and Ulanzi 2.3.1. Do not publish those numbers.
 Manifests keep their current numbers until the store readbacks are recorded
 in each release ticket. Vobot Mini Dock follows its own package.
 
+### 2.5.0 delivery decision (2026-12-31 KST)
+
+Release the personal agent observers and displays as a shared minor update.
+Use 2.5.0 for npm (#944), ESP32 (#943) and Ulanzi (#947), and 2.5.0.0
+for the Stream Deck manifest (#946). The GitHub packages and firmware
+are separate from Marketplace and Workshop submissions. The owner waived
+the 96-hour board run for this release. Keep #939 open for follow-up.
+Apple and Android retain their existing versions pending separate delivery
+checks. The iPad Air passed portrait and landscape checks in both aquarium
+modes on the development build from `1f562aba3`.
+
 ### 2.5.0 integration and delivery plan (2026-12-31 KST)
 
 Start from `master` at `db2a8c957` plus the Android JSON dependency update
