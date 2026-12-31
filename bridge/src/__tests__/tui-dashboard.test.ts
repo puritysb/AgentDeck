@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { once } from 'node:events';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { join } from 'node:path';
+import { WebSocketServer } from 'ws';
 import stripAnsi from 'strip-ansi';
 import type { StateUpdateEvent } from '@agentdeck/shared';
 import { renderDashboard, defaultView } from '../tui/renderer.js';
 import { buildRoster } from '../tui/model.js';
-import { applyStateUpdate, type DashboardState } from '../tui/dashboard.js';
+import { applyStateUpdate, connectDashboard, type DashboardState } from '../tui/dashboard.js';
 
 function makeState(overrides: Partial<DashboardState> = {}): DashboardState {
   return {
@@ -431,4 +436,40 @@ it('distinguishes two tabs without adding a session, hotkey or stale display', (
   expect(buildRoster(state)).toEqual(buildRoster(makeState()));
   state.isStale=true;
   expect(render()).not.toContain('Gemini');
+});
+
+it.skipIf(process.platform === 'win32')('follows the local daemon between the Swift owner socket and TCP', async () => {
+  const dir = mkdtempSync('/tmp/adk-tui-');
+  const socketPath = join(dir, 'owner.sock');
+  const tcp = createServer();
+  const owner = createServer();
+  const servers = [owner, tcp].map(server => new WebSocketServer({ server }));
+  try {
+    await Promise.all([
+      once(tcp.listen(0, '127.0.0.1'), 'listening'),
+      once(owner.listen(socketPath), 'listening'),
+    ]);
+    const address = tcp.address();
+    if (!address || typeof address === 'string') throw new Error('missing TCP address');
+    const { port } = address;
+    const routes = [socketPath, undefined];
+    const lookup = (requested: number) => requested === port ? routes.shift() : undefined;
+    for (const server of servers) {
+      const accepted = once(server, 'connection', { signal: AbortSignal.timeout(5000) });
+      const client = connectDashboard(port, lookup);
+      try {
+        const [[, request]] = await Promise.all([accepted, once(client, 'open')]);
+        expect(request.headers.host).toBe(`127.0.0.1:${port}`);
+        expect(request.url).toBe('/');
+        expect(request.headers.authorization).toBeUndefined();
+      } finally {
+        client.terminate();
+      }
+    }
+  } finally {
+    for (const server of servers) server.close();
+    tcp.close();
+    owner.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
