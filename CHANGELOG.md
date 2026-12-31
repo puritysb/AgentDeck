@@ -97,6 +97,8 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## 2026-12-31 — npm 2.5.0
 
+- On macOS, `agentdeck dashboard` reconnects through the Mac app’s private socket
+  when the app takes over from the CLI daemon (PR #975).
 - Updated the WebSocket library to 8.23.4 to address two denial-of-service issues (PR #974)
   ([GHSA-rx28-c24h-x234](https://github.com/advisories/GHSA-rx28-c24h-x234),
   [GHSA-w7p6-25gg-jppr](https://github.com/advisories/GHSA-w7p6-25gg-jppr)).

@@ -6,6 +6,8 @@
 import { readExternalTasks } from '@agentdeck/shared';
 import { assistantRows } from '../assistant-registry.js';
 import WebSocket from 'ws';
+import { connect as connectLocal } from 'node:net';
+import { localHandshakeTimeout, swiftOwnerSocketPath } from '@agentdeck/shared/mac-owner-socket';
 import { hostname } from 'os';
 import type {
   BridgeEvent, StateUpdateEvent, UsageEvent,
@@ -94,6 +96,16 @@ export function tuiFps(env: NodeJS.ProcessEnv = process.env): number {
   const forced = Number(env.AGENTDECK_TUI_FPS);
   if (Number.isFinite(forced) && forced >= 1) return Math.min(60, Math.round(forced));
   return env.SSH_CONNECTION || env.SSH_TTY ? 10 : 20;
+}
+
+// Resolve on each reconnect. The listener can change between the CLI and
+// the sandboxed Swift app, which verifies the owner on its private socket.
+export function connectDashboard(port: number, findOwner = swiftOwnerSocketPath): WebSocket {
+  const socketPath = findOwner(port);
+  return new WebSocket(`ws://127.0.0.1:${port}`, {
+    handshakeTimeout: localHandshakeTimeout(5000, socketPath),
+    ...(socketPath ? { createConnection: () => connectLocal(socketPath) } : {}),
+  });
 }
 
 export async function startDashboard(opts: DashboardOptions): Promise<void> {
@@ -375,7 +387,7 @@ export async function startDashboard(opts: DashboardOptions): Promise<void> {
 
     let socket: WebSocket;
     try {
-      socket = new WebSocket(`ws://127.0.0.1:${targetPort}`);
+      socket = connectDashboard(targetPort);
     } catch {
       scheduleReconnect();
       return;
