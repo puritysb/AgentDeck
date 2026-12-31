@@ -1,0 +1,5 @@
+{
+  "en-US": "See personal agents linked on your computer in the aquarium or in a read-only list on e-paper. Their status stays separate from sessions that need a reply. Clear nights show the current phase of the Moon. Pairing and dashboard connections now reject redirects, and logs omit connection addresses.",
+  "ko-KR": "컴퓨터에 연결한 개인 에이전트를 수족관에서 확인하세요. 전자잉크 화면에는 읽기 전용 목록으로 표시됩니다. 응답이 필요한 세션과 에이전트의 상태를 구분해 볼 수 있습니다. 맑은 밤에는 오늘의 달 모양이 나타납니다. 페어링과 대시보드 연결은 다른 주소로의 이동을 차단하고, 로그에는 접속 주소를 남기지 않습니다.",
+  "ja-JP": "コンピュータで連携したパーソナルエージェントを水槽で確認できます。電子ペーパーでは閲覧専用の一覧に表示され、応答が必要なセッションと区別できます。晴れた夜には、その日の月の満ち欠けも楽しめます。ペアリングとダッシュボードの接続時にリダイレクトを拒否し、接続先のアドレスをログに残さないようにしました。"
+}

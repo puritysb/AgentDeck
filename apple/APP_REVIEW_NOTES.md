@@ -15,7 +15,7 @@ validators: [bash apple/scripts/verify-appstore-archive.sh]
 
 # AgentDeck Dashboard — App Review Notes
 
-**Prepared candidate — macOS 2.4.1, December 16. iOS remains at 2.4.0.** The marked fields below are drafts for review.
+**Prepared candidate — macOS and iOS 2.5.0, December 31.** The marked fields below are drafts for review.
 
 **Historical submission — macOS and iOS 2.0.0, November 2:** the owner authorized
 build, upload and submission with updated media and localized copy. Submission/build readback is recorded
@@ -671,8 +671,8 @@ long-form sections above are for the Resolution Center reply, where length is no
 ```text
 NO ACCOUNT REQUIRED. A paired Mac is optional for reviewing the offline Device Previews.
 
-NEW IN 2.4.0
-Choose Pixel Aquarium or Living Aquarium during setup. With a paired Mac, Dashboard shows the command and reason for OpenClaw approvals. The Remote tab and Watch remain read-only.
+NEW IN 2.5.0
+When paired with a computer, the aquarium shows linked personal agents separately from coding sessions. Their status is read-only. The computer supplies the activity. These agents cannot answer approval requests. The Watch companion remains read-only.
 
 REMOTE MONITORING
 Remote tab: a read-only summary the user's own Mac shares to the user's private CloudKit database (same Apple Account; no AgentDeck server). It needs no Local Network access. Optional alerts are content-free and only requested from the Remote tab. Included Apple Watch app: read-only glance, sessions, allowance and complications from the same summary; no listener, no push registration, cannot answer. Without a sharing Mac both show how to turn sharing on. Entitlements: iCloud (CloudKit, one container) and push for those alerts.
@@ -702,8 +702,8 @@ Contact: admin@foundby.kr
 ```text
 NO ACCOUNT REQUIRED. Review on a clean Mac with only AgentDeck installed.
 
-NEW IN 2.4.1 — MACOS ONLY
-Review settings clear the selected model and API key when the provider or endpoint changes. The Mac recognizes the Waveshare P4 4-inch display. Review requires neither a provider key nor a display.
+NEW IN 2.5.0 — MACOS ONLY
+The aquarium shows linked agents separately from sessions. The built-in daemon supports OpenClaw and Hermes. Tab controls appear only for linked conversations from a compatible external daemon. Users confirm messages in the browser.
 
 In Settings > Dashboard > Try Session Island, answer a sample question without contacting a live agent. Recent Work lists completed tasks for 24 hours.
 

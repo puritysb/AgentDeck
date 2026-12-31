@@ -38,7 +38,7 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ## Unreleased
 
-### Apple
+## 2026-12-31 — Apple 2.5.0
 
 - Gemini, Claude Duet, Muse and Pickle now swim near the edges of both the 3D
   and pixel aquariums. The Dashboard no longer shows duplicate badges for
@@ -65,7 +65,7 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 - The built-in daemon can reclaim its port while connections from the CLI
   are still closing (PR #919).
 
-### Android
+## 2026-12-31 — Android 2.5.0
 
 - Gemini, Claude Duet, Muse and Pickle now swim near the edges of both the 3D
   and pixel aquariums. The Dashboard no longer shows duplicate badges for

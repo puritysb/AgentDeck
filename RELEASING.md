@@ -49,6 +49,32 @@ side is newer.
    `node scripts/release-notes.mjs npm-vX.Y.Z`. Check public versions and
    reserved builds independently before choosing a number.
 
+## Store preparation for Personal agents (2026-12-31 KST)
+
+The release candidate keeps 2.x pairing and adds a way to see linked personal
+agents alongside sessions. Their activity does not increase session counts
+or grant approval rights. This is the 2.5.0 minor milestone on each channel.
+
+| Target | Last verified live | Uploaded or reserved | Candidate |
+| --- | --- | --- | --- |
+| Mac App Store (#945) | 2.4.1 (14109) | No 2.5.0 version or build seen in App Store Connect | 2.5.0, CI assigns the build |
+| iPhone and iPad (#958) | 2.4.0 (14001) | 2.4.1 (14105) processed, no 2.5.0 seen | 2.5.0 with the existing read-only Watch companion, CI assigns the build |
+| Android (#957) | GitHub and Play production 2.4.1 (35) | Play internal 2.1.1 (32). Highest uploaded code 35 on December 31 | 2.5.0 (36) |
+| Stream Deck (#946) | Marketplace 2.3, GitHub 2.5.0 | Maker Console reservations unverified | Reuse the GitHub plugin with manifest 2.5.0.0 |
+| Ulanzi (#947) | Workshop 2.1.1 at the December 28 check, GitHub 2.5.0 | Pending submissions unverified | Reuse the GitHub 2.5.0 package |
+
+The [Play notes](marketplace/play/2.5.0/release-notes.json),
+[Elgato listing](marketplace/elgato/2.5.0/listing.json) and
+[Ulanzi listing](marketplace/ulanzi/2.5.0/listing.json) are drafts. The deck
+listings reuse the 2.3.0 media. Check those examples against the 2.5.0 keys
+before upload. Leave Dial off after selecting the Ulanzi ZIP.
+
+Build and verify without uploading. Before publishing, recheck every Play track
+and draft, use the same free code for the APK and AAB, and read back both Apple
+builds independently. Check the artwork uses in design/RESOURCES.md, retain
+the existing Watch targets for the candidate, and verify each store's delivery
+checks below. The published npm and ESP32 packages are unchanged.
+
 ## 2.5.0 candidate decision (2026-12-28)
 
 **Personal agents** is the next minor milestone. People can link a Gemini or
@@ -78,7 +104,7 @@ Release the personal agent observers and displays as a shared minor update.
 Use 2.5.0 for npm (#944), ESP32 (#943) and Ulanzi (#947), and 2.5.0.0
 for the Stream Deck manifest (#946). The GitHub packages and firmware
 are separate from Marketplace and Workshop submissions. The owner waived
-the 96-hour board run for this release. Keep #939 open for follow-up.
+the 96-hour board run for this release. The heap census shipped on all boards and #939 is closed.
 Apple and Android retain their existing versions pending separate delivery
 checks. The iPad Air passed portrait and landscape checks in both aquarium
 modes on the development build from `1f562aba3`.
@@ -122,9 +148,9 @@ iPad changes against 2.4.0, including any applicable changes from the shared
 | [Android #957](https://github.com/puritysb/AgentDeck/issues/957) | Retest decoding with #962 and rendering with #965 on a phone, tablet and e-paper reader. Check every Play track before choosing a version code. Verify APK and Play availability separately. |
 | [Stream Deck #946](https://github.com/puritysb/AgentDeck/issues/946) | Test agent keys, changing prompts, optional Dot controls and volume polling on supported hosts. Verify DRM-processed encoders and the four-part version in Maker Console. |
 | [Ulanzi #947](https://github.com/puritysb/AgentDeck/issues/947) | Reconcile Studio's last observed 2.1.1 with GitHub 2.3.0 and the 2.3.1 source. Check pending submissions, WASM, fonts and physical LCD keys. Exclude D200X encoders. |
-| [ESP32 #943](https://github.com/puritysb/AgentDeck/issues/943) | Propose #960 alongside #950 for #939 and include the TC001 serial fix (#967). Verify clean pinned builds after #968, all images and the OTA manifest. Repeat the multi-day IPS 3.5 and T-Embed memory tests, check TC001 LEDs and independent USB, and verify P4 startup, fallback and rotation on hardware. |
+| [ESP32 #943](https://github.com/puritysb/AgentDeck/issues/943) | Propose #960 alongside #950 for #939 and include the TC001 serial fix (#967). Verify clean pinned builds after #968, all images and the OTA manifest. The multi-day run was waived. Check TC001 LEDs and independent USB, and verify P4 startup, fallback and rotation on hardware. |
 
-Keep #939 open for the remaining board checks. The P4 fixes do not add
+Full hardware coverage was not verified. The P4 fixes do not add
 ESP-Hosted 3.x support (#920). Verify publishing recovery on two Macs and a
 receiver separately (#862). Revisit coordinator reporting (#966) after
 2.5.0. Keep the incompatible pairing draft (#959) for the next major version.

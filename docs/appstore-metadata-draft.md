@@ -12,6 +12,55 @@ Copy-ready text for the App Store Connect submission form. Each field respects A
 **Content Rating**: 4+ (no user-generated content, no ads, no external links to age-restricted sites)
 **Price**: Free
 
+## Prepared macOS 2.5.0 update text
+
+### English — macOS What's New
+
+```text
+• See linked personal agents in the aquarium without adding to your session count. AgentDeck for Mac can show OpenClaw and Hermes directly. Other agents need a connected source.
+• Click a linked conversation in the aquarium to return to its browser tab. You review any message in the browser before sending it.
+• Session Island groups sessions by agent and uses less CPU while idle. It can find a running Claude Code session again after iTerm2 restarts.
+```
+
+### Korean — macOS 새로운 기능
+
+```text
+• 수족관에서 연결한 개인 에이전트의 활동을 확인하세요. 세션 수에는 포함되지 않습니다. Mac 앱에서 OpenClaw와 Hermes를 직접 연결할 수 있으며, 그 밖의 에이전트는 별도로 연결해야 합니다.
+• 수족관에서 대화가 연결된 캐릭터를 클릭하면 해당 브라우저 탭으로 돌아갑니다. 메시지는 브라우저에서 확인한 뒤 보낼 수 있습니다.
+• 세션 아일랜드가 에이전트별로 세션을 모아 보여 주고, 대기 중 CPU 사용량을 줄였습니다. iTerm2를 재시작한 뒤에도 실행 중인 Claude Code 세션을 다시 찾을 수 있습니다.
+```
+
+### Japanese — macOS このバージョンの新機能
+
+```text
+• 水槽で連携中のパーソナルエージェントの様子を確認できます。セッション数には含まれません。Mac アプリから OpenClaw と Hermes に直接接続できます。ほかのエージェントには別途連携が必要です。
+• 水槽で会話に紐づいたキャラクターをクリックすると、ブラウザの該当タブに戻ります。メッセージはブラウザで確認してから送信できます。
+• Session Island でセッションをエージェント別にまとめ、待機中の CPU 使用量を抑えました。iTerm2 の再起動後も、実行中の Claude Code セッションを再び見つけられます。
+```
+
+## Prepared iOS 2.5.0 update text
+
+### English — iOS What's New
+
+```text
+• See the personal agents linked on your computer in the aquarium on iPhone and iPad. Their status is read-only and stays separate from sessions that need a response.
+• On clear nights, the aquarium shows the current phase of the Moon. Try both the pixel and 3D views.
+```
+
+### Korean — iOS 새로운 기능
+
+```text
+• 컴퓨터에 연결한 개인 에이전트를 iPhone과 iPad의 수족관에서 볼 수 있습니다. 에이전트의 상태는 읽기 전용이며 응답이 필요한 세션과 구분해 표시됩니다.
+• 맑은 밤에는 수족관에 오늘의 달 모양이 나타납니다. 픽셀 화면과 3D 화면에서 모두 확인해 보세요.
+```
+
+### Japanese — iOS このバージョンの新機能
+
+```text
+• コンピュータで連携したパーソナルエージェントが iPhone と iPad の水槽に登場します。状態は閲覧専用で、応答が必要なセッションとは区別して表示されます。
+• 晴れた夜には、その日の月の満ち欠けが水槽に映ります。ピクセルと 3D の両方の表示で楽しめます。
+```
+
 ## Prepared macOS 2.4.1 update text
 
 ### English — macOS What's New

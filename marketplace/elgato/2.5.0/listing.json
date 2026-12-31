@@ -1,0 +1,13 @@
+{
+  "name": "AgentDeck",
+  "version": "2.5.0.0",
+  "description": "See which AI session needs you on Stream Deck. Cyan marks work in progress. Amber means a request is waiting. Press a session key to read the question and choose an available response. Supported sessions include Claude Code, Codex, OpenCode and OpenClaw.\n\nPersonal agents appear on separate AGENT keys. With the AgentDeck CLI and Chrome extension, press a linked Gemini or Claude Duet key to return to its tab, or hold it to compose a message. Confirm the message in Chrome. On Mac, optional Muse and Pickle keys open the app or run a saved task.\n\nEach deck remembers its own page. Profiles cover Stream Deck, Mini, XL, Stream Deck + and Stream Deck + XL. Plus dials control volume, show usage or open the launcher.\n\nRequires Stream Deck 6.9 or later and the free AgentDeck daemon on the same computer. Use the Mac app or install the CLI with npx @agentdeck/setup on Mac or Windows. Controls depend on the agent, platform and connected source.\n\nAI assisted with development, the icon, copy and media layout. The photos and examples show earlier layouts.",
+  "releaseNotes": "Linked personal agents now have their own keys. Each deck remembers its page. Amber keys show requests and cyan keys show activity. A prompt that changes during a press cannot redirect the response. Volume polling stops when the last volume dial disappears. This update also includes WebSocket security fixes.",
+  "autoPublish": false,
+  "links": {
+    "setup": "https://github.com/puritysb/AgentDeck#start-here",
+    "support": "https://github.com/puritysb/AgentDeck/issues",
+    "privacy": "https://puritysb.github.io/AgentDeck/#privacy",
+    "demo": "https://github.com/puritysb/AgentDeck/blob/master/marketplace/elgato/2.3.0/README.md"
+  }
+}

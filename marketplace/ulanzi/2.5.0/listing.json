@@ -1,0 +1,19 @@
+{
+  "name": "AgentDeck",
+  "version": "2.5.0",
+  "uuid": "com.ulanzi.ulanzistudio.agentdeck",
+  "category": "AI",
+  "devices": [
+    "D200",
+    "D200H",
+    "D200X"
+  ],
+  "systems": [
+    "Windows",
+    "macOS (Apple Silicon)",
+    "macOS (Intel)"
+  ],
+  "locales": "listing-locales.json",
+  "additionalLink": "https://github.com/puritysb/AgentDeck/blob/master/marketplace/ulanzi/2.3.0/README.md",
+  "updateNote": "Linked personal agents now appear on LCD keys. On Mac, optional Muse and Pickle keys open the app or run a saved task. Changing prompts cannot redirect a press. The plugin supports the secured local daemon connection on Mac and includes WebSocket security fixes. Use the LCD keys on D200, D200H and D200X. Dials and encoders are not supported."
+}
