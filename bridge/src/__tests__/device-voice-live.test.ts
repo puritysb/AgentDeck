@@ -1,3 +1,4 @@
+import { DeviceVoiceCollector, reviewAudio } from '../device-voice.js';
 import { Panel } from '../live/panel.js';
 import { Presence } from '../live/presence.js';
 import { secondLook, localReview } from '../live/review.js';
@@ -146,6 +147,27 @@ describe('Live endpoint feedback loop', () => {
 });
 
 describe('Live daily use', () => {
+  it('uses only the current automatic capture for local review, without serializing audio', async () => {
+    const collector = new DeviceVoiceCollector();
+    const meta = { board: 'ips_10', sessionId: 'openclaw-personal' };
+    const pcm = Buffer.alloc(640, 2);
+    collector.begin('usb', meta);
+    collector.append('usb', pcm);
+    const usb = collector.end('usb', {})!;
+    const wifi = collector.saveDirect(pcm, meta);
+    const manual = collector.saveDirect(pcm, { board: 'ips_10' });
+    try {
+      for (const capture of [usb, wifi]) {
+        const bytes = readFileSync(capture.wavPath);
+        writeFileSync(capture.wavPath, 'changed');
+        expect({ ...capture }[reviewAudio]).toEqual(bytes);
+        expect(JSON.stringify(capture)).not.toContain('Buffer');
+      }
+      expect(manual[reviewAudio]).toBeUndefined();
+      await expect(localReview(undefined, 'http://127.0.0.1:19121/inference')).rejects.toThrow('audio');
+    } finally { usb.cleanup(); wifi.cleanup(); manual.cleanup(); }
+  });
+
   it('reviews only plausible misses, requires matching intent, and rejects an unavailable model', async () => {
     const dir = temp();
     const desk = new BoardDesk(dir);
@@ -172,7 +194,7 @@ describe('Live daily use', () => {
     expect((await secondLook(q, async () => '상태', true)).review).toBe('disagreed');
     expect((await secondLook(q, async () => q)).review).toBeUndefined();
     for (const url of ['https://example.org/inference', 'http://127.0.0.1:19121/other']) {
-      await expect(localReview('', url)).rejects.toThrow('endpoint');
+      await expect(localReview(undefined, url)).rejects.toThrow('endpoint');
     }
   });
 

@@ -125,7 +125,7 @@ import {
   liveSerialPortForBoard, serialBoardsAttached,
 } from './esp32-serial.js';
 import { parsePeripheralMappings, resolvePeripheralAction, commandForAction } from './peripheral-mapping.js';
-import { DeviceVoiceCollector } from './device-voice.js';
+import { DeviceVoiceCollector, reviewAudio } from './device-voice.js';
 import { DevicePhotoCollector } from './device-photo.js';
 import {
   synthesizeWavWithHelper,
@@ -8264,6 +8264,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
   const finishVoiceCapture = async (
     captured: {
       wavPath: string;
+      [reviewAudio]?: Buffer;
       sessionId: string;
       board: string;
       integrityError?: string;
@@ -8308,7 +8309,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
             const endpoint = liveVoice?.liveReviewUrl;
             const answer = await live.answer(text, captured.wavPath, async () =>
               (await withinBudget(core.buildSessionsSnapshot(), 2000)) ?? undefined,
-              personal && endpoint ? limit => localReview(captured.wavPath, endpoint, limit) : undefined,
+              personal && endpoint ? limit => localReview(captured[reviewAudio], endpoint, limit) : undefined,
               panelHit, liveLoop && (() => liveLoop.limit()));
             if (!live.current() || ownerStopping) return;
             const voiceId = 'live:' + generation;

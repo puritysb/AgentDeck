@@ -1,4 +1,3 @@
-import { readBoundedRegularFile } from '../private-files.js';
 import { directed, intentOf } from './desk.js';
 
 export const REVIEW_CANDIDATES = [3000, 4000];
@@ -39,19 +38,22 @@ export async function secondLook(text: string, transcribe: () => Promise<string>
 
 // Reuse the operator's warm whisper.cpp worker. Its slower CLI fallback is
 // unsuitable here: the panel has already been waiting for a first pass.
-export async function localReview(wav: string, endpoint: string, limitMs = REVIEW_LIMIT_MS) {
+export async function localReview(bytes: Buffer | undefined, endpoint: string, limitMs = REVIEW_LIMIT_MS) {
   const url = new URL(endpoint);
   if (url.origin !== 'http://127.0.0.1:' + url.port || !url.port ||
       url.username || url.password || url.pathname !== '/inference' || url.search || url.hash) {
     throw new Error('Invalid Live review endpoint');
   }
-  const bytes = readBoundedRegularFile(wav, 1024 * 1024);
-  if (!bytes) throw new Error('Invalid Live review audio');
+  const port = Number(url.port);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid Live review endpoint');
+  if (!bytes || bytes.length <= 44 || bytes.length > 1024 * 1024) throw new Error('Invalid Live review audio');
   const form = new FormData();
   form.set('file', new Blob([new Uint8Array(bytes)], { type: 'audio/wav' }), 'capture.wav');
   form.set('language', 'ko');
   form.set('response_format', 'json');
-  const response = await fetch(url, { method: 'POST', body: form, redirect: 'error', signal: AbortSignal.timeout(limitMs) });
+  const response = await fetch('http://127.0.0.1:' + port + '/inference', {
+    method: 'POST', body: form, redirect: 'error', signal: AbortSignal.timeout(limitMs),
+  });
   if (!response.ok) throw new Error('Live review unavailable');
   const result = await response.json() as { text?: unknown };
   if (typeof result.text !== 'string' || result.text.length > 2000) throw new Error('Invalid Live review');
