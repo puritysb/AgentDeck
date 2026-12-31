@@ -22,5 +22,6 @@
   "969": "CI job selection, owner Mac testing and submission checks",
   "970": "Separate local deployment and test runners and restore Pages reports after partial CI reruns",
   "971": "2.5.0 delivery plan and integration of dependency updates #962 and #963",
-  "972": "Wait for the local XCTest host before swapping the development app on the deployment Mac"
+  "972": "Wait for the local XCTest host before swapping the development app on the deployment Mac",
+  "976": "Record verification for the 2.5.0 npm, ESP32, Stream Deck and Ulanzi release tags"
 }
