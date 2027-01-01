@@ -186,6 +186,54 @@ and host button releases can teach it. Automatically ended input cannot.
 T-Embed results are advisory until the firmware can consume them. No learning
 changes the wake model, provider choice, permissions or sharing settings.
 
+### Learning before the IPS10 chime
+
+The [IPS10 detector](../esp32/src/audio/wake_gate.h) makes a decision before
+it starts recording a turn or playing the cue. It keeps the original model
+and starts with five consecutive scores of at least 128, one every 20 ms.
+After each episode the panel compares two candidate rules against up to
+32 recent observations. It needs at least 12 observations and reserves the
+latest four for validation. Neither rule needs manual labels.
+
+- **Possible false alarm.** The panel heard no follow-up speech and observed
+  no retry for 12 seconds after the acoustic timeout. A weak crossing has a
+  mean below 224 at the first five-frame crossing. The panel can hold such a crossing if at least
+  three weak calls ended quietly and three strong calls got answers in the
+  earlier group, with at least one of each in validation. A confirmed weak
+  call or an ambiguous weak activation blocks promotion. The panel waits for 160 ms
+  below threshold before considering another crossing. A second baseline
+  crossing in the retry window can pass even if the speaker is quiet.
+- **Possible miss.** A new call 1.2 to 10 seconds after a held crossing
+  gets a local status answer. After a dip the new call must also be strong. The panel checks the request
+  generation and accepts only a matching Live response within 30 seconds
+  of upload submission. It counts the pair once. A confirmed retry after
+  a held weak crossing immediately disables the stricter rule.
+- **Recovering a brief dip.** Five scores of at least 194 surround a single
+  internal score of 93 in six frames. The quantized model jumps directly
+  from 93 to 128. At least three such near misses
+  in the earlier group and two in validation must lead to confirmed retries.
+  Any unexplained dip in the window vetoes promotion. Once enabled, a dip
+  can start the usual local check. A failed, cancelled, silent or timed-out
+  recovery restores the five-consecutive-score requirement.
+
+Manual presses, playback, disconnection and uncorrelated results cannot
+confirm a retry. The panel never uploads a shadow observation. A quiet
+ending may be an abandoned request and a retry may be unrelated. Completely
+missed words with no qualifying score pattern are invisible. These counts
+cannot establish the true false alarm rate or recall.
+
+Serial diagnostics under `[WakeGate]` show cumulative outcomes since boot
+or mute and the current `guard` and `rescue` flags. `held` and `rescued`
+count decisions, regardless of subsequent recognition. The separate `faint`
+counter records a strong, confirmed retry after three scores between 93
+and 128 with a peak of 128. The panel keeps this count in RAM only. It
+cannot open a turn or change either rule. A guard or rescue
+expires after 24 hours without a matching Live answer. The device periodically
+saves up to 64 bytes of score categories and outcomes in local flash.
+Recent unsaved events can be lost on power loss. Reboot requires a new
+confirmed answer before either rule can return. Turning wake off clears
+the panel history. The CLI history reset below affects the Mac only.
+
 ### Hourly checks in daily mode
 
 The Node daemon runs a [local replay](../bridge/src/live/loop.ts) on startup

@@ -3,6 +3,7 @@
 #include "mic_capture.h"
 #include "voice_endpoint.h"
 #include "wake_word.h"
+#include "wake_gate.h"
 #include "speaker_playback.h"
 #include "es8311_codec.h"
 #include "../net/ws_client.h"
@@ -11,6 +12,7 @@
 #include "../ui/widgets/ips10_workspace.h"
 #include "../util/memory.h"
 #include <Arduino.h>
+#include <Preferences.h>
 #include <atomic>
 #include <cmath>
 #include <esp_heap_caps.h>
@@ -30,7 +32,7 @@ std::atomic<bool> ready{false}, capturing{false};
 std::atomic<uint16_t> level{0};
 std::atomic<uint32_t> started{0}, resultAt{0};
 std::atomic<bool> deliveredResult{false}, replyAllowed{true};
-std::atomic<uint32_t> replyGeneration{0};
+std::atomic<uint32_t> replyGeneration{0}, answeredGeneration{0};
 enum class Phase { Idle, Listening, Sending, Transcribing, Waiting, Speaking, Error };
 std::atomic<Phase> phase{Phase::Idle};
 TaskHandle_t task = nullptr;
@@ -64,7 +66,9 @@ size_t normalize(size_t samples) {
     return n;
 }
 void beginCapture(const char* target, bool wake) {
+    if (!wake) WakeWord::gate().interrupt();
     if (!Net::wifiConnected() || Net::voiceUploadBusy()) {
+        WakeWord::gate().interrupt();
         capturing=false; phase=Phase::Error; HUD::notify("Voice needs WiFi - try again"); return;
     }
     snprintf(session,sizeof(session),"%s",target);
@@ -84,7 +88,11 @@ void beginCapture(const char* target, bool wake) {
     playTone(1047,120,0.28f);
     Serial.printf("[WakeVoice] capture %s target=%s noise=%u threshold=%u\n",wake?"wake":"PTT",session,unsigned(endpoint.noise()),unsigned(endpoint.threshold()));
 }
-void finish(bool cancel) {
+void finish(bool cancel, bool quietTimeout=false) {
+    auto& gate=WakeWord::gate();
+    const bool wake=automatic;
+    if(wake && quietTimeout && WakeWord::enabled() && Net::wifiConnected()) gate.noSpeech(millis());
+    else if(cancel || !used) gate.interrupt();
     if(cancel) {replyAllowed=false;++replyGeneration;}
     speechActive=false;
     active=false; capturing=false; closing=false; automatic=false; cooldownUntil=millis()+1000;
@@ -94,14 +102,52 @@ void finish(bool cancel) {
     // beginCapture refuses every new recording during that ownership window.
     bool queued=Net::queueVoiceHttpUpload(reinterpret_cast<uint8_t*>(utterance),used*2,
         "ips_10",session,RATE,uint32_t(used*1000/RATE));
+    if(wake) {
+        if(queued) gate.submitted(replyGeneration.load(),millis());
+        else gate.interrupt();
+    }
     waitingSince=millis(); pendingNotice=false; phase=queued?Phase::Sending:Phase::Error;
     HUD::notify(queued?"OpenClaw - sending":"Voice upload failed - try again");
     Serial.printf("[WakeVoice] capture end samples=%u queued=%d\n",unsigned(used),int(queued));
 }
+// The versioned key belongs to this model and these score shapes. Keep
+// request IDs, times and raw scores in RAM only. Persist at most 64 bytes.
+constexpr const char* replayKey="kwRows1";
+void loadReplay() {
+    Preferences prefs;
+    if(!prefs.begin("ad-voice",true)) return;
+    if(prefs.isKey(replayKey)) {
+        WakeWord::Gate::Row rows[WakeWord::Gate::Capacity]{};
+        const size_t n=prefs.getBytesLength(replayKey);
+        if(n && n<=sizeof(rows) && n%sizeof(rows[0])==0 && prefs.getBytes(replayKey,rows,n)==n)
+            WakeWord::gate().restore(rows,n/sizeof(rows[0]));
+    }
+    prefs.end();
+}
+void checkpoint(bool clear) {
+    Preferences prefs;
+    if(!prefs.begin("ad-voice",false)) return;
+    const auto& gate=WakeWord::gate();
+    if(clear) {
+        if(prefs.isKey(replayKey)) prefs.remove(replayKey);
+    } else {
+        const size_t bytes=gate.retained()*sizeof(WakeWord::Gate::Row);
+        if(bytes && prefs.putBytes(replayKey,gate.rows(),bytes)!=bytes)
+            Serial.println("[WakeGate] history unavailable");
+    }
+    prefs.end();
+}
 void run(void*) {
     bool kws=WakeWord::init();
+    bool wasEnabled=WakeWord::enabled();
+    if(wasEnabled) loadReplay();
+    else if(kws) checkpoint(true);
+    uint32_t reported=0,saved=0,savedAt=0,rollbacks=0;
     Serial.printf("[WakeVoice] continuous capture ready, kws=%d\n",int(kws));
     for(;;) {
+        auto& gate=WakeWord::gate();
+        const uint32_t answer=answeredGeneration.exchange(0);
+        if(answer) gate.response(answer,true,millis());
         Command next; char target[40];
         portENTER_CRITICAL(&commandMux);
         next=command;command=Command::None;
@@ -132,13 +178,20 @@ void run(void*) {
                 Serial.printf("[VoiceEndpoint] %s elapsedMs=%lu quietMs=%u rms=%u threshold=%u\n",
                     decision==VoiceEndpoint::Result::Complete?"complete":"no-speech",
                     (unsigned long)(now-started.load()),unsigned(quietMs.load()),unsigned(rms),unsigned(endpoint.threshold()));
-                finish(decision==VoiceEndpoint::Result::NoSpeech);
+                const bool noSpeech=decision==VoiceEndpoint::Result::NoSpeech;
+                finish(noSpeech,noSpeech);
                 if(decision==VoiceEndpoint::Result::NoSpeech)HUD::notify("No speech detected - try again");
             }
             vTaskDelay(1);continue;
         }
         if(phase==Phase::Sending && !Net::voiceUploadBusy()) phase=Phase::Transcribing;
         uint32_t result=resultAt.exchange(0);
+        if(result && gate.pending()) {
+            // The acknowledgement may have arrived after this iteration began.
+            const uint32_t ack=answeredGeneration.exchange(0);
+            if(ack) gate.response(ack,true,now);
+            gate.response(replyGeneration.load(),false,now);
+        }
         if(result) {phase=deliveredResult?Phase::Waiting:Phase::Error;waitingSince=now;}
         bool playback=playbackActive();
         if(playback) {phase=Phase::Speaking;cooldownUntil=now+700;}
@@ -156,7 +209,33 @@ void run(void*) {
                 HUD::notify("Voice response timed out - try again");
             }
         }
-        bool suppressed=!WakeWord::enabled() || playback || Net::voiceUploadBusy() ||
+        const bool enabled=WakeWord::enabled();
+        if(wasEnabled && !enabled) {
+            gate.forget();
+            reported=saved=rollbacks=0;
+            checkpoint(true);
+        }
+        wasEnabled=enabled;
+        const bool connected=Net::wifiConnected();
+        if(!enabled || playback || !connected) gate.interrupt();
+        gate.tick(now);
+        const auto& st=gate.stats();
+        const uint32_t events=st.confirmed+st.possibleFalse+st.possibleMiss+st.unknown;
+
+        if(events!=reported) {
+            reported=events;
+            Serial.printf("[WakeGate] confirmed=%u quiet=%u retry=%u faint=%u unknown=%u held=%u rescued=%u rollback=%u guard=%d rescue=%d\n",
+                unsigned(st.confirmed),unsigned(st.possibleFalse),unsigned(st.possibleMiss),unsigned(st.faintRetries),unsigned(st.unknown),
+                unsigned(st.withheld),unsigned(st.rescued),unsigned(st.rollbacks),int(gate.policy().guard),int(gate.policy().rescue));
+        }
+        // Batch flash writes away from active captures. Persist a rollback
+        // immediately so a restart cannot restore the vetoed proposal.
+        if(enabled && !playback && !Net::voiceUploadBusy() &&
+           (st.rollbacks!=rollbacks || (events-saved>=4 && (!saved || now-savedAt>=600000)))) {
+            checkpoint(false);
+            saved=events; savedAt=now; rollbacks=st.rollbacks;
+        }
+        bool suppressed=!enabled || !connected || playback || Net::voiceUploadBusy() ||
             phase==Phase::Sending || int32_t(now-cooldownUntil)<0;
         if(suppressed) {if(!wasSuppressed) WakeWord::reset();wasSuppressed=true;preCount=0;}
         else {
@@ -204,6 +283,7 @@ void micStop(bool cancel){
 void micPump(){} // single lifetime task owns I2S, including manual PTT
 uint16_t micLevel(){return level;}
 MicFeedback micFeedback(){return {level.load(),noiseLevel.load(),speechThreshold.load(),quietMs.load(),speechActive.load(),speechHeard.load()};}
+void micWakeAnswer(uint32_t id){answeredGeneration=id;}
 void micVoiceResult(bool delivered){deliveredResult=delivered;resultAt=millis();}
 const char* voiceState(){
     switch(phase.load()){
