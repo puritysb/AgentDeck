@@ -422,6 +422,7 @@ describe('handleSerialLine (source)', () => {
   });
 
   it.each([
+    '[WakeGate] confirmed=5 quiet=3 retry=2 faint=1 unknown=4 held=1 rescued=0 rollback=1 guard=0 rescue=0',
     '[WakeVoice] detected score=242',
     '[WakeVoice] capture end samples=42912 queued=1',
     '[Voice] HTTP upload attempt 1: 85824 bytes, internal heap 84 KB',
@@ -436,6 +437,7 @@ describe('handleSerialLine (source)', () => {
   });
 
   it.each([
+    '[WakeGate] confirmed=5 quiet=3 retry=2 faint=1 unknown=4 held=1 rescued=0 rollback=1 guard=0 rescue=0 private',
     '[Voice] upload peer=192.168.68.100:9120',
     '[WakeVoice] capture wake target=private-session noise=88 threshold=209',
     '[VoiceFeedback] state=waiting captureElapsedMs=0 secret text',

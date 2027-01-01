@@ -2094,6 +2094,13 @@ void parseMessage(const char* json, size_t length, bool allowOta) {
         const char* text = obj["text"] | "";
         bool delivered = obj["delivered"] | false;
 #if defined(BOARD_IPS10)
+        // A generic delivery, transport failure or stale answer cannot teach
+        // the detector. The audio owner rechecks the exact generation.
+        if (delivered && text[0] && obj["requestId"].is<uint32_t>() &&
+            !strcmp(obj["via"] | "", "live-local") &&
+            !strcmp(obj["sessionId"] | "", "openclaw-personal")) {
+            Audio::micWakeAnswer(obj["requestId"].as<uint32_t>());
+        }
         Audio::micVoiceResult(delivered);
         IPS10Workspace::voiceTranscript(text);
 #endif

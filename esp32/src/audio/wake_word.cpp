@@ -1,6 +1,7 @@
 #include "../../boards/board_config.h"
 #if defined(BOARD_IPS10)
 #include "wake_word.h"
+#include "wake_gate.h"
 #include <Arduino.h>
 #include <Preferences.h>
 #include <atomic>
@@ -25,7 +26,9 @@ FrontendState frontend{};
 tflite::MicroMutableOpResolver<13> ops;
 tflite::MicroInterpreter* interpreter = nullptr;
 TfLiteTensor* input = nullptr;
-uint8_t slice = 0, above = 0;
+uint8_t slice = 0;
+// Mic-owner lifetime, fixed score and episode windows. No per-frame allocation.
+Gate adaptive(true);
 uint32_t warmup = 0;
 // Device-lifetime PSRAM arenas: model scratch/state cannot fit on the stack or
 // compete with display/SDIO internal DMA. Allocated once, reused for every call.
@@ -34,6 +37,7 @@ uint8_t* arena = nullptr;
 uint8_t* variables = nullptr;
 alignas(tflite::MicroInterpreter) uint8_t interpreterStorage[sizeof(tflite::MicroInterpreter)];
 }
+Gate& gate() { return adaptive; }
 bool init() {
     if (isReady) return true;
     const auto* model = tflite::GetModel(modelStart);
@@ -99,7 +103,7 @@ void reset() {
     if (!isReady) return;
     FrontendReset(&frontend);
     interpreter->Reset();
-    slice = above = 0; warmup = 0; lastScore = 0;
+    slice = 0; adaptive.resetFrames(); warmup = 0; lastScore = 0;
 }
 bool process(const int16_t* mono, size_t count) {
     if (!isReady) return false;
@@ -125,12 +129,8 @@ bool process(const int16_t* mono, size_t count) {
         ++invoked;
         uint8_t probability = interpreter->output(0)->data.uint8[0];
         lastScore = probability;
-        ++warmup;
-        // A single short resemblance to the keyword must not open a voice turn.
-        // Five consecutive 20 ms inferences require sustained evidence while
-        // leaving the score cutoff unchanged to preserve softer wake attempts.
-        above = probability >= 128 && warmup > 50 ? uint8_t(above + 1) : 0;
-        if (above >= 5) { ++detected; hit = true; above = 0; break; }
+        if (warmup < 50) { ++warmup; continue; }
+        if (adaptive.score(probability, millis())) { ++detected; hit = true; break; }
     }
     return hit;
 }
