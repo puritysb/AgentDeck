@@ -2141,6 +2141,7 @@ void parseMessage(const char* json, size_t length, bool allowOta) {
     } else if (strcmp(type, "mic_test") == 0) {
         // Continuous voice task owns RX; diagnostics must never steal frames.
         if (obj["gain"].is<int>()) Es8311::setMicGain(obj["gain"].as<int>());
+        Serial.printf("[WakeLearn] observer=%d\n",int(WakeWord::observerRunning()));
         Serial.printf("[MicTest] continuous rms=%u gain=%d ready=%d\n",
                       unsigned(Audio::micLevel()), Es8311::micGain(), int(Audio::micReady()));
 

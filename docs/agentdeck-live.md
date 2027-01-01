@@ -183,8 +183,9 @@ a shorter wait. If 1,200 ms would also cut through speech, the selector tries
 a longer wait up to 2,200 ms. Inspect `selectedCuts` for remaining misses.
 Each new Mac `--pcm` turn reads the resulting policy. Completed Mac microphone
 and host button releases can teach it. Automatically ended input cannot.
-T-Embed results are advisory until the firmware can consume them. No learning
-changes the wake model, provider choice, permissions or sharing settings.
+T-Embed results are advisory until the firmware can consume them. The host
+loop leaves the wake model, provider choice, permissions and sharing
+settings untouched. IPS10 learns its own classifier locally.
 
 ### Learning before the IPS10 chime
 
@@ -218,8 +219,8 @@ latest four for validation. Neither rule needs manual labels.
 
 Manual presses, playback, disconnection and uncorrelated results cannot
 confirm a retry. The panel never uploads a shadow observation. A quiet
-ending may be an abandoned request and a retry may be unrelated. Completely
-missed words with no qualifying score pattern are invisible. These counts
+ending may be an abandoned request and a retry may be unrelated. These two rules miss words with no qualifying score pattern. The separate
+observer below can find some of them. These counts
 cannot establish the true false alarm rate or recall.
 
 Serial diagnostics under `[WakeGate]` show cumulative outcomes since boot
@@ -233,6 +234,45 @@ saves up to 64 bytes of score categories and outcomes in local flash.
 Recent unsaved events can be lost on power loss. Reboot requires a new
 confirmed answer before either rule can return. Turning wake off clears
 the panel history. The CLI history reset below affects the Mac only.
+
+### Finding calls with no primary score
+
+When wake listening is enabled, the IPS10 also runs an independent
+[causal convolutional network](../esp32/src/audio/wake_observer.h) on the
+same frontend frames. It receives no primary scores. Both models share
+microphone coverage, warmup, playback suppression and connectivity limits.
+Neither can identify a call that both models missed.
+
+1. A strong observer crossing can start a silent trial even if every
+   primary score is zero. No trial audio is stored or sent for review.
+   A strong primary call 1.2 to under 10 seconds later must receive a
+   matching local status answer within 30 seconds. An earlier crossing
+   is treated as the same word. Interruptions cancel the association.
+2. The [local classifier](../esp32/src/audio/wake_student.h) pools the
+   original model's 37 × 64 hidden activations into 256 features. Three
+   corroborated retries and 12 background examples fit a linear classifier
+   from the difference between the two class means. Background samples
+   are spaced at least 20 seconds apart. A low observer score with no
+   trigger in the next 1.5 seconds supplies weak negative evidence.
+3. After fitting, the weights freeze. Two new corroborated retries and
+   12 new background examples must all classify correctly. A proposed
+   chime for an unexplained observer event vetoes the trial. Neither
+   repeated speech nor silence proves user intent.
+4. After promotion, **both** the observer and the learned classifier must
+   agree to add a call. The normal cue, pre-roll, local Mac verification
+   and status-only response rules apply. An added call never trains
+   itself. A failed, silent, cancelled or timed-out addition restores
+   the original gate. The learned path also expires after 24 hours
+   without a corroborated retry or successful added call.
+
+The observer, class means and transient features use at most 8 KiB of
+PSRAM. The panel can keep one 260-byte classifier in flash alongside
+the original 64-byte history. A restart requires prospective validation
+again. Turning wake off clears both. The `[WakeLearn]` diagnostic counts
+observer events, corroborated retries, fits, rejections, promotions,
+extra calls and rollbacks. Its `active` flag reports permission to add
+calls. The read-only `mic_test` diagnostic also reports whether the
+observer is running. See [offline replay](wake-word.md#observer-replay).
 
 ### Hourly checks in daily mode
 

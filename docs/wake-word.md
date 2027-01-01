@@ -5,6 +5,50 @@
 > upload → personal OpenClaw run → local TTS → panel playback → listening again.
 > This is a hardware smoke test, not a room-distance accuracy measurement.
 
+## Observer replay
+
+The deployed microWakeWord graph exposes its original score and the input
+to its last dense layer. The panel learns a separate head on that frozen
+backbone. The original dense layer and the independent observer remain
+fixed. See [the learning rules](agentdeck-live.md#finding-calls-with-no-primary-score).
+
+These commands use a local Python environment with NumPy, PyTorch,
+ai-edge-litert and flatbuffers, the pinned IPS10 frontend and an installed
+Yuna voice. Use a new output directory. The speech generator writes
+synthetic WAVs only. On other platforms supply the same file layout.
+
+```bash
+mkdir -p diagnostics/observer
+out=diagnostics/observer
+d=esp32/.pio/libdeps/ips10/esp-micro-speech-features
+cc -O2 -shared -fPIC -DFIXED_POINT=16 -I"$d/src" -I"$d/include" \
+  esp32/models/observer_frontend.c "$d"/src/*.c -o "$out/frontend.so"
+c++ -O2 -std=c++17 -shared -fPIC esp32/models/observer_replay.cpp -o "$out/replay.so"
+git show 2a76a9719:esp32/models/openclaw_wake_word.tflite > "$out/original.tflite"
+python esp32/models/observer_examples.py "$out/examples"
+python esp32/models/replay_observer.py "$out/frontend.so" "$out/replay.so" \
+  "$out/original.tflite" "$out/examples"
+```
+
+Replay checks every original score against the expanded graph. It simulates
+successful retries using development clips, then compares independent test
+phrases on copies of the promoted model. In one Yuna run the primary gate
+detected 9 of 30 calls. The combined gate detected 23 of 30. Both triggered
+on 7 of 40 non-calls. No additional call in this split had an all-zero
+primary trace. This tests recovery under simulated labels and cannot
+estimate real room performance, speaker diversity or retry frequency.
+
+To retrain the independent observer offline, pass a separate local directory
+of synthetic Korean `ko*.wav` positives as the third argument to
+`train_observer.py`. It samples up to 200 of them. Review the generated
+header and rerun replay before updating the firmware. No training service
+or microphone archive is required.
+
+```bash
+python esp32/models/train_observer.py "$out/frontend.so" "$out/examples" \
+  "$CORPUS" "$out/wake_observer_weights.h"
+```
+
 ## Recognition diagnostics (2026-09-24)
 
 For a wake that reacts but misrecognizes the following utterance, inspect the
@@ -242,8 +286,9 @@ python -m microwakeword.model_train_eval \
   --first_conv_kernel_size 5 \
   --stride 2
 
-# 모델 복사
-cp trained_models/wakeword/tflite_stream_state_internal_quant/stream_state_internal_quant.tflite \
+# 원본과 동일한 내보내기 결과에만 두 번째 출력을 추가한다.
+python ~/github/AgentDeck/esp32/models/expose_embedding.py \
+   trained_models/wakeword/tflite_stream_state_internal_quant/stream_state_internal_quant.tflite \
    ~/github/AgentDeck/esp32/models/openclaw_wake_word.tflite
 ```
 

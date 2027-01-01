@@ -2,6 +2,7 @@
 #if defined(BOARD_IPS10)
 #include "wake_word.h"
 #include "wake_gate.h"
+#include "wake_observer.h"
 #include <Arduino.h>
 #include <Preferences.h>
 #include <atomic>
@@ -19,7 +20,7 @@
 extern const uint8_t modelStart[] asm("_binary_models_openclaw_wake_word_tflite_start");
 namespace WakeWord {
 namespace {
-std::atomic<bool> isReady{false}, isEnabled{false};
+std::atomic<bool> isReady{false}, isEnabled{false}, observing{false};
 std::atomic<uint32_t> detected{0}, invoked{0}, maxUs{0};
 std::atomic<uint8_t> lastScore{0};
 FrontendState frontend{};
@@ -29,6 +30,10 @@ TfLiteTensor* input = nullptr;
 uint8_t slice = 0;
 // Mic-owner lifetime, fixed score and episode windows. No per-frame allocation.
 Gate adaptive(true);
+struct Personalization { Observer observer; Student student; };
+static_assert(sizeof(Personalization)<=8192,"IPS10 learning workspace budget");
+Personalization* personal=nullptr;
+TfLiteTensor* embedding=nullptr;
 uint32_t warmup = 0;
 // Device-lifetime PSRAM arenas: model scratch/state cannot fit on the stack or
 // compete with display/SDIO internal DMA. Allocated once, reused for every call.
@@ -81,6 +86,20 @@ bool init() {
         FrontendFreeStateContents(&frontend);
         return false;
     }
+    if(interpreter->outputs_size()==2) {
+        embedding=interpreter->output(1);
+        if(embedding && embedding->type==kTfLiteInt8 && embedding->bytes==2368 &&
+           embedding->params.zero_point==-128 && input->params.zero_point==-128) {
+            // Single IPS10 owner. <=8 KiB beside the arenas in PSRAM, too
+            // large for the mic stack and no reason to consume internal DMA.
+            void* mem=heap_caps_malloc(sizeof(Personalization),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+            if(mem) {
+                personal=new(mem) Personalization{};
+                adaptive.attach(&personal->student);
+            }
+        }
+    }
+    Serial.printf("[WakeLearn] observer=%d\n",int(personal!=nullptr));
     Preferences prefs;
     prefs.begin("ad-voice", true);
     isEnabled = prefs.getBool("wake", false); // explicit opt-in via panel
@@ -93,6 +112,7 @@ bool init() {
     return true;
 }
 bool ready() { return isReady; }
+bool observerRunning() { return enabled() && observing; }
 bool enabled() { return isReady && isEnabled; }
 void setEnabled(bool value) {
     isEnabled = value;
@@ -101,6 +121,8 @@ void setEnabled(bool value) {
 }
 void reset() {
     if (!isReady) return;
+    observing=false;
+    if(personal) personal->observer.reset();
     FrontendReset(&frontend);
     interpreter->Reset();
     slice = 0; adaptive.resetFrames(); warmup = 0; lastScore = 0;
@@ -123,14 +145,23 @@ bool process(const int16_t* mono, size_t count) {
         if (++slice < 2) continue;
         slice = 0;
         uint32_t start = micros();
+        // Read the frontend before Invoke, which can reuse input storage.
+        const float evidence=personal?personal->observer.push(input->data.int8):0;
         if (interpreter->Invoke() != kTfLiteOk) { isReady = false; return false; }
-        uint32_t elapsed = micros() - start;
-        if (elapsed > maxUs) maxUs = elapsed;
+
         ++invoked;
         uint8_t probability = interpreter->output(0)->data.uint8[0];
         lastScore = probability;
-        if (warmup < 50) { ++warmup; continue; }
-        if (adaptive.score(probability, millis())) { ++detected; hit = true; break; }
+        if (warmup < 50) ++warmup;
+        else {
+            if(personal && !observing) observing=true;
+            const uint32_t now=millis();
+            hit=adaptive.score(probability,now) ||
+                (personal && adaptive.observe(evidence,embedding->data.int8,now));
+        }
+        const uint32_t elapsed=micros()-start;
+        if(elapsed>maxUs) maxUs=elapsed;
+        if(hit) { ++detected; break; }
     }
     return hit;
 }

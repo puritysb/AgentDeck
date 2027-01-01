@@ -81,6 +81,12 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ### ESP32
 
+- With wake listening enabled, IPS10 can now learn from calls the original
+  detector missed completely. A second model listens on the panel. A new
+  local classifier must pass a separate trial before it can add a chime.
+  Muting wake detection clears the learned weights. Thanks to @puritysb
+  (PR #989).
+
 - With wake detection enabled, IPS10 can use quiet timeouts and successful
   retries to reduce unwanted chimes. It can also learn to accept one brief
   score drop. Both changes require local validation and roll back if a
@@ -88,6 +94,9 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
   Thanks to @puritysb (PR #988).
 
 ### npm
+
+- IPS10 diagnostics now include counts of wake model trials, activations
+  and rollbacks. Thanks to @puritysb (PR #989).
 
 - The Node daemon can log IPS10 wake decisions as counts without recording
   speech or transcripts in the diagnostics. Thanks to @puritysb (PR #988).

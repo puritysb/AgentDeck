@@ -7,6 +7,7 @@ class Gate;
 Gate& gate();  // Microphone task only.
 bool init();
 bool ready();
+bool observerRunning();
 bool enabled();
 void setEnabled(bool value);
 void reset();
