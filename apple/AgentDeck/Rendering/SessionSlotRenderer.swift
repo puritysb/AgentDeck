@@ -41,7 +41,7 @@
 // Device Preview draws BACK itself and carries the label (D200HLayoutModel).
 // Ported 2026-10-28: the state and tool labels pass `backgroundStandbyCount`
 // to the background compact label (STBY n for standby-only work).
-// SYNC-HASH shared/src/svg-renderers/session-slot-renderer.ts 4dc32602afd7d4353db805980baf8504ca16ee4d
+// SYNC-HASH shared/src/svg-renderers/session-slot-renderer.ts 71aa6f4b56e6a40bba6742722f784ebd4bbf2273
 //
 // Pin reviewed 2026-11-02: option/detail typography and controller labels changed
 // outside this session-card-only mirror; its 144-unit canvas is unchanged.

@@ -86,8 +86,14 @@ describe('buildSessionDeck — daemon offline', () => {
       pos,
     );
 
-    const heroCells = [...deck.values()].filter((c) => c.svg.includes('OFFLINE'));
-    expect(heroCells).toHaveLength(pos.length);
+    // The same card spans every key, but only intersecting text is rasterized.
+    expect([...deck.keys()].sort()).toEqual([...pos].sort());
+    for (const key of pos) {
+      expect(deck.get(key)?.svg).toContain('frame-bg-grid-' + key.replace('_', '-'));
+    }
+    expect(deck.get('2_1')?.svg).toContain('>OFFLINE</text>');
+    expect(deck.get('2_2')?.svg).toContain('>Open AgentDeck</text>');
+    expect(deck.get('0_0')?.svg).not.toContain('<text');
     expect(deck.get('0_0')?.svg).toContain('translate(0 0)');
     expect(deck.get('4_1')?.svg).toContain('translate(-576 -144)');
   });
