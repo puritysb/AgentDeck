@@ -86,6 +86,11 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
   IPS10 calls locally and adjusts timing after replaying recent measurements.
   Thanks to @puritysb (#977, PR #985).
 
+### Ulanzi
+
+- When the daemon disconnects, the offline message stays visible across the LCD
+  keys, including the outer columns. Thanks to @puritysb (PR #987).
+
 ## 2026-12-31 — Stream Deck 2.5.0
 
 - Updated the WebSocket library to 8.23.4 to address two denial-of-service issues (PR #974)
