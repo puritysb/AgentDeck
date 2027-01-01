@@ -113,9 +113,18 @@ void finish(bool cancel, bool quietTimeout=false) {
 // The versioned key belongs to this model and these score shapes. Keep
 // request IDs, times and raw scores in RAM only. Persist at most 64 bytes.
 constexpr const char* replayKey="kwRows1";
+// Bump whenever the embedding, observer or pooling contract changes.
+// Even a valid saved head must pass a new prospective trial on reboot.
+constexpr const char* headKey="kwHead1";
 void loadReplay() {
     Preferences prefs;
     if(!prefs.begin("ad-voice",true)) return;
+    auto* student=WakeWord::gate().student();
+    if(student && prefs.isKey(headKey)) {
+        WakeWord::Student::Head head{};
+        if(prefs.getBytesLength(headKey)==sizeof(head) &&
+           prefs.getBytes(headKey,&head,sizeof(head))==sizeof(head)) student->restore(head);
+    }
     if(prefs.isKey(replayKey)) {
         WakeWord::Gate::Row rows[WakeWord::Gate::Capacity]{};
         const size_t n=prefs.getBytesLength(replayKey);
@@ -128,6 +137,13 @@ void checkpoint(bool clear) {
     Preferences prefs;
     if(!prefs.begin("ad-voice",false)) return;
     const auto& gate=WakeWord::gate();
+    if(auto* s=gate.student(); clear || (s && s->dirty)) {
+        const auto* head=clear?nullptr:s->checkpoint();
+        const bool ok=head ? prefs.putBytes(headKey,head,sizeof(*head))==sizeof(*head)
+                           : !prefs.isKey(headKey) || prefs.remove(headKey);
+        if(!ok) Serial.println("[WakeLearn] checkpoint unavailable");
+        if(s) s->dirty=!ok;
+    }
     if(clear) {
         if(prefs.isKey(replayKey)) prefs.remove(replayKey);
     } else {
@@ -142,7 +158,7 @@ void run(void*) {
     bool wasEnabled=WakeWord::enabled();
     if(wasEnabled) loadReplay();
     else if(kws) checkpoint(true);
-    uint32_t reported=0,saved=0,savedAt=0,rollbacks=0;
+    uint32_t reported=0,saved=0,savedAt=0,rollbacks=0,learned=0,writeAt=0;
     Serial.printf("[WakeVoice] continuous capture ready, kws=%d\n",int(kws));
     for(;;) {
         auto& gate=WakeWord::gate();
@@ -219,6 +235,17 @@ void run(void*) {
         const bool connected=Net::wifiConnected();
         if(!enabled || playback || !connected) gate.interrupt();
         gate.tick(now);
+        auto* student=gate.student();
+        if(student) {
+            const auto& a=student->stats;
+            const uint32_t updates=a.seen+a.retries+a.fitted+a.rejected+a.promoted+a.rollback;
+            if(learned!=updates) {
+                learned=updates;
+                Serial.printf("[WakeLearn] seen=%u retry=%u fit=%u rejected=%u promoted=%u calls=%u rollback=%u active=%d\n",
+                    unsigned(a.seen),unsigned(a.retries),unsigned(a.fitted),unsigned(a.rejected),
+                    unsigned(a.promoted),unsigned(a.calls),unsigned(a.rollback),int(student->active()));
+            }
+        }
         const auto& st=gate.stats();
         const uint32_t events=st.confirmed+st.possibleFalse+st.possibleMiss+st.unknown;
 
@@ -230,9 +257,12 @@ void run(void*) {
         }
         // Batch flash writes away from active captures. Persist a rollback
         // immediately so a restart cannot restore the vetoed proposal.
-        if(enabled && !playback && !Net::voiceUploadBusy() &&
-           (st.rollbacks!=rollbacks || (events-saved>=4 && (!saved || now-savedAt>=600000)))) {
-            checkpoint(false);
+        const bool saveHead=student && student->dirty && (!writeAt || now-writeAt>=5000);
+        if(!playback && !Net::voiceUploadBusy() &&
+           (saveHead || (enabled && (st.rollbacks!=rollbacks ||
+            (events-saved>=4 && (!saved || now-savedAt>=600000)))))) {
+            checkpoint(!enabled);
+            writeAt=now;
             saved=events; savedAt=now; rollbacks=st.rollbacks;
         }
         bool suppressed=!enabled || !connected || playback || Net::voiceUploadBusy() ||

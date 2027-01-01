@@ -1,12 +1,13 @@
 #pragma once
 #include <stdint.h>
+#include "wake_student.h"
 
 // Owned by the IPS10 audio task. No PCM, identifiers, wall clock or transcript
 // in the replay window. One row per episode, never per inference or poll.
 namespace WakeWord {
 class Gate {
 public:
-    enum class Shape : uint8_t { None, Weak, Strong, Dip };
+    enum class Shape : uint8_t { None, Weak, Strong, Dip, Learned };
     enum class Outcome : uint8_t { Unknown, Quiet, Confirmed, Retry, Held };
     struct Row { Shape shape; Outcome outcome; };
     struct Policy { bool guard, rescue; };
@@ -46,6 +47,18 @@ public:
     }
 
     explicit Gate(bool allowRescue=false):allowRescue_(allowRescue) {}
+    void attach(Student* student) { student_=student; }
+    Student* student() const { return student_; }
+    // The original gate always gets first refusal. A held word, a dip under
+    // review or a turn waiting for a reply must not take this alternative.
+    bool observe(float logit,const int8_t* embedding,uint32_t now) {
+        if(!student_ || current_!=Shape::None || release_ || shadow_!=Shape::None ||
+           quiet_!=Shape::None || !student_->observe(logit,embedding,now)) return false;
+        current_=Shape::Learned;
+        faint_=faintRetry_=false;
+        resetFrames();
+        return true;
+    }
     const Stats& stats() const {return stats_;}
     Policy policy() const {return policy_;}
     unsigned retained() const {return count_;}
@@ -69,6 +82,7 @@ public:
     }
     void forget() {
         interrupt();
+        if(student_) student_->forget();
         count_=0; live_=false; stats_={}; policy_={false,false};
         for(auto& row:rows_) row={};
     }
@@ -125,6 +139,7 @@ public:
         const bool retry=separate && shadow_==Shape::Weak;
         if((shape==Shape::Weak && policy_.guard && !retry) ||
            (shape==Shape::Dip && !policy_.rescue)) {
+            if(student_) student_->cancel();
             if(separate) resolveShadow(false);
             if(shadow_==Shape::None || (shape==Shape::Weak && shadow_==Shape::Dip)) {
                 if(shape==Shape::Weak) ++stats_.withheld;
@@ -135,6 +150,7 @@ public:
             return false;
         }
         if(!separate) shadow_=Shape::None;
+        if(student_) student_->baseline(shape==Shape::Strong,now);
         current_=shape;
         if(shape==Shape::Dip) ++stats_.rescued;
         resetFrames();
@@ -149,17 +165,20 @@ public:
     void response(uint32_t id,bool answered,uint32_t now) {
         if(!submitted_ || !id || request_!=id) return;
         const bool confirmed=answered && now-submittedAt_<30000;
-        if(confirmed) { live_=true; lastLive_=now; }
-        complete(confirmed);
+        if(confirmed && current_!=Shape::Learned) { live_=true; lastLive_=now; }
+        complete(confirmed,now);
     }
     void noSpeech(uint32_t now) {
         if(current_==Shape::None) return;
         resolveShadow(false);
         faintRetry_=false;
+        if(student_) student_->cancel();
+        if(current_==Shape::Learned) { current_=Shape::None; submitted_=false; return; }
         quiet_=current_; quietAt_=now; current_=Shape::None; submitted_=false;
         if(quiet_==Shape::Dip) resolveQuiet(false);
     }
     void interrupt() {
+        if(student_) student_->cancel();
         faint_=faintRetry_=false;
         resetFrames();
         resolveQuiet(false);
@@ -167,6 +186,7 @@ public:
         else resolveShadow(false);
     }
     void tick(uint32_t now) {
+        if(student_) student_->tick(now);
         // Never carry a more sensitive operating point into extended
         // offline use or a different host that lacks Live confirmation.
         if(live_ && now-lastLive_>=86400000u) {live_=false; policy_={false,false};}
@@ -176,7 +196,11 @@ public:
         if(quiet_!=Shape::None && now-quietAt_>=12000) resolveQuiet(true);
     }
 private:
-    void complete(bool answered) {
+    Student* student_=nullptr;
+    void complete(bool answered,uint32_t now=0) {
+        if(student_) student_->finish(answered,now);
+        // A learned activation can never validate itself, the guard or rescue.
+        if(current_==Shape::Learned) { current_=Shape::None; submitted_=false; return; }
         if(answered && faintRetry_) ++stats_.faintRetries;
         faintRetry_=false;
         // The confirming turn and its predecessor are one observation.

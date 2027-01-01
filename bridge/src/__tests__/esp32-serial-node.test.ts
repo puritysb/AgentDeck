@@ -422,6 +422,8 @@ describe('handleSerialLine (source)', () => {
   });
 
   it.each([
+    '[WakeLearn] observer=1',
+    '[WakeLearn] seen=8 retry=5 fit=1 rejected=0 promoted=1 calls=1 rollback=0 active=1',
     '[WakeGate] confirmed=5 quiet=3 retry=2 faint=1 unknown=4 held=1 rescued=0 rollback=1 guard=0 rescue=0',
     '[WakeVoice] detected score=242',
     '[WakeVoice] capture end samples=42912 queued=1',
@@ -437,6 +439,7 @@ describe('handleSerialLine (source)', () => {
   });
 
   it.each([
+    '[WakeLearn] seen=8 retry=5 fit=1 rejected=0 promoted=1 calls=1 rollback=0 active=1 private',
     '[WakeGate] confirmed=5 quiet=3 retry=2 faint=1 unknown=4 held=1 rescued=0 rollback=1 guard=0 rescue=0 private',
     '[Voice] upload peer=192.168.68.100:9120',
     '[WakeVoice] capture wake target=private-session noise=88 threshold=209',

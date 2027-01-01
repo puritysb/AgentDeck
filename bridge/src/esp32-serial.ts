@@ -1053,6 +1053,8 @@ function hostedDiagnosticLine(line: string): string | undefined {
 // These survive under normal serial ownership, unlike a separate UART reader
 // which changes the transport being diagnosed.
 const VOICE_DIAGNOSTIC_PATTERNS = [
+  /^\[WakeLearn\] observer=[01]$/,
+  /^\[WakeLearn\] seen=\d{1,10} retry=\d{1,10} fit=\d{1,10} rejected=\d{1,10} promoted=\d{1,10} calls=\d{1,10} rollback=\d{1,10} active=[01]$/,
   /^\[WakeGate\] confirmed=\d{1,10} quiet=\d{1,10} retry=\d{1,10} faint=\d{1,10} unknown=\d{1,10} held=\d{1,10} rescued=\d{1,10} rollback=\d{1,10} guard=[01] rescue=[01]$/,
   /^\[WakeVoice\] detected score=\d+$/,
   /^\[WakeVoice\] capture end samples=\d+ queued=[01]$/,
