@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { renderOpenAppGrid } from '@agentdeck/shared';
 import { initRaster, rasterReady, rasterFailureCount, svgToBase64Png } from '../raster.js';
 
 /**
@@ -29,4 +30,18 @@ describe('raster initialization and failure caching', () => {
     expect(svgToBase64Png('<svg')).toBe(BLANK);
     expect(rasterFailureCount()).toBe(before + 2);
   });
+
+  it('renders every offline key after a disconnect, including the outer columns', async () => {
+    await initRaster();
+    const before = rasterFailureCount();
+    for (const [cols, rows] of [[5, 1], [5, 2], [5, 3], [8, 4]] as const) {
+      for (let row = 0; row < rows; row++) {
+        for (let col = 0; col < cols; col++) {
+          const svg = renderOpenAppGrid(col, row, cols, rows);
+          expect(svgToBase64Png(svg), `${cols}×${rows} at ${col},${row}`).not.toBe(BLANK);
+        }
+      }
+    }
+    expect(rasterFailureCount()).toBe(before);
+  }, 30_000);
 });

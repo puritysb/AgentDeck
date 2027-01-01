@@ -426,6 +426,8 @@ export function renderAgentDeckMarkCompact(x: number, y: number, size: number, c
   ].join('');
 }
 
+const AGENTDECK_MARK_SIZE = 54;
+
 function renderGlyphIcon(kind: StatusIconKind, color: string, accent: string, x = 72, y = 43, scale = 1): string {
   const s = scale;
   const sx = (n: number) => x + n * s;
@@ -450,7 +452,7 @@ function renderGlyphIcon(kind: StatusIconKind, color: string, accent: string, x 
       ].join('');
     case 'agentdeck':
       // The canonical dome-over-deck brand mark (parity with the native overlays).
-      return renderAgentDeckMark(x, y, 54 * s, color, accent);
+      return renderAgentDeckMark(x, y, AGENTDECK_MARK_SIZE * s, color, accent);
     case 'tool':
       return `<circle cx="${sx(-18)}" cy="${sy(-13)}" r="${7 * s}" fill="none" stroke="${color}" stroke-width="${2.6 * s}"/><path d="M${sx(-12)} ${sy(-7)} L${sx(4)} ${sy(9)}" ${common} stroke-width="${3.8 * s}" fill="none"/><rect x="${sx(4)}" y="${sy(5)}" width="${22 * s}" height="${12 * s}" rx="${5 * s}" transform="rotate(45 ${sx(15)} ${sy(11)})" fill="${accent}" opacity="0.82"/>`;
     case 'model':
@@ -1016,11 +1018,27 @@ export function renderOpenAppGrid(
   const fontSizeLabel = Math.max(16, Math.round(36 * (minDim / 2)));
   const fontSizeSub = Math.max(11, Math.round(20 * (minDim / 2)));
 
+  // resvg-wasm can trap on a path wholly outside a key's raster bounds.
+  // Cull in grid space, keeping every tile that can contain part of the
+  // original artwork. The viewport still clips elements across key seams.
+  const intersects = (x: number, y: number, halfWidth: number, halfHeight: number) =>
+    x + offsetX + halfWidth >= 0 && x + offsetX - halfWidth <= SIZE &&
+    y + offsetY + halfHeight >= 0 && y + offsetY - halfHeight <= SIZE;
+  const markSize = AGENTDECK_MARK_SIZE * baseScale;
+  const title = truncate(label, 16);
+  const hint = truncate(subtitle, 24);
+  // Reserve a full em per character and one em either side of the baseline.
+  const visibleText = (text: string, y: number, size: number) =>
+    intersects(totalW / 2, y, text.length * size / 2, size);
+
   const cluster = [
     `<rect x="${padX}" y="${padY}" width="${rectW}" height="${rectH}" rx="${rx}" fill="${colors.panel}" opacity="0.68" stroke="${colors.accent}" stroke-width="${(2.4 * baseScale).toFixed(1)}" stroke-opacity="0.28"/>`,
-    renderGlyphIcon('agentdeck', colors.icon, colors.accent, glyphX, glyphY, baseScale),
-    `<text x="${totalW / 2}" y="${labelY}" text-anchor="middle" font-family="${fontFam}" font-size="${fontSizeLabel}" font-weight="800" fill="${colors.text}">${escXml(truncate(label, 16))}</text>`,
-    `<text x="${totalW / 2}" y="${subY}" text-anchor="middle" font-family="${fontFam}" font-size="${fontSizeSub}" font-weight="650" fill="${colors.sub}" opacity="0.86">${escXml(truncate(subtitle, 24))}</text>`,
+    intersects(glyphX, glyphY, markSize / 2, markSize / 2)
+      ? renderAgentDeckMark(glyphX, glyphY, markSize, colors.icon, colors.accent) : '',
+    visibleText(title, labelY, fontSizeLabel)
+      ? `<text x="${totalW / 2}" y="${labelY}" text-anchor="middle" font-family="${fontFam}" font-size="${fontSizeLabel}" font-weight="800" fill="${colors.text}">${escXml(title)}</text>` : '',
+    visibleText(hint, subY, fontSizeSub)
+      ? `<text x="${totalW / 2}" y="${subY}" text-anchor="middle" font-family="${fontFam}" font-size="${fontSizeSub}" font-weight="650" fill="${colors.sub}" opacity="0.86">${escXml(hint)}</text>` : '',
   ].join('');
 
   return [

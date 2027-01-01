@@ -103,7 +103,12 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 - The Node daemon can answer spoken session status questions with AgentDeck
   Live. Daily mode preserves button and camera controls, rechecks ambiguous
   IPS10 calls locally and adjusts timing after replaying recent measurements.
-  Thanks to @puritysb (PR #977, PR #985).
+  Thanks to @puritysb (issue #977, PR #985).
+
+### Ulanzi
+
+- When the daemon disconnects, the offline message stays visible across the LCD
+  keys, including the outer columns. Thanks to @puritysb (PR #987).
 
 ## 2026-12-31 — Stream Deck 2.5.0
 
