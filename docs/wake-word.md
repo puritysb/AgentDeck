@@ -100,7 +100,11 @@ The embedded 63,520-byte model uses 40-channel frontend features at 16 kHz,
 30 ms windows / 10 ms steps, and two slices per invocation. The frontend is
 pinned to `esphome-libs/esp-micro-speech-features` commit
 `351c4c69530f5a802da5433581c4863afadf0a00` (Apache-2.0).
-Detection requires three consecutive outputs at least 128/256 after warm-up.
+After a 50-output warm-up, the default detector requires five consecutive
+scores of at least 128 on the 0–255 scale. Each output covers a 20 ms step.
+On an IPS10 with matching local Live replies, [on-device replay](agentdeck-live.md#learning-before-the-ips10-chime)
+can hold weak crossings or tolerate one short internal dip after validation.
+The model weights stay fixed.
 The frontend uses its ESP32 PSRAM allocator; IPS10 omits the unused 12 KB
 streaming ring. Hardware upload headroom increased from 56 KB to 80 KB.
 

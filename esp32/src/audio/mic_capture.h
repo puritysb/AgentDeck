@@ -40,6 +40,7 @@ struct MicFeedback { uint16_t level, noise, threshold, quietMs; bool speaking, h
 // A small observational snapshot; audio owner alone makes endpoint decisions.
 MicFeedback micFeedback();
 void micVoiceResult(bool delivered);
+void micWakeAnswer(uint32_t requestId);
 bool micReplyAllowed();
 uint32_t micReplyGeneration();
 #endif
