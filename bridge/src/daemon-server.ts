@@ -8,6 +8,7 @@ import { ExternalTaskRegistry } from './external-task-registry.js';
 import { listenForTaskReports } from './external-task-socket.js';
 import { AssistantRegistry } from './assistant-registry.js';
 import { DAEMON_HANDOVER } from '@agentdeck/shared';
+import { isolateDaemonProbes } from './mac-probes.js';
 import { nodeHealthSigner, isCurrentUserTCPPeer, nodeHookSocketPath, nodeOwnerSocketPaths } from './local-peer.js';
 import { DeviceSecurityReplica } from './device-security-replica.js';
 import { DeviceSecurityManager } from './device-security-manager.js';
@@ -1997,6 +1998,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
   // arriving the moment the port binds — several hundred milliseconds before
   // the rest of startup finishes. A later `const` would leave that window
   // throwing on the temporal dead zone.
+  isolateDaemonProbes();
   const passiveSessionObserver = new PassiveSessionObserver();
   const localOrigins = new LocalSessionOrigins();
   const claudeInbox = new ClaudeInbox();

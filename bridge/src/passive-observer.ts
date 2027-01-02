@@ -1,3 +1,4 @@
+import { backgroundProbes } from './mac-probes.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import {
@@ -902,10 +903,18 @@ export function codexRolloutSummaryForSession(
   }
 }
 
+async function scanCommand(file: 'ps' | 'lsof', args: string[],
+    options: { encoding: 'utf8'; timeout: number; maxBuffer: number }): Promise<{ stdout: string }> {
+  if (!backgroundProbes) return execFileAsync(file, args, options);
+  const result = await backgroundProbes.read(file, args, options.timeout, options.maxBuffer);
+  if (result?.code !== 0) throw new Error('Process scan unavailable');
+  return result;
+}
+
 export async function collectProcessInfo(): Promise<ProcInfo[]> {
   if (process.platform === 'win32') return collectProcessInfoWin32();
   try {
-    const { stdout } = await execFileAsync('ps', ['-ww', '-eo', 'pid=,ppid=,rss=,tty=,command='], {
+    const { stdout } = await scanCommand('ps', ['-ww', '-eo', 'pid=,ppid=,rss=,tty=,command='], {
       encoding: 'utf8',
       timeout: 2_000,
       maxBuffer: 2 * 1024 * 1024,
@@ -921,7 +930,7 @@ async function collectProcessesByPid(pids: number[]): Promise<ProcInfo[]> {
     return (await collectProcessInfoWin32()).filter(row => pids.includes(row.pid));
   }
   try {
-    const { stdout } = await execFileAsync('ps', ['-ww', '-p', pids.join(','), '-o', 'pid=,ppid=,rss=,tty=,command='], {
+    const { stdout } = await scanCommand('ps', ['-ww', '-p', pids.join(','), '-o', 'pid=,ppid=,rss=,tty=,command='], {
       encoding: 'utf8', timeout: 2_000, maxBuffer: 2 * 1024 * 1024,
     });
     return parseProcessTable(stdout);
@@ -1527,7 +1536,7 @@ export async function cwdForPids(pids: number[]): Promise<Map<number, string>> {
   if (process.platform === 'win32') return map;
   try {
     const args = ['-a', '-d', 'cwd', '-Fn', ...pids.map((p) => `-p${p}`)];
-    const { stdout } = await execFileAsync('lsof', args, {
+    const { stdout } = await scanCommand('lsof', args, {
       encoding: 'utf8',
       timeout: 2_000,
       maxBuffer: 1024 * 1024,
@@ -1669,7 +1678,7 @@ async function mapCodexPidsToRollouts(pids: number[]): Promise<Map<number, strin
 
   try {
     const args = ['-F', 'pn', ...pids.map((pid) => `-p${pid}`)];
-    const { stdout } = await execFileAsync('lsof', args, {
+    const { stdout } = await scanCommand('lsof', args, {
       encoding: 'utf8',
       timeout: 2_000,
       maxBuffer: 2 * 1024 * 1024,
