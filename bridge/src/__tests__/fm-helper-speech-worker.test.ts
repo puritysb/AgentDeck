@@ -1,11 +1,15 @@
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-const mocks = vi.hoisted(() => ({ spawn: vi.fn() }));
-vi.mock('child_process', async (original) => ({ ...await original<typeof import('child_process')>(), spawn: mocks.spawn }));
+const mocks = vi.hoisted(() => ({ spawn: vi.fn(), build: vi.fn() }));
+vi.mock('child_process', async (original) => ({ ...await original<typeof import('child_process')>(), spawn: mocks.spawn, execFile: mocks.build }));
+vi.mock('fs', async (original) => {
+  const fs = await original<typeof import('fs')>();
+  return { ...fs, existsSync: (path: string) => !path.includes(join('assets', 'fm-helper')) && fs.existsSync(path) };
+});
 vi.mock('os', async (original) => ({ ...await original<typeof import('os')>(), release: () => '25.0.0' }));
 import { callFoundationModelsHelper, synthesizeWavWithHelper, clearFoundationModelsHelperForTests, stopFoundationModelsHelper } from '../foundation-models-helper.js';
 
@@ -32,7 +36,7 @@ beforeAll(() => {
 });
 afterAll(() => { Object.defineProperty(process, 'platform', platform); rmSync(dir, { recursive: true, force: true }); });
 beforeEach(() => {
-  clearFoundationModelsHelperForTests(); children.length = 0;
+  clearFoundationModelsHelperForTests(); children.length = 0; mocks.build.mockReset();
   vi.stubEnv('AGENTDECK_FM_HELPER', join(dir, 'helper'));
   mocks.spawn.mockImplementation(() => { const child = new Child(); children.push(child); return child; });
 });
@@ -77,5 +81,44 @@ describe('speech worker isolation and recovery', () => {
     const b = expect(speech).rejects.toThrow('stopped');
     stopFoundationModelsHelper(); await a; await b;
     expect(children.every(child => child.killed)).toBe(true);
+  });
+});
+
+describe('cold Foundation Models helper build', () => {
+  beforeEach(() => {
+    vi.stubEnv('AGENTDECK_FM_HELPER', '');
+    vi.stubEnv('AGENTDECK_DATA_DIR', mkdtempSync(join(dir, 'cold-')));
+  });
+
+  it('shares one pending build without blocking timers or publishing an unfinished helper', async () => {
+    const model = callFoundationModelsHelper('prompt');
+    const speech = synthesizeWavWithHelper('hello', '/tmp/hello.wav');
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(mocks.build).toHaveBeenCalledTimes(1);
+    expect(children).toHaveLength(0);
+    const [, args, , complete] = mocks.build.mock.calls[0];
+    const target = join(process.env.AGENTDECK_DATA_DIR!, 'fm-helper', 'agentdeck-fm-helper');
+    writeFileSync(args.at(-1), 'fixture');
+    expect(existsSync(target)).toBe(false);
+    complete(null);
+    await vi.waitFor(() => expect(children).toHaveLength(2));
+    expect(existsSync(target)).toBe(true);
+    children[0].reply({ text: 'ready' });
+    children[1].reply({ wav: '/tmp/hello.wav' });
+    await expect(model).resolves.toBe('ready');
+    await expect(speech).resolves.toMatchObject({ wav: '/tmp/hello.wav' });
+  });
+
+  it('does not start a worker or publish a late build after shutdown', async () => {
+    const model = callFoundationModelsHelper('prompt');
+    const [, args, options, complete] = mocks.build.mock.calls[0];
+    writeFileSync(args.at(-1), 'unfinished');
+    stopFoundationModelsHelper();
+    expect(options.signal.aborted).toBe(true);
+    complete(null);
+    await expect(model).rejects.toThrow('stopped');
+    expect(children).toHaveLength(0);
+    expect(existsSync(args.at(-1))).toBe(false);
+    expect(existsSync(join(process.env.AGENTDECK_DATA_DIR!, 'fm-helper', 'agentdeck-fm-helper'))).toBe(false);
   });
 });

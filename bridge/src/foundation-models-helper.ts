@@ -1,8 +1,9 @@
-import { spawn, execFileSync, type ChildProcessWithoutNullStreams } from 'child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, statSync } from 'fs';
+import { spawn, execFile, type ChildProcessWithoutNullStreams } from 'child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync } from 'fs';
 import { dirname, join } from 'path';
 import { homedir, release } from 'os';
 import { fileURLToPath } from 'url';
+import { promisify } from 'node:util';
 import { debug } from './logger.js';
 
 export interface FoundationModelsHelperStatus {
@@ -18,6 +19,9 @@ type Pending = {
 };
 
 let helperPathCache: FoundationModelsHelperStatus | null = null;
+let helperBuild: { controller: AbortController; result: Promise<FoundationModelsHelperStatus> } | undefined;
+let generation = 0;
+
 type HelperWorker = {
   process: ChildProcessWithoutNullStreams | null;
   stdout: string;
@@ -132,24 +136,28 @@ function buildScriptPath(): string {
  * signature, and a second copy of those flags would drift into a binary that
  * TCC kills on the first mic or speech request.
  */
-function compileHelper(output: string): FoundationModelsHelperStatus {
+async function compileHelper(output: string, signal: AbortSignal): Promise<FoundationModelsHelperStatus> {
+  let staging: string | undefined;
   try {
     mkdirSync(dirname(output), { recursive: true });
     const script = buildScriptPath();
     if (!existsSync(script)) {
       return { available: false, reason: `Foundation Models helper build script missing: ${script}` };
     }
-    // windows-hide-exempt: Apple Foundation Models is macOS 26+ only —
-    // `foundationModelsSupported()` returns false off darwin, so nothing on
-    // Windows reaches this build (or the helper spawn further down).
-    execFileSync(process.execPath, [script, '--out', output], {
-      stdio: ['ignore', 'ignore', 'pipe'],
-      timeout: 60_000,
+    // A cold Swift build can outlast a complete roster/heartbeat interval.
+    // Keep the daemon responsive and publish only a finished binary, even
+    // when a second CLI process shares this cache.
+    staging = mkdtempSync(join(dirname(output), '.build-'));
+    const binary = join(staging, 'agentdeck-fm-helper');
+    await promisify(execFile)(process.execPath, [script, '--out', binary], {
+      windowsHide: true, timeout: 60_000, signal, killSignal: 'SIGKILL',
     });
-    if (!isExecutable(output)) {
+    signal.throwIfAborted();
+    if (!isExecutable(binary)) {
       return { available: false, reason: 'Foundation Models helper build produced no binary' };
     }
-    chmodSync(output, 0o755);
+    chmodSync(binary, 0o755);
+    renameSync(binary, output);
     return { available: true, path: output };
   } catch (err) {
     return {
@@ -158,6 +166,10 @@ function compileHelper(output: string): FoundationModelsHelperStatus {
         `failed to build Foundation Models helper: ${String(err).slice(0, 160)} — ` +
         'the helper compiles on demand and needs the Swift toolchain; install Xcode Command Line Tools (xcode-select --install) and retry',
     };
+  } finally {
+    if (staging) {
+      try { rmSync(staging, { recursive: true, force: true }); } catch { /* best effort */ }
+    }
   }
 }
 
@@ -181,7 +193,10 @@ export function clearFoundationModelsHelperForTests(): void {
   stopFoundationModelsHelper();
 }
 
-export function resolveFoundationModelsHelper(): FoundationModelsHelperStatus {
+/** Warm paths resolve inline so a speech command can be issued immediately.
+ * All callers share the same promise during an on-demand Swift build. */
+export function resolveFoundationModelsHelper(): FoundationModelsHelperStatus | Promise<FoundationModelsHelperStatus> {
+  if (helperBuild) return helperBuild.result;
   if (helperPathCache) return helperPathCache;
   if (!supportsFoundationModelsRuntime()) {
     helperPathCache = { available: false, reason: 'macOS 26+ required for Foundation Models helper' };
@@ -223,14 +238,17 @@ export function resolveFoundationModelsHelper(): FoundationModelsHelperStatus {
     return helperPathCache;
   }
 
-  const compiled = compileHelper(cached);
-  // A bundled binary that predates the plist still runs the judge; keep it as
-  // the degraded fallback rather than losing the helper entirely when this
-  // machine has no Swift toolchain to rebuild with.
-  helperPathCache = compiled.available || !bundledUsable
-    ? compiled
-    : { available: true, path: bundled };
-  return helperPathCache;
+  const controller = new AbortController();
+  const result = compileHelper(cached, controller.signal).then(compiled => {
+    if (controller.signal.aborted) return { available: false, reason: 'Foundation Models helper stopped' };
+    // A bundled binary predating the voice plist can still run the judge.
+    helperPathCache = compiled.available || !bundledUsable ? compiled : { available: true, path: bundled };
+    return helperPathCache;
+  }).finally(() => {
+    if (helperBuild?.controller === controller) helperBuild = undefined;
+  });
+  helperBuild = { controller, result };
+  return result;
 }
 
 function rejectAllPending(worker: HelperWorker, reason: string): void {
@@ -241,8 +259,7 @@ function rejectAllPending(worker: HelperWorker, reason: string): void {
   }
 }
 
-function ensureHelperProcess(worker: HelperWorker): ChildProcessWithoutNullStreams {
-  const resolved = resolveFoundationModelsHelper();
+function ensureHelperProcess(worker: HelperWorker, resolved: FoundationModelsHelperStatus): ChildProcessWithoutNullStreams {
   if (!resolved.available || !resolved.path) {
     throw new Error(resolved.reason ?? 'Foundation Models helper unavailable');
   }
@@ -303,9 +320,13 @@ function handleHelperLine(worker: HelperWorker, line: string): void {
   item.resolve(parsed);
 }
 
-function requestHelper(payload: Record<string, unknown>, timeoutMs = HELPER_REQUEST_TIMEOUT_MS): Promise<Record<string, unknown>> {
+async function requestHelper(payload: Record<string, unknown>, timeoutMs = HELPER_REQUEST_TIMEOUT_MS): Promise<Record<string, unknown>> {
   const worker = payload.type === 'synthesize' || payload.type === 'speak' ? speechWorker : modelWorker;
-  const proc = ensureHelperProcess(worker);
+  const started = generation;
+  const status = resolveFoundationModelsHelper();
+  const resolved = status instanceof Promise ? await status : status;
+  if (started !== generation) throw new Error('Foundation Models helper stopped');
+  const proc = ensureHelperProcess(worker, resolved);
   const id = nextRequestId++;
   const message = { id, ...payload };
   return new Promise((resolve, reject) => {
@@ -330,7 +351,9 @@ function requestHelper(payload: Record<string, unknown>, timeoutMs = HELPER_REQU
 }
 
 export async function probeFoundationModelsHelper(): Promise<FoundationModelsHelperStatus> {
-  const resolved = resolveFoundationModelsHelper();
+  const started = generation;
+  const resolved = await resolveFoundationModelsHelper();
+  if (started !== generation) return { available: false, reason: 'Foundation Models helper stopped' };
   if (!resolved.available) return resolved;
   try {
     const response = await requestHelper({ type: 'health' }, 8_000);
@@ -367,6 +390,9 @@ export async function callFoundationModelsHelper(
 }
 
 export function stopFoundationModelsHelper(): void {
+  generation++;
+  helperBuild?.controller.abort();
+  helperBuild = undefined;
   for (const worker of [modelWorker, speechWorker]) {
     const proc = worker.process;
     worker.process = null;
