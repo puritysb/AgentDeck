@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { notifyUpdate, updateCli, updateTarget } from './cli-update.js';
 import { fetchLocalOperator, publishNodeHealthSocket } from './local-peer.js';
 import { registerDeviceSecurityCommands } from './device-security-cli.js';
 import { registerTaskCommands } from './external-tasks-cli.js';
@@ -466,7 +467,7 @@ export function selectLifecycleSupervisor(
 
 export async function stopDaemon(
   port: number,
-  opts: { supervisor?: SupervisorFacts | null; handover?: boolean } = {},
+  opts: { supervisor?: SupervisorFacts | null; handover?: boolean; updateTarget?: string } = {},
 ): Promise<void> {
   const {
     readDaemonInfo, findDaemonPort, probeDaemonHealth, requestDaemonStandDown,
@@ -474,9 +475,15 @@ export async function stopDaemon(
   const { isForeignDaemon } = await import('./daemon-takeover.js');
 
   const info = readDaemonInfo();
-  const targetPort = info?.httpPort ?? info?.port ?? findDaemonPort() ?? port;
-  const incumbent = await probeDaemonHealth(targetPort);
+  const expected = opts.updateTarget;
+  const targetPort = expected ? port : info?.httpPort ?? info?.port ?? findDaemonPort() ?? port;
+  const incumbent = expected ? await probeDaemonHealth(port, 'status') : await probeDaemonHealth(targetPort);
+  const changed = 'Original daemon changed or could not be verified. Check agentdeck daemon status.';
+  if (expected && (expected !== updateTarget(info, incumbent) || expected !== updateTarget(readDaemonInfo(), incumbent))) {
+    throw new Error(changed);
+  }
   if (isForeignDaemon(incumbent)) {
+    if (expected) throw new Error(changed);
     log(`Port ${targetPort} is held by another user's daemon — refusing to stop it.`);
     log(`You have no daemon of your own running.`);
     return;
@@ -502,6 +509,23 @@ export async function stopDaemon(
         + `${detail ? ` — ${detail.split('\n')[0]}` : ''}.`);
       log(`It may restart the daemon a few seconds after this stop.`);
     }
+  }
+
+  if (expected) {
+    // A supervisor can stop the process itself. Never redirect the fallback
+    // request to another daemon that registered during unload.
+    if (supervisor) {
+      const { waitForDaemonExit } = await import('./session-registry.js');
+      if (await waitForDaemonExit(port, 500)) return;
+      const remaining = await probeDaemonHealth(port, 'status');
+      if (expected !== updateTarget(readDaemonInfo(), remaining)) throw new Error(changed);
+    }
+    const response = await fetchLocalOperator(port, '/shutdown', {
+      method: 'POST', headers: { 'X-AgentDeck-Update-Target': expected },
+      signal: AbortSignal.timeout(10000), redirect: 'error',
+    });
+    if (!response.ok) throw new Error(changed);
+    return;
   }
 
   // `handover` says a daemon is coming BACK on this port, which changes what an
@@ -1232,7 +1256,6 @@ for (const parent of [program, daemon]) {
     .option('--no-restart', 'Install without restarting the daemon')
     .action(async (opts) => {
       try {
-        const { updateCli } = await import('./cli-update.js');
         await updateCli(packageJson.version, opts);
       } catch (error) {
         console.error('AgentDeck update failed:', (error as Error).message);
@@ -1427,6 +1450,8 @@ daemon
   .option('--no-build', 'Never rebuild — start whatever build is already on disk')
   .option('--no-upgrade', 'Leave a running daemon of yours alone even when it is serving an older build')
   .action(async (opts, cmd) => {
+    // start exits explicitly, so finish any pending terminal notice first.
+    const notice = opts.foreground ? undefined : notifyUpdate(packageJson.version);
     // Before anything else: be the newest build on disk. Everything below —
     // the incumbent comparison especially — is a claim about which code is
     // serving the port, and it is worthless if this process is itself stale.
@@ -1504,7 +1529,7 @@ daemon
         captureTimeline: capturePeerTimeline,
       },
     );
-    if (outcome === 'already-running') process.exit(0);
+    if (outcome === 'already-running') { await notice; process.exit(0); }
     if (outcome === 'refuse') process.exit(1);
 
     // The same decision again, for a daemon that is NOT on the port we aimed at
@@ -1541,7 +1566,7 @@ daemon
             captureTimeline: capturePeerTimeline,
           },
         );
-        if (decision === 'already-running') process.exit(0);
+        if (decision === 'already-running') { await notice; process.exit(0); }
         if (decision === 'refuse') process.exit(1);
         // Preserve the live peer's registry for the foreground worker. Only
         // that worker may capture its timeline and ask it to stand down.
@@ -1606,6 +1631,7 @@ daemon
             log(`Daemon started (PID ${verdict.daemon.pid}, build ${verdict.daemon.build ?? 'unknown'}) `
               + `under the ${describeSupervisor(supervisor)}`
               + `${verdict.daemon.port === preferredPort.port ? '' : ` on port ${verdict.daemon.port}`}.`);
+            await notice;
             process.exit(0);
           }
           reportDaemonWaitFailure(verdict, 'start');
@@ -1675,6 +1701,7 @@ daemon
       }
       log(`Daemon started (PID ${verdict.daemon.pid}, build ${verdict.daemon.build ?? 'unknown'})`
         + `${verdict.daemon.port === preferredPort.port ? '' : ` on port ${verdict.daemon.port}`}.`);
+      await notice;
       process.exit(0);
     }
 
@@ -1739,7 +1766,6 @@ daemon
     const running = await probeHealth(runningPort, target ? 'status' : 'discovery');
     if (target) {
       delete process.env.AGENTDECK_UPDATE_TARGET;
-      const { updateTarget } = await import('./cli-update.js');
       if (target !== updateTarget(info, running)) {
         log('Update installed, but the original daemon could not be verified. Restart skipped. Check agentdeck daemon status.');
         process.exitCode = 1;
@@ -1748,6 +1774,7 @@ daemon
     }
     const { isForeignDaemon } = await import('./daemon-takeover.js');
     if (isForeignDaemon(running)) {
+      if (target) process.exitCode = 1;
       log(`Port ${runningPort} is held by another user's daemon — refusing to restart it.`);
       return;
     }
@@ -1796,7 +1823,14 @@ daemon
     // Stops the unit too (see stopDaemon): whether or not the supervisor
     // performs the restart, it must not respawn the old daemon into the middle
     // of this one.
-    await stopDaemon(runningPort, { supervisor, handover: true });
+    try {
+      await stopDaemon(runningPort, { supervisor, handover: true, updateTarget: target });
+    } catch (error) {
+      if (!target) throw error;
+      log(`Update installed, restart aborted. ${(error as Error).message}`);
+      process.exitCode = 1;
+      return;
+    }
     // Wait for the old daemon to stop ANSWERING — a real condition, not the
     // 1500ms guess that used to sit here and merely outlasted the common case.
     //
@@ -1809,6 +1843,11 @@ daemon
     // for no extra information. Whether the child got the port is answered
     // below, by asking the daemon that came up who it is.
     const exited = await waitForDaemonExit(runningPort, 8000);
+    if (!exited && target) {
+      log('Could not confirm the original daemon exited. Restart aborted. Check agentdeck daemon status.');
+      process.exitCode = 1;
+      return;
+    }
     if (!exited) {
       log(`Warning: the daemon on port ${runningPort} was still answering when the stop budget ran out.`);
     }
@@ -2144,6 +2183,8 @@ function daemonStatusSummary(health: Record<string, unknown>) {
     pid: metric(health.pid),
     port: metric(health.port),
     uptime: metric(health.uptime),
+    packageVersion: typeof health.packageVersion === 'string' && /^\d+\.\d+\.\d+$/.test(health.packageVersion)
+      ? health.packageVersion : undefined,
     build: typeof health.build === 'string' && /^[a-f0-9]{12}$/.test(health.build) ? health.build : undefined,
     gateway: health.gateway === 'connected' || health.gateway === 'disconnected' ? health.gateway : undefined,
     eventLoopDelayMs: delay && {
@@ -2161,6 +2202,7 @@ daemon
   .description('Show daemon status without credentials or device details')
   .option('-p, --port <port>', 'Server port', String(BRIDGE_WS_PORT))
   .action(async (opts) => {
+    void notifyUpdate(packageJson.version);
     const { listActive, readDaemonInfo, probeDaemonHealth } = await import('./session-registry.js');
     const { parseDaemonPort, resolveDaemonPort, describeDaemonPortSource } = await import('./daemon-port.js');
     const info = readDaemonInfo();
@@ -2206,7 +2248,7 @@ daemon
     const running = data.build;
     if (onDisk && running && onDisk !== running) {
       log(`Note: it is serving build ${running}; the build on disk is ${onDisk}. `
-        + `Run 'agentdeck daemon restart' to serve the current build.`);
+        + `Check 'agentdeck diag native' before running 'agentdeck daemon restart' to serve the current build.`);
     }
     const checkout = findSourceCheckout();
     const stale = checkout ? findStaleSources(checkout) : [];
@@ -4566,7 +4608,7 @@ async function showDefaultStatusOrHelp(): Promise<void> {
   const sessions = listActive();
 
   if (sessions.length === 0) {
-    program.help();
+    program.outputHelp();
     return;
   }
 
@@ -5689,6 +5731,7 @@ function isMainModule(): boolean {
 
 export async function runCli(argv: string[] = process.argv): Promise<void> {
   if (argv.slice(2).length === 0) {
+    void notifyUpdate(packageJson.version);
     await showDefaultStatusOrHelp();
     return;
   }

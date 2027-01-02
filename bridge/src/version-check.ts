@@ -140,8 +140,8 @@ export function satisfiesRange(version: string, range: string): boolean {
 async function fetchFromNpm(): Promise<RegistryInfo | null> {
   try {
     const raw = execSync(
-      'npm view @agentdeck/bridge version compatibleClaudeCode --json 2>/dev/null',
-      { encoding: 'utf-8', timeout: FETCH_TIMEOUT_MS, windowsHide: true },
+      'npm view @agentdeck/bridge@latest version compatibleClaudeCode --json --fetch-retries=0',
+      { cwd: homedir(), encoding: 'utf-8', timeout: FETCH_TIMEOUT_MS, windowsHide: true, stdio: 'pipe' },
     );
     const data = JSON.parse(raw);
     if (typeof data === 'string') {
@@ -159,22 +159,6 @@ async function fetchFromNpm(): Promise<RegistryInfo | null> {
 
 async function fetchRegistryInfo(): Promise<RegistryInfo | null> {
   return fetchFromNpm();
-}
-
-// ─── Self Update ─────────────────────────────────────────────────────
-
-function performSelfUpdate(): { success: boolean; error?: string } {
-  try {
-    execSync('npm install -g @agentdeck/bridge@latest', {
-      stdio: 'pipe',
-      timeout: 60_000,
-      windowsHide: true,
-    });
-    return { success: true };
-  } catch (e: any) {
-    const msg = e.stderr?.toString().trim() || e.message;
-    return { success: false, error: msg };
-  }
 }
 
 // ─── Main Orchestrator ──────────────────────────────────────────────
@@ -246,17 +230,18 @@ export async function checkVersionCompatibility(opts: {
   }
 
   // Incompatible — attempt self-update if newer version available
-  if (registry.version !== agentDeckVer) {
+  const { installRelease, newerRelease } = await import('./cli-update.js');
+  if (newerRelease(agentDeckVer, registry.version)) {
     result.warnings.push(
       `Claude Code ${claudeVer} may be incompatible with AgentDeck ${agentDeckVer}. Updating to ${registry.version}...`,
     );
-    const update = performSelfUpdate();
-    if (update.success) {
+    try {
+      installRelease(agentDeckVer, registry.version);
       result.updated = true;
       result.restartNeeded = true;
-    } else {
+    } catch (error) {
       result.warnings.push(
-        `Auto-update failed: ${update.error}. Run manually: npm install -g @agentdeck/bridge@latest`,
+        `Auto-update failed: ${(error as Error).message} Check agentdeck update --check.`,
       );
     }
   } else {

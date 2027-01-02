@@ -60,6 +60,7 @@ import { wireSessionTimelineReplies } from './session-timeline-reply.js';
 import { deliverOrientation, OrientationRequestError, parseEsp32Layout } from './esp32-orientation.js';
 import { OpenClawAdapter } from './adapters/openclaw.js';
 import { BridgeLogStream } from './log-stream.js';
+import { getAgentDeckVersion } from './version-check.js';
 import { distBuildId } from './daemon-build-identity.js';
 import { LocalSessionOrigins, trustedOriginRequest, webSessionOrigin } from './local-session-origin.js';
 import { PassiveSessionObserver, antigravityBackgroundTasks, codexRolloutSummaryForSession, collectProcessInfo, type ProcInfo } from './passive-observer.js';
@@ -1723,6 +1724,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
     if (failures) log('[agentdeck] Could not secure ' + failures + ' legacy history entries. Check profile ownership and links.');
   }).catch(() => log('[agentdeck] Could not finish checking legacy history permissions.'));
   startupBuildId = distBuildId();
+  const packageVersion = getAgentDeckVersion();
   if (opts.debug) {
     enableDebugLog();
     log('[agentdeck] Debug logging enabled');
@@ -2521,7 +2523,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
         // underneath a running daemon reads as a mismatch instead of being
         // absorbed — `dist/cli.js` is overwritten in place, and nothing else
         // here distinguishes the code on disk from the code in memory.
-        build: startupBuildId,
+        build: startupBuildId, packageVersion,
         broadcastMetrics: core.wsServer.getBroadcastMetrics(),
         ...(localOwner ? { pairingToken: core.authToken, pairingRetirement: getPairingRetirement() } : {}),
         calendar: glanceCalendar.diagnostics(),
@@ -4997,6 +4999,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
       if (!localOwner) {
         res.writeHead(403, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'local_operator_required' }));
+        return;
+      }
+      const expected = req.headers['x-agentdeck-update-target'];
+      if (expected !== undefined && (!startupBuildId || expected !== `${process.pid}/${startupBuildId}/${port}`)) {
+        res.writeHead(409).end();
         return;
       }
       res.writeHead(200, { 'Content-Type': 'application/json' });
