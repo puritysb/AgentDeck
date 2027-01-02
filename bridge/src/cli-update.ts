@@ -1,14 +1,48 @@
-import { execFileSync } from 'node:child_process';
-import { readFileSync, realpathSync } from 'node:fs';
+import { execFile, execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync, unlinkSync } from 'node:fs';
+import { promisify } from 'node:util';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { distBuildId, findSourceCheckout } from './daemon-build-identity.js';
 import { hasVerifiedHealthOwner } from './local-peer.js';
-import { probeDaemonHealth, readDaemonInfo } from './session-registry.js';
+import { getDataDir, probeDaemonHealth, readDaemonInfo } from './session-registry.js';
 import { satisfiesRange } from './version-check.js';
 
 const root = resolve(import.meta.dirname, '..');
 const bridge = '@agentdeck/bridge';
+const stable = /^\d+\.\d+\.\d+$/;
+const latestArgs = ['view', bridge + '@latest', 'version', '--prefer-online', '--fetch-retries=0'];
+const cli = join(root, 'dist', 'cli.js');
+
+export function newerRelease(current: string, version: string): boolean {
+  return stable.test(current) && stable.test(version) && satisfiesRange(version, '>' + current);
+}
+
+// Claim the interval before the request. Concurrent shells and offline starts
+// should neither flood the registry nor interfere with the requested command.
+export async function notifyUpdate(current: string): Promise<void> {
+  if (!process.stderr.isTTY || !process.stdout.isTTY || process.env.CI ||
+      process.env.AGENTDECK_NO_UPDATE_CHECK === '1' || findSourceCheckout()) return;
+  try {
+    const dir = getDataDir();
+    const marker = join(dir, 'update-check');
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const last = statSync(marker, { throwIfNoEntry: false })?.mtimeMs;
+    if (last !== undefined) {
+      if (Date.now() - last < 86_400_000) return;
+      unlinkSync(marker);
+    }
+    writeFileSync(marker, '', { flag: 'wx', mode: 0o600 });
+    const { stdout } = await promisify(execFile)('npm', latestArgs, {
+      cwd: homedir(), windowsHide: true, shell: process.platform === 'win32',
+      timeout: 3000, encoding: 'utf8', maxBuffer: 65536,
+    });
+    const latest = stdout.trim();
+    if (newerRelease(current, latest)) {
+      console.error(`AgentDeck ${latest} is available (installed ${current}). Run agentdeck update.`);
+    }
+  } catch { /* optional notice */ }
+}
 
 function npm(args: string[], prefix?: string): string {
   // Only fixed arguments and a validated numeric version reach cmd.exe.
@@ -40,15 +74,17 @@ export function updateTarget(
   health: Awaited<ReturnType<typeof probeDaemonHealth>>,
 ): string | undefined {
   if (info && health?.mode === 'daemon' && health.isSwift === false && health.pid === info.pid
-      && health.build && hasVerifiedHealthOwner(health)) return `${info.pid}/${health.build}`;
+      && health.build && hasVerifiedHealthOwner(health)) return `${info.pid}/${health.build}/${info.httpPort ?? info.port}`;
 }
 
-async function runningTarget(build: string | null): Promise<string | undefined> {
-  if (!build) return;
+async function runningDaemon() {
   const info = readDaemonInfo();
   if (!info) return;
   const health = await probeDaemonHealth(info.httpPort ?? info.port, 'status');
-  if (health?.build === build) return updateTarget(info, health);
+  const target = updateTarget(info, health);
+  if (!health || !target || !health.build || !/^[a-f0-9]{12}$/.test(health.build)) return;
+  const version = health.packageVersion;
+  return { target, build: health.build, version: typeof version === 'string' && stable.test(version) ? version : undefined };
 }
 
 export async function updateCli(current: string, opts: { check?: boolean; restart?: boolean }): Promise<void> {
@@ -56,21 +92,34 @@ export async function updateCli(current: string, opts: { check?: boolean; restar
   if (source && !opts.check) {
     throw new Error('Source checkout detected. Update the checkout, run pnpm build, then agentdeck daemon restart.');
   }
-  const latest = npm(['view', bridge + '@latest', 'version', '--prefer-online']);
-  const stable = /^\d+\.\d+\.\d+$/;
+  const running = await runningDaemon();
+  const build = running && distBuildId();
+  console.log(`Installed CLI ${current}. ` + (running
+    ? `Running Node daemon ${running.version ?? '(version unknown)'} (build ${running.build}).`
+    : 'No verified Node daemon detected.'));
+  if (running && ((build && build !== running.build) || (running.version && running.version !== current))) {
+    console.log('The running daemon differs from the installed CLI. Check agentdeck diag native and agentdeck daemon status before running agentdeck daemon restart.');
+  }
+  const latest = npm(latestArgs);
   if (!stable.test(latest) || !stable.test(current)) throw new Error('Expected stable npm versions (x.y.z).');
-  console.log(`AgentDeck CLI and daemon: installed ${current}, npm latest ${latest}.`);
-  if (!satisfiesRange(latest, '>' + current)) {
-    console.log(current === latest ? 'Already up to date.' : 'Installed version is newer. Skipping downgrade.');
+  if (!newerRelease(current, latest)) {
+    console.log(current === latest ? 'The installed CLI is up to date.' : 'Installed version is newer. Skipping downgrade.');
     return;
   }
   if (opts.check) {
-    console.log(source ? 'Update your source checkout.' : 'Run agentdeck update to install it.');
+    console.log(`AgentDeck ${latest} is available. ` + (source ? 'Update your source checkout.' : 'Run agentdeck update to install it.'));
     return;
   }
+  installRelease(current, latest, opts.restart !== false && running && running.build === build ? running.target : undefined);
+}
 
+// Compatibility updates use the same package, prefix, version and native checks.
+// Only the explicit update command can request a daemon restart.
+export function installRelease(current: string, latest: string, target?: string): void {
+  if (findSourceCheckout() || !newerRelease(current, latest)) {
+    throw new Error('Automatic installation requires an npm installation and a newer stable version.');
+  }
   const prefix = installPrefix();
-  const target = opts.restart === false ? undefined : await runningTarget(distBuildId());
   console.log(`Installing ${bridge}@${latest} in ${prefix}…`);
   npm(['install', '-g', bridge + '@' + latest], prefix);
   const installed = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
@@ -78,12 +127,20 @@ export async function updateCli(current: string, opts: { check?: boolean; restar
     throw new Error('Could not verify the update at this CLI path. Check your npm prefix and PATH.');
   }
   console.log(`Installed AgentDeck ${latest}.`);
+  try {
+    const report = JSON.parse(execFileSync(process.execPath, [cli, 'diag', 'native', '--json'], {
+      encoding: 'utf8', windowsHide: true, timeout: 20_000,
+    }));
+    if (report.ok !== true || report.betterSqlite3?.status !== 'ready') throw new Error('Native database unavailable');
+  } catch {
+    throw new Error('Installed files failed native verification. No restart attempted. Run agentdeck diag native for recovery.');
+  }
   if (!target) {
     console.log('No restart attempted. If a CLI daemon is running, apply the update with agentdeck daemon restart.');
     return;
   }
   // Re-enter the installed CLI so the supervisor sees the new build identity.
-  execFileSync(process.execPath, [join(root, 'dist', 'cli.js'), 'daemon', 'restart'], {
+  execFileSync(process.execPath, [cli, 'daemon', 'restart'], {
     stdio: 'inherit', windowsHide: true, timeout: 240_000,
     env: { ...process.env, AGENTDECK_UPDATE_TARGET: target },
   });

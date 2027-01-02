@@ -459,6 +459,7 @@ export function readDaemonInfo(): DaemonInfo | null {
 }
 
 type DaemonHealth = {
+  packageVersion?: string;
   mode?: string;
   pid?: number;
   isSwift?: boolean;

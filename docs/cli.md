@@ -61,11 +61,28 @@ agentdeck update --no-restart  # Defer the restart
 ship together in `@agentdeck/bridge`. Updating picks up AgentDeck support for
 new models. It leaves Claude Code, Codex, and model files unchanged.
 
-The command updates the current global or per-user npm installation in place.
-It restarts a running Node daemon only when it can verify the owner, PID and
-original build. This briefly disconnects clients. It leaves the Mac app and
-stopped daemons alone. For a deferred or skipped restart, check
-`agentdeck daemon status` and run `agentdeck daemon restart` when ready.
+Both commands show the installed CLI version and the verified running Node
+daemon's version and build when available. Older daemons may report only a
+build ID. After a deferred restart, the CLI can be current while the daemon
+still runs the old build. Check `agentdeck daemon status` and run
+`agentdeck daemon restart` when ready.
+
+The updater installs the checked version in the current global or per-user npm
+prefix. Before restarting, it runs the newly installed `agentdeck diag native`
+to verify Node and SQLite. If that fails, the files have changed on disk and
+the updater leaves the running daemon alone. Run `agentdeck diag native` for
+recovery instructions. The compatibility check in `agentdeck claude` uses
+the same installer and leaves the daemon restart to you.
+
+A restart briefly disconnects clients. The updater checks the daemon's owner,
+PID, port and original build again before stopping it. It leaves the Mac app,
+unverified daemons and stopped daemons alone.
+
+On an interactive terminal, npm installations check for a newer version at
+most once every 24 hours when you run `agentdeck`, `agentdeck daemon status`
+or `agentdeck daemon start` without `--foreground`. This notice never installs
+anything. Set `AGENTDECK_NO_UPDATE_CHECK=1` to skip notices. Explicit updates
+and the separate Claude compatibility check still work.
 
 If your CLI predates this command, rerun `npx @agentdeck/setup@latest` and
 restart your running CLI daemon. For a source install, update the checkout,

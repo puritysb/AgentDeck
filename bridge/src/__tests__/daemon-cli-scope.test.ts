@@ -17,6 +17,7 @@ vi.mock('../session-registry.js', async (original) => ({
   findDaemonPort: () => undefined, probeDaemonHealth: mocks.probe,
 }));
 vi.mock('../daemon-takeover.js', () => ({ isForeignDaemon: () => mocks.foreign }));
+import { markOwnerVerifiedHealth } from '../local-peer.js';
 import { buildPlist, program, selectLifecycleSupervisor, stopDaemon } from '../cli.js';
 const launchd = { kind: 'launchd' as const, label: 'dev.agentdeck.daemon', uid: 501, unitPath: '/unit.plist' };
 const unit = '<plist><dict><key>Label</key><string>dev.agentdeck.daemon</string><key>ProgramArguments</key><array><string>agentdeck</string><string>daemon</string><string>start</string><string>--foreground</string></array></dict></plist>';
@@ -144,6 +145,17 @@ describe('actual CLI stop call does not unload an unrelated installed unit', () 
     vi.stubGlobal('fetch', mocks.fetch);
   });
   afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); rmSync(dir, { recursive: true, force: true }); });
+  it.each([['changed PID', 22, 'aaaaaaaaaaaa', 19521], ['changed build', 21, 'bbbbbbbbbbbb', 19521],
+    ['changed port', 21, 'aaaaaaaaaaaa', 19522]] as const)('refuses an update stop after %s', async (_, pid, build, port) => {
+    vi.stubEnv('AGENTDECK_DATA_DIR', '');
+    mocks.info = { port, pid };
+    mocks.health = { mode: 'daemon', isSwift: false, pid, build };
+    markOwnerVerifiedHealth(mocks.health);
+    await expect(stopDaemon(19521, { updateTarget: '21/aaaaaaaaaaaa/19521' })).rejects.toThrow('Original daemon');
+    expect(mocks.probe).toHaveBeenCalledWith(19521, 'status');
+    expect(mocks.run).not.toHaveBeenCalled();
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
   it('stops isolated target via HTTP without launchctl bootout, unload waits or global service controls', async () => {
     await stopDaemon(19521);
     expect(mocks.probe).toHaveBeenCalledWith(19521);
