@@ -95,6 +95,9 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ### npm
 
+- Run `agentdeck update` to update the CLI and restart its running Node daemon.
+  Use `--check` to compare versions or `--no-restart` to defer the restart.
+  Thanks to @puritysb (PR #990).
 - IPS10 diagnostics now include counts of wake model trials, activations
   and rollbacks. Thanks to @puritysb (PR #989).
 
