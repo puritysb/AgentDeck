@@ -129,7 +129,7 @@ import { parsePeripheralMappings, resolvePeripheralAction, commandForAction } fr
 import { DeviceVoiceCollector, reviewAudio } from './device-voice.js';
 import { DevicePhotoCollector } from './device-photo.js';
 import {
-  synthesizeWavWithHelper,
+  callFoundationModelsHelper, stopFoundationModelsHelper, synthesizeWavWithHelper,
   recordWithHelper, stopHelperRecording, speakWithHelper,
 } from './foundation-models-helper.js';
 import { enqueueOpenCodeCommand, pollOpenCodeCommands, requeueOpenCodeCommands, isOpenCodeSteerable, observeOpenCodeSteerability } from './opencode-steering.js';
@@ -293,7 +293,6 @@ import {
 } from './device-voice-reply.js';
 import { rawSessionId, isSessionSettingsRequestId, isSessionSettingsTargetKey, isSessionSettingKey, isSessionSettingValue, type AgentType, type SessionSettingsEvent, type StateSnapshot } from '@agentdeck/shared';
 import { codexHandoverPrompt, observedTurnUsage, codexApprovalReviewerForHook, codexTurnOutcomeFromRollout, codexTurnOutcomeFromRolloutPath, lastAgentMessageFromCodexRollout } from './codex-rollout-response.js';
-import { callFoundationModelsHelper } from './foundation-models-helper.js';
 import {
   initModules,
   stopModules,
@@ -9074,6 +9073,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<void> {
   // ===== Shutdown =====
   core.onShutdown(async () => {
     ownerStopping = true;
+    stopFoundationModelsHelper();
     abortWifiEsp32Ota();
     pocketAutonomy.flush();
     drainAllPending();
