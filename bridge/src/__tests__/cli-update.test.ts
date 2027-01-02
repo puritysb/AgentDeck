@@ -4,10 +4,12 @@ import { resolve } from 'node:path';
 import { updateCli, updateTarget, installRelease, notifyUpdate } from '../cli-update.js';
 
 const mocks = vi.hoisted(() => ({
+  mkdir: vi.fn(), release: vi.fn(), write: vi.fn(),
   notice: vi.fn(), stat: vi.fn(), exec: vi.fn(), realpath: vi.fn(), read: vi.fn(), source: vi.fn(), probe: vi.fn(), owner: vi.fn(),
 }));
 vi.mock('node:child_process', () => ({ execFileSync: mocks.exec, execFile: mocks.notice }));
-vi.mock('node:fs', () => ({ statSync: mocks.stat, mkdirSync: vi.fn(), unlinkSync: vi.fn(), writeFileSync: vi.fn(), realpathSync: mocks.realpath, readFileSync: mocks.read }));
+vi.mock('node:fs', () => ({ statSync: mocks.stat, mkdirSync: mocks.mkdir, rmdirSync: mocks.release, realpathSync: mocks.realpath, readFileSync: mocks.read }));
+vi.mock('../private-files.js', () => ({ atomicWritePrivateFile: mocks.write }));
 vi.mock('../daemon-build-identity.js', () => ({ distBuildId: () => 'ab1234567890', findSourceCheckout: mocks.source }));
 vi.mock('../local-peer.js', () => ({ hasVerifiedHealthOwner: mocks.owner }));
 vi.mock('../session-registry.js', () => ({
@@ -127,12 +129,22 @@ describe('CLI updates', () => {
     const original = [process.stdout.isTTY, process.stderr.isTTY];
     try {
       process.stdout.isTTY = process.stderr.isTTY = true;
+      // Another terminal owns the lock. Leave its marker and lock untouched.
+      mocks.mkdir.mockReturnValueOnce(undefined).mockImplementationOnce(() => {
+        throw Object.assign(new Error('busy'), { code: 'EEXIST' });
+      });
+      await notifyUpdate(current);
+      expect(mocks.stat).not.toHaveBeenCalled();
+      expect(mocks.release).not.toHaveBeenCalled();
+      expect(mocks.write).not.toHaveBeenCalled();
       mocks.stat.mockReturnValueOnce({ mtimeMs: Date.now() - 86400001 }).mockReturnValueOnce({ mtimeMs: Date.now() });
       mocks.notice.mockImplementation((_cmd, _args, _opts, callback) => callback(null, { stdout: latest }));
       await notifyUpdate(current);
       await notifyUpdate(current);
       vi.stubEnv('AGENTDECK_NO_UPDATE_CHECK', '1');
       await notifyUpdate(current);
+      expect(mocks.write).toHaveBeenCalledTimes(1);
+      expect(mocks.release).toHaveBeenCalledTimes(2);
       expect(mocks.notice).toHaveBeenCalledTimes(1);
       expect(error).toHaveBeenCalledWith(expect.stringContaining('Run agentdeck update'));
     } finally {

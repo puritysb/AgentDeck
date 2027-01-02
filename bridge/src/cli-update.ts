@@ -1,11 +1,12 @@
 import { execFile, execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync, unlinkSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, rmdirSync, statSync } from 'node:fs';
 import { promisify } from 'node:util';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { distBuildId, findSourceCheckout } from './daemon-build-identity.js';
 import { hasVerifiedHealthOwner } from './local-peer.js';
 import { getDataDir, probeDaemonHealth, readDaemonInfo } from './session-registry.js';
+import { atomicWritePrivateFile } from './private-files.js';
 import { satisfiesRange } from './version-check.js';
 
 const root = resolve(import.meta.dirname, '..');
@@ -27,12 +28,18 @@ export async function notifyUpdate(current: string): Promise<void> {
     const dir = getDataDir();
     const marker = join(dir, 'update-check');
     mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const last = statSync(marker, { throwIfNoEntry: false })?.mtimeMs;
-    if (last !== undefined) {
-      if (Date.now() - last < 86_400_000) return;
-      unlinkSync(marker);
+    // Serialize the freshness check and atomic replacement, never the npm
+    // request. A crash during this short section blocks at most today's lock.
+    const day = 86_400_000;
+    const lock = join(dir, `update-check-${Math.floor(Date.now() / day)}.lock`);
+    mkdirSync(lock, { mode: 0o700 });
+    try {
+      const last = statSync(marker, { throwIfNoEntry: false })?.mtimeMs;
+      if (last !== undefined && Date.now() - last < day) return;
+      atomicWritePrivateFile(marker, '');
+    } finally {
+      rmdirSync(lock);
     }
-    writeFileSync(marker, '', { flag: 'wx', mode: 0o600 });
     const { stdout } = await promisify(execFile)('npm', latestArgs, {
       cwd: homedir(), windowsHide: true, shell: process.platform === 'win32',
       timeout: 3000, encoding: 'utf8', maxBuffer: 65536,
