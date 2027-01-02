@@ -49,6 +49,28 @@ monitoring is not guaranteed.
 
 The CLI command is `agentdeck`.
 
+### Update the CLI and daemon
+
+```bash
+agentdeck update --check       # Compare the installed version with npm latest
+agentdeck update               # Install a newer release and restart the matching daemon
+agentdeck update --no-restart  # Defer the restart
+```
+
+`agentdeck daemon update` accepts the same options. The CLI and Node daemon
+ship together in `@agentdeck/bridge`. Updating picks up AgentDeck support for
+new models. It leaves Claude Code, Codex, and model files unchanged.
+
+The command updates the current global or per-user npm installation in place.
+It restarts a running Node daemon only when it can verify the owner, PID and
+original build. This briefly disconnects clients. It leaves the Mac app and
+stopped daemons alone. For a deferred or skipped restart, check
+`agentdeck daemon status` and run `agentdeck daemon restart` when ready.
+
+If your CLI predates this command, rerun `npx @agentdeck/setup@latest` and
+restart your running CLI daemon. For a source install, update the checkout,
+run `pnpm build`, then run `agentdeck daemon restart`.
+
 ### Observed launch without a PTY
 
 `agentdeck run claude`, `agentdeck run codex`, or `agentdeck run opencode` launches

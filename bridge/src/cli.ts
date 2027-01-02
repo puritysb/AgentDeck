@@ -1225,6 +1225,23 @@ program
 
 const daemon = program.command('daemon').description('Manage monitoring daemon');
 
+for (const parent of [program, daemon]) {
+  parent.command('update')
+    .description('Update the npm CLI and restart its running Node daemon')
+    .option('--check', 'Compare installed and latest versions without installing')
+    .option('--no-restart', 'Install without restarting the daemon')
+    .action(async (opts) => {
+      try {
+        const { updateCli } = await import('./cli-update.js');
+        await updateCli(packageJson.version, opts);
+      } catch (error) {
+        console.error('AgentDeck update failed:', (error as Error).message);
+        process.exitCode = 1;
+      }
+    });
+}
+
+
 /**
  * Whether this command may rebuild stale workspace packages before it runs.
  *
@@ -1718,7 +1735,17 @@ daemon
     // install — the LaunchAgent / Scheduled Task / systemd unit carries the
     // posture in its argv, and this command does not read those three files.
     // Explicit flags still win; inheritance only fills in what wasn't asked for.
-    const running = await probeHealth(runningPort);
+    const target = process.env.AGENTDECK_UPDATE_TARGET;
+    const running = await probeHealth(runningPort, target ? 'status' : 'discovery');
+    if (target) {
+      delete process.env.AGENTDECK_UPDATE_TARGET;
+      const { updateTarget } = await import('./cli-update.js');
+      if (target !== updateTarget(info, running)) {
+        log('Update installed, but the original daemon could not be verified. Restart skipped. Check agentdeck daemon status.');
+        process.exitCode = 1;
+        return;
+      }
+    }
     const { isForeignDaemon } = await import('./daemon-takeover.js');
     if (isForeignDaemon(running)) {
       log(`Port ${runningPort} is held by another user's daemon — refusing to restart it.`);

@@ -1517,6 +1517,7 @@
         "shared/src/__tests__/exec-file-probe.test.ts",
         "bridge/src/__tests__/*-diagnostics.test.ts",
         "bridge/src/__tests__/cli.test.ts",
+        "bridge/src/__tests__/cli-update.test.ts",
         "bridge/src/__tests__/legacy-rearm-ledger.test.ts",
         "bridge/src/__tests__/hub-state-identity.test.ts",
         "setup/src/__tests__/*.test.ts"
