@@ -12,7 +12,7 @@ parentPort!.on('message', (request: Probe | { cancel: number }) => {
   const timeout = Math.floor(deadline - performance.now());
   if (timeout <= 0) return parentPort!.postMessage({ id });
   try {
-    const child = execFile(file, args, { timeout, maxBuffer, killSignal: 'SIGKILL', encoding: 'utf8' }, (error, stdout) => {
+    const child = execFile(file, args, { windowsHide: true, timeout, maxBuffer, killSignal: 'SIGKILL', encoding: 'utf8' }, (error, stdout) => {
       children.delete(id);
       const code = !error ? 0 : !error.killed && !error.signal ? error.code : undefined;
       const answer = typeof code === 'number' ? { code, stdout } : undefined;
