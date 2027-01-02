@@ -95,6 +95,9 @@ bumped, superseded by 1.0.17, and never published, so it exists only in git.
 
 ### npm
 
+- On macOS, the Node daemon keeps processing Hermes hooks and updating
+  session lists while it builds the Foundation Models helper for the first
+  time. Thanks to @puritysb (PR #992).
 - The CLI now shows which version the daemon is running and checks for new
   releases once a day in interactive terminals. Updates verify SQLite and
   the original daemon before restarting. Claude compatibility updates use
