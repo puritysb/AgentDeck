@@ -1,3 +1,4 @@
+import { backgroundProbes } from './mac-probes.js';
 import { EventEmitter } from 'events';
 import { spawn, execFile, type ChildProcess } from 'child_process';
 import { createInterface } from 'readline';
@@ -297,7 +298,7 @@ export function parseIoregPresence(output: string, uid = process.getuid?.()): { 
 }
 
 /** Resolve independently of child close: even a stuck child has a bounded probe. */
-function probeDisplayCommand(pending: Map<string, DisplayProbe>, file: string, args: string[]): Promise<DisplayProbeResult | undefined> {
+function probeDisplayCommand(pending: Map<string, DisplayProbe>, file: 'pmset' | 'ioreg' | 'pgrep', args: string[]): Promise<DisplayProbeResult | undefined> {
   const key = JSON.stringify([file, args]);
   const existing = pending.get(key);
   if (existing) return existing.promise;
@@ -305,6 +306,7 @@ function probeDisplayCommand(pending: Map<string, DisplayProbe>, file: string, a
   let cancel = () => {};
   const promise = new Promise<DisplayProbeResult | undefined>((resolve) => {
     let child: ChildProcess | undefined;
+    let cancelProbe: (() => void) | undefined;
     let settled = false;
     const finish = (result: DisplayProbeResult | undefined) => {
       if (settled) return;
@@ -314,6 +316,7 @@ function probeDisplayCommand(pending: Map<string, DisplayProbe>, file: string, a
     };
     cancel = () => {
       finish(undefined);
+      cancelProbe?.();
       try { child?.kill('SIGKILL'); } catch { /* already exited */ }
     };
     const deadline = setTimeout(() => {
@@ -321,6 +324,14 @@ function probeDisplayCommand(pending: Map<string, DisplayProbe>, file: string, a
       cancel();
     }, FALLBACK_PROBE_TIMEOUT_MS);
     try {
+      if (backgroundProbes) {
+        cancelProbe = backgroundProbes.run(file, args, FALLBACK_PROBE_TIMEOUT_MS, 1024 * 1024, result => {
+          reaped = true;
+          pending.delete(key);
+          finish(result);
+        });
+        return;
+      }
       child = execFile(file, args, { encoding: 'utf8', windowsHide: true, maxBuffer: 1024 * 1024 }, (error, stdout) => {
         reaped = true;
         pending.delete(key);

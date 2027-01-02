@@ -1,3 +1,4 @@
+import { peerProbes, MAX_CONCURRENT_PROBES } from './mac-probes.js';
 import { request, type ClientRequest } from 'node:http';
 import { execFile, execFileSync } from 'node:child_process';
 import { closeSync, constants, fstatSync, renameSync, lstatSync, openSync, readSync } from 'node:fs';
@@ -15,7 +16,7 @@ import { DARWIN_UNIX_SOCKET_PATH_MAX_BYTES, MAC_APP_BUNDLE_ID, MAC_OWNER_LOOKUP_
 export { swiftOwnerSocketPath } from '@agentdeck/shared/mac-owner-socket';
 
 const execFileAsync = promisify(execFile);
-const MAX_CONCURRENT_LSOF = 24;
+
 // A busy Mac took up to 5.13 s to identify a dashboard. Let one lookup
 // complete. Keep the whole check below the task channel's 6 s handshake,
 // including any retry after a missing answer.
@@ -105,14 +106,21 @@ export function procSocketOwner(text: string, peer: Endpoint, target: Endpoint):
 }
 
 async function lsofOwner(peer: Endpoint, target: Endpoint, timeout = LSOF_TIMEOUT_MS): Promise<Lookup> {
-  if (activeLsof >= MAX_CONCURRENT_LSOF) return undefined;
+  if (activeLsof >= MAX_CONCURRENT_PROBES) return undefined;
   activeLsof += 1;
   try {
     // Without -b, lsof first calls stat() on every mounted volume, and one slow disk
     // holds up the answer. A connection needs none of that. -w drops its warnings.
-    const { stdout } = await execFileAsync('/usr/sbin/lsof', [
+    const args = [
       '-b', '-w', '-nP', '-a', '-iTCP:' + peer.port, '-sTCP:ESTABLISHED', '-F0pun',
-    ], { timeout, maxBuffer: 32 * 1024 });
+    ];
+    const maxBuffer = 32 * 1024;
+    if (peerProbes) {
+      const result = await peerProbes.read('/usr/sbin/lsof', args, timeout, maxBuffer);
+      if (result?.code === 1) return null;
+      return result?.code === 0 && result.stdout ? lsofSocketOwner(result.stdout, peer, target) : undefined;
+    }
+    const { stdout } = await execFileAsync('/usr/sbin/lsof', args, { timeout, maxBuffer });
     // lsof never succeeds without output. Node returns none when its own time limit runs
     // late and drops an answer that had already arrived.
     return stdout ? lsofSocketOwner(stdout, peer, target) : undefined;

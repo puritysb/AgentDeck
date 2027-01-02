@@ -129,11 +129,14 @@ describe('APME read-only history worker', () => {
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     try {
-      const blocked = fetch(`${base}/apme/tasks?block`, { signal: AbortSignal.timeout(4_000) });
-      await delay(70);
-      expect(historyReader.diagnostics().pending).toBe(1);
-      expect(await (await fetch(`${base}/health`, { signal: AbortSignal.timeout(1_500) })).text()).toBe('alive');
-      const response = await blocked;
+      // A loaded host may take longer than 70 ms just to dispatch the first request.
+      // Observe the blocked read before probing health and handle both fetches on failure.
+      const [response, health] = await Promise.all([
+        fetch(`${base}/apme/tasks?block`, { signal: AbortSignal.timeout(4_000) }),
+        vi.waitFor(() => expect(historyReader.diagnostics().pending).toBe(1), { interval: 10, timeout: 2_000 })
+          .then(() => fetch(`${base}/health`, { signal: AbortSignal.timeout(1_500) })),
+      ]);
+      expect(await health.text()).toBe('alive');
       expect(response.status).toBe(503);
       expect(synchronousRead).not.toHaveBeenCalled();
       expect(historyReader.diagnostics().timeouts).toBe(1);
